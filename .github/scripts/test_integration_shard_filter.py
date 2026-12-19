@@ -210,14 +210,25 @@ class LaneAwareAssignmentTests(unittest.TestCase):
             (d / "xunit.runner.json").write_text("{broken", encoding="utf-8")
             self.assertEqual(1, isf.runner_threads(d))
 
-    def test_runner_threads_capped_until_parallel_lanes_measured(self):
-        self.assertEqual(2, isf.MODELLED_THREAD_CAP)
+    def test_runner_threads_follow_xunit_runner_json_without_cap(self):
+        self.assertFalse(hasattr(isf, "MODELLED_THREAD_CAP"))
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
-            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 4}', encoding="utf-8")
-            self.assertEqual(isf.MODELLED_THREAD_CAP, isf.runner_threads(d))
-            (d / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 64}', encoding="utf-8")
-            self.assertEqual(isf.MODELLED_THREAD_CAP, isf.runner_threads(d))
+            for threads in (3, 4, 64):
+                (d / "xunit.runner.json").write_text(
+                    f'{{"parallelizeTestCollections": true, "maxParallelThreads": {threads}}}', encoding="utf-8"
+                )
+                self.assertEqual(threads, isf.runner_threads(d))
+            for invalid in ('"default"', '"2x"', "0", "-1", "true", "4.5"):
+                (d / "xunit.runner.json").write_text(
+                    f'{{"parallelizeTestCollections": true, "maxParallelThreads": {invalid}}}', encoding="utf-8"
+                )
+                self.assertEqual(1, isf.runner_threads(d), invalid)
+
+    def test_planner_parallelism_is_the_project_runner_config(self):
+        config = json.loads((isf.project / "xunit.runner.json").read_text(encoding="utf-8"))
+        expected = config["maxParallelThreads"] if config.get("parallelizeTestCollections") is True else 1
+        self.assertEqual(expected, isf.runner_threads())
 
     def test_estimate_makespan_formula(self):
         loads = {"S": 100.0, "a": 60.0, "b": 40.0, "c": 20.0}
@@ -308,6 +319,263 @@ class LaneAwareAssignmentTests(unittest.TestCase):
             buf = io.StringIO()
             isf.main(["0", "1"], project_dir=d, out=buf)
             self.assertEqual(isf.BASE_FILTER, buf.getvalue().strip())
+
+
+
+def _write_discovery_sources(dir_: pathlib.Path) -> None:
+    """A miniature test project: test classes in every supported shape plus the helper kinds the planner must not weigh."""
+    (dir_ / "Proj.csproj").write_text(
+        '<Project><ItemGroup><Compile Include="..\\Shared\\SharedContractBase.cs" Link="SharedContractBase.cs" /></ItemGroup></Project>',
+        encoding="utf-8",
+    )
+    shared = dir_.parent / "Shared"
+    shared.mkdir(exist_ok=True)
+    (shared / "SharedContractBase.cs").write_text(
+        """namespace Autheris.Tests.Unit.Shared;
+
+public abstract class SharedContractBase
+{
+    [Fact]
+    public void Inherited() { }
+}
+""",
+        encoding="utf-8",
+    )
+    (dir_ / "Helpers.cs").write_text(
+        """namespace Autheris.Tests.Integration;
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SerialThingCollection : ICollectionFixture<ThingFixture>
+{
+    public const string Name = "SerialThing";
+}
+
+public sealed class ThingFixture : IAsyncLifetime { public Task InitializeAsync() => Task.CompletedTask; }
+
+public sealed class SqlServerThingDatabase { [Obsolete] public void Create() { } }
+
+public sealed class ModuleHost : IntegrationHost<ModuleHost> { }
+
+public sealed class DmlFactAttribute : FactAttribute { }
+
+public sealed class DerivedDmlFactAttribute : DmlFactAttribute { }
+
+public sealed class CustomCheckAttribute : FactAttribute { }
+
+public sealed class MeasuredHelper { }
+
+public static class StaticHelpers { [Fact] public static void NotATest() { } }
+""",
+        encoding="utf-8",
+    )
+    (dir_ / "Tests.cs").write_text(
+        """namespace Autheris.Tests.Integration.Area;
+
+public sealed class DirectFactTests
+{
+    [Fact]
+    public void A() { }
+
+    public sealed class NestedHostFixture : IntegrationHost<NestedHostFixture> { }
+}
+
+public sealed class TheoryTests
+{
+    [Theory, InlineData(1)]
+    public void A(int x) { }
+}
+
+public sealed class ListedAttributeTests
+{
+    [Trait("Category", "Security"), RequiresContainerRuntimeFact]
+    public void A() { }
+}
+
+public sealed class DerivedAttributeTests
+{
+    [DerivedDmlFact]
+    public void A() { }
+}
+
+public sealed class CustomAttributeTests
+{
+    [CustomCheck]
+    public void A() { }
+}
+
+public abstract class LocalContractBase<TStore> : IAsyncLifetime where TStore : class
+{
+    [Fact]
+    public void Inherited() { }
+}
+
+public sealed class InheritingTests(StoreFixture store) : LocalContractBase<string>(store), IClassFixture<StoreFixture>
+{
+}
+
+public sealed class SharedBaseTests : Autheris.Tests.Unit.Shared.SharedContractBase { }
+
+public sealed partial class PartialTests { }
+
+[Trait("Category", "Oracle")]
+public sealed class OracleOnlyTests
+{
+    [Fact]
+    public void A() { }
+}
+
+[Trait("Category", "Oracle")]
+public sealed class OracleWithSecurityTests
+{
+    [Fact]
+    [Trait("Category", "Security")]
+    public void A() { }
+}
+
+internal sealed class InternalTests
+{
+    [Fact]
+    public void A() { }
+}
+""",
+        encoding="utf-8",
+    )
+    (dir_ / "PartialTests.Part2.cs").write_text(
+        """namespace Autheris.Tests.Integration.Area;
+
+public sealed partial class PartialTests
+{
+    [Fact]
+    public void A() { }
+}
+""",
+        encoding="utf-8",
+    )
+
+
+EXPECTED_TESTS = {
+    "Area.DirectFactTests",
+    "Area.TheoryTests",
+    "Area.ListedAttributeTests",
+    "Area.DerivedAttributeTests",
+    "Area.CustomAttributeTests",
+    "Area.InheritingTests",
+    "Area.SharedBaseTests",
+    "Area.PartialTests",
+    "Area.OracleOnlyTests",
+    "Area.OracleWithSecurityTests",
+}
+EXPECTED_HELPERS = {
+    "SerialThingCollection",
+    "ThingFixture",
+    "SqlServerThingDatabase",
+    "ModuleHost",
+    "DmlFactAttribute",
+    "DerivedDmlFactAttribute",
+    "CustomCheckAttribute",
+    "MeasuredHelper",
+}
+
+
+class TestClassDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = pathlib.Path(self._tmp.name) / "Proj"
+        self.dir.mkdir()
+        _write_discovery_sources(self.dir)
+
+    def test_only_classes_with_direct_or_inherited_test_methods_are_test_classes(self):
+        self.assertEqual(sorted(EXPECTED_TESTS), isf.classes(self.dir))
+
+    def test_helpers_nested_abstract_static_and_internal_classes_are_not_planned(self):
+        planned = set(isf.planned_classes({}, self.dir))
+        self.assertFalse(planned & EXPECTED_HELPERS)
+        for name in ("Area.DirectFactTests+NestedHostFixture", "Area.LocalContractBase", "StaticHelpers", "Area.InternalTests"):
+            self.assertNotIn(name, planned)
+            self.assertNotIn(name, isf.declared_classes(self.dir))
+        self.assertNotIn("SharedContractBase", isf.declared_classes(self.dir))
+
+    def test_classes_the_base_filter_never_selects_are_not_planned(self):
+        planned = set(isf.planned_classes({}, self.dir))
+        self.assertNotIn("Area.OracleOnlyTests", planned)
+        # A member Category (here Security) can re-select the class, so it stays planned.
+        self.assertIn("Area.OracleWithSecurityTests", planned)
+        self.assertEqual(EXPECTED_TESTS - {"Area.OracleOnlyTests"}, planned)
+
+    def test_a_measured_class_is_always_planned(self):
+        self.assertIn("MeasuredHelper", isf.planned_classes({"MeasuredHelper": 12.0}, self.dir))
+
+    def test_fallback_weight_is_the_mean_of_planned_classes_only(self):
+        weights = {"Area.DirectFactTests": 10.0, "Area.TheoryTests": 30.0, "RemovedLongAgoTests": 500.0}
+        planned = isf.planned_classes(weights, self.dir)
+        self.assertAlmostEqual(20.0, isf.default_weight(weights, planned))
+        self.assertAlmostEqual(180.0, isf.default_weight(weights))
+        shards = isf.assign(planned, weights, 2)
+        self.assertEqual(sorted(planned), sorted(n for s in shards for n in s))
+
+    def test_helpers_get_no_weight_in_the_shard_estimate(self):
+        lanes, serial = isf.class_lanes(self.dir)
+        with_helpers = isf.shard_estimate(sorted(EXPECTED_HELPERS), {}, lanes, serial, 4, fallback=25.0)
+        self.assertGreater(with_helpers, 0.0, "self-check: helpers passed as members would be weighed")
+        planned = isf.planned_classes({}, self.dir)
+        shards = isf.assign(planned, {}, 3, lanes=lanes, serial_lanes=serial, threads=4)
+        self.assertFalse({n for s in shards for n in s} & EXPECTED_HELPERS)
+
+    def test_every_class_including_helpers_runs_in_exactly_one_shard(self):
+        (self.dir / "ci-shard-weights.json").write_text('{"Area.DirectFactTests": 40, "Area.TheoryTests": 5}', encoding="utf-8")
+        (self.dir / "xunit.runner.json").write_text('{"parallelizeTestCollections": true, "maxParallelThreads": 4}', encoding="utf-8")
+        universe = isf.declared_classes(self.dir) + [
+            "Area.DirectFactTests+NestedHostFixture",
+            "Area.InternalTests",
+            "BrandNewUnknownTests",
+        ]
+        for count in (1, 2, 3, 6):
+            filters = []
+            for index in range(count):
+                buf = io.StringIO()
+                isf.main([str(index), str(count)], project_dir=self.dir, out=buf)
+                filters.append(buf.getvalue().strip())
+            for name in universe:
+                fqn = f"{isf.NAMESPACE}{name}.Method"
+                matched = [i for i, f in enumerate(filters) if isf.matches_shard_filter(f, fqn)]
+                self.assertEqual(1, len(matched), f"{name} matched shards {matched} for count={count}")
+            if count > 1:
+                for helper in EXPECTED_HELPERS:
+                    self.assertNotIn(f"~{isf.NAMESPACE}{helper}.", "".join(filters[:-1]), "helpers are covered by the complement")
+
+
+class RepositoryShardCoverageTests(unittest.TestCase):
+    def test_real_sources_every_declared_class_in_exactly_one_shard_with_the_ci_model(self):
+        weights = isf.load_weights(isf.project / "ci-shard-weights.json")
+        scanned = isf.scan()
+        lanes, serial = isf.class_lanes(scanned=scanned)
+        planned = isf.planned_classes(weights, scanned=scanned)
+        declared = isf.declared_classes(scanned=scanned)
+        self.assertGreater(len(planned), 50)
+        self.assertTrue(set(planned) <= set(declared))
+        self.assertLess(len(planned), len(declared), "the real sources contain helpers that must not be planned")
+        for count in (4, 6):
+            shards = isf.assign(planned, weights, count, lanes=lanes, serial_lanes=serial, threads=isf.runner_threads())
+            self.assertEqual(sorted(planned), sorted(n for s in shards for n in s))
+            filters = [isf.shard_filter(shards, i) for i in range(count)]
+            for name in declared:
+                fqn = f"{isf.NAMESPACE}{name}.SampleTestMethod"
+                matched = [i for i, f in enumerate(filters) if isf.matches_shard_filter(f, fqn)]
+                self.assertEqual(1, len(matched), f"{name} matched shards {matched} for count={count}")
+
+    def test_real_sources_known_helpers_are_not_planned(self):
+        weights = isf.load_weights(isf.project / "ci-shard-weights.json")
+        scanned = isf.scan()
+        planned = set(isf.planned_classes(weights, scanned=scanned))
+        declared = set(isf.declared_classes(scanned=scanned))
+        helpers = {n for n in declared - planned}
+        self.assertTrue(any(n.endswith("Collection") for n in helpers))
+        self.assertTrue(any(n.endswith("Attribute") for n in helpers))
+        self.assertTrue(any(n.endswith("Database") for n in helpers))
+        self.assertTrue(any(n.endswith("Fixture") for n in helpers))
+        for name in planned:
+            self.assertFalse(name.endswith(("Collection", "Attribute", "Fixture")), name)
 
 
 if __name__ == "__main__":
