@@ -25,6 +25,8 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task JsonExists_OnMalformedInput_IsFalse_AndNullInputStaysNull()
     {
         if (!_db.IsAvailable) return;
+        // JSON_EXISTS emits JSON_PATH_EXISTS, which exists from SQL Server 2022 on
+        if (await ProductMajorVersionAsync() < 16) return;
         _sqlServerVersion = SqlServerVersion.Sql2022;
         var all = await RunAsync("SELECT id, email FROM orders ORDER BY id");
         var withEmail = all.Where(r => r[1] != null).Select(r => Convert.ToInt32(r[0])).ToList();
