@@ -415,6 +415,7 @@ public static class TableStreamEndpoints
                         ? new HashSet<string>(request.Select, StringComparer.OrdinalIgnoreCase)
                         : null;
 
+                    var arrowSchema = BuildArrowSchema(arrowService, reader, colNames, maskedCols, selectSet);
                     ArrowStreamWriter? arrowWriter = null;
                     try
                     {
@@ -475,7 +476,7 @@ public static class TableStreamEndpoints
 
                             if (microBatch.Count >= 256)
                             {
-                                arrowWriter = await WriteArrowBatchAsync(arrowService, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
+                                arrowWriter = await WriteArrowBatchAsync(arrowService, arrowSchema, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
                                 if (rateLimiter != null)
                                 {
                                     var quotaStatus = await rateLimiter.CheckCostQuotaAsync(subjectId, 0, policy, token).ConfigureAwait(false);
@@ -490,11 +491,11 @@ public static class TableStreamEndpoints
 
                         if (microBatch.Count > 0)
                         {
-                            arrowWriter = await WriteArrowBatchAsync(arrowService, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
+                            arrowWriter = await WriteArrowBatchAsync(arrowService, arrowSchema, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
                         }
                         else
                         {
-                            arrowWriter ??= await CreateEmptyArrowWriterAsync(httpContext.Response.Body, colNames, colCount, selectSet, token).ConfigureAwait(false);
+                            arrowWriter ??= await CreateEmptyArrowWriterAsync(httpContext.Response.Body, arrowSchema, token).ConfigureAwait(false);
                         }
 
                         await arrowWriter.WriteEndAsync(token).ConfigureAwait(false);
@@ -872,13 +873,14 @@ public static class TableStreamEndpoints
 
     private static async Task<ArrowStreamWriter> WriteArrowBatchAsync(
         IArrowExportService arrowService,
+        Apache.Arrow.Schema schema,
         ArrowStreamWriter? arrowWriter,
         Stream responseBody,
         List<IReadOnlyDictionary<string, object?>> microBatch,
         CancellationToken token)
     {
-        using var batch = arrowService.BuildRecordBatch(microBatch);
-        arrowWriter ??= new ArrowStreamWriter(responseBody, batch.Schema, leaveOpen: true);
+        using var batch = arrowService.BuildRecordBatch(schema, microBatch);
+        arrowWriter ??= new ArrowStreamWriter(responseBody, schema, leaveOpen: true);
         await arrowWriter.WriteRecordBatchAsync(batch, token).ConfigureAwait(false);
         await responseBody.FlushAsync(token).ConfigureAwait(false);
         microBatch.Clear();
@@ -887,13 +889,27 @@ public static class TableStreamEndpoints
 
     private static async Task<ArrowStreamWriter> CreateEmptyArrowWriterAsync(
         Stream responseBody,
-        string[] colNames,
-        int colCount,
-        HashSet<string>? selectSet,
+        Apache.Arrow.Schema schema,
         CancellationToken token)
     {
-        var schemaBuilder = new Apache.Arrow.Schema.Builder();
-        for (int i = 0; i < colCount; i++)
+        var arrowWriter = new ArrowStreamWriter(responseBody, schema, leaveOpen: true);
+        await arrowWriter.WriteStartAsync(token).ConfigureAwait(false);
+        return arrowWriter;
+    }
+
+    /// <summary>
+    /// #2011 M-2: the one schema of the whole stream, from the reader's column types (a batch never re-infers types), restricted to the selected columns. A masked column is text: the masked value
+    /// replaces the source value and need not have its type.
+    /// </summary>
+    private static Apache.Arrow.Schema BuildArrowSchema(
+        IArrowExportService arrowService,
+        System.Data.Common.DbDataReader reader,
+        string[] colNames,
+        HashSet<string> maskedCols,
+        HashSet<string>? selectSet)
+    {
+        var columns = new List<KeyValuePair<string, Type>>(colNames.Length);
+        for (int i = 0; i < colNames.Length; i++)
         {
             var name = colNames[i];
             if (selectSet != null && !selectSet.Contains(name))
@@ -901,12 +917,10 @@ public static class TableStreamEndpoints
                 continue;
             }
 
-            schemaBuilder.Field(new Apache.Arrow.Field(name, Apache.Arrow.Types.StringType.Default, nullable: true));
+            columns.Add(new(name, maskedCols.Contains(name) ? typeof(string) : reader.GetFieldType(i)));
         }
 
-        var arrowWriter = new ArrowStreamWriter(responseBody, schemaBuilder.Build(), leaveOpen: true);
-        await arrowWriter.WriteStartAsync(token).ConfigureAwait(false);
-        return arrowWriter;
+        return arrowService.BuildSchema(columns);
     }
 
     private static int[] ResolvePkOrdinals(System.Data.Common.DbDataReader reader, TableMetadata metadata, IReadOnlyList<string> pkCols)

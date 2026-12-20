@@ -13,6 +13,7 @@ using Autheris.Api.Errors;
 using Autheris.Api.Serialization;
 using Autheris.Application.Common;
 using Autheris.Application.Common.Serialization;
+using Autheris.Application.Runtime.Budgets;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.ResultCache;
@@ -384,6 +385,8 @@ internal static class WebSqlRequestExecution
 
         Utf8JsonWriter? writer = null;
         MemoryStream? idempotencyBuffer = idempotencyLease != null ? new MemoryStream() : null;
+        // Values held before a flush (the whole body while it is buffered for idempotency) count in the in-flight byte budget.
+        using var inFlight = httpContext.RequestServices?.GetService<GlobalInFlightByteBudget>()?.OpenReservation();
         bool governedExecutionCompleted = false;
         try
         {
@@ -392,7 +395,7 @@ internal static class WebSqlRequestExecution
             bool truncated = false;
             await sqlService.ExecuteGovernedQueryAsync(governedRequest, user, async (reader, info, token) =>
             {
-                var result = await WriteJsonResultAsync(httpContext, idempotencyBuffer ?? httpContext.Response.Body, reader, info, formatArrays, token).ConfigureAwait(false);
+                var result = await WriteJsonResultAsync(httpContext, idempotencyBuffer ?? httpContext.Response.Body, reader, info, formatArrays, inFlight, releaseOnFlush: idempotencyBuffer == null, token).ConfigureAwait(false);
                 writer = result.Writer;
                 rowCount = result.RowCount;
                 truncated = result.Truncated;
@@ -520,6 +523,8 @@ internal static class WebSqlRequestExecution
         System.Data.Common.DbDataReader reader,
         GovernedResultInfo info,
         bool formatArrays,
+        GlobalInFlightByteBudget.InFlightByteReservation? inFlight,
+        bool releaseOnFlush,
         CancellationToken token)
     {
         httpContext.Response.StatusCode = StatusCodes.Status200OK;
@@ -548,7 +553,7 @@ internal static class WebSqlRequestExecution
             {
                 w.WriteStartArray();
                 for (int i = 0; i < fieldCount; i++)
-                    WebSqlValueWriter.Write(w, ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i));
+                    WebSqlValueWriter.Write(w, ReadCharged(reader, i, inFlight));
                 w.WriteEndArray();
             }
             else
@@ -557,16 +562,34 @@ internal static class WebSqlRequestExecution
                 for (int i = 0; i < fieldCount; i++)
                 {
                     w.WritePropertyName(columnNames[i]);
-                    WebSqlValueWriter.Write(w, ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i));
+                    WebSqlValueWriter.Write(w, ReadCharged(reader, i, inFlight));
                 }
 
                 w.WriteEndObject();
             }
 
-            if (rowCount % 250 == 0) await w.FlushAsync(token);
+            if (rowCount % 250 == 0)
+            {
+                await w.FlushAsync(token);
+                if (releaseOnFlush)
+                {
+                    inFlight?.ReleaseAll();
+                }
+            }
         }
 
         w.WriteEndArray();
         return (w, rowCount, reader is IRowLimitProbe { HasMoreRows: true });
+    }
+
+    /// <summary>Reads one value against the streaming per-value limit and charges it to the request's in-flight reservation.</summary>
+    private static object? ReadCharged(
+        System.Data.Common.DbDataReader reader,
+        int ordinal,
+        GlobalInFlightByteBudget.InFlightByteReservation? inFlight)
+    {
+        var value = ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, ordinal);
+        inFlight?.ChargeValue(value);
+        return value;
     }
 }

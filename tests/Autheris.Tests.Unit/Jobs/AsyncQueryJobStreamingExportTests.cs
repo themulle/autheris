@@ -159,7 +159,8 @@ public sealed class AsyncQueryJobStreamingExportTests : IDisposable
         await using var reader = new RepeatingChunkDataReader(chunk, rowCount);
         var info = new GovernedResultInfo([new SqlResultColumn("payload", typeof(string))], ImmutableArray<bool>.Empty);
 
-        var written = await AsyncJobResultStreamWriter.WriteJsonAsync(filePath, reader, info, CancellationToken.None);
+        using var allowance = AsyncJobScratchAllowance.ForLimit(long.MaxValue);
+        var written = await AsyncJobResultStreamWriter.WriteJsonAsync(filePath, reader, info, allowance, CancellationToken.None);
 
         written.ShouldBe(rowCount);
         new FileInfo(filePath).Length.ShouldBeGreaterThan(64L * 1024 * 1024);

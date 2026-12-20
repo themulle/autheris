@@ -373,8 +373,9 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             var filePath = Path.Combine(_queue.ScratchDirectory, $"{item.Job.JobId}.{ext}");
             writtenPath = filePath;
 
+            using var scratch = OpenScratchAllowance();
             var (rowCount, truncated, byteCount) = await ExecuteAndStreamResultAsync(
-                sqlExec, queryRequest, item.User, ext, filePath, cost, linkedCts.Token).ConfigureAwait(false);
+                sqlExec, queryRequest, item.User, ext, filePath, scratch, cost, linkedCts.Token).ConfigureAwait(false);
             usageBytes = byteCount;
             var completed = runningJob with
             {
@@ -455,6 +456,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         ClaimsPrincipal user,
         string ext,
         string filePath,
+        AsyncJobScratchAllowance scratch,
         JobCostOutcome cost,
         CancellationToken ct)
     {
@@ -470,8 +472,8 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             async (reader, info, token) =>
             {
                 rowCount = ext == "csv"
-                    ? await AsyncJobResultStreamWriter.WriteCsvAsync(filePath, reader, info, token).ConfigureAwait(false)
-                    : await AsyncJobResultStreamWriter.WriteJsonAsync(filePath, reader, info, token).ConfigureAwait(false);
+                    ? await AsyncJobResultStreamWriter.WriteCsvAsync(filePath, reader, info, scratch, token).ConfigureAwait(false)
+                    : await AsyncJobResultStreamWriter.WriteJsonAsync(filePath, reader, info, scratch, token).ConfigureAwait(false);
                 truncated = reader is IRowLimitProbe { HasMoreRows: true };
             },
             ct).ConfigureAwait(false);
@@ -479,6 +481,21 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         cost.Rows = rowCount;
         cost.Failed = false;
         return (rowCount, truncated, new FileInfo(filePath).Length);
+    }
+
+    /// <summary>
+    /// The job's share of the node scratch quota, held until the job is terminal (from then on its descriptor's BytesProduced counts
+    /// the file). Without the job manager, a job alone stays within <see cref="AsyncJobOptions.MaxScratchBytes"/>.
+    /// </summary>
+    private AsyncJobScratchAllowance OpenScratchAllowance()
+    {
+        if ((_queue as AsyncQueryJobManager ?? _jobManager as AsyncQueryJobManager) is { } manager)
+        {
+            return manager.OpenScratchAllowance();
+        }
+
+        var maxScratchBytes = JobOptions.MaxScratchBytes;
+        return AsyncJobScratchAllowance.ForLimit(maxScratchBytes > 0 ? maxScratchBytes : long.MaxValue);
     }
 
     private void DeletePartialResult(string? path)

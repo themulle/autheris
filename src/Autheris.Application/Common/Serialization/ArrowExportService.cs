@@ -104,19 +104,7 @@ public sealed class ArrowExportService : IArrowExportService
         var schemaBuilder = new Schema.Builder();
         foreach (var col in columnNames)
         {
-            var arrowType = columnKinds[col] switch
-            {
-                ColumnKind.Int32 => (IArrowType)Int32Type.Default,
-                ColumnKind.Int64 => Int64Type.Default,
-                ColumnKind.Double => DoubleType.Default,
-                ColumnKind.Decimal => new Decimal128Type(38, 18),
-                ColumnKind.Boolean => BooleanType.Default,
-                ColumnKind.DateTime => new TimestampType(TimeUnit.Microsecond, "UTC"),
-                ColumnKind.Binary => BinaryType.Default,
-                _ => StringType.Default
-            };
-
-            schemaBuilder.Field(new Field(col, arrowType, nullable: true));
+            schemaBuilder.Field(new Field(col, ArrowTypeOf(columnKinds[col]), nullable: true));
         }
 
         var schema = schemaBuilder.Build();
@@ -130,6 +118,71 @@ public sealed class ArrowExportService : IArrowExportService
         }
 
         return new RecordBatch(schema, arrays, rows.Count);
+    }
+
+    public Schema BuildSchema(IReadOnlyList<KeyValuePair<string, Type>> columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        var schemaBuilder = new Schema.Builder();
+        foreach (var (name, clrType) in columns)
+        {
+            schemaBuilder.Field(new Field(name, ArrowTypeOf(KindOf(clrType)), nullable: true));
+        }
+
+        return schemaBuilder.Build();
+    }
+
+    public RecordBatch BuildRecordBatch(
+        Schema schema,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var arrays = new List<IArrowArray>(schema.FieldsList.Count);
+        foreach (var field in schema.FieldsList)
+        {
+            arrays.Add(BuildColumnArray(rows, field.Name, KindOf(field.DataType)));
+        }
+
+        return new RecordBatch(schema, arrays, rows.Count);
+    }
+
+    private static IArrowType ArrowTypeOf(ColumnKind kind) => kind switch
+    {
+        ColumnKind.Int32 => Int32Type.Default,
+        ColumnKind.Int64 => Int64Type.Default,
+        ColumnKind.Double => DoubleType.Default,
+        ColumnKind.Decimal => new Decimal128Type(38, 18),
+        ColumnKind.Boolean => BooleanType.Default,
+        ColumnKind.DateTime => new TimestampType(TimeUnit.Microsecond, "UTC"),
+        ColumnKind.Binary => BinaryType.Default,
+        _ => StringType.Default
+    };
+
+    private static ColumnKind KindOf(IArrowType type) => type.TypeId switch
+    {
+        ArrowTypeId.Int32 => ColumnKind.Int32,
+        ArrowTypeId.Int64 => ColumnKind.Int64,
+        ArrowTypeId.Double => ColumnKind.Double,
+        ArrowTypeId.Decimal128 => ColumnKind.Decimal,
+        ArrowTypeId.Boolean => ColumnKind.Boolean,
+        ArrowTypeId.Timestamp => ColumnKind.DateTime,
+        ArrowTypeId.Binary => ColumnKind.Binary,
+        _ => ColumnKind.String
+    };
+
+    private static ColumnKind KindOf(Type clrType)
+    {
+        var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
+        if (type == typeof(bool)) return ColumnKind.Boolean;
+        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) || type == typeof(int)) return ColumnKind.Int32;
+        if (type == typeof(long) || type == typeof(uint) || type == typeof(ulong)) return ColumnKind.Int64;
+        if (type == typeof(float) || type == typeof(double)) return ColumnKind.Double;
+        if (type == typeof(decimal)) return ColumnKind.Decimal;
+        if (type == typeof(DateTime) || type == typeof(DateTimeOffset)) return ColumnKind.DateTime;
+        if (type == typeof(byte[])) return ColumnKind.Binary;
+        return ColumnKind.String;
     }
 
     private static ColumnKind InferColumnKind(

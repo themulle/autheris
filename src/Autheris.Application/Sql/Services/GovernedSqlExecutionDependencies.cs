@@ -49,4 +49,5 @@ public sealed record GovernedSqlExecutionDependencies(
     Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? ScopeGuard = null,
     Autheris.Application.Sql.ResultCache.IWebSqlResultCache? ResultCache = null,
     System.Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>? FunctionReference = null,
-    Autheris.Application.DataSources.IDataSourceOptionsResolver? LiveEnablement = null);
+    Autheris.Application.DataSources.IDataSourceOptionsResolver? LiveEnablement = null,
+    Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? InFlightBudget = null);

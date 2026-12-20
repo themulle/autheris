@@ -25,4 +25,15 @@ public interface IArrowExportService
 
     RecordBatch BuildRecordBatch(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows);
+
+    /// <summary>
+    /// Derives the stream schema from the result's column CLR types (nullable fields, in the given order), so every record batch of a
+    /// stream shares one schema whatever values a batch happens to carry.
+    /// </summary>
+    Schema BuildSchema(IReadOnlyList<KeyValuePair<string, System.Type>> columns);
+
+    /// <summary>Builds a record batch against a fixed <paramref name="schema"/>; a row without a field's key yields NULL.</summary>
+    RecordBatch BuildRecordBatch(
+        Schema schema,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows);
 }
