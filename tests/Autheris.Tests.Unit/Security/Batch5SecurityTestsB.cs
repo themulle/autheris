@@ -631,9 +631,9 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var wormDir = CreateTempDirectory("worm_sequence_gap");
         var store = new WormDirectoryAuditChainAnchorStore(wormDir);
 
-        // Consecutive anchors must not have gaps: Sequence 1 then Sequence 3 (Sequence 2 is missing)
+        // A removed anchor is detected through the link of the next anchor: anchor 3 follows anchor 2, whose file is missing.
         var anchor1 = new AuditChainAnchor(1, "entryhash-1", DateTimeOffset.UtcNow, "hmac-1");
-        var anchor3 = new AuditChainAnchor(3, "entryhash-3", DateTimeOffset.UtcNow.AddMinutes(1), "hmac-3");
+        var anchor3 = new AuditChainAnchor(3, "entryhash-3", DateTimeOffset.UtcNow.AddMinutes(1), "hmac-3") { PreviousSequence = 2 };
 
         store.Save(anchor1);
         store.Save(anchor3);

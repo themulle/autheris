@@ -164,6 +164,53 @@ public sealed class AuditAnchorCoalescedSigningTests
         }
     }
 
+    [Fact]
+    public void A_worm_directory_load_accepts_multi_entry_batches_and_detects_a_removed_anchor()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "autheris-anchor-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var worm = new WormDirectoryAuditChainAnchorStore(dir);
+            var first = AuditSqlCore.CreateSignedAnchor(AnchorKey, 5, "hash-5");
+            var second = AuditSqlCore.CreateSignedAnchor(AnchorKey, 12, "hash-12", previousSequence: 5);
+            var third = AuditSqlCore.CreateSignedAnchor(AnchorKey, 30, "hash-30", previousSequence: 12);
+            worm.Save(first);
+            worm.Save(second);
+            worm.Save(third);
+
+            worm.Load()!.Sequence.ShouldBe(30, "anchors of group-commit batches jump by more than one sequence");
+
+            // The link is covered by the anchor HMAC.
+            var verifier = new InMemoryAuditChainAnchorStore();
+            verifier.Save(third);
+            AuditSqlCore.TryLoadVerifiedAnchor(verifier, [AnchorKey], null, out var invalid).ShouldNotBeNull();
+            invalid.ShouldBeFalse();
+            verifier.Save(third with { PreviousSequence = 7 });
+            AuditSqlCore.TryLoadVerifiedAnchor(verifier, [AnchorKey], null, out invalid).ShouldBeNull();
+            invalid.ShouldBeTrue();
+
+            foreach (var f in Directory.GetFiles(dir, "anchor-00000000000000000012-*"))
+            {
+                File.SetAttributes(f, FileAttributes.Normal);
+                File.Delete(f);
+            }
+
+            worm.Load()!.Sequence.ShouldBeLessThan(0, "the anchor after the removed one names it as its predecessor");
+        }
+        finally
+        {
+            foreach (var f in Directory.Exists(dir) ? Directory.GetFiles(dir) : [])
+            {
+                File.SetAttributes(f, FileAttributes.Normal);
+            }
+
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
     private sealed class CountingSigner : IAuditAnchorSigner
     {
         private readonly AsymmetricAuditAnchorSigner _inner;

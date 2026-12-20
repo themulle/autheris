@@ -432,8 +432,7 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
         }
 
         Array.Sort(files, StringComparer.Ordinal);
-        AuditChainAnchor? best = null;
-        AuditChainAnchor? previous = null;
+        var window = new List<AuditChainAnchor>(8);
         var skipped = 0;
         foreach (var file in files.Reverse().Take(8))
         {
@@ -459,34 +458,47 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
                 continue;
             }
 
-            if (best == null)
-            {
-                best = anchor;
-                previous = anchor;
-            }
-            else if (anchor.Sequence == previous!.Sequence && !string.Equals(anchor.EntryHash, previous.EntryHash, StringComparison.Ordinal))
+            if (window.Count > 0 && anchor.Sequence == window[^1].Sequence && !string.Equals(anchor.EntryHash, window[^1].EntryHash, StringComparison.Ordinal))
             {
                 // Two different valid anchors for one sequence: history was rewritten or the chain forked.
                 return Invalid;
             }
-            else if (previous!.Sequence - anchor.Sequence > 1)
-            {
-                // GHSA-4qx8-fv2p-q8r2: anchor sequence validation
-                _logger?.LogCritical("CRITICAL: WORM audit anchor sequence gap detected between {Newer} and {Older}. Possible deleted span.", previous.Sequence, anchor.Sequence);
-                return Invalid;
-            }
-            else
-            {
-                previous = anchor;
-            }
+
+            window.Add(anchor);
         }
 
-        if (best == null && skipped > 0)
+        if (window.Count == 0)
         {
-            return Invalid;
+            return skipped > 0 ? Invalid : null;
         }
 
-        return best;
+        return HasMissingLink(window) ? Invalid : window[0];
+    }
+
+    /// <summary>
+    /// #2011: every anchor names the sequence of the anchor it followed (<see cref="AuditChainAnchor.PreviousSequence"/>,
+    /// covered by the HMAC). A linked anchor whose predecessor lies inside the loaded window but has no file reveals a removed span;
+    /// anchors of one group-commit batch legitimately jump by more than one sequence. Anchors written before the link existed carry none
+    /// and are not checked.
+    /// </summary>
+    private bool HasMissingLink(List<AuditChainAnchor> window)
+    {
+        var oldest = window[^1].Sequence;
+        foreach (var anchor in window)
+        {
+            if (anchor.PreviousSequence is not { } previous || previous < oldest)
+            {
+                continue;
+            }
+
+            if (previous >= anchor.Sequence || !window.Exists(a => a.Sequence == previous))
+            {
+                _logger?.LogCritical("CRITICAL: WORM audit anchor {Sequence} follows anchor {Previous}, which is missing. Possible deleted span.", anchor.Sequence, previous);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public AuditPurgeCheckpoint? LoadPurgeCheckpoint()

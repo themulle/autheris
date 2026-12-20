@@ -101,16 +101,25 @@ internal static partial class AuditSqlCore
             detailsJson);
     }
 
-    public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt)
+    /// <summary>
+    /// The anchor HMAC. An anchor that names the sequence of the anchor before it (<paramref name="previousSequence"/>, the link that
+    /// lets an append-only anchor directory detect a removed anchor file) signs it too (<c>anchor-v2</c>); older anchors keep <c>anchor-v1</c>.
+    /// </summary>
+    public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt, long? previousSequence = null)
     {
-        var data = Encoding.UTF8.GetBytes($"anchor-v1|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}");
+        var data = Encoding.UTF8.GetBytes(previousSequence is { } previous
+            ? $"anchor-v2|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}|{previous}"
+            : $"anchor-v1|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}");
         return Convert.ToHexString(HMACSHA256.HashData(anchorKey, data));
     }
 
-    public static AuditChainAnchor CreateSignedAnchor(byte[] anchorKey, long sequence, string entryHash, TimeProvider? clock = null)
+    public static AuditChainAnchor CreateSignedAnchor(byte[] anchorKey, long sequence, string entryHash, TimeProvider? clock = null, long? previousSequence = null)
     {
         var updatedAt = (clock ?? TimeProvider.System).GetUtcNow();
-        return new AuditChainAnchor(sequence, entryHash, updatedAt, ComputeAnchorSignature(anchorKey, sequence, entryHash, updatedAt));
+        return new AuditChainAnchor(sequence, entryHash, updatedAt, ComputeAnchorSignature(anchorKey, sequence, entryHash, updatedAt, previousSequence))
+        {
+            PreviousSequence = previousSequence,
+        };
     }
 
     public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, byte[] anchorKey, ILogger? logger, out bool invalid) =>
@@ -152,7 +161,7 @@ internal static partial class AuditSqlCore
         var verified = false;
         foreach (var anchorKey in anchorKeys)
         {
-            verified |= FixedTimeEqualsString(ComputeAnchorSignature(anchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt), anchor.Signature);
+            verified |= FixedTimeEqualsString(ComputeAnchorSignature(anchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt, anchor.PreviousSequence), anchor.Signature);
         }
 
         if (!verified)

@@ -460,7 +460,6 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             {
                 try
                 {
-                    var anchor = CreateSignedAnchor(state.LastSeq, state.LastHash);
                     var current = TryLoadVerifiedAnchor(out var anchorInvalid);
                     if (anchorInvalid)
                     {
@@ -468,9 +467,9 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
                         throw new InvalidOperationException("The stored audit chain anchor is invalid.");
                     }
 
-                    if (current == null || current.Sequence < anchor.Sequence)
+                    if (current == null || current.Sequence < state.LastSeq)
                     {
-                        _auditAnchorStore.Save(anchor);
+                        _auditAnchorStore.Save(CreateSignedAnchor(state.LastSeq, state.LastHash, current?.Sequence));
                     }
                 }
                 catch (Exception ex)
@@ -599,7 +598,6 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
         Exception? anchorFailure = null;
         if (Volatile.Read(ref _auditChainViolation) == null && _auditAnchorStore != null)
         {
-            var anchor = CreateSignedAnchor(lastSequence, lastEntryHash);
             try
             {
                 var current = TryLoadVerifiedAnchor(out var anchorInvalid);
@@ -609,14 +607,14 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
                     throw new InvalidOperationException("The stored audit chain anchor is invalid.");
                 }
 
-                if (current == null || current.Sequence < anchor.Sequence)
+                if (current == null || current.Sequence < lastSequence)
                 {
-                    await _auditAnchorStore.SaveAsync(anchor, ct).ConfigureAwait(false);
+                    await _auditAnchorStore.SaveAsync(CreateSignedAnchor(lastSequence, lastEntryHash, current?.Sequence), ct).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)
             {
-                AuditSqlCore.LogAnchorPersistError(ex, anchor.Sequence, _logger);
+                AuditSqlCore.LogAnchorPersistError(ex, lastSequence, _logger);
                 anchorFailure = ex;
             }
         }
@@ -833,8 +831,8 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
         return rows;
     }
 
-    private AuditChainAnchor CreateSignedAnchor(long sequence, string entryHash) =>
-        AuditSqlCore.CreateSignedAnchor(Volatile.Read(ref _auditWriteKey).AnchorKey, sequence, entryHash);
+    private AuditChainAnchor CreateSignedAnchor(long sequence, string entryHash, long? previousSequence = null) =>
+        AuditSqlCore.CreateSignedAnchor(Volatile.Read(ref _auditWriteKey).AnchorKey, sequence, entryHash, previousSequence: previousSequence);
 
     private AuditChainAnchor? TryLoadVerifiedAnchor(out bool invalid) =>
         AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditKeyRing, _logger, out invalid, out _);
