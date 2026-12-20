@@ -91,6 +91,8 @@ public sealed class ErrorCodeRegistry : IErrorCodeRegistry
             "The materialized result handle expired, was evicted or was invalidated.");
         Add(builder, Autheris.Application.Runtime.Jobs.Services.AsyncJobResultUnavailableException.Code, ErrorChannels.Rest,
             "The job result is not available on this node.");
+        Add(builder, Autheris.Application.Sql.Services.WebSqlStatementClusterStore.ResultNodeLocalCode, ErrorChannels.Rest | ErrorChannels.Trino,
+            Autheris.Application.Sql.Services.WebSqlStatementClusterStore.ResultNodeLocalMessage);
         Add(builder, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.TimeGrainNotAllowedCode, ErrorChannels.Sql,
             "The requested time grain is not allowed for the selected metrics or time dimension.");
 

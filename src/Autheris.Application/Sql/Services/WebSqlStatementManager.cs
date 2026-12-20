@@ -396,7 +396,38 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             }
         }
 
-        return record.Status;
+        return RemoteStatus(record);
+    }
+
+    /// <summary>
+    /// The answer of a replica that does not hold the statement: the shared record carries metadata only, so a finished statement
+    /// with rows answers <see cref="WebSqlStatementClusterStore.ResultNodeLocalCode"/> (503-class) instead of an empty or partial
+    /// result. A finished statement without rows is complete as it is.
+    /// </summary>
+    private static StatementExecutionStatus RemoteStatus(WebSqlStatementClusterRecord record)
+    {
+        var status = record.Status;
+        if (!string.Equals(status.State, "FINISHED", StringComparison.Ordinal))
+        {
+            return status with { Data = null };
+        }
+
+        if (record.RowCount == 0)
+        {
+            return status with { Data = Array.Empty<IReadOnlyList<object?>>() };
+        }
+
+        return new StatementExecutionStatus(
+            record.StatementId,
+            "FAILED",
+            null,
+            null,
+            status.ElapsedTimeMillis,
+            Failure: new SqlFailure(
+                SqlFailureKind.Unavailable,
+                WebSqlStatementClusterStore.ResultNodeLocalMessage,
+                WebSqlStatementClusterStore.ResultNodeLocalCode),
+            CreatedAt: status.CreatedAt ?? record.CreatedAtUtc);
     }
 
     private Task PersistStatusAsync(StatementSession session, StatementExecutionStatus status, DateTimeOffset? completedAt) =>

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.DataSources;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Application.State;
@@ -71,7 +72,7 @@ public sealed class WebSqlStatementClusterTests : IDisposable
     }
 
     [Fact]
-    public async Task SubmitOnReplicaA_PollStatusAndResultsFromReplicaB_Succeeds()
+    public async Task SubmitOnReplicaA_PollFromReplicaB_SeesRunningThenAnswersResultNodeLocal()
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var request = new GovernedSqlQueryRequest("SELECT id, name FROM sales.orders");
@@ -97,17 +98,115 @@ public sealed class WebSqlStatementClusterTests : IDisposable
             initial.StatementId, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);
         runningFromB.State.ShouldBe("RUNNING");
 
-        // Complete on Replica A, then poll results from Replica B.
+        // Complete on Replica A: the rows stay on Replica A, so Replica B answers a defined failure without data.
         gate.SetResult();
         var finishedFromB = await _replicaB.GetStatusOrWaitAsync(
             initial.StatementId, AliceUser, AliceSid, TimeSpan.FromSeconds(5), DataSourceTransportFlags.Rest);
 
-        finishedFromB.State.ShouldBe("FINISHED");
-        finishedFromB.Columns.ShouldBe(["id", "name"]);
-        finishedFromB.Data.ShouldNotBeNull();
-        finishedFromB.Data.Count.ShouldBe(1);
-        finishedFromB.Data[0][0].ShouldBe(7);
-        finishedFromB.Data[0][1].ShouldBe("Widget");
+        finishedFromB.State.ShouldBe("FAILED");
+        finishedFromB.Data.ShouldBeNull();
+        finishedFromB.Failure.ShouldNotBeNull();
+        finishedFromB.Failure.Kind.ShouldBe(SqlFailureKind.Unavailable);
+        finishedFromB.Failure.Code.ShouldBe(WebSqlStatementClusterStore.ResultNodeLocalCode);
+
+        // The owning replica still serves the rows.
+        var finishedFromA = await _replicaA.GetStatusOrWaitAsync(
+            initial.StatementId, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);
+        finishedFromA.State.ShouldBe("FINISHED");
+        finishedFromA.Data.ShouldNotBeNull();
+        finishedFromA.Data.Count.ShouldBe(1);
+        finishedFromA.Data[0][1].ShouldBe("Widget");
+    }
+
+    [Fact]
+    public async Task PollFromReplicaB_OfFinishedStatementWithoutRows_AnswersFinishedWithColumns()
+    {
+        var request = new GovernedSqlQueryRequest("SELECT id FROM sales.orders WHERE 1 = 0");
+        _sqlReplicaA.ExecuteQueryBufferedAsync(request, AliceUser, Arg.Any<CancellationToken>())
+            .Returns(new GovernedSqlResult(request.Sql, ["id"], [], 0, 3));
+
+        var status = await _replicaA.SubmitOrWaitAsync(
+            request, AliceUser, AliceSid, TimeSpan.FromSeconds(5), DataSourceTransportFlags.Rest);
+        status.State.ShouldBe("FINISHED");
+
+        var fromB = await _replicaB.GetStatusOrWaitAsync(
+            status.StatementId, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);
+
+        fromB.State.ShouldBe("FINISHED");
+        fromB.Columns.ShouldBe(["id"]);
+        fromB.Data.ShouldNotBeNull();
+        fromB.Data.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FinishedStatement_ClusterRecord_HoldsNoResultValues()
+    {
+        var request = new GovernedSqlQueryRequest("SELECT secret FROM hr.salaries");
+        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        for (var i = 0; i < 2_000; i++)
+        {
+            rows.Add(new Dictionary<string, object?> { ["secret"] = $"row-value-{i:D5}", ["amount"] = 1234567890123456789.123456789m });
+        }
+
+        _sqlReplicaA.ExecuteQueryBufferedAsync(request, AliceUser, Arg.Any<CancellationToken>())
+            .Returns(new GovernedSqlResult(request.Sql, ["secret", "amount"], rows, rows.Count, 4));
+
+        var status = await _replicaA.SubmitOrWaitAsync(
+            request, AliceUser, AliceSid, TimeSpan.FromSeconds(5), DataSourceTransportFlags.Rest);
+        status.State.ShouldBe("FINISHED");
+        status.Data!.Count.ShouldBe(2_000);
+
+        var raw = await _clusterState.GetAsync<System.Text.Json.JsonElement>($"websql:stmt:{status.StatementId}");
+        var json = raw.GetRawText();
+        json.ShouldNotContain("row-value-");
+        json.ShouldNotContain("1234567890123456789");
+        raw.GetProperty("Status").GetProperty("Data").ValueKind.ShouldBe(System.Text.Json.JsonValueKind.Null);
+        raw.GetProperty("RowCount").GetInt32().ShouldBe(2_000);
+
+        // The record size does not depend on the result size.
+        json.Length.ShouldBeLessThan(2_048);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ClusterStore_SaveAsync_StripsRowsAndExceptionDetails()
+    {
+        var store = new WebSqlStatementClusterStore(_clusterState, TimeSpan.FromMinutes(5), NullLogger<WebSqlStatementClusterStore>.Instance);
+        var failure = new SqlFailure(SqlFailureKind.InvalidQuery, "fixed message", "SYNTAX_ERROR", Exception: new InvalidOperationException("raw value 'top-secret'"));
+        var status = new StatementExecutionStatus(
+            "stmt-1", "FINISHED", ["c"], [new object?[] { "top-secret" }], 5, Failure: failure);
+
+        await store.SaveAsync(new WebSqlStatementClusterRecord("stmt-1", AliceSid.Value, DataSourceTransportFlags.Rest, [], status, DateTimeOffset.UtcNow));
+
+        var raw = (await _clusterState.GetAsync<System.Text.Json.JsonElement>("websql:stmt:stmt-1")).GetRawText();
+        raw.ShouldNotContain("top-secret");
+
+        var record = await store.GetAsync("stmt-1");
+        record.ShouldNotBeNull();
+        record.RowCount.ShouldBe(1);
+        record.Status.Data.ShouldBeNull();
+        record.Status.Failure!.Exception.ShouldBeNull();
+        record.Status.Failure.FixedMessage.ShouldBe("fixed message");
+    }
+
+    [Fact]
+    public async Task SingleNode_FinishedStatements_DoNotAccumulateRowsInClusterState()
+    {
+        var request = new GovernedSqlQueryRequest("SELECT payload FROM big.table");
+        var payload = new string('x', 64 * 1024);
+        _sqlReplicaA.ExecuteQueryBufferedAsync(request, AliceUser, Arg.Any<CancellationToken>())
+            .Returns(_ => new GovernedSqlResult(request.Sql, ["payload"], [new Dictionary<string, object?> { ["payload"] = payload }], 1, 1));
+
+        for (var i = 0; i < 5; i++)
+        {
+            var status = await _replicaA.SubmitOrWaitAsync(
+                request, AliceUser, AliceSid, TimeSpan.FromSeconds(5), DataSourceTransportFlags.Rest);
+            status.State.ShouldBe("FINISHED");
+
+            var raw = await _clusterState.GetAsync<System.Text.Json.JsonElement>($"websql:stmt:{status.StatementId}");
+            raw.GetRawText().Length.ShouldBeLessThan(2_048);
+        }
     }
 
     [Fact]
