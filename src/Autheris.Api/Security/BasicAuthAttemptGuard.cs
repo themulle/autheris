@@ -220,6 +220,8 @@ internal sealed class BasicAuthAttemptGuard
 
     public async ValueTask<bool> IsLockedOutAsync(string attemptKey, CancellationToken ct = default)
     {
+        // True when a healthy distributed store answered: it is authoritative, so a full local table never fails closed then.
+        var distributedAnswered = false;
         if (_redis != null && _redis.IsConnected)
         {
             try
@@ -229,6 +231,8 @@ internal sealed class BasicAuthAttemptGuard
                 {
                     return true;
                 }
+
+                distributedAnswered = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -244,6 +248,8 @@ internal sealed class BasicAuthAttemptGuard
                 {
                     return true;
                 }
+
+                distributedAnswered = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -254,8 +260,9 @@ internal sealed class BasicAuthAttemptGuard
         var now = _timeProvider.GetUtcNow();
         if (!_failures.TryGetValue(attemptKey, out var state))
         {
-            // Fail closed: a key that cannot be tracked because the table is saturated with active lockouts counts as locked out.
-            return IsSaturated(now);
+            // Without a healthy distributed store the local table is the only lockout store: a key it cannot track because the
+            // table is saturated with active lockouts counts as locked out (fail closed).
+            return !distributedAnswered && IsSaturated(now);
         }
 
         lock (state)
@@ -327,7 +334,8 @@ internal sealed class BasicAuthAttemptGuard
         {
             if (_failures.Count >= MaxTrackedEntries && !TryMakeRoom(now))
             {
-                // Fail closed: the key stays untracked and IsLockedOutAsync reports it as locked out while the table is saturated.
+                // The key stays untracked locally: a healthy distributed store keeps counting it, otherwise IsLockedOutAsync fails
+                // closed for it while the table is saturated.
                 return;
             }
 

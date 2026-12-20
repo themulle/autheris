@@ -166,6 +166,52 @@ public sealed class BasicAuthAttemptGuardHardeningTests
     }
 
     [Fact]
+    public async Task IsLockedOutAsync_WhenTableIsFullOfLockouts_AndDistributedStoreIsHealthy_ReliesOnTheDistributedStore()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
+        var guard = new BasicAuthAttemptGuard(new BasicAuthOptions { MaxFailedAttempts = 5, FailureWindowSeconds = 60 }, clock, cache);
+        for (var i = 0; i < BasicAuthAttemptGuard.MaxTrackedEntries; i++)
+        {
+            await guard.RecordFailureAsync(Key($"locked-{i}", "10.0.0.1"), maxAttempts: 1);
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var fresh = Key("victim", "198.51.100.9");
+        await guard.RecordFailureAsync(fresh);
+
+        // Not tracked locally, but the distributed store answered: no fail-closed denial for an innocent new key.
+        (await guard.IsLockedOutAsync(fresh)).ShouldBeFalse();
+        guard.TrackedFailureCount.ShouldBe(BasicAuthAttemptGuard.MaxTrackedEntries);
+
+        // The distributed store keeps counting the untracked key and locks it out at the limit.
+        for (var i = 0; i < 4; i++)
+        {
+            await guard.RecordFailureAsync(fresh);
+        }
+
+        (await guard.IsLockedOutAsync(fresh)).ShouldBeTrue();
+        (await guard.IsLockedOutAsync(Key("locked-0", "10.0.0.1"))).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IsLockedOutAsync_WhenTableIsFullOfLockouts_AndDistributedStoreFails_FailsClosedForNewKeys()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var guard = new BasicAuthAttemptGuard(new BasicAuthOptions { MaxFailedAttempts = 5, FailureWindowSeconds = 60 }, clock, new UnavailableCache());
+        for (var i = 0; i < BasicAuthAttemptGuard.MaxTrackedEntries; i++)
+        {
+            await guard.RecordFailureAsync(Key($"locked-{i}", "10.0.0.1"), maxAttempts: 1);
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var fresh = Key("victim", "198.51.100.9");
+        await guard.RecordFailureAsync(fresh);
+
+        (await guard.IsLockedOutAsync(fresh)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task RecordFailureAsync_WhenNoRoomCanBeMade_BacksOffTheEvictionScan()
     {
         var (guard, clock) = CreateGuard(failureWindowSeconds: 60);
@@ -218,5 +264,18 @@ public sealed class BasicAuthAttemptGuardHardeningTests
         await Should.ThrowAsync<OperationCanceledException>(async () => await guard.RecordSuccessAsync("user|1.2.3.4", cts.Token));
         await Should.ThrowAsync<OperationCanceledException>(async () => await guard.TryGetSharedSuccessAsync("Basic abc", "v1", cts.Token));
         await Should.ThrowAsync<OperationCanceledException>(async () => await guard.CacheSharedSuccessAsync("Basic abc", "v1", "alice", cts.Token));
+    }
+
+    /// <summary>A distributed cache whose every call fails, like an unreachable cache server.</summary>
+    private sealed class UnavailableCache : IDistributedCache
+    {
+        public byte[]? Get(string key) => throw new InvalidOperationException("cache unavailable");
+        public Task<byte[]?> GetAsync(string key, CancellationToken token = default) => throw new InvalidOperationException("cache unavailable");
+        public void Set(string key, byte[] value, DistributedCacheEntryOptions options) => throw new InvalidOperationException("cache unavailable");
+        public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions options, CancellationToken token = default) => throw new InvalidOperationException("cache unavailable");
+        public void Refresh(string key) => throw new InvalidOperationException("cache unavailable");
+        public Task RefreshAsync(string key, CancellationToken token = default) => throw new InvalidOperationException("cache unavailable");
+        public void Remove(string key) => throw new InvalidOperationException("cache unavailable");
+        public Task RemoveAsync(string key, CancellationToken token = default) => throw new InvalidOperationException("cache unavailable");
     }
 }
