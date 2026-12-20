@@ -11,16 +11,28 @@ namespace Autheris.Infrastructure.Security;
 /// </summary>
 /// <remarks>
 /// #1936 key rotation: every row records the id of the derived key that encrypted it. New values are always encrypted under the primary
-/// key (<see cref="KekSecretRef"/>); a secondary key (<see cref="SecondaryKekSecretRef"/>) is accepted for reading only. Decryption uses
-/// exactly the key whose id matches the row and fails closed when none does. Both keys are re-resolved after <see cref="KeyCacheTtl"/>,
-/// so a rotated mount or variable takes effect without a restart; a missing primary key is never cached.
+/// key (<see cref="KekSecretRef"/>). Two read-only keys exist for a rotation: the secondary key (<see cref="SecondaryKekSecretRef"/>)
+/// stages the next key, and the previous key (<see cref="PreviousKekSecretRef"/>) is the one being rotated out (#2011 M-5). Only rows
+/// under the previous key (or the primary) are ever moved to the primary key, so a replica that still runs with the staged
+/// configuration never moves rows back. Decryption uses exactly the key whose id matches the row and fails closed when none does. All
+/// keys are re-resolved after <see cref="KeyCacheTtl"/>, so a rotated mount or variable takes effect without a restart; a missing primary
+/// key is never cached.
 /// </remarks>
 internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, TimeProvider? timeProvider = null)
 {
     public const string KekSecretRef = "datasource-secret-kek";
 
-    /// <summary>#1936: the key accepted for reading during a rotation (environment variable <c>DATASOURCE_SECRET_KEK_SECONDARY</c>).</summary>
+    /// <summary>
+    /// #1936: the staged next key of a rotation, accepted for reading only (environment variable <c>DATASOURCE_SECRET_KEK_SECONDARY</c>).
+    /// Rows under it are never re-encrypted (#2011 M-5).
+    /// </summary>
     public const string SecondaryKekSecretRef = "datasource-secret-kek-secondary";
+
+    /// <summary>
+    /// #2011 M-5: the key being rotated out, accepted for reading; the maintenance job moves its rows to the primary key (environment
+    /// variable <c>DATASOURCE_SECRET_KEK_PREVIOUS</c>).
+    /// </summary>
+    public const string PreviousKekSecretRef = "datasource-secret-kek-previous";
 
     public const string UnavailableMessage = "Datasource secret storage is unavailable.";
 
@@ -37,7 +49,8 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private KeySet? _keys;
 
-    private sealed record KeySet(byte[] Primary, string PrimaryId, byte[]? Secondary, string? SecondaryId, DateTimeOffset ExpiresAt);
+    private sealed record KeySet(
+        byte[] Primary, string PrimaryId, byte[]? Secondary, string? SecondaryId, byte[]? Previous, string? PreviousId, DateTimeOffset ExpiresAt);
 
     /// <summary>True when a usable primary key-encryption secret could be resolved. A missing key is never latched.</summary>
     public bool IsAvailable => Keys() is not null;
@@ -50,6 +63,10 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, 
 
     /// <summary>True when <paramref name="kekId"/> is the id of the current primary key.</summary>
     public bool IsPrimary(string? kekId) => Keys() is { } keys && string.Equals(keys.PrimaryId, kekId, StringComparison.Ordinal);
+
+    /// <summary>#2011 M-5: true when <paramref name="kekId"/> is the id of the staged secondary key, whose rows are never moved.</summary>
+    public bool IsSecondary(string? kekId) =>
+        Keys() is { SecondaryId: { } secondaryId } && string.Equals(secondaryId, kekId, StringComparison.Ordinal);
 
     public byte[] Encrypt(string normalizedRef, ReadOnlySpan<byte> plaintext)
     {
@@ -83,6 +100,7 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, 
         // fail closed: only the key whose id the row names is ever tried.
         var key = string.Equals(kekId, keys.PrimaryId, StringComparison.Ordinal) ? keys.Primary
             : keys.SecondaryId is not null && string.Equals(kekId, keys.SecondaryId, StringComparison.Ordinal) ? keys.Secondary
+            : keys.PreviousId is not null && string.Equals(kekId, keys.PreviousId, StringComparison.Ordinal) ? keys.Previous
             : null;
         if (key is null)
         {
@@ -130,7 +148,16 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, 
             secondaryId = derivedId;
         }
 
-        var keys = new KeySet(primary, primaryId, secondary, secondaryId, now + KeyCacheTtl);
+        byte[]? previous = null;
+        string? previousId = null;
+        if (TryDerive(PreviousKekSecretRef, out var derivedPrevious, out var derivedPreviousId) &&
+            !string.Equals(derivedPreviousId, primaryId, StringComparison.Ordinal))
+        {
+            previous = derivedPrevious;
+            previousId = derivedPreviousId;
+        }
+
+        var keys = new KeySet(primary, primaryId, secondary, secondaryId, previous, previousId, now + KeyCacheTtl);
         Volatile.Write(ref _keys, keys);
         return keys;
     }

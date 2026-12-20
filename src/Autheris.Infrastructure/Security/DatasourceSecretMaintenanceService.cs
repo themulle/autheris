@@ -85,14 +85,21 @@ public sealed class DatasourceSecretMaintenanceService(
             if (result.Reencrypted > 0 || result.Purged > 0)
             {
                 _logger.LogInformation(
-                    "DatasourceSecretMaintenance: re-encrypted {Reencrypted} secret(s) under the primary key, purged {Purged} expired previous version(s); complete: {Complete}.",
-                    result.Reencrypted, result.Purged, result.Complete);
+                    "DatasourceSecretMaintenance: re-encrypted {Reencrypted} secret(s) under the primary key {TargetKekId}, purged {Purged} expired previous version(s); complete: {Complete}.",
+                    result.Reencrypted, result.TargetKekId, result.Purged, result.Complete);
+            }
+
+            if (result.Deferred > 0)
+            {
+                _logger.LogWarning(
+                    "DatasourceSecretMaintenance: {Deferred} secret(s) are under the secondary key-encryption key and were not moved to the primary key {TargetKekId}; configure the swapped keys (new key as primary, old key as previous) on every replica.",
+                    result.Deferred, result.TargetKekId);
             }
 
             if (result.Unreadable > 0)
             {
                 _logger.LogWarning(
-                    "DatasourceSecretMaintenance: {Unreadable} secret(s) are under a key that is neither the primary nor the secondary key-encryption key; they stay unreadable (fail closed) until that key is configured as secondary.",
+                    "DatasourceSecretMaintenance: {Unreadable} secret(s) are under a key that is neither the primary, the secondary nor the previous key-encryption key; they stay unreadable (fail closed) until that key is configured as previous.",
                     result.Unreadable);
             }
 

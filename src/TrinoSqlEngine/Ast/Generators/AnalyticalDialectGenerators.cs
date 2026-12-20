@@ -360,32 +360,43 @@ public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
 
     /// <summary>
     /// #1966: DuckDB <c>json_value</c> returns NULL for an object or array; <c>json_extract_string(…, '$')</c> turns the scalar into text (JSON
-    /// null as NULL). A RETURNING type is a <c>TRY_CAST</c> of the text (NULL ON ERROR).
+    /// null as NULL). A RETURNING type is a <c>TRY_CAST</c> of the text (NULL ON ERROR). #2011 L-2: <c>json_value</c> raises on input that is
+    /// not JSON, so it only runs when <c>json_valid</c> accepts the input; malformed input is NULL.
     /// </summary>
     private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
     {
         if (json.ReturningType is not null) builder.Append("TRY_CAST(");
+        AppendJsonValidCase(ref builder, json.Input, context);
         builder.Append("json_extract_string(json_value(");
         GenerateExpression(json.Input, ref builder, context);
         builder.Append(", ");
         AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path));
         builder.Append("), ");
         AppendConstantFragment(ref builder, context, "'$'");
-        builder.Append(')');
+        builder.Append(") END)");
         if (json.ReturningType is null) return;
         builder.Append(" AS ");
         AppendStructural(ref builder, context, FormatTypeName(ParseTypeName(json.ReturningType)));
         builder.Append(')');
     }
 
-    /// <summary>#1966: DuckDB <c>json_exists</c>.</summary>
+    /// <summary>#1966: DuckDB <c>json_exists</c>. #2011 L-2: input that <c>json_valid</c> rejects is FALSE (Trino: FALSE ON ERROR).</summary>
     private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
     {
+        AppendJsonValidCase(ref builder, json.Input, context);
         builder.Append("json_exists(");
         GenerateExpression(json.Input, ref builder, context);
         builder.Append(", ");
         AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path));
-        builder.Append(')');
+        builder.Append(") WHEN FALSE THEN FALSE END)");
+    }
+
+    /// <summary>#2011 L-2: opens <c>(CASE json_valid(input) WHEN TRUE THEN </c>; NULL input matches no branch and stays NULL.</summary>
+    private void AppendJsonValidCase(ref ValueStringBuilder builder, Expression input, SqlEmitterContext context)
+    {
+        builder.Append("(CASE json_valid(");
+        GenerateExpression(input, ref builder, context);
+        builder.Append(") WHEN TRUE THEN ");
     }
 
     public override TargetSqlDialect TargetDialect => TargetSqlDialect.DuckDb;

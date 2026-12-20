@@ -3873,7 +3873,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, '$.k') AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT JSON_VALUE([a], N'$.\"k\"') AS [r] FROM [t]",
+      "Expected": "SELECT (CASE ISJSON([a]) WHEN 1 THEN JSON_VALUE([a], N'$.\"k\"') END) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3881,7 +3881,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, 'lax $.k.\"x y\"' RETURNING bigint) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT TRY_CAST(JSON_VALUE([a], N'$.\"k\".\"x y\"') AS bigint) AS [r] FROM [t]",
+      "Expected": "SELECT TRY_CAST((CASE ISJSON([a]) WHEN 1 THEN JSON_VALUE([a], N'$.\"k\".\"x y\"') END) AS bigint) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3889,7 +3889,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, '$.k[0]' RETURNING double) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT TRY_CAST(JSON_VALUE([a], N'$.\"k\"[0]') AS float) AS [r] FROM [t]",
+      "Expected": "SELECT TRY_CAST((CASE ISJSON([a]) WHEN 1 THEN JSON_VALUE([a], N'$.\"k\"[0]') END) AS float) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3897,7 +3897,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, '$.k' RETURNING boolean) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT TRY_CAST(JSON_VALUE([a], N'$.\"k\"') AS bit) AS [r] FROM [t]",
+      "Expected": "SELECT TRY_CAST((CASE ISJSON([a]) WHEN 1 THEN JSON_VALUE([a], N'$.\"k\"') END) AS bit) AS [r] FROM [t]",
       "Parameters": []
     },
     {
@@ -3905,7 +3905,7 @@
       "Group": "json",
       "Sql": "SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'",
       "Outcome": "ok",
-      "Expected": "SELECT [a] FROM [t] WHERE JSON_VALUE([a], N'$.\"k\"') = @p0",
+      "Expected": "SELECT [a] FROM [t] WHERE (CASE ISJSON([a]) WHEN 1 THEN JSON_VALUE([a], N'$.\"k\"') END) = @p0",
       "Parameters": [
         {
           "Marker": "@p0",
@@ -3939,6 +3939,32 @@
       "Outcome": "rejected",
       "Parameters": [],
       "ExceptionType": "AstBuildException"
+    },
+    {
+      "Id": "json-009",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE('not json', '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT (CASE ISJSON(@p0) WHEN 1 THEN JSON_VALUE(@p0, N'$.\"k\"') END) AS [r] FROM [t]",
+      "Parameters": [
+        {
+          "Marker": "@p0",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "not json"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server, pg_input_is_valid (PostgreSQL 16+) on PostgreSQL and json_valid on DuckDB."
+    },
+    {
+      "Id": "json-010",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE NOT JSON_EXISTS('{\"k\":', '$.k')",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException",
+      "SemanticNote": "semantic-note: #2011 L-2: JSON_EXISTS on input that is not JSON is FALSE (FALSE ON ERROR), so NOT JSON_EXISTS keeps the row; NULL input stays NULL."
     },
     {
       "Id": "agg-001",

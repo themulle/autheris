@@ -3957,6 +3957,40 @@
       "ExceptionType": "AstBuildException"
     },
     {
+      "Id": "json-009",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE('not json', '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT JSON_VALUE(:p1, '$.\"k\"' RETURNING VARCHAR2(4000) NULL ON EMPTY NULL ON ERROR) AS \"R\" FROM \"T\"",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "not json"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server, pg_input_is_valid (PostgreSQL 16+) on PostgreSQL and json_valid on DuckDB."
+    },
+    {
+      "Id": "json-010",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE NOT JSON_EXISTS('{\"k\":', '$.k')",
+      "Outcome": "ok",
+      "Expected": "SELECT \"A\" FROM \"T\" WHERE NOT (JSON_EXISTS(:p1, '$.\"k\"' FALSE ON ERROR))",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "{\"k\":"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2: JSON_EXISTS on input that is not JSON is FALSE (FALSE ON ERROR), so NOT JSON_EXISTS keeps the row; NULL input stays NULL."
+    },
+    {
       "Id": "agg-001",
       "Group": "agg",
       "Sql": "SELECT count(*) AS r FROM t",

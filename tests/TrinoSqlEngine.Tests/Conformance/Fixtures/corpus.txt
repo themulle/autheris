@@ -379,6 +379,8 @@ json;json-005;SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'
 json;json-006;SELECT a FROM t WHERE JSON_EXISTS(a, '$.k')
 json;json-007;SELECT JSON_EXISTS(a, '$.k') AS r FROM t
 json;json-008;SELECT JSON_VALUE(a, '$.k' PASSING 1 AS x) AS r FROM t
+json;json-009;SELECT JSON_VALUE('not json', '$.k') AS r FROM t
+json;json-010;SELECT a FROM t WHERE NOT JSON_EXISTS('{"k":', '$.k')
 agg;agg-001;SELECT count(*) AS r FROM t
 agg;agg-002;SELECT count(a) AS r FROM t
 agg;agg-003;SELECT count(DISTINCT a) AS r FROM t

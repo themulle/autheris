@@ -50,7 +50,8 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
     /// #1966: <c>jsonb_path_query_first</c> (PostgreSQL 12+) in silent mode, so a missing item or an error is NULL. The path runs in strict mode
     /// with a final filter that drops objects and arrays: JSON_VALUE returns scalars only, and a lax filter would unwrap an array result.
     /// <c>#&gt;&gt; '{}'</c> yields the scalar as text (JSON null as NULL). A RETURNING type other than varchar has no conversion without a
-    /// data-dependent error on PostgreSQL (no TRY_CAST), so it is refused.
+    /// data-dependent error on PostgreSQL (no TRY_CAST), so it is refused. #2011 L-2: <c>CAST(… AS jsonb)</c> raises on input that is not JSON,
+    /// so the call only runs when <c>pg_input_is_valid</c> (PostgreSQL 16+) accepts the input as jsonb; malformed input is NULL.
     /// </summary>
     private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
     {
@@ -59,7 +60,8 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
             throw UnsupportedConstruct("JSON_VALUE RETURNING a non-text type", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonValue);
         }
 
-        builder.Append("(jsonb_path_query_first(CAST(");
+        AppendValidJsonbCase(ref builder, json.Input, context);
+        builder.Append("jsonb_path_query_first(CAST(");
         GenerateExpression(json.Input, ref builder, context);
         builder.Append(" AS jsonb), ");
         AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path, prefix: "strict ", suffix: " ? (@.type() != \"object\" && @.type() != \"array\")"));
@@ -67,19 +69,36 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
         AppendConstantFragment(ref builder, context, "'{}'");
         builder.Append(", true) #>> ");
         AppendConstantFragment(ref builder, context, "'{}'");
-        builder.Append(')');
+        builder.Append(" END)");
     }
 
-    /// <summary>#1966: <c>jsonb_path_exists</c> (PostgreSQL 12+) in lax mode; silent, so an error is FALSE (Trino: FALSE ON ERROR).</summary>
+    /// <summary>
+    /// #1966: <c>jsonb_path_exists</c> (PostgreSQL 12+) in lax mode; silent, so an error is FALSE (Trino: FALSE ON ERROR). #2011 L-2: input that
+    /// is not valid jsonb is FALSE as well instead of failing the cast; NULL input stays NULL.
+    /// </summary>
     private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
     {
+        AppendValidJsonbCase(ref builder, json.Input, context);
         builder.Append("jsonb_path_exists(CAST(");
         GenerateExpression(json.Input, ref builder, context);
         builder.Append(" AS jsonb), ");
         AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path, prefix: "lax "));
         builder.Append(", ");
         AppendConstantFragment(ref builder, context, "'{}'");
-        builder.Append(", true)");
+        builder.Append(", true) WHEN FALSE THEN FALSE END)");
+    }
+
+    /// <summary>
+    /// #2011 L-2: opens <c>(CASE pg_input_is_valid(CAST(input AS text), 'jsonb') WHEN TRUE THEN </c>. The text cast accepts text, json and
+    /// jsonb input alike; NULL input matches no branch and stays NULL.
+    /// </summary>
+    private void AppendValidJsonbCase(ref ValueStringBuilder builder, Expression input, SqlEmitterContext context)
+    {
+        builder.Append("(CASE pg_input_is_valid(CAST(");
+        GenerateExpression(input, ref builder, context);
+        builder.Append(" AS text), ");
+        AppendConstantFragment(ref builder, context, "'jsonb'");
+        builder.Append(") WHEN TRUE THEN ");
     }
 
     /// <summary>Trino <c>replace(s, search)</c> removes the search string; <c>substr</c>/<c>substring</c> match Trino <c>start &lt;= 0</c> rules.</summary>

@@ -7,10 +7,12 @@ namespace Autheris.Infrastructure.Security;
 
 /// <summary>#1936: result of one maintenance pass over the stored datasource secrets (counts only, never references or values).</summary>
 /// <param name="Reencrypted">Rows moved to the primary key.</param>
-/// <param name="Unreadable">Rows under a key that is neither the primary nor the secondary one (left untouched, fail closed).</param>
+/// <param name="Unreadable">Rows under a key that is neither the primary, the secondary nor the previous one (left untouched, fail closed).</param>
 /// <param name="Purged">Expired previous versions dropped.</param>
-/// <param name="Complete">True when no readable row is left under another key and none is unreadable.</param>
-public sealed record DatasourceSecretMaintenanceResult(int Reencrypted, int Unreadable, int Purged, bool Complete)
+/// <param name="Complete">True when every row is under <paramref name="TargetKekId"/>: nothing is left under another key.</param>
+/// <param name="Deferred">#2011 M-5: rows left under the staged secondary key, which are never moved.</param>
+/// <param name="TargetKekId">#2011 M-5: id of the primary key the pass moved rows to; null when the pass was skipped.</param>
+public sealed record DatasourceSecretMaintenanceResult(int Reencrypted, int Unreadable, int Purged, bool Complete, int Deferred = 0, string? TargetKekId = null)
 {
     public static DatasourceSecretMaintenanceResult Skipped { get; } = new(0, 0, 0, true);
 }
@@ -156,7 +158,7 @@ public sealed partial class DefaultEnvironmentSecretProvider : IManagedSecretSto
             throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
         }
 
-        int reencrypted = 0, unreadable = 0;
+        int reencrypted = 0, unreadable = 0, deferred = 0;
         var after = string.Empty;
         var exhausted = false;
         for (var batch = 0; batch < MaxMaintenanceBatches && !exhausted; batch++)
@@ -176,7 +178,13 @@ public sealed partial class DefaultEnvironmentSecretProvider : IManagedSecretSto
             foreach (var row in rows)
             {
                 after = row.SecretRef;
-                if (TryReencrypt(store, row, primary))
+                if (IsUnderSecondary(row))
+                {
+                    // #2011 M-5: the secondary key stages the next key. A replica that still runs with it as secondary lags behind a
+                    // swap, so its rows are never moved back under this replica's primary key.
+                    deferred++;
+                }
+                else if (TryReencrypt(store, row, primary))
                 {
                     reencrypted++;
                 }
@@ -189,8 +197,12 @@ public sealed partial class DefaultEnvironmentSecretProvider : IManagedSecretSto
             exhausted = rows.Count < batchSize;
         }
 
-        return new DatasourceSecretMaintenanceResult(reencrypted, unreadable, purged, exhausted && unreadable == 0);
+        return new DatasourceSecretMaintenanceResult(
+            reencrypted, unreadable, purged, exhausted && unreadable == 0 && deferred == 0, deferred, primary);
     }
+
+    private bool IsUnderSecondary(DatasourceSecretRecord row) =>
+        Cipher.IsSecondary(row.KekId) || (row.PreviousKekId is not null && Cipher.IsSecondary(row.PreviousKekId));
 
     /// <summary>Moves one row (and its retained previous version) to the primary key; false when a value cannot be decrypted.</summary>
     private bool TryReencrypt(IDatasourceSecretStore store, DatasourceSecretRecord row, string primary)
