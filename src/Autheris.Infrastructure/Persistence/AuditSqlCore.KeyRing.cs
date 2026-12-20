@@ -23,7 +23,7 @@ internal static partial class AuditSqlCore
 
         foreach (var entry in keys.Entries)
         {
-            if (FixedTimeEqualsString(ComputeAnchorSignature(entry.AnchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt), anchor.Signature))
+            if (FixedTimeEqualsString(ComputeAnchorSignature(entry.AnchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt, anchor.PreviousSequence), anchor.Signature))
             {
                 signedBy = entry;
                 return anchor;
