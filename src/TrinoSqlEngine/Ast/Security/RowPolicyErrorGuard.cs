@@ -5,8 +5,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using System.Security;
+using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine.Ast.Visitors;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
@@ -24,21 +26,26 @@ public static class RowPolicyErrorGuard
     /// proven optimizer evaluation fence, so column expressions evaluate only over visible rows while cross-family implicit coercions,
     /// <c>ClientBindFamily</c> checks, and constant-folding hazards remain strictly enforced.
     /// A refusal carries <paramref name="dialect"/> (when given) and the fence mode, so the gateway can answer a dialect-correct hint.
+    /// The dialect-specific non-raising forms (<c>TRY_CAST</c>, <c>try_divide</c> and its siblings) are accepted only when
+    /// <paramref name="capabilities"/> (or, when absent, the default capability entry of <paramref name="dialect"/>) declares them;
+    /// without a dialect they are refused.
     /// </summary>
     public static IReadOnlyDictionary<string, BindFamily> Enforce(
         SqlNode userTree,
         ITableCatalog catalog,
         bool evaluationFenced = false,
-        TargetSqlDialect? dialect = null)
+        TargetSqlDialect? dialect = null,
+        DialectCapabilities? capabilities = null)
     {
         ArgumentNullException.ThrowIfNull(userTree);
         ArgumentNullException.ThrowIfNull(catalog);
 
+        var caps = capabilities ?? (dialect is { } d && DialectCapabilityTable.Default.TryGet(d, out var known) ? known : null);
         try
         {
             AstReflection.Walk(userTree, node =>
             {
-                if (node is Expression expression && !IsAllowed(expression, evaluationFenced))
+                if (node is Expression expression && !IsAllowed(expression, evaluationFenced, caps))
                 {
                     throw new RowPolicyExpressionRejectedException();
                 }
@@ -311,9 +318,9 @@ public static class RowPolicyErrorGuard
         }
     }
 
-    private static bool IsAllowed(Expression expression, bool evaluationFenced)
+    private static bool IsAllowed(Expression expression, bool evaluationFenced, DialectCapabilities? caps)
     {
-        if (IsAllowedStrict(expression))
+        if (IsAllowedStrict(expression, caps))
         {
             return true;
         }
@@ -341,7 +348,7 @@ public static class RowPolicyErrorGuard
         _ => false
     };
 
-    private static bool IsAllowedStrict(Expression expression) => expression switch
+    private static bool IsAllowedStrict(Expression expression, DialectCapabilities? caps) => expression switch
     {
         ColumnReference or ParameterReference or NamedBindMarkerExpression or PolicyParameterExpression or PageOffsetParameterExpression or KeysetSeekParameterExpression
                     or KeysetSeekParameterExpression
@@ -354,9 +361,10 @@ public static class RowPolicyErrorGuard
         BinaryExpression binary => IsAllowedBinary(binary),
         UnaryExpression unary => unary.Operator != UnaryOperator.Negate || TryEvaluate(unary, out _),
         LikeExpression like => IsConstant(like.Pattern) && (like.Escape is null || IsConstant(like.Escape)),
-        FunctionCallExpression call => IsAllowedFunction(call),
+        FunctionCallExpression call => IsAllowedFunction(call, caps),
         SubstringExpression sub => IsNonNegativeIntegerLiteral(sub.Start, allowNegative: true) && (sub.Length is null || IsNonNegativeIntegerLiteral(sub.Length, allowNegative: false)),
         TrimExpression trim => trim.Characters is null || IsConstant(trim.Characters),
+        CastExpression { IsTryCast: true } tryCast => IsNonRaisingTryCast(tryCast, caps),
         CastExpression => true,   // judged by the coercion stage (target family against operand family)
         DateFunctionExpression date => date.Kind == DateFunctionKind.Trunc || !HasColumn(date.Source),
         // Everything else (subscript, unknown node kinds) can raise on row data: refused.
@@ -459,7 +467,7 @@ public static class RowPolicyErrorGuard
         BinaryOperator.Concat => !HasColumn(binary.Left) && !HasColumn(binary.Right),
         // Arithmetic can overflow: only a literal expression that folds within the 64-bit range (a raising constant could sit behind a row-dependent branch).
         BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply => TryEvaluate(binary, out _),
-        BinaryOperator.Divide or BinaryOperator.Modulo => IsSafeDivisor(binary.Right),
+        BinaryOperator.Divide or BinaryOperator.Modulo => IsSafeDivisor(binary.Right) || IsNullIfOfSafeDivisor(binary.Right),
         _ => false
     };
 
@@ -474,8 +482,16 @@ public static class RowPolicyErrorGuard
         return literal.ColumnType is null || ColumnBindAdapter.Classify(literal.ColumnType) != ColumnTypeClass.Numeric;
     }
 
-    private static bool IsAllowedFunction(FunctionCallExpression call)
+    private static bool IsAllowedFunction(FunctionCallExpression call, DialectCapabilities? caps)
     {
+        if (IsTryArithmetic(call))
+        {
+            // Returns NULL instead of raising on division by zero and on overflow, on the dialects that declare it; the operands are judged
+            // on their own, and the coercion stage requires them to be numeric (a text or date operand is a conversion or date arithmetic).
+            return caps is { HasTryArithmetic: true } && call.Arguments.Count == 2 && call.Window is null && call.Filter is null
+                && !call.Distinct && call.OrderWithin is null;
+        }
+
         if (call.Name.Parts.Count == 1 && call.Window is null && call.Name.Parts[0].Value.ToLowerInvariant() is "substring" or "substr")
         {
             return call.Arguments.Count is 2 or 3 && IsNonNegativeIntegerLiteral(call.Arguments[1], allowNegative: true)
@@ -680,8 +696,53 @@ public static class RowPolicyErrorGuard
             && decimal.TryParse(Convert.ToString(literal.Value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }
 
-    /// <summary>A number literal with magnitude of at least one: not zero, and a fraction cannot turn a bounded value into an overflow.</summary>
-    private static bool IsSafeDivisor(Expression expression) => TryNumber(expression, out var value) && Math.Abs(value) >= 1m;
+    /// <summary>
+    /// A number literal with magnitude of at least one other than -1: not zero, a fraction cannot turn a bounded value into an overflow, and
+    /// -1 overflows the smallest value of a signed integer type.
+    /// </summary>
+    private static bool IsSafeDivisor(Expression expression) => TryNumber(expression, out var value) && Math.Abs(value) >= 1m && value != -1m;
+
+    /// <summary>
+    /// An explicit <c>NULLIF(&lt;divisor&gt;, 0)</c> whose divisor is a safe divisor on its own and whose second operand is a literal zero. A column,
+    /// bind or computed divisor is refused even inside <c>NULLIF</c>: it could be a fraction or -1 and overflow on a row the caller cannot see.
+    /// </summary>
+    private static bool IsNullIfOfSafeDivisor(Expression expression) =>
+        Unwrap(expression) is FunctionCallExpression { Arguments.Count: 2, Window: null, Filter: null, Distinct: false } call
+        && call.Name.Parts.Count == 1 && call.Name.Parts[0].Value.Equals("nullif", StringComparison.OrdinalIgnoreCase)
+        && IsSafeDivisor(call.Arguments[0])
+        && TryNumber(call.Arguments[1], out var zero) && zero == 0m;
+
+    /// <summary>The Databricks arithmetic that returns NULL instead of raising (<see cref="DialectCapabilities.HasTryArithmetic"/>).</summary>
+    internal static bool IsTryArithmetic(FunctionCallExpression call) =>
+        call.Name.Parts.Count == 1 && call.Name.Parts[0].Value.ToLowerInvariant() is "try_divide" or "try_add" or "try_subtract" or "try_multiply";
+
+    /// <summary>
+    /// A <c>TRY_CAST</c> on a dialect that has it (<see cref="DialectCapabilities.SupportsTryCast"/>), to a scalar numeric, temporal, boolean or
+    /// character type. A conversion to a structured, binary or otherwise unrecognised type is refused: it is not non-raising on every dialect
+    /// (SQL Server raises on malformed xml even under <c>TRY_CAST</c>). Without a dialect, <c>TRY_CAST</c> is refused.
+    /// </summary>
+    private static bool IsNonRaisingTryCast(CastExpression cast, DialectCapabilities? caps)
+    {
+        if (caps is not { SupportsTryCast: true })
+        {
+            return false;
+        }
+
+        return AggregateTypeClasses.Classify(cast.TargetType) switch
+        {
+            AggregateTypeClass.Numeric or AggregateTypeClass.Temporal or AggregateTypeClass.Boolean => true,
+            // The classifier files json, xml, uuid, spatial and interval types under text as well: only the character types are scalar text.
+            AggregateTypeClass.Text => IsCharacterType(cast.TargetType),
+            _ => false
+        };
+    }
+
+    private static bool IsCharacterType(string targetType)
+    {
+        var lower = targetType.Trim().ToLowerInvariant();
+        return lower.Split('(', '[', ' ')[0].Trim() is "char" or "nchar" or "varchar" or "nvarchar" or "character" or "text" or "ntext" or "string"
+            or "clob" or "nclob" or "varchar2" or "nvarchar2" or "bpchar";
+    }
 
     private static bool IsNonNegativeIntegerLiteral(Expression expression, bool allowNegative) =>
         TryNumber(expression, out var value) && (allowNegative || value >= 0m);

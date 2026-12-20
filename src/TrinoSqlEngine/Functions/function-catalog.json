@@ -1245,6 +1245,11 @@
       "description": "Truncates a number or a date; the meaning of the arguments depends on the source."
     },
     {
+      "name": "try_add",
+      "kind": "scalar",
+      "description": "Sum of two numbers; returns null instead of an error on overflow (Databricks)."
+    },
+    {
       "name": "try_cast",
       "kind": "scalar",
       "description": "Converts a value to another type and returns null on failure.",
@@ -1254,6 +1259,21 @@
       "name": "try_convert",
       "kind": "scalar",
       "description": "Converts a value to another type and returns null on failure (T-SQL)."
+    },
+    {
+      "name": "try_divide",
+      "kind": "scalar",
+      "description": "Quotient of two numbers; returns null instead of an error on division by zero or overflow (Databricks)."
+    },
+    {
+      "name": "try_multiply",
+      "kind": "scalar",
+      "description": "Product of two numbers; returns null instead of an error on overflow (Databricks)."
+    },
+    {
+      "name": "try_subtract",
+      "kind": "scalar",
+      "description": "Difference of two numbers; returns null instead of an error on overflow (Databricks)."
     },
     {
       "name": "upper",

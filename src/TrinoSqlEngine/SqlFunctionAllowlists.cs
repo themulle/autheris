@@ -69,6 +69,8 @@ public static partial class SqlFunctionAllowlists
         "initcap", "translate", "regexp_replace", "startswith", "endswith", "contains", "approx_count_distinct", "any_value",
         "bool_and", "bool_or", "every", "string_agg", "percentile_cont", "percentile_disc", "median", "try_cast", "pi",
         "localtimestamp", "current_timestamp", "current_date",
+        // #2007: arithmetic that returns NULL instead of raising on division by zero or overflow (accepted under a row policy).
+        "try_divide", "try_add", "try_subtract", "try_multiply",
     ];
 
     // SQL special forms and ANSI niladic functions that the builder checks under their function name; every dialect has a rule.

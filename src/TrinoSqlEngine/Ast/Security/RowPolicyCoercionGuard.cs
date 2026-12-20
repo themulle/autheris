@@ -173,6 +173,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
             "length" or "char_length" or "character_length" or "count" or "sum" or "avg" or "year" or "month" or "day" or "hour" or "minute" or "second"
                 or "quarter" or "week" or "day_of_week" or "day_of_month" or "day_of_year" => Fam.Numeric,
             "convert_timezone" => Fam.Temporal,
+            "try_divide" or "try_add" or "try_subtract" or "try_multiply" => Fam.Numeric,
             _ when evaluationFenced => name switch
             {
                 "nvl" or "isnull" or "ifnull" => Combine(call.Arguments.Select(Of)),
@@ -540,15 +541,24 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
                 Bind(result.Arguments);
                 break;
             case "year" or "month" or "day" or "hour" or "minute" or "second" or "quarter" or "week" or "day_of_week" or "day_of_month" or "day_of_year":
-                foreach (var argument in result.Arguments)
-                {
-                    Require(Fam.Temporal, Of(argument));
-                    Record(argument, Fam.Temporal);
-                }
+                RequireEach(result.Arguments, Fam.Temporal);
+                break;
+            case "try_divide" or "try_add" or "try_subtract" or "try_multiply":
+                // Numeric operands only: a text operand is an implicit conversion, a date operand date arithmetic.
+                RequireEach(result.Arguments, Fam.Numeric);
                 break;
         }
 
         return result;
+    }
+
+    private void RequireEach(IReadOnlyList<Expression> arguments, Fam family)
+    {
+        foreach (var argument in arguments)
+        {
+            Require(family, Of(argument));
+            Record(argument, family);
+        }
     }
 
     public override SqlNode VisitCastExpression(CastExpression node)

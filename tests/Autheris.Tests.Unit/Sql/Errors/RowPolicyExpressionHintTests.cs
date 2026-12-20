@@ -51,6 +51,27 @@ public sealed class RowPolicyExpressionHintTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void StrictHint_NamesTryArithmeticOnlyWhereTheSourceHasIt()
+    {
+        foreach (var dialect in Admitted)
+        {
+            var hint = SqlDialectGuidance.RowPolicyExpressionHint(dialect, evaluationFenced: false);
+
+            if (Caps(dialect).HasTryArithmetic)
+            {
+                hint.ShouldContain("or write try_divide(a, b) (and try_add, try_subtract or try_multiply for other arithmetic over columns)");
+            }
+            else
+            {
+                hint.ShouldNotContain("try_", Case.Sensitive);
+            }
+        }
+
+        RowPolicyExpressionRejectedException.SafeHint.ShouldNotContain("try_", Case.Sensitive);
+    }
+
+    [Fact]
     public void FencedHint_OnFencedDialects_SaysThePolicyIsAppliedFirst()
     {
         foreach (var dialect in Admitted)
@@ -82,6 +103,8 @@ public sealed class RowPolicyExpressionHintTests
     [Trait("Category", "Security")]
     [InlineData(TargetSqlDialect.Databricks, "SELECT amount / NULLIF(id, 0) AS r FROM orders")]
     [InlineData(TargetSqlDialect.Databricks, "SELECT CAST(status AS integer) AS n FROM orders")]
+    [InlineData(TargetSqlDialect.Databricks, "SELECT amount / id AS r FROM orders WHERE id > 5")]
+    [InlineData(TargetSqlDialect.Databricks, "SELECT try_divide(status, id) AS r FROM orders")]
     [InlineData(TargetSqlDialect.PostgreSql, "SELECT id FROM orders WHERE id = '5'")]
     [InlineData(TargetSqlDialect.Oracle, "SELECT id FROM orders WHERE id = '5'")]
     [InlineData(TargetSqlDialect.SqlServer, "SELECT id FROM orders WHERE id = '5'")]
@@ -108,6 +131,12 @@ public sealed class RowPolicyExpressionHintTests
         if (!Caps(dialect).SupportsTryCast)
         {
             mapping.Hint!.ShouldNotContain("write TRY_CAST");
+        }
+
+        if (Caps(dialect).HasTryArithmetic)
+        {
+            mapping.Hint!.ShouldContain("try_divide(a, b)");
+            mapping.Hint!.ShouldNotContain("5");
         }
     }
 
