@@ -18,7 +18,7 @@
 # ==============================================================================
 services:
   gql-gateway:
-    image: ghcr.io/themulle/autheris:3.2.0@sha256:d54bca8b46612f8014be83f8a107c6b8c99975d3a7ae3a17bbbe9621b240080d
+    image: ghcr.io/themulle/autheris:3.3.0@sha256:4988aa48e4f015eb2cc2ae9b97dcd74c7e93c57e65b2fb2f062913710791a50c
     container_name: gql-gateway
     user: "10001:10001"
     security_opt:
