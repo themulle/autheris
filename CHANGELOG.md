@@ -21,6 +21,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-20
+
+### Added
+- Databricks result streaming (#2006): opt-in `EXTERNAL_LINKS` + Arrow stream result disposition for the Databricks Statement Execution
+  API with a host allowlist for result links and streamed byte/row budgets (`ResultDisposition`, `ExternalLinkAllowedHosts`,
+  `MaxStreamedBytes`, `MaxStreamedRows`); the default stays `INLINE`.
+- Parallel cross-source staging reads (#2005): federated staging honors `MaxParallelSourceReads` with a shared byte/row budget and
+  deterministic audit ordering.
+- Non-raising expressions under row policies (#2007): accept explicit `try_*` functions (Databricks), `TRY_CAST` to scalar types, and
+  `NULLIF` with a safe constant under row policies, with a `HasTryArithmetic` dialect capability.
+- Two-phase audit HMAC key rotation (#2011): `GovernanceDb:AuditHmacNextKeyId` / `AuditHmacNextKeyVaultRef` deploy the next key
+  verify-only before replicas adopt it.
+
+### Changed
+- WebSQL cluster records hold statement metadata only (#2011); a finished result with rows polled on a non-owning replica answers
+  `WEBSQL_RESULT_NODE_LOCAL` (use session affinity).
+- Datasource secret KEK rotation uses the explicit `datasource-secret-kek-previous` slot (#2011); see the updated runbook.
+- Write-procedure row caps are enforced on SQL Server in a gateway transaction; row-scoped ExecuteWrite rules no longer authorize
+  procedure calls (#2011).
+- External audit anchor signatures are coalesced and created outside the audit write lock (#2011). With an anchor signer configured,
+  upgrade all replicas together.
+
+### Fixed
+- Code-review findings since v3.0.0 (#2011, #2012): CDC compat-feed events reach every webhook subscription in a cluster, approving
+  owners are hydrated for profile-assignment consents, the Arrow table stream uses one schema, HTTP key binding compares typed keys
+  canonically, malformed JSON yields NULL/FALSE on SQL Server and DuckDB, the dbt Cloud webhook retry is processed after a handler
+  failure, WORM anchor load accepts multi-entry batches, and several hardening fixes (deployment profile, basic-auth lockout, async
+  export and in-flight byte bounds, webhook replay keys, Git-sync classification baseline, audit monitor and key ranges).
+
 ## [3.3.0] - 2026-12-20
 
 ### Added
