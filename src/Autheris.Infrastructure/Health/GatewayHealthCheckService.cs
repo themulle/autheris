@@ -209,6 +209,17 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
             components.Add(pipeline);
         }
 
+        // #2011 M-6: the external anchor signature runs outside the write path; a failing signer is reported, writes continue.
+        if ((_governanceRepository as GovernanceRepository)?.AuditAnchorSignatureStatus is { } anchorSignature)
+        {
+            components.Add(new HealthCheckComponentResult(
+                "AuditAnchorSignature",
+                anchorSignature.IsHealthy,
+                anchorSignature.IsHealthy
+                    ? "External audit anchor signature active."
+                    : "External audit anchor signature failing; anchors are HMAC-signed and the signature is retried (see gateway logs)."));
+        }
+
         // Review E-11: result of the periodic audit hash chain verification (degraded unless the opt-in made it a readiness check).
         if (AuditChainComponent() is { AffectsReadiness: false } chain)
         {

@@ -168,7 +168,6 @@ Autheris.GraphQL.Types.Query.GetCatalogAsync(string?,int?,int?,string?,string?,I
 Autheris.Infrastructure.Cache.ConsentCacheService.GetCachedDecisionsAsync(Sid,IReadOnlyList<TableIdentifier>,string?,CancellationToken)|171
 Autheris.Infrastructure.Cache.EpochValidationService.AreEpochsValidAsync(IReadOnlyList<EpochCheck>,CancellationToken)|181
 Autheris.Infrastructure.Modules.Trust.ModuleManifest.Parse(ReadOnlySpan<byte>)|180
-Autheris.Infrastructure.Persistence.AuditSqlCore.VerifyAuditRowsAsync(DbDataReader,AuditPurgeCheckpoint?,AuditChainAnchor?,long,string,AuditHmacKeyRing,Action<string>,CancellationToken,AuditChainRebaseState?)|180
 Autheris.Infrastructure.Persistence.Catalog.CatalogBatchSqlBuilder.UpsertTablesBatchAsync(IGovernanceDbSession,DbConnection,DbTransaction,IReadOnlyList<TableUpsertRow>,CancellationToken)|159
 Autheris.Infrastructure.Persistence.Catalog.CatalogBatchUpsertHelper.ExecuteChunkAsync(IGovernanceDbSession,IReadOnlyList<TableMetadata>,CatalogWriteScope?,CancellationToken)|458
 Autheris.Infrastructure.Persistence.GovernanceRepository.GetConsentPageAsync(ConsentPageQuery,CancellationToken)|169

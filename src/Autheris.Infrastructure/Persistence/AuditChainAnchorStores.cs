@@ -549,7 +549,10 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
     {
         ArgumentNullException.ThrowIfNull(anchor);
         Directory.CreateDirectory(_directory);
-        var name = string.Create(CultureInfo.InvariantCulture, $"anchor-{anchor.Sequence:D20}-{anchor.UpdatedAt.UtcTicks:D20}.json");
+        // The externally signed copy of an anchor (coalesced signature, same sequence and time) gets its own file that sorts after the
+        // HMAC copy, so it is never lost to the create-new rule and the newest-first load prefers it.
+        var suffix = string.IsNullOrEmpty(anchor.ExternalSignature) ? ".json" : ".signed.json";
+        var name = string.Create(CultureInfo.InvariantCulture, $"anchor-{anchor.Sequence:D20}-{anchor.UpdatedAt.UtcTicks:D20}{suffix}");
         var path = Path.Combine(_directory, name);
         try
         {
@@ -735,84 +738,6 @@ public sealed class CompositeAuditChainAnchorStore : IAuditChainAnchorStore
         {
             throw new AggregateException("Failed to persist the audit purge checkpoint to at least one store.", errors);
         }
-    }
-}
-
-/// <summary>
-/// SEC E-11: Decorator that adds an asymmetric (KMS/HSM) signature to every saved anchor and requires a valid one on
-/// load. A forged, unsigned or HMAC-only anchor is returned as invalid (fail-closed).
-/// </summary>
-public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
-{
-    private static readonly AuditChainAnchor Invalid = new(-1, string.Empty, DateTimeOffset.MinValue, string.Empty);
-    private static readonly AuditPurgeCheckpoint InvalidPurge = new(-1, string.Empty, -1, DateTimeOffset.MinValue, DateTimeOffset.MinValue, string.Empty);
-    private readonly IAuditChainAnchorStore _inner;
-    private readonly IAuditAnchorSigner _signer;
-
-    public SigningAuditChainAnchorStore(IAuditChainAnchorStore inner, IAuditAnchorSigner signer)
-    {
-        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
-        _signer = signer ?? throw new ArgumentNullException(nameof(signer));
-    }
-
-    public IAuditChainAnchorStore Inner => _inner;
-
-    internal static byte[] Payload(AuditChainAnchor a) =>
-        Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"anchor-ext-v1|{a.Sequence}|{a.EntryHash}|{UtcTimestamp.ToText(a.UpdatedAt)}|{a.Signature}"));
-
-    internal static byte[] PurgePayload(AuditPurgeCheckpoint c) =>
-        Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"purge-ext-v1|{c.FirstSurvivingSequence}|{c.SurvivingPrevHash}|{c.PurgedCount}|{UtcTimestamp.ToText(c.PurgedThroughUtc)}|{UtcTimestamp.ToText(c.CreatedAtUtc)}|{c.Signature}"));
-
-    public AuditChainAnchor? Load()
-    {
-        var anchor = _inner.Load();
-        if (anchor == null || anchor.Sequence < 0)
-        {
-            return anchor;
-        }
-
-        if (string.IsNullOrEmpty(anchor.ExternalSignature) || !_signer.Verify(Payload(anchor), anchor.ExternalSignature))
-        {
-            return Invalid;
-        }
-
-        return anchor;
-    }
-
-    public AuditPurgeCheckpoint? LoadPurgeCheckpoint()
-    {
-        var cp = _inner.LoadPurgeCheckpoint();
-        if (cp == null || cp.FirstSurvivingSequence < 0)
-        {
-            return cp;
-        }
-
-        if (string.IsNullOrEmpty(cp.ExternalSignature) || !_signer.Verify(PurgePayload(cp), cp.ExternalSignature))
-        {
-            return InvalidPurge;
-        }
-
-        return cp;
-    }
-
-    public void Save(AuditChainAnchor anchor)
-    {
-        ArgumentNullException.ThrowIfNull(anchor);
-        _inner.Save(anchor with { ExternalSignature = _signer.Sign(Payload(anchor)) });
-    }
-
-    public Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(anchor);
-        return _inner.SaveAsync(anchor with { ExternalSignature = _signer.Sign(Payload(anchor)) }, ct);
-    }
-
-    public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint)
-    {
-        ArgumentNullException.ThrowIfNull(checkpoint);
-        _inner.SavePurgeCheckpoint(checkpoint with { ExternalSignature = _signer.Sign(PurgePayload(checkpoint)) });
     }
 }
 

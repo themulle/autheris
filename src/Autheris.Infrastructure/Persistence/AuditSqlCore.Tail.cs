@@ -5,6 +5,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 /// <summary>The chain tail reads: synchronous for the startup anchor check, asynchronous for every path that holds the chain lock.</summary>
 internal static partial class AuditSqlCore
@@ -38,6 +39,32 @@ internal static partial class AuditSqlCore
         countCmd.CommandText = countSql;
         var count = Convert.ToInt64(countCmd.ExecuteScalar());
         return (hash, count);
+    }
+
+    /// <summary>
+    /// Two-phase key rotation: the key of this replica's next writes. While it still writes with the active key and holds a verify-only
+    /// next key, the chain tail is read under the chain lock (<paramref name="tx"/>); once the tail carries the next key id (another
+    /// replica already writes with it), the next key is returned and kept for good, so the keys along the chain never alternate.
+    /// </summary>
+    public static async Task<AuditHmacKey> WriteKeyAfterTailAsync(
+        DbTransaction tx, AuditHmacKeyRing ring, AuditHmacKey current, ILogger? logger, CancellationToken ct)
+    {
+        if (ring.Next is not { } next || ReferenceEquals(current, next))
+        {
+            return current;
+        }
+
+        await using var cmd = tx.Connection!.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT key_id FROM AUDIT_LOG_ENTRIES WHERE rowid = (SELECT MAX(rowid) FROM AUDIT_LOG_ENTRIES)";
+        var tailKeyId = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        if (!string.Equals(tailKeyId, next.Id, StringComparison.Ordinal))
+        {
+            return current;
+        }
+
+        LogAdoptedNextAuditKey(next.Id!, logger);
+        return next;
     }
 
     /// <summary>

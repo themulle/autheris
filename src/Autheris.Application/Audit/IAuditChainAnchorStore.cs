@@ -7,8 +7,19 @@ namespace Autheris.Application.Audit;
 /// SEC H-17: Signed end anchor of the audit hash chain (last sequence number + last entry hash).
 /// <see cref="Signature"/> is an HMAC-SHA256 (hex) computed by the audit repository with a dedicated HKDF sub-key.
 /// </summary>
-/// <see cref="ExternalSignature"/> (SEC E-11) is an optional asymmetric (KMS/HSM) signature over the whole anchor.
-public sealed record AuditChainAnchor(long Sequence, string EntryHash, DateTimeOffset UpdatedAt, string Signature, string? ExternalSignature = null);
+/// <remarks>
+/// <see cref="ExternalSignature"/> (SEC E-11) is an optional asymmetric (KMS/HSM) signature over the whole anchor. The external signature is
+/// coalesced: it is made outside the audit write path for the latest anchor at most every few seconds, and the anchors written in between
+/// carry the newest externally signed anchor in <see cref="Attested"/> (never nested further). The chain verification requires the
+/// attested anchor to match the chain at its sequence.
+/// </remarks>
+public sealed record AuditChainAnchor(
+    long Sequence,
+    string EntryHash,
+    DateTimeOffset UpdatedAt,
+    string Signature,
+    string? ExternalSignature = null,
+    AuditChainAnchor? Attested = null);
 
 /// <summary>
 /// SEC E-11: Signs audit chain anchors with a key that never lives next to the audited database (KMS / HSM / Key Vault).

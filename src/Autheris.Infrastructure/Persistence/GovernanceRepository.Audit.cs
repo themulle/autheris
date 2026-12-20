@@ -34,10 +34,8 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
     private string _lastAuditHash = AuditSqlCore.AuditGenesisHash;
     private long _lastAuditSeq;
     private byte[] _auditHmacKey = null!;
-    private byte[] _auditAnchorKey = null!;
     private AuditHmacKeyRing _auditKeyRing = null!;
-    private byte[][] _auditAnchorVerificationKeys = null!;
-    private byte[]?[] _auditPurgeVerificationKeys = null!;
+    private AuditHmacKey _auditWriteKey = null!;
     private IAuditChainAnchorStore? _auditAnchorStore;
     private bool _isDevOrTest;
     private string? _auditChainViolation;
@@ -59,9 +57,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
         _isDevOrTest = config.IsDevOrTest;
         _auditHmacKey = config.HmacKey;
         _auditKeyRing = config.KeyRing;
-        _auditPurgeVerificationKeys = config.PurgeVerificationKeys;
-        _auditAnchorVerificationKeys = config.AnchorVerificationKeys;
-        _auditAnchorKey = config.AnchorKey;
+        _auditWriteKey = config.KeyRing.Active;
         _auditAnchorStore = config.AnchorStore;
     }
 
@@ -675,14 +671,14 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             return false;
         }
 
-        AuditPurgeCheckpoint? checkpoint = TryLoadVerifiedPurgeCheckpoint(out bool checkpointInvalid);
+        var checkpoint = AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditKeyRing, _logger, out bool checkpointInvalid, out var checkpointKey);
         if (checkpointInvalid)
         {
             FlagAuditChainViolation("External audit purge checkpoint has an invalid signature or format.");
             return false;
         }
 
-        AuditChainAnchor? anchor = TryLoadVerifiedAnchor(out bool anchorInvalid);
+        AuditChainAnchor? anchor = AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditKeyRing, _logger, out bool anchorInvalid, out var anchorKey);
         if (anchorInvalid)
         {
             FlagAuditChainViolation("External audit chain anchor has an invalid signature or format.");
@@ -720,7 +716,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             _auditKeyRing,
             FlagAuditChainViolation,
             ct,
-            rebase).ConfigureAwait(false);
+            rebase, anchorKey, checkpointKey).ConfigureAwait(false);
 
         if (!result.Success)
         {
@@ -794,6 +790,8 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
 
     private long _legacyVerifiedThroughSeq;
 
+    internal AuditAnchorSignatureStatus? AuditAnchorSignatureStatus => AuditChainAnchorStoreFactory.FindSigningStore(_auditAnchorStore)?.Status;
+
     /// <inheritdoc />
     public long LegacyVerifiedThroughSequence => Interlocked.Read(ref _legacyVerifiedThroughSeq);
 
@@ -806,15 +804,17 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
         return AuditSqlCore.ReadAuditTail(conn, null, tailSql, AuditSql.SelectCount);
     }
 
-    /// <summary>The tail read under the chain lock, on the transaction's connection and fully asynchronous.</summary>
-    private Task<(string? Hash, long Sequence)> ReadAuditTailAsync(DbTransaction tx, CancellationToken ct) =>
-        AuditSqlCore.ReadAuditTailAsync(tx.Connection!, tx, IsPostgreSql ? AuditSql.SelectTailPg : AuditSql.SelectTailSs, AuditSql.SelectCount, ct);
-
-    private string ComputeAuditEntryHash(long? sequence, string id, string prevHash, DateTimeOffset occurredAt, string? eventType, string? actorSid, string? targetTable, string? targetColumn, string? decision, string? traceId, string? detailsJson) =>
-        AuditSqlCore.ComputeAuditEntryHash(_auditHmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson);
+    /// <summary>The tail read under the chain lock (fully asynchronous); it also moves the write key to the next key (two-phase rotation).</summary>
+    private async Task<(string? Hash, long Sequence)> ReadAuditTailAsync(DbTransaction tx, CancellationToken ct)
+    {
+        var writeKey = await AuditSqlCore.WriteKeyAfterTailAsync(tx, _auditKeyRing, Volatile.Read(ref _auditWriteKey), _logger, ct).ConfigureAwait(false);
+        Volatile.Write(ref _auditWriteKey, writeKey);
+        return await AuditSqlCore.ReadAuditTailAsync(tx.Connection!, tx, IsPostgreSql ? AuditSql.SelectTailPg : AuditSql.SelectTailSs, AuditSql.SelectCount, ct).ConfigureAwait(false);
+    }
 
     private List<AuditInsertRow> BuildChainedRows(IReadOnlyList<AuditLogEntry> batch, ref long lastSequence, ref string lastEntryHash)
     {
+        var writeKey = Volatile.Read(ref _auditWriteKey);
         var rows = new List<AuditInsertRow>(batch.Count);
         for (int i = 0; i < batch.Count; i++)
         {
@@ -823,10 +823,10 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             var currentPrevHash = lastEntryHash;
             // Hash covers the stored redacted DetailsJson.
             string redactedDetails = AuditDetailsBuilder.RedactJson(entry.DetailsJson);
-            var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails);
+            var entryHash = AuditSqlCore.ComputeAuditEntryHash(writeKey.Key, currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails);
             entry.PrevHash = currentPrevHash;
             entry.EntryHash = entryHash;
-            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, currentSequence, _auditKeyRing.ActiveKeyId));
+            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, currentSequence, writeKey.Id));
             lastEntryHash = entryHash;
         }
 
@@ -834,13 +834,10 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
     }
 
     private AuditChainAnchor CreateSignedAnchor(long sequence, string entryHash) =>
-        AuditSqlCore.CreateSignedAnchor(_auditAnchorKey, sequence, entryHash);
+        AuditSqlCore.CreateSignedAnchor(Volatile.Read(ref _auditWriteKey).AnchorKey, sequence, entryHash);
 
     private AuditChainAnchor? TryLoadVerifiedAnchor(out bool invalid) =>
-        AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditAnchorVerificationKeys, _logger, out invalid);
-
-    private AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(out bool invalid) =>
-        AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditPurgeVerificationKeys, _logger, out invalid);
+        AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditKeyRing, _logger, out invalid, out _);
 
     private void FlagAuditChainViolation(string reason)
     {

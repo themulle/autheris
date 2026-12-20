@@ -22,7 +22,7 @@ public static class AuditChainAnchorStoreFactory
         signer ??= CreateSigner(options, secrets);
         Func<AuditChainAnchor, bool>? verify = signer == null
             ? null
-            : a => !string.IsNullOrEmpty(a.ExternalSignature) && signer.Verify(SigningAuditChainAnchorStore.Payload(a), a.ExternalSignature);
+            : a => SigningAuditChainAnchorStore.TryVerify(signer, a, out _, out _);
         Func<AuditPurgeCheckpoint, bool>? verifyPurge = signer == null
             ? null
             : cp => !string.IsNullOrEmpty(cp.ExternalSignature) && signer.Verify(SigningAuditChainAnchorStore.PurgePayload(cp), cp.ExternalSignature);
@@ -48,7 +48,15 @@ public static class AuditChainAnchorStoreFactory
 
         IAuditChainAnchorStore result = stores.Count == 1 ? primary : new CompositeAuditChainAnchorStore(stores);
 
-        return signer == null ? result : new SigningAuditChainAnchorStore(result, signer);
+        return signer == null
+            ? result
+            : new SigningAuditChainAnchorStore(
+                result,
+                signer,
+                TimeProvider.System,
+                logger,
+                SigningAuditChainAnchorStore.DefaultSignInterval,
+                SigningAuditChainAnchorStore.DefaultMaxUnsignedSequences);
     }
 
     internal static IAuditChainAnchorStore CreateForGovernance(
@@ -94,6 +102,14 @@ public static class AuditChainAnchorStoreFactory
         SigningAuditChainAnchorStore s => IsProcessLocalOnly(s.Inner),
         CompositeAuditChainAnchorStore c => c.Stores.All(IsProcessLocalOnly),
         _ => false,
+    };
+
+    /// <summary>The signing decorator inside <paramref name="store"/> (looking through the governance wrapper), or null.</summary>
+    internal static SigningAuditChainAnchorStore? FindSigningStore(IAuditChainAnchorStore? store) => store switch
+    {
+        SigningAuditChainAnchorStore signing => signing,
+        GovernanceAuditChainAnchorStore governance => FindSigningStore(governance.Inner),
+        _ => null,
     };
 
     /// <summary>
