@@ -92,7 +92,9 @@ public sealed record DialectFunctionMap(FrozenDictionary<string, FunctionRewrite
 
 /// <summary>
 /// Per-dialect limits and feature flags. Data, not code (plan section 4.5 and 5). <c>DmlStatements</c> lists the DML classes the
-/// governed compiler may emit for the dialect; a class that is not listed is rejected fail closed.
+/// governed compiler may emit for the dialect; a class that is not listed is rejected fail closed. <c>HasTryArithmetic</c>: the dialect has
+/// <c>try_divide</c>, <c>try_add</c>, <c>try_subtract</c> and <c>try_multiply</c>, which return NULL on division by zero and on overflow instead
+/// of raising, so the row-policy guard accepts them over numeric operands.
 /// </summary>
 public sealed record DialectCapabilities(
     TargetSqlDialect Dialect,
@@ -133,10 +135,11 @@ public sealed record DialectCapabilities(
     bool HasEvaluationFence = false,
     bool EnforcesPrimaryKey = true,
     bool SupportsJsonValue = false,
-    bool SupportsJsonExists = false)
+    bool SupportsJsonExists = false,
+    bool HasTryArithmetic = false)
 {
     /// <summary>Version of the capability data. Part of the compile cache key.</summary>
-    public const string TableVersion = "cap-10";
+    public const string TableVersion = "cap-11";
 }
 
 /// <summary>

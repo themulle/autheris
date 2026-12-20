@@ -31,7 +31,7 @@ public sealed class SqlFunctionCatalogConsistencyTests
 
         permitted.Except(documented).Order().ShouldBeEmpty("permitted names without a catalog entry");
         documented.Except(permitted).Order().ShouldBeEmpty("catalog entries that no allowlist permits");
-        documented.Count.ShouldBe(171);
+        documented.Count.ShouldBe(175);
     }
 
     [Fact]

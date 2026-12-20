@@ -55,6 +55,13 @@ public sealed class McpQueryGuideSqlExamplesTests
 
     private static DialectCapabilities Caps(TargetSqlDialect d) => DialectCapabilityTable.Default.Get(d);
 
+    /// <summary>A <c>try_*</c> arithmetic span: accepted with and without a row policy where the source has it, not permitted elsewhere (#2007).</summary>
+    private static Probe[] TryArithmetic(string name) =>
+    [
+        new($"SELECT {name}(a, b) AS r FROM t", d => Caps(d).HasTryArithmetic ? Ok : GovernedSqlErrorCodes.FunctionNotPermitted, RowPolicy: true),
+        new($"SELECT {name}(a, b) AS r FROM t", d => Caps(d).HasTryArithmetic ? Ok : GovernedSqlErrorCodes.FunctionNotPermitted)
+    ];
+
     /// <summary>A recursive CTE body without the keyword: an anchor and a recursive member that reads <c>r</c>.</summary>
     private const string Steps = "r (k) AS (SELECT x FROM t WHERE x = 1 UNION ALL SELECT t.x FROM t JOIN r ON t.x = r.k + 1) SELECT k FROM r";
 
@@ -125,6 +132,10 @@ public sealed class McpQueryGuideSqlExamplesTests
             new("SELECT a / 2 AS r FROM t", All(Ok), RowPolicy: true),
             new("SELECT a / NULLIF(b, 0) AS r FROM t", All(Ok))
         ],
+        ["try_divide(a, b)"] = TryArithmetic("try_divide"),
+        ["try_add(a, b)"] = TryArithmetic("try_add"),
+        ["try_subtract(a, b)"] = TryArithmetic("try_subtract"),
+        ["try_multiply(a, b)"] = TryArithmetic("try_multiply"),
         ["TRY_CAST(x AS ...)"] =
         [
             new("SELECT TRY_CAST(label AS integer) AS n FROM t", d => Caps(d).SupportsTryCast ? Ok : GovernedSqlErrorCodes.ConstructNotSupported, RowPolicy: true),
@@ -274,6 +285,7 @@ public sealed class McpQueryGuideSqlExamplesTests
         guide.ShouldContain($"`TRY_CAST(x AS ...)` instead of `CAST` on {Names(c => c.HasEvaluationFence && c.SupportsTryCast)} sources");
         guide.ShouldContain($"On {Names(c => !c.SupportsTryCast && c.HasEvaluationFence)} sources `TRY_CAST` is refused");
         guide.ShouldContain($"On {Names(c => !c.HasEvaluationFence)} sources an expression that could raise an error on a hidden row");
+        guide.ShouldContain($"write `try_divide(a, b)` for a division by a column (and `try_add(a, b)`, `try_subtract(a, b)` or `try_multiply(a, b)` for other arithmetic over columns) on {Names(c => !c.HasEvaluationFence && c.HasTryArithmetic)} sources");
         guide.ShouldContain($"{Names(c => !c.SupportsLateral)} sources refuse `LATERAL`");
         guide.ShouldContain($"`convert_timezone` is not available on {Names(c => !c.SupportsTimeZoneConversion)} sources");
         guide.ShouldContain("`TIME '08:30:00'` (not on Oracle and Databricks sources)");

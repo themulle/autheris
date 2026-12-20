@@ -27,6 +27,9 @@ public static class SqlDialectGuidance
     /// <summary>Admitted dialects that refuse an expression that could raise on a hidden row.</summary>
     internal static IReadOnlyList<DatabaseDialect> Unfenced { get; } = Select(static c => !c.HasEvaluationFence);
 
+    /// <summary>Admitted dialects with <c>try_divide</c>, <c>try_add</c>, <c>try_subtract</c> and <c>try_multiply</c> (no error on division by zero or overflow).</summary>
+    internal static IReadOnlyList<DatabaseDialect> WithTryArithmetic { get; } = Select(static c => c.HasTryArithmetic);
+
     /// <summary>Admitted dialects that refuse <c>LATERAL</c>.</summary>
     internal static IReadOnlyList<DatabaseDialect> WithoutLateral { get; } = Select(static c => !c.SupportsLateral);
 
@@ -98,8 +101,11 @@ public static class SqlDialectGuidance
         var conversion = caps.SupportsTryCast
             ? "write TRY_CAST(x AS ...) instead of CAST"
             : "convert only to varchar or between date and time types (TRY_CAST is not available on this data source)";
+        var arithmetic = caps.HasTryArithmetic
+            ? "divide only by a constant other than zero or write try_divide(a, b) (and try_add, try_subtract or try_multiply for other arithmetic over columns), "
+            : "divide only by a constant other than zero, ";
         return "On a table with a row policy, write expressions that cannot fail on a row you cannot see: compare a column only with a value of its own type, "
-            + "divide only by a constant other than zero, and " + conversion + ".";
+            + arithmetic + "and " + conversion + ".";
     }
 
     private static IReadOnlyList<DatabaseDialect> Select(Func<DialectCapabilities, bool> predicate) =>
@@ -130,7 +136,13 @@ public static class SqlDialectGuidance
         {
             var unfencedTryCast = Unfenced.Intersect(WithTryCast).ToArray();
             var unfencedNoTryCast = Unfenced.Except(WithTryCast).ToArray();
+            var unfencedTryArithmetic = Unfenced.Intersect(WithTryArithmetic).ToArray();
             text += $" On {List(Unfenced)} sources an expression that could raise an error on a hidden row (a `CAST` that can fail, a division, arithmetic that can overflow) is refused (422 `{GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed}`, with a `hint`) on every SQL surface (HTTP, MCP and the Trino transport): divide only by a constant other than zero";
+            if (unfencedTryArithmetic.Length > 0)
+            {
+                text += $", write `try_divide(a, b)` for a division by a column (and `try_add(a, b)`, `try_subtract(a, b)` or `try_multiply(a, b)` for other arithmetic over columns) on {List(unfencedTryArithmetic)} sources";
+            }
+
             if (unfencedTryCast.Length > 0)
             {
                 text += $", write `TRY_CAST(x AS ...)` instead of `CAST` on {List(unfencedTryCast)} sources";

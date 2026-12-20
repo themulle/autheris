@@ -162,4 +162,36 @@ public sealed class DuckDbEvaluationFenceTests
         Assert.Equal(3m, Convert.ToDecimal(reader.GetValue(3)));
         Assert.False(reader.Read());
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void LiveDuckDb_ExplicitNonRaisingForms_WithRowPolicy_RunOverHiddenHazardsWithoutError()
+    {
+        // #2007: the hidden row has a status that does not convert and id 0; the explicit TRY_CAST and the division by NULLIF of a
+        // constant cannot raise on it, and the statement is emitted as written.
+        using var conn = OpenLiveDuckDbWithHiddenHazard();
+
+        const string sql = """
+            SELECT Id, Amount / NULLIF(2, 0) AS half, TRY_CAST(Status AS integer) AS parsed
+            FROM dbo.Orders
+            WHERE TRY_CAST(Status AS integer) IS NOT NULL
+            ORDER BY Id
+            """;
+
+        var compiled = _engine.Compile(sql.AsMemory(), CreateDuckDbRequest(), CancellationToken.None);
+        Assert.Contains("NULLIF", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("TRY_CAST", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+
+        using var cmd = conn.CreateCommand();
+        CompiledSqlBinders.For(TargetSqlDialect.DuckDb).Bind(cmd, compiled, new Dictionary<string, object?>());
+
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<(int Id, decimal Half, int Parsed)>();
+        while (reader.Read())
+        {
+            rows.Add((Convert.ToInt32(reader.GetValue(0)), Convert.ToDecimal(reader.GetValue(1)), Convert.ToInt32(reader.GetValue(2))));
+        }
+
+        Assert.Equal([(1, 50.25m, 10), (2, 100.125m, 20)], rows);
+    }
 }
