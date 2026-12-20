@@ -179,15 +179,6 @@ public sealed partial class GovernedProcedureExecutionService
 
     private const int MaxWriteStringLength = 4096;
 
-    /// <summary>Audit reason of a write refused because its execute-write grant carries a row cap the data source cannot enforce.</summary>
-    public const string WriteRowCapUnenforceableReason = "write-row-cap-unenforceable";
-
-    /// <summary>Error code of that refusal (the HTTP answer stays the generic access denial).</summary>
-    public const string WriteRowCapUnenforceableCode = "WRITE_ROW_CAP_UNENFORCEABLE";
-
-    private const string WriteRowCapUnenforceableMessage =
-        "The execute-write grant limits the affected rows, which cannot be enforced for a Databricks procedure.";
-
     /// <summary>
     /// Runs the write procedure of a product after the execute-write decision. The intent is on record before the call and the outcome after
     /// it (parameter names and counts only, never a value); an audit failure before the call aborts it. A write procedure returns no rows.
@@ -204,16 +195,17 @@ public sealed partial class GovernedProcedureExecutionService
     {
         var product = visibility.Product ?? throw new InvalidOperationException("A write procedure is decided on its product.");
 
-        // Autheris cannot roll back a Databricks procedure, so a row cap on the execute-write grant cannot be enforced there: the call is
-        // refused before any database access instead of running uncapped.
-        if (visibility.Decisions.Values.Any(static d => d.Decision.WriteGrant?.MaxRowsPerStatement is not null) &&
+        // SQL Server rolls a call over the strictest cap back; Autheris cannot roll back a Databricks procedure, so a capped call is refused
+        // there before any database access instead of running uncapped.
+        var rowCap = ProcedureWriteRowCap.Strictest(visibility.Decisions.Values.Select(static d => d.Decision.WriteGrant));
+        if (rowCap is not null &&
             ProcedureConnectionProvider.TryResolveDialect(_options.Value, definition, out var dialect) &&
             dialect == DatabaseDialect.Databricks)
         {
             RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
             await AuditAsync("PROCEDURE_DENIED", "DENY", definition, userSid,
-                new { reason = WriteRowCapUnenforceableReason, productId = product.Id }, traceId, ct).ConfigureAwait(false);
-            throw new Autheris.Domain.Exceptions.GatewayForbiddenException(WriteRowCapUnenforceableMessage, WriteRowCapUnenforceableCode);
+                new { reason = ProcedureWriteRowCap.UnenforceableReason, productId = product.Id }, traceId, ct).ConfigureAwait(false);
+            throw ProcedureWriteRowCap.Unenforceable();
         }
         if (values.Count > definition.Parameters.Count ||
             values.Values.Any(static v => v is string text && text.Length > MaxWriteStringLength))
@@ -244,7 +236,13 @@ public sealed partial class GovernedProcedureExecutionService
         ProcedureWriteOutcome outcome;
         try
         {
-            outcome = await _invoker.ExecuteWriteAsync(definition, values, context, ct).ConfigureAwait(false);
+            outcome = await _invoker.ExecuteWriteAsync(definition, values, context, rowCap, ct).ConfigureAwait(false);
+        }
+        catch (ProcedureWriteRowCapExceededException cex)
+        {
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyAccess, 0, false);
+            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, userSid, ProcedureWriteRowCap.ExceededDetails(product, cex), traceId, ct).ConfigureAwait(false);
+            throw ProcedureWriteRowCap.Exceeded();
         }
         catch (ProcedureBusinessException bex)
         {

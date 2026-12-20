@@ -169,6 +169,32 @@ public sealed class InboundWebhookVerifierTests
     }
 
     [Fact]
+    public async Task Signed_delivery_reposted_under_a_new_delivery_id_is_a_duplicate()
+    {
+        // the delivery id is not covered by the MAC, so the replay key is the signed timestamp and body only
+        var ts = Now();
+        var signature = InboundWebhookVerifier.Sign(SecretBytes, Body, ts);
+
+        (await Verifier().VerifyAsync(TimestampProfile, Body, new InboundWebhookDelivery(signature, Timestamp: ts, DeliveryId: "d-1"), SecretBytes))
+            .Outcome.ShouldBe(InboundWebhookOutcome.Verified);
+        (await Verifier().VerifyAsync(TimestampProfile, Body, new InboundWebhookDelivery(signature, Timestamp: ts, DeliveryId: "d-2"), SecretBytes))
+            .Outcome.ShouldBe(InboundWebhookOutcome.Duplicate);
+    }
+
+    [Fact]
+    public async Task Same_body_signed_with_a_new_timestamp_is_a_new_delivery()
+    {
+        var first = Now();
+        (await Verifier().VerifyAsync(TimestampProfile, Body, new InboundWebhookDelivery(InboundWebhookVerifier.Sign(SecretBytes, Body, first), Timestamp: first, DeliveryId: "d-1"), SecretBytes))
+            .Outcome.ShouldBe(InboundWebhookOutcome.Verified);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var second = Now();
+        (await Verifier().VerifyAsync(TimestampProfile, Body, new InboundWebhookDelivery(InboundWebhookVerifier.Sign(SecretBytes, Body, second), Timestamp: second, DeliveryId: "d-1"), SecretBytes))
+            .Outcome.ShouldBe(InboundWebhookOutcome.Verified);
+    }
+
+    [Fact]
     public async Task Replayed_body_without_delivery_id_is_a_duplicate_and_a_different_body_is_not()
     {
         var delivery = new InboundWebhookDelivery(BodySignature(Body));

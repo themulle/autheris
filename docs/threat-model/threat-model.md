@@ -183,7 +183,7 @@ Three routes accept unauthenticated senders; their authenticity rests on a share
 | Route | Verification |
 |---|---|
 | `POST /api/v1/webhooks/dbt-cloud` | HMAC (`X-Dbt-Signature` or `X-Hub-Signature-256`); timestamp within 5 minutes and event-id deduplication (rejected without the store); 2 MB cap. |
-| `POST /api/v1/products/sync/webhook` | HMAC over `timestamp.body`, timestamp within 5 minutes, delivery-id replay cache, 256 KiB cap, throttled audit of rejections. |
+| `POST /api/v1/products/sync/webhook` | HMAC over `timestamp.body`, timestamp within 5 minutes, replay cache keyed on the digest of the signed `timestamp.body` (the unsigned delivery id is never the key), 256 KiB cap, throttled audit of rejections. |
 | `POST /api/v1/governance/virtual-filters/sync/webhook` | `X-Hub-Signature-256` HMAC and a required delivery id; deduplication after verification (`503` without the store); 2 MB cap. |
 
 Threats: S (forged events), T (replayed or altered events), D (large or repeated bodies). Signature checks can be switched off only for the dbt Cloud webhook with `danger_bypass_dbt_cloud_webhook_signature`, which blocks startup outside Development and act only in the Development host environment; product sync and the virtual-filter route have no bypass. Webhooks only trigger metadata synchronisation; they never grant data access.

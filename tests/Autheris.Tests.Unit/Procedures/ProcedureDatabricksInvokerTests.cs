@@ -105,7 +105,7 @@ public sealed class ProcedureDatabricksInvokerTests
         var (invoker, handler, _) = Create();
         var definition = TestProcedureYaml.Definition(WriteYaml);
 
-        var outcome = await invoker.ExecuteWriteAsync(definition, new Dictionary<string, object?> { ["customer_id"] = 7 }, Security, CancellationToken.None);
+        var outcome = await invoker.ExecuteWriteAsync(definition, new Dictionary<string, object?> { ["customer_id"] = 7 }, Security, null, CancellationToken.None);
 
         var body = StatementBody(handler);
         // the omitted optional argument is left out (named notation), so the procedure default applies
@@ -128,7 +128,7 @@ public sealed class ProcedureDatabricksInvokerTests
         var definition = TestProcedureYaml.Definition(WriteYaml);
 
         await invoker.ExecuteWriteAsync(
-            definition, new Dictionary<string, object?> { ["customer_id"] = 7, ["note"] = evil }, new ProcedureSecurityContext("S-1'; --", evil), CancellationToken.None);
+            definition, new Dictionary<string, object?> { ["customer_id"] = 7, ["note"] = evil }, new ProcedureSecurityContext("S-1'; --", evil), null, CancellationToken.None);
 
         var body = StatementBody(handler);
         var statement = body.GetProperty("statement").GetString()!;
@@ -147,7 +147,7 @@ public sealed class ProcedureDatabricksInvokerTests
     {
         var (invoker, handler, factory) = Create();
 
-        await invoker.ExecuteWriteAsync(TestProcedureYaml.Definition(WriteYaml), new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, CancellationToken.None);
+        await invoker.ExecuteWriteAsync(TestProcedureYaml.Definition(WriteYaml), new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, null, CancellationToken.None);
 
         // exactly one statement: no SET, no session context, no BEGIN/COMMIT (the facade throws on any transaction)
         factory.Opened.ShouldBe(1);
@@ -170,7 +170,20 @@ public sealed class ProcedureDatabricksInvokerTests
         var definition = TestProcedureYaml.Definition(WriteYaml) with { ProcedureName = procedureName };
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            invoker.ExecuteWriteAsync(definition, new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, CancellationToken.None));
+            invoker.ExecuteWriteAsync(definition, new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, null, CancellationToken.None));
+
+        handler.Requests.Any(IsStatementPost).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Write_WithRowCap_ThrowsBeforeExecution()
+    {
+        // a Databricks call cannot be rolled back, so a capped call never runs uncapped (the caller refuses it earlier; defense in depth)
+        var (invoker, handler, _) = Create();
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            invoker.ExecuteWriteAsync(TestProcedureYaml.Definition(WriteYaml), new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, 5, CancellationToken.None));
 
         handler.Requests.Any(IsStatementPost).ShouldBeFalse();
     }
@@ -187,7 +200,7 @@ public sealed class ProcedureDatabricksInvokerTests
         var (invoker, handler, factory) = Create(catalog: catalog);
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            invoker.ExecuteWriteAsync(TestProcedureYaml.Definition(WriteYaml), new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, CancellationToken.None));
+            invoker.ExecuteWriteAsync(TestProcedureYaml.Definition(WriteYaml), new Dictionary<string, object?> { ["customer_id"] = 1 }, Security, null, CancellationToken.None));
 
         ex.Message.ShouldBe(ProcedureConnectionProvider.DatabricksCatalogInvalidMessage);
         factory.Opened.ShouldBe(0);

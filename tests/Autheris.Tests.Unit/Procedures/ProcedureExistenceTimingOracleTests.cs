@@ -326,7 +326,7 @@ public sealed class ProcedureExistenceTimingOracleTests
         }
 
         public Task<ProcedureWriteOutcome> ExecuteWriteAsync(
-            ProcedureDefinition definition, IReadOnlyDictionary<string, object?> clientValues, ProcedureSecurityContext security, CancellationToken ct)
+            ProcedureDefinition definition, IReadOnlyDictionary<string, object?> clientValues, ProcedureSecurityContext security, long? maxAffectedRows, CancellationToken ct)
         {
             Calls++;
             throw new NotSupportedException();

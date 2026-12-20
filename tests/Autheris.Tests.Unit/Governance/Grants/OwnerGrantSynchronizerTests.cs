@@ -653,7 +653,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             Task.FromResult(result);
 
         public Task<ProcedureWriteOutcome> ExecuteWriteAsync(
-            ProcedureDefinition definition, IReadOnlyDictionary<string, object?> parameters, ProcedureSecurityContext context, CancellationToken ct = default) =>
+            ProcedureDefinition definition, IReadOnlyDictionary<string, object?> parameters, ProcedureSecurityContext context, long? maxAffectedRows, CancellationToken ct = default) =>
             Task.FromResult(new ProcedureWriteOutcome(0));
     }
 
