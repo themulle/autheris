@@ -237,12 +237,12 @@ WHERE c.profile_assignment_id = @assignmentId
             {
                 if (transaction is null)
                 {
-                    await ConsentSqlCore.HydrateConsentsBatchAsync(conn, list, ct).ConfigureAwait(false);
+                    await HydrateAsync(conn, list, ct).ConfigureAwait(false);
                 }
                 else
                 {
                     await using var readConn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
-                    await ConsentSqlCore.HydrateConsentsBatchAsync(readConn, list, ct).ConfigureAwait(false);
+                    await HydrateAsync(readConn, list, ct).ConfigureAwait(false);
                 }
             }
 
@@ -255,6 +255,16 @@ WHERE c.profile_assignment_id = @assignmentId
                 await ownedConn.DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Rules, filters, write rules, row scopes and (#2011 M-1) the approving owners of pattern grants: revocation by a container owner
+    /// is decided on <see cref="Consent.ApprovingOwners"/>.
+    /// </summary>
+    private static async Task HydrateAsync(DbConnection conn, List<Consent> consents, CancellationToken ct)
+    {
+        await ConsentSqlCore.HydrateConsentsBatchAsync(conn, consents, ct).ConfigureAwait(false);
+        await GovernanceRepository.ConsentPatternSql.HydrateApprovingOwnersBatchAsync(conn, consents, ct).ConfigureAwait(false);
     }
 
     public Task<Consent?> GetConsentByIdInTransactionAsync(

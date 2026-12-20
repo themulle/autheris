@@ -24,7 +24,7 @@ public sealed class ManagedSecretStoreTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
-    private DefaultEnvironmentSecretProvider Provider(string? primary = KeyA, string? secondary = null)
+    private DefaultEnvironmentSecretProvider Provider(string? primary = KeyA, string? secondary = null, string? previous = null)
     {
         var values = new Dictionary<string, string?>();
         if (primary is not null)
@@ -35,6 +35,11 @@ public sealed class ManagedSecretStoreTests : IDisposable
         if (secondary is not null)
         {
             values["DATASOURCE_SECRET_KEK_SECONDARY"] = secondary;
+        }
+
+        if (previous is not null)
+        {
+            values["DATASOURCE_SECRET_KEK_PREVIOUS"] = previous;
         }
 
         return new(
@@ -159,7 +164,7 @@ public sealed class ManagedSecretStoreTests : IDisposable
     }
 
     [Fact]
-    public void KeyRotation_SecondaryKeyIsReadable_ReencryptionMovesEveryRowToThePrimary_AndKeepsValuesAndPrevious()
+    public void KeyRotation_PreviousKeyIsReadable_ReencryptionMovesEveryRowToThePrimary_AndKeepsValuesAndPrevious()
     {
         var old = Provider(KeyA);
         old.SetSecret(Ref, Bytes("v1-secret"));
@@ -167,14 +172,16 @@ public sealed class ManagedSecretStoreTests : IDisposable
         old.SetSecret("datasource:acme:other:secret", Bytes("other-secret"));
         var oldKekId = _store.Rows[Ref].KekId;
 
-        var rotated = Provider(KeyB, secondary: KeyA);
+        var rotated = Provider(KeyB, previous: KeyA);
         Text(rotated.GetSecretBytes(Ref)).ShouldBe("v2-secret");
 
         var result = rotated.RunMaintenance(batchSize: 1, CancellationToken.None);
 
         result.Reencrypted.ShouldBe(2);
         result.Unreadable.ShouldBe(0);
+        result.Deferred.ShouldBe(0);
         result.Complete.ShouldBeTrue();
+        result.TargetKekId.ShouldBe(_store.Rows[Ref].KekId);
         _store.Rows.Values.ShouldAllBe(r => r.KekId != oldKekId && (r.PreviousKekId == null || r.PreviousKekId != oldKekId));
         var newOnly = Provider(KeyB);
         Text(newOnly.GetSecretBytes(Ref)).ShouldBe("v2-secret");
@@ -196,6 +203,68 @@ public sealed class ManagedSecretStoreTests : IDisposable
         var result = rotated.RunMaintenance(batchSize: 10, CancellationToken.None);
         result.Unreadable.ShouldBe(1);
         result.Reencrypted.ShouldBe(0);
+        result.Complete.ShouldBeFalse();
+        _store.Rows[Ref].ShouldBeSameAs(row);
+    }
+
+    /// <summary>
+    /// #2011 M-5: during the swap a replica that still runs with the staged configuration (old key primary, new key secondary) reads
+    /// the rows already moved to the new key but never moves them back, and does not report completion.
+    /// </summary>
+    [Fact]
+    public void KeyRotation_ALaggingReplica_NeverMovesRowsUnderTheStagedSecondaryKeyBack()
+    {
+        Provider(KeyA).SetSecret(Ref, Bytes("v1-secret"));
+        Provider(KeyA).SetSecret("datasource:acme:other:secret", Bytes("other-secret"));
+        var swapped = Provider(KeyB, previous: KeyA);
+        swapped.RunMaintenance(batchSize: 10, CancellationToken.None).Complete.ShouldBeTrue();
+        var newKekId = _store.Rows[Ref].KekId;
+        var before = _store.Rows.Values.ToList();
+
+        var lagging = Provider(KeyA, secondary: KeyB);
+        Text(lagging.GetSecretBytes(Ref)).ShouldBe("v1-secret");
+        var result = lagging.RunMaintenance(batchSize: 10, CancellationToken.None);
+
+        result.Reencrypted.ShouldBe(0);
+        result.Deferred.ShouldBe(2);
+        result.Complete.ShouldBeFalse();
+        result.TargetKekId.ShouldNotBe(newKekId);
+        _store.Rows.Values.ShouldAllBe(r => r.KekId == newKekId);
+        _store.Rows.Values.ToList().ShouldBe(before);
+    }
+
+    /// <summary>#2011 M-5: a retained previous version under the staged secondary key is not moved either.</summary>
+    [Fact]
+    public void KeyRotation_ARowWithItsRetainedVersionUnderTheSecondaryKey_IsDeferred()
+    {
+        var swapped = Provider(KeyB, previous: KeyA);
+        swapped.SetSecret(Ref, Bytes("v1-secret"));
+        var row = _store.Rows[Ref];
+
+        var lagging = Provider(KeyA, secondary: KeyB);
+        lagging.Replace(Ref, Bytes("v2-secret"), lagging.Describe(Ref).ETag!).Status.ShouldBe(ManagedSecretWriteStatus.Written);
+        var replaced = _store.Rows[Ref];
+        replaced.PreviousKekId.ShouldBe(row.KekId);
+        var result = lagging.RunMaintenance(batchSize: 10, CancellationToken.None);
+
+        result.Deferred.ShouldBe(1);
+        result.Complete.ShouldBeFalse();
+        _store.Rows[Ref].ShouldBeSameAs(replaced);
+    }
+
+    /// <summary>#2011 M-5: the old key configured as secondary after the swap is read-only; the rows stay and the pass is incomplete.</summary>
+    [Fact]
+    public void KeyRotation_TheOldKeyAsSecondary_KeepsRowsReadable_ButDoesNotMoveThem()
+    {
+        Provider(KeyA).SetSecret(Ref, Bytes("v1-secret"));
+        var row = _store.Rows[Ref];
+
+        var rotated = Provider(KeyB, secondary: KeyA);
+        Text(rotated.GetSecretBytes(Ref)).ShouldBe("v1-secret");
+        var result = rotated.RunMaintenance(batchSize: 10, CancellationToken.None);
+
+        result.Reencrypted.ShouldBe(0);
+        result.Deferred.ShouldBe(1);
         result.Complete.ShouldBeFalse();
         _store.Rows[Ref].ShouldBeSameAs(row);
     }
@@ -223,7 +292,7 @@ public sealed class ManagedSecretStoreTests : IDisposable
         var oldKekId = _store.Rows[Ref].KekId;
         var cluster = new Autheris.Application.State.InMemoryClusterStateProvider(_time);
         using var service = new DatasourceSecretMaintenanceService(
-            Provider(KeyB, secondary: KeyA), cluster, NullLogger<DatasourceSecretMaintenanceService>.Instance, _time);
+            Provider(KeyB, previous: KeyA), cluster, NullLogger<DatasourceSecretMaintenanceService>.Instance, _time);
 
         await service.StartAsync(CancellationToken.None);
         _store.Rows[Ref].KekId.ShouldBe(oldKekId);

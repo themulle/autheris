@@ -4095,6 +4095,40 @@
       "ExceptionType": "AstBuildException"
     },
     {
+      "Id": "json-009",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE('not json', '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT (jsonb_path_query_first(CAST($1 AS jsonb), 'strict $.\"k\" ? (@.type() != \"object\" && @.type() != \"array\")', '{}', true) #>> '{}') AS \"r\" FROM \"t\"",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "not json"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2 divergence: CAST(... AS jsonb) raises on input that is not JSON, so the statement fails instead of yielding NULL. The only guards (pg_input_is_valid, IS JSON) need PostgreSQL 16 and the compiler knows no PostgreSQL server version, so the emission stays unguarded for PostgreSQL 12-15 sources."
+    },
+    {
+      "Id": "json-010",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE NOT JSON_EXISTS('{\"k\":', '$.k')",
+      "Outcome": "ok",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE NOT (jsonb_path_exists(CAST($1 AS jsonb), 'lax $.\"k\"', '{}', true))",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "{\"k\":"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2 divergence: CAST(... AS jsonb) raises on input that is not JSON, so the statement fails instead of answering FALSE (no PostgreSQL server version is known to emit the PostgreSQL 16 pg_input_is_valid guard)."
+    },
+    {
       "Id": "agg-001",
       "Group": "agg",
       "Sql": "SELECT count(*) AS r FROM t",

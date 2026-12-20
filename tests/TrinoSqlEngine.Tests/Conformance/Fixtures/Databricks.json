@@ -4020,6 +4020,24 @@
       "ExceptionType": "AstBuildException"
     },
     {
+      "Id": "json-009",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE('not json', '$.k') AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException",
+      "SemanticNote": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server and json_valid on DuckDB; Oracle answers NULL ON ERROR natively."
+    },
+    {
+      "Id": "json-010",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE NOT JSON_EXISTS('{\"k\":', '$.k')",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException",
+      "SemanticNote": "semantic-note: #2011 L-2: JSON_EXISTS on input that is not JSON is FALSE (FALSE ON ERROR), so NOT JSON_EXISTS keeps the row; NULL input stays NULL."
+    },
+    {
       "Id": "agg-001",
       "Group": "agg",
       "Sql": "SELECT count(*) AS r FROM t",

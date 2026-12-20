@@ -4019,7 +4019,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, '$.k') AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT json_extract_string(json_value(\"a\", '$.\"k\"'), '$') AS \"r\" FROM \"t\"",
+      "Expected": "SELECT (CASE json_valid(\"a\") WHEN TRUE THEN json_extract_string(json_value(\"a\", '$.\"k\"'), '$') END) AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -4027,7 +4027,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, 'lax $.k.\"x y\"' RETURNING bigint) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT TRY_CAST(json_extract_string(json_value(\"a\", '$.\"k\".\"x y\"'), '$') AS bigint) AS \"r\" FROM \"t\"",
+      "Expected": "SELECT TRY_CAST((CASE json_valid(\"a\") WHEN TRUE THEN json_extract_string(json_value(\"a\", '$.\"k\".\"x y\"'), '$') END) AS bigint) AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -4035,7 +4035,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, '$.k[0]' RETURNING double) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT TRY_CAST(json_extract_string(json_value(\"a\", '$.\"k\"[0]'), '$') AS double) AS \"r\" FROM \"t\"",
+      "Expected": "SELECT TRY_CAST((CASE json_valid(\"a\") WHEN TRUE THEN json_extract_string(json_value(\"a\", '$.\"k\"[0]'), '$') END) AS double) AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -4043,7 +4043,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_VALUE(a, '$.k' RETURNING boolean) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT TRY_CAST(json_extract_string(json_value(\"a\", '$.\"k\"'), '$') AS boolean) AS \"r\" FROM \"t\"",
+      "Expected": "SELECT TRY_CAST((CASE json_valid(\"a\") WHEN TRUE THEN json_extract_string(json_value(\"a\", '$.\"k\"'), '$') END) AS boolean) AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -4051,7 +4051,7 @@
       "Group": "json",
       "Sql": "SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'",
       "Outcome": "ok",
-      "Expected": "SELECT \"a\" FROM \"t\" WHERE json_extract_string(json_value(\"a\", '$.\"k\"'), '$') = $1",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE (CASE json_valid(\"a\") WHEN TRUE THEN json_extract_string(json_value(\"a\", '$.\"k\"'), '$') END) = $1",
       "Parameters": [
         {
           "Marker": "$1",
@@ -4067,7 +4067,7 @@
       "Group": "json",
       "Sql": "SELECT a FROM t WHERE JSON_EXISTS(a, '$.k')",
       "Outcome": "ok",
-      "Expected": "SELECT \"a\" FROM \"t\" WHERE json_exists(\"a\", '$.\"k\"')",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE (CASE json_valid(\"a\") WHEN TRUE THEN json_exists(\"a\", '$.\"k\"') WHEN FALSE THEN FALSE END)",
       "Parameters": []
     },
     {
@@ -4075,7 +4075,7 @@
       "Group": "json",
       "Sql": "SELECT JSON_EXISTS(a, '$.k') AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT json_exists(\"a\", '$.\"k\"') AS \"r\" FROM \"t\"",
+      "Expected": "SELECT (CASE json_valid(\"a\") WHEN TRUE THEN json_exists(\"a\", '$.\"k\"') WHEN FALSE THEN FALSE END) AS \"r\" FROM \"t\"",
       "Parameters": []
     },
     {
@@ -4085,6 +4085,40 @@
       "Outcome": "rejected",
       "Parameters": [],
       "ExceptionType": "AstBuildException"
+    },
+    {
+      "Id": "json-009",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE('not json', '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT (CASE json_valid($1) WHEN TRUE THEN json_extract_string(json_value($1, '$.\"k\"'), '$') END) AS \"r\" FROM \"t\"",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "not json"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server and json_valid on DuckDB; Oracle answers NULL ON ERROR natively."
+    },
+    {
+      "Id": "json-010",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE NOT JSON_EXISTS('{\"k\":', '$.k')",
+      "Outcome": "ok",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE NOT ((CASE json_valid($1) WHEN TRUE THEN json_exists($1, '$.\"k\"') WHEN FALSE THEN FALSE END))",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "{\"k\":"
+        }
+      ],
+      "SemanticNote": "semantic-note: #2011 L-2: JSON_EXISTS on input that is not JSON is FALSE (FALSE ON ERROR), so NOT JSON_EXISTS keeps the row; NULL input stays NULL."
     },
     {
       "Id": "agg-001",
