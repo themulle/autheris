@@ -4026,7 +4026,7 @@
       "Outcome": "rejected",
       "Parameters": [],
       "ExceptionType": "NotSupportedException",
-      "SemanticNote": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server, pg_input_is_valid (PostgreSQL 16+) on PostgreSQL and json_valid on DuckDB."
+      "SemanticNote": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server and json_valid on DuckDB; Oracle answers NULL ON ERROR natively."
     },
     {
       "Id": "json-010",

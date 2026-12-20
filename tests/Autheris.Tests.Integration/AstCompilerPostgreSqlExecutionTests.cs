@@ -86,7 +86,7 @@ public sealed class AstCompilerPostgreSqlFixture : IAsyncLifetime
 /// citext column, search_path independence, masks (pgcrypto HMAC) and hostile values.
 /// </summary>
 [Collection(SerialIntegrationCollection.Name)]
-public sealed partial class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompilerPostgreSqlFixture>
+public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompilerPostgreSqlFixture>
 {
     private static readonly TableIdentity Orders = new("public", "orders");
     private static readonly TableIdentity Entitlements = new("public", "entitlements");

@@ -19,7 +19,7 @@ public sealed class JsonFunctionEmissionTests(ITestOutputHelper output)
     [Theory]
     [InlineData(TargetSqlDialect.SqlServer, "SELECT (CASE ISJSON([d].[Payload]) WHEN 1 THEN JSON_VALUE([d].[Payload], N'$.\"a\".\"b c\"') END) AS [v] FROM (SELECT [Payload] AS [Payload] FROM [dbo].[Docs]) AS [d]")]
     [InlineData(TargetSqlDialect.PostgreSql,
-        "SELECT (CASE pg_input_is_valid(CAST(\"d\".\"payload\" AS text), 'jsonb') WHEN TRUE THEN jsonb_path_query_first(CAST(\"d\".\"payload\" AS jsonb), 'strict $.\"a\".\"b c\" ? (@.type() != \"object\" && @.type() != \"array\")', '{}', true) #>> '{}' END) AS \"v\" FROM (SELECT \"Payload\" AS \"Payload\" FROM \"dbo\".\"Docs\") AS \"d\"")]
+        "SELECT (jsonb_path_query_first(CAST(\"d\".\"payload\" AS jsonb), 'strict $.\"a\".\"b c\" ? (@.type() != \"object\" && @.type() != \"array\")', '{}', true) #>> '{}') AS \"v\" FROM (SELECT \"Payload\" AS \"Payload\" FROM \"dbo\".\"Docs\") AS \"d\"")]
     [InlineData(TargetSqlDialect.Oracle,
         "SELECT JSON_VALUE(\"D\".\"PAYLOAD\", '$.\"a\".\"b c\"' RETURNING VARCHAR2(4000) NULL ON EMPTY NULL ON ERROR) AS \"V\" FROM (SELECT \"Payload\" AS \"Payload\" FROM \"dbo\".\"Docs\") \"D\"")]
     [InlineData(TargetSqlDialect.DuckDb,
@@ -72,7 +72,7 @@ public sealed class JsonFunctionEmissionTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(TargetSqlDialect.SqlServer, "WHERE ((CASE ISJSON([d].[Payload]) WHEN 1 THEN JSON_PATH_EXISTS([d].[Payload], N'$.\"a\".\"b\"') WHEN 0 THEN 0 END) = 1)")]
-    [InlineData(TargetSqlDialect.PostgreSql, "WHERE (CASE pg_input_is_valid(CAST(\"d\".\"payload\" AS text), 'jsonb') WHEN TRUE THEN jsonb_path_exists(CAST(\"d\".\"payload\" AS jsonb), 'lax $.\"a\".\"b\"', '{}', true) WHEN FALSE THEN FALSE END)")]
+    [InlineData(TargetSqlDialect.PostgreSql, "WHERE jsonb_path_exists(CAST(\"d\".\"payload\" AS jsonb), 'lax $.\"a\".\"b\"', '{}', true)")]
     [InlineData(TargetSqlDialect.Oracle, "WHERE JSON_EXISTS(\"D\".\"PAYLOAD\", '$.\"a\".\"b\"' FALSE ON ERROR)")]
     [InlineData(TargetSqlDialect.DuckDb, "WHERE (CASE json_valid(\"d\".\"payload\") WHEN TRUE THEN json_exists(\"d\".\"payload\", '$.\"a\".\"b\"') WHEN FALSE THEN FALSE END)")]
     public void JsonExists_InWhere_GoldenSql(TargetSqlDialect dialect, string expected)
@@ -84,7 +84,7 @@ public sealed class JsonFunctionEmissionTests(ITestOutputHelper output)
     [Theory]
     [InlineData(TargetSqlDialect.SqlServer, "CASE WHEN ((CASE ISJSON([d].[Payload]) WHEN 1 THEN JSON_PATH_EXISTS([d].[Payload], N'$.\"a\"') WHEN 0 THEN 0 END) = 1) THEN 1 ELSE 0 END")]
     [InlineData(TargetSqlDialect.Oracle, "CASE WHEN JSON_EXISTS(\"D\".\"PAYLOAD\", '$.\"a\"' FALSE ON ERROR) THEN 1 ELSE 0 END")]
-    [InlineData(TargetSqlDialect.PostgreSql, "jsonb_path_exists(CAST(\"d\".\"payload\" AS jsonb), 'lax $.\"a\"', '{}', true) WHEN FALSE THEN FALSE END) AS")]
+    [InlineData(TargetSqlDialect.PostgreSql, "jsonb_path_exists(CAST(\"d\".\"payload\" AS jsonb), 'lax $.\"a\"', '{}', true) AS")]
     [InlineData(TargetSqlDialect.DuckDb, "json_exists(\"d\".\"payload\", '$.\"a\"') WHEN FALSE THEN FALSE END) AS")]
     public void JsonExists_InProjection_IsAValue(TargetSqlDialect dialect, string expected)
     {

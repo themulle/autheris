@@ -132,8 +132,8 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsTimeZoneConversion: true,
         IntersectBindsTighter: true,
         HasEvaluationFence: true,   // convert_timezone has a generator rule
-        SupportsJsonValue: true,                                   // #1966: jsonb_path_query_first (PostgreSQL 16+: pg_input_is_valid guard, #2011), RETURNING varchar only
-        SupportsJsonExists: true);                                 // #1966: jsonb_path_exists (PostgreSQL 16+: pg_input_is_valid guard, #2011)
+        SupportsJsonValue: true,                                   // #1966: jsonb_path_query_first (PostgreSQL 12+), RETURNING varchar only
+        SupportsJsonExists: true);                                 // #1966: jsonb_path_exists (PostgreSQL 12+)
 
     private static readonly DialectCapabilities Oracle = new(
         Dialect: TargetSqlDialect.Oracle,
