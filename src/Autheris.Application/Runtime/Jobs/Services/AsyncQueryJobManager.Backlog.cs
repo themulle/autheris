@@ -7,11 +7,73 @@ using Autheris.Domain.Options;
 
 public sealed partial class AsyncQueryJobManager
 {
+    /// <summary>Scratch bytes reserved by running jobs for their result files (guarded by <c>_submitGate</c>).</summary>
+    private long _runningScratchBytes;
+
+    private AsyncJobOptions CurrentJobOptions => _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
+
+    /// <summary>Scratch bytes currently reserved by running jobs.</summary>
+    internal long RunningScratchBytes
+    {
+        get
+        {
+            lock (_submitGate)
+            {
+                return _runningScratchBytes;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Opens the scratch allowance of a running job: its writes reserve bytes so that finished result files plus all running jobs stay
+    /// within <see cref="AsyncJobOptions.MaxScratchBytes"/> (no limit when it is not positive, as at admission).
+    /// </summary>
+    internal AsyncJobScratchAllowance OpenScratchAllowance() =>
+        new(TryReserveScratchBytes, ReleaseScratchBytes, CurrentJobOptions.MaxScratchBytes);
+
+    internal bool TryReserveScratchBytes(long bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        var maxScratchBytes = CurrentJobOptions.MaxScratchBytes;
+        lock (_submitGate)
+        {
+            if (maxScratchBytes > 0 && bytes > maxScratchBytes - FinishedScratchBytes() - _runningScratchBytes)
+            {
+                return false;
+            }
+
+            _runningScratchBytes += bytes;
+            return true;
+        }
+    }
+
+    internal void ReleaseScratchBytes(long bytes)
+    {
+        lock (_submitGate)
+        {
+            _runningScratchBytes = Math.Max(0, _runningScratchBytes - bytes);
+        }
+    }
+
+    private long FinishedScratchBytes()
+    {
+        long bytes = 0;
+        foreach (var existing in _jobs.Values)
+        {
+            if (existing.BytesProduced is { } produced)
+            {
+                bytes += produced;
+            }
+        }
+
+        return bytes;
+    }
+
     /// <summary>Node, per-user and scratch quota backlog caps: counted and reserved under one gate so concurrent submits cannot overshoot them.</summary>
     private void ReserveBacklog(AsyncJobDescriptor descriptor, string userSid)
     {
         var jobId = descriptor.JobId;
-        var jobOpts = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
+        var jobOpts = CurrentJobOptions;
         var maxQueued = jobOpts.MaxQueuedJobs;
         var maxUserJobs = jobOpts.MaxActiveJobsPerUser;
         var maxScratchBytes = jobOpts.MaxScratchBytes;
@@ -19,7 +81,8 @@ public sealed partial class AsyncQueryJobManager
         {
             var active = 0;
             var userActive = 0;
-            long scratchBytes = 0;
+            // Running jobs count with the bytes their result files have reserved so far.
+            long scratchBytes = _runningScratchBytes;
             foreach (var existing in _jobs.Values)
             {
                 if (!IsTerminal(existing.State))

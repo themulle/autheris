@@ -110,4 +110,46 @@ public sealed class GlobalInFlightByteBudgetTests
         maxObserved.ShouldBeLessThanOrEqualTo(cap);
         budget.CurrentBytes.ShouldBe(0);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Reservation_ChargesInGrants_AndReleaseAllReturnsEverything()
+    {
+        var budget = new GlobalInFlightByteBudget(10L * 1024 * 1024);
+        using var reservation = budget.OpenReservation();
+
+        reservation.Charge(10);
+        budget.CurrentBytes.ShouldBe(GlobalInFlightByteBudget.InFlightByteReservation.GrantBytes);
+        reservation.ChargeValue("abcd");
+        reservation.ChargeValue(new byte[3]);
+        reservation.ChargeValue(null);
+        reservation.ChargedBytes.ShouldBe(10 + 8 + 3);
+        budget.CurrentBytes.ShouldBe(GlobalInFlightByteBudget.InFlightByteReservation.GrantBytes);
+
+        reservation.ReleaseAll();
+        budget.CurrentBytes.ShouldBe(0);
+        reservation.ChargedBytes.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Reservation_WhenBudgetIsExhausted_ThrowsResultBytesLimit_AndDisposeReturnsHeldBytes()
+    {
+        var budget = new GlobalInFlightByteBudget(1000);
+        var other = budget.OpenReservation();
+        other.Charge(900);
+
+        using (var reservation = budget.OpenReservation())
+        {
+            reservation.Charge(100);
+            var ex = Should.Throw<TrinoSqlEngine.Ast.Capabilities.SqlLimitExceededException>(() => reservation.Charge(1));
+            ex.Kind.ShouldBe(TrinoSqlEngine.Ast.Capabilities.SqlLimitKind.ResultBytes);
+            ex.Maximum.ShouldBe(1000);
+            budget.CurrentBytes.ShouldBe(1000);
+        }
+
+        budget.CurrentBytes.ShouldBe(900);
+        other.Dispose();
+        budget.CurrentBytes.ShouldBe(0);
+    }
 }

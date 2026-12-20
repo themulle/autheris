@@ -40,7 +40,8 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LOW1433")        ], "TestAuth")));
 
     private static (GovernedSqlExecutionService Service, GovernedSqlExecutor Executor, InMemoryAuditLogRepository AuditRepo) CreatePipeline(
-        Func<DbDataReader> createReader)
+        Func<DbDataReader> createReader,
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? inFlightBudget = null)
     {
         var table = new TableMetadata
         {
@@ -118,7 +119,8 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
             connectionFactory: factory,
             environment: new TestHostEnvironment("Development"),
             logger: NullLogger<GovernedSqlExecutor>.Instance,
-            sessionInitializer: sessionInitializer);
+            sessionInitializer: sessionInitializer,
+            inFlightBudget: inFlightBudget);
 
         var service = GovernedSqlExecutionServiceFactory.Create(
             options,
@@ -171,6 +173,49 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
         auditRepo.Entries.ShouldContain(a =>
             a.EventType == AuditEventTypes.QueryExecutionError &&
             a.DetailsJson.Contains(GovernedSqlErrorCodes.LimitExceeded, StringComparison.Ordinal));
+    }
+
+    private static Func<DbDataReader> WideRows(int rows, string value) => () =>
+    {
+        int row = 0;
+        return new SpyDbDataReader
+        {
+            ConfiguredFieldCount = 2,
+            ConfiguredHasRows = true,
+            OnRead = _ => ++row <= rows,
+            OnGetName = i => i == 0 ? "id" : "payload",
+            OnGetFieldType = i => i == 0 ? typeof(int) : typeof(string),
+            OnGetValue = i => i == 0 ? row : value
+        };
+    };
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteQueryBufferedAsync_WhenGlobalInFlightBudgetIsExhausted_FailsClosedAndReturnsTheReservation()
+    {
+        // #2011: 20 rows of 128 KiB each exceed a 1 MiB process-wide budget long before the 64 MiB per-request cap.
+        var budget = new Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget(1024 * 1024);
+        var (_, executor, _) = CreatePipeline(WideRows(20, new string('b', 64 * 1024)), budget);
+
+        var ex = await Should.ThrowAsync<SqlLimitExceededException>(() =>
+            executor.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id, payload FROM items"), CreateUser()));
+
+        ex.Kind.ShouldBe(SqlLimitKind.ResultBytes);
+        ex.Maximum.ShouldBe(budget.MaxBytes);
+        budget.CurrentBytes.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteQueryBufferedAsync_WithinGlobalInFlightBudget_ReturnsRowsAndReleasesTheReservation()
+    {
+        var budget = new Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget(1024 * 1024);
+        var (_, executor, _) = CreatePipeline(WideRows(3, new string('c', 1024)), budget);
+
+        var result = await executor.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id, payload FROM items"), CreateUser());
+
+        result.Rows.Count.ShouldBe(3);
+        budget.CurrentBytes.ShouldBe(0);
     }
 
     [Fact]

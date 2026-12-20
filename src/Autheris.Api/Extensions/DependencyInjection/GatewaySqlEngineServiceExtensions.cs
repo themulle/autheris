@@ -92,6 +92,8 @@ public static class GatewaySqlEngineServiceExtensions
         services.AddSingleton<Autheris.Application.Sql.Materialization.WebSqlMaterializationStore>();
         services.AddScoped<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService, Autheris.Application.Sql.Materialization.WebSqlMaterializationService>();
         services.AddScoped<GovernedSqlRewriteDependencies>();
+        // #1860: one process-wide budget for the result bytes buffered and streamed by in-flight requests (gauge and rejection counter).
+        services.TryAddSingleton<Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget>();
         services.AddScoped<GovernedSqlExecutionDependencies>();
         GatewaySecurityServiceExtensions.TryAddHitLStepUpServices(services);
         services.TryAddSingleton<Autheris.Application.Policy.WriteGrants.IWriteBudgetStore, Autheris.Infrastructure.RateLimiting.InMemoryWriteBudgetStore>();

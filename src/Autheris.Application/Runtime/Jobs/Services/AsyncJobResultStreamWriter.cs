@@ -12,7 +12,9 @@ using Autheris.Application.Sql;
 
 /// <summary>
 /// Streams a <see cref="DbDataReader"/> directly to disk in CSV or JSON format so async query job
-/// exports never buffer the full result set in memory.
+/// exports never buffer the full result set in memory. Each value is read against the streaming per-value limit
+/// (<see cref="ResultByteBudget.StreamingValueDefault"/>) and every byte written is charged to the job's
+/// <see cref="AsyncJobScratchAllowance"/>; either limit fails the write with <c>SqlLimitKind.ResultBytes</c>.
 /// </summary>
 internal static class AsyncJobResultStreamWriter
 {
@@ -24,18 +26,16 @@ internal static class AsyncJobResultStreamWriter
         string filePath,
         DbDataReader reader,
         GovernedResultInfo info,
+        AsyncJobScratchAllowance allowance,
         CancellationToken ct)
     {
         var columns = ResolveColumnNames(reader, info);
         var fieldCount = columns.Length;
 
-        await using var stream = new FileStream(
-            filePath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            StreamBufferSize,
-            useAsync: true);
+        ArgumentNullException.ThrowIfNull(allowance);
+        await using var stream = new AllowanceStream(
+            new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true),
+            allowance);
         await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), StreamBufferSize);
 
         var line = new StringBuilder(Math.Max(64, fieldCount * 16));
@@ -62,9 +62,7 @@ internal static class AsyncJobResultStreamWriter
                     line.Append(',');
                 }
 
-                var raw = reader.IsDBNull(i)
-                    ? string.Empty
-                    : AsyncQueryJobBackgroundWorker.FormatCsvValue(reader.GetValue(i));
+                var raw = AsyncQueryJobBackgroundWorker.FormatCsvValue(ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i));
                 line.Append(AsyncQueryJobBackgroundWorker.EscapeCsv(raw));
             }
 
@@ -80,6 +78,7 @@ internal static class AsyncJobResultStreamWriter
         string filePath,
         DbDataReader reader,
         GovernedResultInfo info,
+        AsyncJobScratchAllowance allowance,
         CancellationToken ct)
     {
         var columns = ResolveColumnNames(reader, info);
@@ -89,13 +88,10 @@ internal static class AsyncJobResultStreamWriter
             encodedNames[i] = JsonEncodedText.Encode(columns[i]);
         }
 
-        await using var stream = new FileStream(
-            filePath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            StreamBufferSize,
-            useAsync: true);
+        ArgumentNullException.ThrowIfNull(allowance);
+        await using var stream = new AllowanceStream(
+            new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true),
+            allowance);
         await using var writer = new Utf8JsonWriter(stream);
 
         writer.WriteStartArray();
@@ -106,13 +102,13 @@ internal static class AsyncJobResultStreamWriter
             for (int i = 0; i < encodedNames.Length; i++)
             {
                 writer.WritePropertyName(encodedNames[i]);
-                if (reader.IsDBNull(i))
+                if (ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i) is { } value)
                 {
-                    writer.WriteNullValue();
+                    WriteJsonValue(writer, value);
                 }
                 else
                 {
-                    WriteJsonValue(writer, reader.GetValue(i));
+                    writer.WriteNullValue();
                 }
             }
 
@@ -191,6 +187,92 @@ internal static class AsyncJobResultStreamWriter
             default:
                 JsonSerializer.Serialize(writer, value, value.GetType());
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Charges every write to the job's allowance before it reaches the file. After a refused write, later writes (the buffered tail
+    /// flushed while the writers are disposed) are dropped: the job fails and its partial file is deleted.
+    /// </summary>
+    private sealed class AllowanceStream(Stream inner, AsyncJobScratchAllowance allowance) : Stream
+    {
+        private bool _refused;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => inner.Length;
+
+        public override long Position
+        {
+            get => inner.Position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Charge(buffer.Length))
+            {
+                inner.Write(buffer);
+            }
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Charge(buffer.Length) ? inner.WriteAsync(buffer, cancellationToken) : ValueTask.CompletedTask;
+
+        public override void Flush()
+        {
+            if (!_refused)
+            {
+                inner.Flush();
+            }
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken) =>
+            _refused ? Task.CompletedTask : inner.FlushAsync(cancellationToken);
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync().ConfigureAwait(false);
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private bool Charge(int count)
+        {
+            if (_refused)
+            {
+                return false;
+            }
+
+            try
+            {
+                allowance.Consume(count);
+                return true;
+            }
+            catch
+            {
+                _refused = true;
+                throw;
+            }
         }
     }
 }

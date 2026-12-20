@@ -379,6 +379,8 @@ public static partial class WebSqlEndpoints
 
         bool rowLimitCut = false;
 
+        // The rows are buffered until the Parquet file is written: they count in the in-flight byte budget until then.
+        using var inFlight = httpContext.RequestServices?.GetService<Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget>()?.OpenReservation();
         var rows = new List<IReadOnlyDictionary<string, object?>>();
         string[] columnNames = Array.Empty<string>();
 
@@ -399,7 +401,9 @@ public static partial class WebSqlEndpoints
                         var row = new Dictionary<string, object?>(fieldCount, StringComparer.Ordinal);
                         for (int i = 0; i < fieldCount; i++)
                         {
-                            row[columnNames[i]] = ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i);
+                            var value = ResultByteBudget.StreamingValueDefault.ReadBoundedValue(reader, i);
+                            inFlight?.ChargeValue(value);
+                            row[columnNames[i]] = value;
                         }
                         rows.Add(row);
                     }
