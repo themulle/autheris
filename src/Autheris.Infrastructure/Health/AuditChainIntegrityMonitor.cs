@@ -21,7 +21,9 @@ namespace Autheris.Infrastructure.Health;
 /// <c>Autheris:AuditChainVerdict:v1</c>) over every field, including the slot id and the verifying node; a verdict with a missing or
 /// invalid MAC, or outside the freshness window, is never adopted and the replica verifies on its own. A violation stays latched until a
 /// newer intact verdict arrives, notifications come only from the verifying replica, and an unreachable cluster state store (or no audit
-/// key) makes the replica verify on its own (verification is never skipped for lack of coordination).
+/// key) makes the replica verify on its own (verification is never skipped for lack of coordination). A replica whose newest verdict
+/// (own or adopted) is older than the interval plus the tolerance verifies on its own as well, so an occupied slot or a removed verdict
+/// never suppresses verification.
 /// </summary>
 [HostedServiceCoordination(HostedServiceCoordinationMode.IntervalSlot, "Claims one verification slot per interval across replicas and publishes an HMAC-signed verdict.")]
 public sealed class AuditChainIntegrityMonitor : BackgroundService
@@ -59,6 +61,9 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
     // Time of the newest verdict this replica holds (own run, completed or not, or adopted); a shared verdict is adopted only when newer.
     private long _lastVerdictUtcTicks;
 
+    // Start of this monitor: the baseline of the freshness window until the first verdict arrives.
+    private readonly long _startedUtcTicks;
+
     public AuditChainIntegrityMonitor(
         IAuditLogRepository auditRepository,
         IOptions<GatewayOptions> options,
@@ -75,6 +80,7 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         _options = options;
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
+        _startedUtcTicks = _time.GetUtcNow().UtcTicks;
     }
 
     /// <summary>
@@ -247,12 +253,15 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogDebug("Reading the shared audit hash chain verdict failed ({ErrorType}); the local verdict stays.", ex.GetType().Name);
+            await VerifyIfOwnVerdictIsStaleAsync(interval, ct).ConfigureAwait(false);
             return;
         }
 
         if (shared is null)
         {
-            return; // nothing published yet: the slot holder is verifying
+            // Nothing published yet: the slot holder is verifying, unless no verdict arrived within the freshness window.
+            await VerifyIfOwnVerdictIsStaleAsync(interval, ct).ConfigureAwait(false);
+            return;
         }
 
         if (!shared.HasValidMac(verdictKey))
@@ -263,7 +272,7 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         }
 
         var now = _time.GetUtcNow();
-        if (shared.CheckedAt > now + VerdictClockTolerance || shared.CheckedAt < now - (interval + VerdictClockTolerance + TimeSpan.FromHours(1)))
+        if (shared.CheckedAt > now + VerdictClockTolerance || shared.CheckedAt < now - FreshnessWindow(interval))
         {
             _logger.LogWarning("The shared audit hash chain verdict is stale; this replica verifies on its own.");
             await VerifyNowAsync(ct).ConfigureAwait(false);
@@ -273,7 +282,10 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         if ((currentSlot is not null && !string.Equals(currentSlot, shared.SlotId, StringComparison.Ordinal)) ||
             shared.CheckedAt.UtcTicks <= Interlocked.Read(ref _lastVerdictUtcTicks))
         {
-            return; // the verification of the current slot is still running, or this replica already holds the verdict
+            // The verification of the current slot is still running, or this replica already holds the verdict; a slot that stays
+            // occupied without a fresh verdict never suppresses verification beyond the freshness window.
+            await VerifyIfOwnVerdictIsStaleAsync(interval, ct).ConfigureAwait(false);
+            return;
         }
 
         Interlocked.Exchange(ref _lastVerdictUtcTicks, shared.CheckedAt.UtcTicks);
@@ -296,6 +308,23 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         if (Interlocked.Exchange(ref _state, 2) != 2)
         {
             _logger.LogCritical("AUDIT HASH CHAIN VIOLATION reported by the verifying replica: the tamper-evident audit log failed verification. Investigate immediately (see operations runbook).");
+        }
+    }
+
+    /// <summary>How old a verdict may be before it no longer counts: the interval plus one hour plus the clock tolerance.</summary>
+    private static TimeSpan FreshnessWindow(TimeSpan interval) => interval + VerdictClockTolerance + TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Verifies on this replica when the newest verdict it holds (own run or adopted; the monitor start before the first one) is older
+    /// than the freshness window, so neither a removed verdict nor a slot that stays occupied keeps a replica from verifying.
+    /// </summary>
+    private async Task VerifyIfOwnVerdictIsStaleAsync(TimeSpan interval, CancellationToken ct)
+    {
+        var newest = Math.Max(Interlocked.Read(ref _lastVerdictUtcTicks), _startedUtcTicks);
+        if (newest < (_time.GetUtcNow() - FreshnessWindow(interval)).UtcTicks)
+        {
+            _logger.LogWarning("No fresh shared audit hash chain verdict is available; this replica verifies on its own.");
+            await VerifyNowAsync(ct).ConfigureAwait(false);
         }
     }
 

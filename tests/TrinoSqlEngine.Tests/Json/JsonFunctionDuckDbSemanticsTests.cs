@@ -14,7 +14,7 @@ public sealed class JsonFunctionDuckDbSemanticsTests
     private const string Document =
         """{"a":"x","n":12,"f":1.5,"b":true,"d":"2024-02-03","o":{"k":1},"arr":[1,2],"nul":null,"s":"12x","b c":"sp"}""";
 
-    private static DuckDBConnection Open()
+    private static DuckDBConnection Open(string payload = Document)
     {
         var connection = new DuckDBConnection("Data Source=:memory:");
         connection.Open();
@@ -22,7 +22,7 @@ public sealed class JsonFunctionDuckDbSemanticsTests
         cmd.CommandText = $"""
             CREATE SCHEMA dbo;
             CREATE TABLE dbo."Docs" ("Id" INTEGER, "TenantId" VARCHAR, "Payload" VARCHAR, "Secret" VARCHAR, "Label" VARCHAR);
-            INSERT INTO dbo."Docs" VALUES (1, 't', '{Document}', NULL, 'l');
+            INSERT INTO dbo."Docs" VALUES (1, 't', '{payload.Replace("'", "''", StringComparison.Ordinal)}', NULL, 'l');
             """;
         cmd.ExecuteNonQuery();
         return connection;
@@ -91,5 +91,33 @@ public sealed class JsonFunctionDuckDbSemanticsTests
     {
         using var connection = Open();
         Assert.Equal(expected, Scalar(connection, $"JSON_EXISTS(d.Payload, '{path}')"));
+    }
+
+    public static TheoryData<string> MalformedPayloads() => new()
+    {
+        "not json",
+        "{\"a\":",
+        "{'a':'x'}",
+        "",
+    };
+
+    /// <summary>#2011 L-2: a value that is not JSON yields NULL (JSON_VALUE) and FALSE (JSON_EXISTS) instead of failing the statement.</summary>
+    [Theory]
+    [MemberData(nameof(MalformedPayloads))]
+    public void MalformedInput_IsNullOrFalse(string payload)
+    {
+        using var connection = Open(payload);
+        Assert.Null(Scalar(connection, "JSON_VALUE(d.Payload, '$.a')"));
+        Assert.Null(Scalar(connection, "JSON_VALUE(d.Payload, '$.a' RETURNING bigint)"));
+        Assert.Equal(false, Scalar(connection, "JSON_EXISTS(d.Payload, '$.a')"));
+    }
+
+    /// <summary>#2011 L-2: NULL input stays NULL for both functions.</summary>
+    [Fact]
+    public void NullInput_IsNull()
+    {
+        using var connection = Open();
+        Assert.Null(Scalar(connection, "JSON_VALUE(d.Secret, '$.a')"));
+        Assert.Null(Scalar(connection, "JSON_EXISTS(d.Secret, '$.a')"));
     }
 }

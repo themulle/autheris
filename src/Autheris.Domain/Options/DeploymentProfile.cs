@@ -19,23 +19,34 @@ public enum DeploymentProfile
 public static class DeploymentProfileResolver
 {
     /// <summary>
-    /// Resolves the effective profile. An explicit <paramref name="configured"/> value always overrides
-    /// <paramref name="hostEnvironmentName"/>; otherwise only <c>Development</c> resolves to
-    /// <see cref="DeploymentProfile.Development"/> and all other values fail closed to
-    /// <see cref="DeploymentProfile.Production"/>.
+    /// Resolves the effective profile. Without a configured value only a <c>Development</c> host resolves to
+    /// <see cref="DeploymentProfile.Development"/>; every other host fails closed to <see cref="DeploymentProfile.Production"/>.
+    /// A configured value may only tighten the host environment (see <see cref="IsPermitted"/>); a value that would relax it
+    /// resolves to <see cref="DeploymentProfile.Production"/>, and start-up refuses it.
     /// </summary>
     public static DeploymentProfile Resolve(DeploymentProfile? configured, string? hostEnvironmentName)
     {
-        if (configured.HasValue)
+        if (configured is { } profile)
         {
-            return configured.Value;
+            return IsPermitted(profile, hostEnvironmentName) ? profile : DeploymentProfile.Production;
         }
 
-        if (string.Equals(hostEnvironmentName, "Development", StringComparison.OrdinalIgnoreCase))
-        {
-            return DeploymentProfile.Development;
-        }
-
-        return DeploymentProfile.Production;
+        return IsHost(hostEnvironmentName, "Development") ? DeploymentProfile.Development : DeploymentProfile.Production;
     }
+
+    /// <summary>
+    /// True when <paramref name="configured"/> does not relax <paramref name="hostEnvironmentName"/>: <c>Production</c> and
+    /// <c>Staging</c> are permitted on every host, <c>Development</c> only on a <c>Development</c> host and <c>Test</c> only on a
+    /// <c>Development</c> or <c>Test</c> host. Undefined values are never permitted.
+    /// </summary>
+    public static bool IsPermitted(DeploymentProfile configured, string? hostEnvironmentName) => configured switch
+    {
+        DeploymentProfile.Production or DeploymentProfile.Staging => true,
+        DeploymentProfile.Development => IsHost(hostEnvironmentName, "Development"),
+        DeploymentProfile.Test => IsHost(hostEnvironmentName, "Development") || IsHost(hostEnvironmentName, "Test"),
+        _ => false,
+    };
+
+    private static bool IsHost(string? hostEnvironmentName, string expected) =>
+        string.Equals(hostEnvironmentName, expected, StringComparison.OrdinalIgnoreCase);
 }

@@ -54,7 +54,8 @@ public sealed record InboundWebhookProfile
     public bool RequireSha256Prefix { get; init; }
 
     /// <summary>
-    /// True (default): the verifier's replay store rejects a second delivery with the same delivery id (or, without one, the same body).
+    /// True (default): the verifier's replay store rejects a second delivery of the same signed material (the body, or <c>timestamp "." body</c>
+    /// for <see cref="InboundWebhookMacInput.TimestampDotBody"/>). The unsigned delivery id is never part of the replay key.
     /// False only for a webhook whose caller enforces a stronger persisted deduplication itself right after verification.
     /// </summary>
     public bool UsesReplayStore { get; init; } = true;
@@ -78,7 +79,7 @@ public sealed record InboundWebhookProfile
 /// <param name="Signature">The presented signature (hex, optionally with <c>sha256=</c>).</param>
 /// <param name="SignatureMayCarryPrefix">False for a header that carries the bare hex digest only (a <c>sha256=</c> value is then rejected).</param>
 /// <param name="Timestamp">Unix seconds; required for <see cref="InboundWebhookMacInput.TimestampDotBody"/>.</param>
-/// <param name="DeliveryId">Provider delivery id; the replay key when present, otherwise the body digest is.</param>
+/// <param name="DeliveryId">Provider delivery id; checked for presence and length only. It is not covered by the MAC, so it is never the replay key.</param>
 public sealed record InboundWebhookDelivery(string? Signature, bool SignatureMayCarryPrefix = true, string? Timestamp = null, string? DeliveryId = null);
 
 /// <summary>The verification result; <see cref="Reason"/> is a fixed code for audit and metrics and is never sent to the caller.</summary>
@@ -157,8 +158,35 @@ public sealed class InboundWebhookVerifier(IDistributedClusterStateProvider? rep
         }
 
         return profile.UsesReplayStore
-            ? await CheckReplayAsync(profile, body, deliveryId, ct).ConfigureAwait(false)
+            ? await CheckReplayAsync(profile, body, timestamp, ct).ConfigureAwait(false)
             : new(InboundWebhookOutcome.Verified, "OK");
+    }
+
+    /// <summary>
+    /// Forgets a verified delivery in the replay store, so the provider's retry of a delivery the handler could not process is processed
+    /// instead of being acknowledged as a duplicate. Call it only after <see cref="VerifyAsync"/> returned
+    /// <see cref="InboundWebhookOutcome.Verified"/> for the same body and delivery and the handler failed. Best effort: false when the
+    /// store is missing or unavailable (the retry is then answered as a duplicate until the replay window ends).
+    /// </summary>
+    public async ValueTask<bool> ReleaseReplayAsync(
+        InboundWebhookProfile profile, ReadOnlyMemory<byte> body, InboundWebhookDelivery delivery, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(delivery);
+        if (!profile.UsesReplayStore || replayStore is null)
+        {
+            return false;
+        }
+
+        var timestamp = profile.MacInput == InboundWebhookMacInput.TimestampDotBody ? delivery.Timestamp?.Trim() : null;
+        try
+        {
+            return await replayStore.RemoveAsync(profile.EffectiveReplayKeyPrefix + ReplayDigest(body.Span, timestamp), ct).ConfigureAwait(false);
+        }
+        catch (ClusterStateUnavailableException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Computes the signature value (<c>sha256=</c> + lowercase hex) a sender presents for <paramref name="body"/>.</summary>
@@ -218,15 +246,29 @@ public sealed class InboundWebhookVerifier(IDistributedClusterStateProvider? rep
         return CryptographicOperations.FixedTimeEquals(presented, expected);
     }
 
+    private static string ReplayDigest(ReadOnlySpan<byte> body, string? timestamp)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        if (timestamp is not null)
+        {
+            hash.AppendData(Encoding.ASCII.GetBytes(timestamp + "."));
+        }
+
+        hash.AppendData(body);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     private async ValueTask<InboundWebhookVerification> CheckReplayAsync(
-        InboundWebhookProfile profile, ReadOnlyMemory<byte> body, string? deliveryId, CancellationToken ct)
+        InboundWebhookProfile profile, ReadOnlyMemory<byte> body, string? timestamp, CancellationToken ct)
     {
         if (replayStore is null)
         {
             return new(InboundWebhookOutcome.Unavailable, "REPLAY_STORE");
         }
 
-        var key = profile.EffectiveReplayKeyPrefix + (deliveryId ?? Convert.ToHexStringLower(SHA256.HashData(body.Span)));
+        // The key is the digest of exactly what the MAC covers: a captured delivery re-posted under another (unsigned) delivery id is
+        // still a duplicate, and a delivery with a new timestamp needs a new signature.
+        var key = profile.EffectiveReplayKeyPrefix + ReplayDigest(body.Span, timestamp);
         long? seen;
         try
         {

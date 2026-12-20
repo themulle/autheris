@@ -101,23 +101,35 @@ internal static partial class AuditSqlCore
             detailsJson);
     }
 
-    public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt)
+    /// <summary>
+    /// The anchor HMAC. An anchor that names the sequence of the anchor before it (<paramref name="previousSequence"/>, the link that
+    /// lets an append-only anchor directory detect a removed anchor file) signs it too (<c>anchor-v2</c>); older anchors keep <c>anchor-v1</c>.
+    /// </summary>
+    public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt, long? previousSequence = null)
     {
-        var data = Encoding.UTF8.GetBytes($"anchor-v1|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}");
+        var data = Encoding.UTF8.GetBytes(previousSequence is { } previous
+            ? $"anchor-v2|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}|{previous}"
+            : $"anchor-v1|{sequence}|{entryHash}|{UtcTimestamp.ToText(updatedAt)}");
         return Convert.ToHexString(HMACSHA256.HashData(anchorKey, data));
     }
 
-    public static AuditChainAnchor CreateSignedAnchor(byte[] anchorKey, long sequence, string entryHash, TimeProvider? clock = null)
+    public static AuditChainAnchor CreateSignedAnchor(byte[] anchorKey, long sequence, string entryHash, TimeProvider? clock = null, long? previousSequence = null)
     {
         var updatedAt = (clock ?? TimeProvider.System).GetUtcNow();
-        return new AuditChainAnchor(sequence, entryHash, updatedAt, ComputeAnchorSignature(anchorKey, sequence, entryHash, updatedAt));
+        return new AuditChainAnchor(sequence, entryHash, updatedAt, ComputeAnchorSignature(anchorKey, sequence, entryHash, updatedAt, previousSequence))
+        {
+            PreviousSequence = previousSequence,
+        };
     }
 
     public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, byte[] anchorKey, ILogger? logger, out bool invalid) =>
         TryLoadVerifiedAnchor(store, [anchorKey], logger, out invalid);
 
     /// <summary>Loads the anchor and accepts it when its HMAC verifies with one of <paramref name="anchorKeys"/> (active key first).</summary>
-    public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, IReadOnlyList<byte[]> anchorKeys, ILogger? logger, out bool invalid)
+    public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, IReadOnlyList<byte[]> anchorKeys, ILogger? logger, out bool invalid) =>
+        TryLoadVerifiedAnchor(store, anchorKeys, logger, out invalid, requireKeyMatch: true);
+
+    private static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, IReadOnlyList<byte[]> anchorKeys, ILogger? logger, out bool invalid, bool requireKeyMatch)
     {
         invalid = false;
         AuditChainAnchor? anchor;
@@ -141,10 +153,15 @@ internal static partial class AuditSqlCore
             return null;
         }
 
+        if (!requireKeyMatch)
+        {
+            return anchor;
+        }
+
         var verified = false;
         foreach (var anchorKey in anchorKeys)
         {
-            verified |= FixedTimeEqualsString(ComputeAnchorSignature(anchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt), anchor.Signature);
+            verified |= FixedTimeEqualsString(ComputeAnchorSignature(anchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt, anchor.PreviousSequence), anchor.Signature);
         }
 
         if (!verified)
@@ -161,7 +178,10 @@ internal static partial class AuditSqlCore
         TryLoadVerifiedPurgeCheckpoint(store, [hmacKey], logger, out invalid);
 
     /// <summary>Loads the purge checkpoint and accepts it when its HMAC verifies with one of <paramref name="hmacKeys"/> (active key first).</summary>
-    public static AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(IAuditChainAnchorStore? store, IReadOnlyList<byte[]?> hmacKeys, ILogger? logger, out bool invalid)
+    public static AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(IAuditChainAnchorStore? store, IReadOnlyList<byte[]?> hmacKeys, ILogger? logger, out bool invalid) =>
+        TryLoadVerifiedPurgeCheckpoint(store, hmacKeys, logger, out invalid, requireKeyMatch: true);
+
+    private static AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(IAuditChainAnchorStore? store, IReadOnlyList<byte[]?> hmacKeys, ILogger? logger, out bool invalid, bool requireKeyMatch)
     {
         invalid = false;
         AuditPurgeCheckpoint? checkpoint;
@@ -182,6 +202,11 @@ internal static partial class AuditSqlCore
         {
             invalid = true;
             return null;
+        }
+
+        if (!requireKeyMatch)
+        {
+            return checkpoint;
         }
 
         if (!hmacKeys.Any(k => AuditChainEngine.VerifyPurgeCheckpointSignature(k, checkpoint)))
@@ -519,7 +544,11 @@ internal static partial class AuditSqlCore
 
     /// <summary>
     /// Verifies the chain rows (columns as <c>SelectVerifyScan</c>; an optional 13th column <c>key_id</c>). Each entry hash is checked with the
-    /// key its key id names; no key id uses the legacy key and an unknown key id is a chain violation (fail closed).
+    /// key its key id names; no key id uses the legacy key and an unknown key id is a chain violation (fail closed). Keys follow their role
+    /// order along the chain (retired, active, next) and a key never returns once another key followed it, so a retired key verifies only
+    /// its own sequence range. An anchor or purge checkpoint signed with a retired key (<paramref name="anchorKey"/>,
+    /// <paramref name="checkpointKey"/>) is accepted only when that key's range reaches its sequence, and the asymmetrically signed
+    /// attestation an anchor carries (<see cref="AuditChainAnchor.Attested"/>) must match the chain at its sequence.
     /// </summary>
     public static async Task<AuditChainVerificationResult> VerifyAuditRowsAsync(
         DbDataReader reader,
@@ -530,13 +559,14 @@ internal static partial class AuditSqlCore
         AuditHmacKeyRing keys,
         Action<string> flagViolation,
         CancellationToken ct,
-        AuditChainRebaseState? rebase = null)
+        AuditChainRebaseState? rebase = null,
+        AuditHmacKey? anchorKey = null,
+        AuditHmacKey? checkpointKey = null)
     {
         bool hasKeyIdColumn = reader.FieldCount > 12 && string.Equals(reader.GetName(12), "key_id", StringComparison.OrdinalIgnoreCase);
         var expectedPrevHash = checkpoint != null ? checkpoint.SurvivingPrevHash : AuditGenesisHash;
         long position = checkpoint != null ? checkpoint.FirstSurvivingSequence - 1 : 0;
         string? hashAtKnownSeq = null;
-        bool anchorEntryMatched = false;
         bool readAnyRows = false;
 
         // After the single-domain conversion the entries up to the legacy audit head use the legacy layout: they were verified by the
@@ -546,14 +576,11 @@ internal static partial class AuditSqlCore
         bool genesisSeen = false;
         bool scannedBefore = false;
 
-        if (anchor != null && anchor.Sequence == position)
+        var bindings = new AuditChainBindings(anchor, anchorKey, checkpoint, checkpointKey, legacyThroughSeq);
+        if (bindings.AtEntry(position, expectedPrevHash) is { } boundaryViolation)
         {
-            anchorEntryMatched = FixedTimeEqualsString(expectedPrevHash, anchor.EntryHash);
-            if (!anchorEntryMatched)
-            {
-                flagViolation($"Anchor mismatch at sequence {position}. DB entry hash does not match signed anchor.");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
-            }
+            flagViolation(boundaryViolation);
+            return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -575,26 +602,13 @@ internal static partial class AuditSqlCore
             long? sequence = reader.IsDBNull(11) ? null : reader.GetInt64(11);
             string? keyId = hasKeyIdColumn && !reader.IsDBNull(12) ? reader.GetString(12) : null;
 
-            // SEC H-17: every row carries a gap-free sequence number equal to its ordinal position.
-            if (!sequence.HasValue)
+            if (CheckRowSequence(sequence, position, id, checkpoint) is { } sequenceViolation)
             {
-                flagViolation($"Unsequenced audit row at position {position} (id {id}). Investigate tampering.");
+                flagViolation(sequenceViolation);
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
-            if (checkpoint != null && sequence.Value < checkpoint.FirstSurvivingSequence)
-            {
-                flagViolation($"Audit entry found before purge checkpoint sequence: got seq {sequence.Value}, checkpoint first sequence is {checkpoint.FirstSurvivingSequence}.");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
-            }
-
-            if (sequence.Value != position)
-            {
-                flagViolation($"Audit entry sequence gap/divergence: expected seq {position}, got {sequence.Value}.");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
-            }
-
-            if (rebase != null && sequence.Value == rebase.GenesisSeq)
+            if (rebase != null && position == rebase.GenesisSeq)
             {
                 if (!string.Equals(eventType, AuditEventTypes.AuditChainRebased, StringComparison.Ordinal))
                 {
@@ -602,14 +616,7 @@ internal static partial class AuditSqlCore
                     return new AuditChainVerificationResult(false, position, expectedPrevHash);
                 }
 
-                // The heads digest takes the entry before the genesis when entries were written between the legacy head and the genesis;
-                // when that entry was purged, the signed purge checkpoint already carries the genesis link.
-                if (scannedBefore || position - 1 <= legacyThroughSeq)
-                {
-                    expectedPrevHash = AuditChainRebase.ComputeGenesisPrevHash(
-                        keys.LegacyKey, AuditChainRebase.GenesisHeads(rebase.Heads, position - 1, expectedPrevHash));
-                }
-
+                expectedPrevHash = GenesisPrevHash(rebase, keys, position, expectedPrevHash, scannedBefore || position - 1 <= legacyThroughSeq);
                 genesisSeen = true;
             }
 
@@ -619,9 +626,9 @@ internal static partial class AuditSqlCore
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
-            if (sequence.Value <= legacyThroughSeq)
+            if (position <= legacyThroughSeq)
             {
-                if (sequence.Value == legacyThroughSeq && !FixedTimeEqualsString(entryHash, rebase!.LegacyAuditHash))
+                if (position == legacyThroughSeq && !FixedTimeEqualsString(entryHash, rebase!.LegacyAuditHash))
                 {
                     flagViolation($"The legacy audit head at position {position} does not match the head verified at migration.");
                     return new AuditChainVerificationResult(false, position, expectedPrevHash);
@@ -629,25 +636,20 @@ internal static partial class AuditSqlCore
             }
             else
             {
-                if (!keys.TryResolve(keyId, out var hmacKey))
+                if (!keys.TryResolveEntry(keyId, out var rowKey))
                 {
                     flagViolation($"Unknown audit HMAC key id at position {position} (id {id}). Investigate tampering or a missing retired key.");
                     return new AuditChainVerificationResult(false, position, expectedPrevHash);
                 }
 
+                if (bindings.EnterKey(rowKey, position, id) is { } keyViolation)
+                {
+                    flagViolation(keyViolation);
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+
                 var computedHash = ComputeAuditEntryHash(
-                    hmacKey,
-                    sequence,
-                    id,
-                    prevHash,
-                    occurredAt,
-                    eventType,
-                    actorSid,
-                    targetTable,
-                    targetColumn,
-                    decision,
-                    traceId,
-                    detailsJson);
+                    rowKey.Key, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson);
 
                 if (!FixedTimeEqualsString(entryHash, computedHash))
                 {
@@ -656,14 +658,10 @@ internal static partial class AuditSqlCore
                 }
             }
 
-            if (anchor != null && anchor.Sequence == position)
+            if (bindings.AtEntry(position, entryHash) is { } anchorViolation)
             {
-                anchorEntryMatched = FixedTimeEqualsString(entryHash, anchor.EntryHash);
-                if (!anchorEntryMatched)
-                {
-                    flagViolation($"Anchor mismatch at sequence {position}. DB entry hash does not match signed anchor.");
-                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
-                }
+                flagViolation(anchorViolation);
+                return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
             if (position == knownSeq)
@@ -687,9 +685,9 @@ internal static partial class AuditSqlCore
             return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 
-        if (anchor != null && anchor.Sequence >= 0 && (anchor.Sequence > position || !anchorEntryMatched))
+        if (bindings.AtEnd(position) is { } endViolation)
         {
-            flagViolation($"External signed anchor claims seq {anchor.Sequence}, but DB chain ended at position {position}.");
+            flagViolation(endViolation);
             return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 

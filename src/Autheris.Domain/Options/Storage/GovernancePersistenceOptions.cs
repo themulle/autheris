@@ -26,6 +26,16 @@ public sealed class GovernanceDbOptions
     public Dictionary<string, string> AuditHmacRetiredKeyVaultRefs { get; init; } = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Phase one of a two-phase audit HMAC key rotation: the id of the key that will succeed the active key. The key is verify-only:
+    /// entries and anchors written with it verify, and a replica switches to it for its own writes once the chain tail carries this id.
+    /// Requires <see cref="AuditHmacNextKeyVaultRef"/>; 1-64 characters of <c>A-Z a-z 0-9 . _ -</c>, not <c>legacy</c>.
+    /// </summary>
+    public string? AuditHmacNextKeyId { get; init; }
+
+    /// <summary>Secret reference of the verify-only next audit HMAC key (<see cref="AuditHmacNextKeyId"/>).</summary>
+    public string? AuditHmacNextKeyVaultRef { get; init; }
+
+    /// <summary>
     /// Review PG-7: optional connection string of a separate role that applies the schema (DDL) at startup (PostgreSQL / SQL Server). When set,
     /// the runtime connection string only needs DML rights (INSERT/SELECT on AUDIT_LOG_ENTRIES, no DELETE) plus EXECUTE on the audit purge
     /// routine <c>autheris_audit_purge_batch</c>, so the runtime account cannot alter, truncate or delete from the audit table.

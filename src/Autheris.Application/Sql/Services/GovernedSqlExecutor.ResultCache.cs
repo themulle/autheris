@@ -32,6 +32,7 @@ using TrinoSqlEngine.Ast.Emit;
 public sealed partial class GovernedSqlExecutor
 {
     private readonly IWebSqlResultCache? _resultCache;
+    private readonly Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? _inFlightBudget;
 
     /// <summary>The cache decision of one request, made right after the rewrite. <see cref="Key"/> is null when the request is ineligible.</summary>
     internal sealed class ResultCachePlan(WebSqlResultCacheRequest request, TimeSpan ttl)

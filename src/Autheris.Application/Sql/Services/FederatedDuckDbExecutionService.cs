@@ -67,6 +67,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     private readonly CompiledSqlAuditDigester _auditDigester;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
+    private readonly Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? _inFlightBudget;
 
     public FederatedDuckDbExecutionService(
         IOptions<GatewayOptions> options,
@@ -93,8 +94,10 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint? accessDecisionPoint = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
         Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
-        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null)
+        Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? inFlightBudget = null)
     {
+        _inFlightBudget = inFlightBudget;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
         _accessDecisionPoint = accessDecisionPoint ?? Autheris.Application.Policy.Pdp.AccessDecisionPointFallback.CreateOrThrow(
@@ -265,9 +268,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
         long totalBytes = 0;
+        // The buffered rows count against the process-wide in-flight byte budget while they are materialized.
+        using var inFlight = _inFlightBudget?.OpenReservation();
         var rows = new List<IReadOnlyDictionary<string, object?>>(duckDbResult.Rows.Count);
         foreach (var row in duckDbResult.Rows)
         {
+            var rowStart = totalBytes;
             budget.ChargeRowOverhead(duckDbResult.Columns.Count, ref totalBytes);
             var dict = new Dictionary<string, object?>(duckDbResult.Columns.Count, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < duckDbResult.Columns.Count; i++)
@@ -275,6 +281,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 dict[duckDbResult.Columns[i]] = budget.AccountValue(row[i], ref totalBytes);
             }
             rows.Add(dict);
+            inFlight?.Charge(totalBytes - rowStart);
         }
 
         return new GovernedSqlResult(

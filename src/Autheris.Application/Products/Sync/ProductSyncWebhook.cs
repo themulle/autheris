@@ -21,7 +21,7 @@ public sealed record ProductSyncWebhookDelivery(string? Timestamp, string? Deliv
 /// <summary>
 /// The signed webhook of the Git synchronisation. A delivery is verified by <see cref="InboundWebhookVerifier"/> before its body is parsed:
 /// size cap, timestamp window, HMAC-SHA256 over <c>timestamp "." raw body</c> compared in constant time with the webhook secret, then a
-/// replay cache on the delivery id. An accepted delivery only records the trigger (audited); the
+/// replay cache on the digest of the signed <c>timestamp "." raw body</c>. An accepted delivery only records the trigger (audited); the
 /// repository state itself arrives through the plan and apply routes of the sync identity.
 /// </summary>
 public sealed class ProductSyncWebhookService(

@@ -97,6 +97,9 @@ public sealed class ProductSyncWebhookTests
 
         (await _webhook.HandleAsync(body, delivery)).ShouldBe(ProductSyncWebhookStatus.Accepted);
         (await _webhook.HandleAsync(body, delivery)).ShouldBe(ProductSyncWebhookStatus.Duplicate);
+        // a new delivery id does not make the same signed timestamp and body a new delivery; a new signed timestamp does
+        (await _webhook.HandleAsync(body, Signed(SecretA, delivery.Timestamp!, body, "delivery-78"))).ShouldBe(ProductSyncWebhookStatus.Duplicate);
+        _time.Advance(TimeSpan.FromSeconds(1));
         (await _webhook.HandleAsync(body, Signed(SecretA, Now(), body, "delivery-78"))).ShouldBe(ProductSyncWebhookStatus.Accepted);
     }
 
@@ -374,17 +377,20 @@ public sealed class ProductSyncWebhookTests
         autherisCtx.Request.Headers["X-Autheris-Delivery"].ToString().ShouldBe("deliv-1");
         autherisCtx.Request.Headers["X-Autheris-Signature-256"].ToString().ShouldBe(sig);
 
-        var webhookCtx = CreateWebhookContext(bodyBytes);
+        // a second delivery is a different signed body (the replay key is the signed timestamp and body, not the delivery id)
+        var secondBodyBytes = Encoding.UTF8.GetBytes("""{"after":"fedcba9876543210"}""");
+        var secondSig = ProductSyncWebhookService.Sign(SecretA, ts, secondBodyBytes);
+        var webhookCtx = CreateWebhookContext(secondBodyBytes);
         webhookCtx.Request.Headers["X-Webhook-Timestamp"] = ts;
         webhookCtx.Request.Headers["X-Webhook-Delivery"] = "deliv-2";
-        webhookCtx.Request.Headers["X-Webhook-Signature-256"] = sig;
+        webhookCtx.Request.Headers["X-Webhook-Signature-256"] = secondSig;
         webhookCtx.Request.Headers["X-Autheris-Debug"] = "trace-all";
         await middleware.InvokeAsync(webhookCtx);
 
         webhookCtx.Request.Headers.ContainsKey("X-Autheris-Debug").ShouldBeFalse();
         webhookCtx.Request.Headers["X-Webhook-Timestamp"].ToString().ShouldBe(ts);
         webhookCtx.Request.Headers["X-Webhook-Delivery"].ToString().ShouldBe("deliv-2");
-        webhookCtx.Request.Headers["X-Webhook-Signature-256"].ToString().ShouldBe(sig);
+        webhookCtx.Request.Headers["X-Webhook-Signature-256"].ToString().ShouldBe(secondSig);
 
         // (b) Endpoint handler + ProductSyncWebhookService with strict audit schema (Accepted, Conflict, Unauthorized)
         var autherisStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(autherisCtx, webhook)).StatusCode;

@@ -2,7 +2,6 @@ namespace Autheris.Application.Olap;
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -292,13 +291,14 @@ public sealed partial class FederatedStagingService
         string column,
         bool batched)
     {
-        var wanted = new HashSet<string>(keys.Select(KeyText), StringComparer.Ordinal);
+        var wanted = new HashSet<string>(keys.Select(HttpKeyEcho.KeyText), StringComparer.Ordinal);
+        var keyTypes = keys.Select(k => k.GetType()).Distinct().ToArray();
         foreach (var row in rows)
         {
             bool echoed = TryGetValueIgnoreCase(row, column, out var value) && value is not null and not DBNull;
             if (echoed)
             {
-                if (wanted.Contains(KeyText(value!)))
+                if (EchoesWantedKey(value!, keyTypes, wanted))
                 {
                     yield return row;
                 }
@@ -313,7 +313,20 @@ public sealed partial class FederatedStagingService
         }
     }
 
-    private static string KeyText(object value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+    /// <summary>The echoed value is read as the type of the driving keys and compared in their canonical form (#2011 M-3).</summary>
+    private static bool EchoesWantedKey(object value, Type[] keyTypes, HashSet<string> wanted)
+    {
+        foreach (var keyType in keyTypes)
+        {
+            var text = HttpKeyEcho.EchoText(value, keyType);
+            if (text is not null && wanted.Contains(text))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool TryGetValueIgnoreCase(IReadOnlyDictionary<string, object?> row, string column, out object? value)
     {

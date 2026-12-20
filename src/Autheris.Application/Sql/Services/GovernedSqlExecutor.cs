@@ -90,8 +90,10 @@ public sealed partial class GovernedSqlExecutor
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
         Autheris.Application.Common.Interfaces.IClientIpResolver? clientIpResolver = null,
         Autheris.Application.Sql.ResultCache.IWebSqlResultCache? resultCache = null,
-        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null,
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? inFlightBudget = null)
     {
+        _inFlightBudget = inFlightBudget;
         _resultCache = resultCache;
         _costQuota = costQuota;
         _writeBudgetStore = writeBudgetStore;
@@ -140,6 +142,8 @@ public sealed partial class GovernedSqlExecutor
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // The buffered rows count against the process-wide in-flight byte budget while they are materialized.
+        using var inFlight = _inFlightBudget?.OpenReservation();
         var rows = new List<IReadOnlyDictionary<string, object?>>();
         var columns = new List<string>();
         IReadOnlyList<SqlResultColumn> columnDescriptions = Array.Empty<SqlResultColumn>();
@@ -181,6 +185,7 @@ public sealed partial class GovernedSqlExecutor
                 long totalBytes = 0;
                 while (await reader.ReadAsync(token).ConfigureAwait(false))
                 {
+                    var rowStart = totalBytes;
                     budget.ChargeRowOverhead(reader.FieldCount, ref totalBytes);
                     var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < reader.FieldCount; i++)
@@ -188,6 +193,7 @@ public sealed partial class GovernedSqlExecutor
                         row[columns[i]] = budget.ReadValue(reader, i, ref totalBytes);
                     }
                     rows.Add(row);
+                    inFlight?.Charge(totalBytes - rowStart);
                 }
 
                 isTruncated = reader is IRowLimitProbe { HasMoreRows: true };

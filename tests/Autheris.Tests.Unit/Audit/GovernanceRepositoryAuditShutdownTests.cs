@@ -441,6 +441,8 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         public long GetCount() { lock (_gate) return _auditRows.Count; }
 
+        public string? GetTailKeyId() { lock (_gate) return _auditRows.Count == 0 ? null : _auditRows[^1].KeyId; }
+
         public IReadOnlyList<PersistedAuditRow> GetVerifyRows() { lock (_gate) return _auditRows.ToArray(); }
 
         public IReadOnlyList<DeadLetterRow> GetDeadLetters(int limit)
@@ -621,6 +623,10 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             if (CommandText.Contains("COUNT(*)", StringComparison.OrdinalIgnoreCase))
             {
                 return store.GetCount();
+            }
+            if (CommandText.Contains("SELECT key_id FROM AUDIT_LOG_ENTRIES WHERE rowid", StringComparison.OrdinalIgnoreCase))
+            {
+                return store.GetTailKeyId();
             }
             return null;
         }

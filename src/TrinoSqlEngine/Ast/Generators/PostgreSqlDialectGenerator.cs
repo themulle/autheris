@@ -50,7 +50,10 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
     /// #1966: <c>jsonb_path_query_first</c> (PostgreSQL 12+) in silent mode, so a missing item or an error is NULL. The path runs in strict mode
     /// with a final filter that drops objects and arrays: JSON_VALUE returns scalars only, and a lax filter would unwrap an array result.
     /// <c>#&gt;&gt; '{}'</c> yields the scalar as text (JSON null as NULL). A RETURNING type other than varchar has no conversion without a
-    /// data-dependent error on PostgreSQL (no TRY_CAST), so it is refused.
+    /// data-dependent error on PostgreSQL (no TRY_CAST), so it is refused. #2011 L-2 divergence: <c>CAST(… AS jsonb)</c> raises on input that
+    /// is not JSON, so a malformed value fails the statement instead of yielding NULL. The only expression-level guard
+    /// (<c>pg_input_is_valid</c>, <c>IS JSON</c>) needs PostgreSQL 16, and the compiler knows no PostgreSQL server version, so the
+    /// emission stays unguarded to keep PostgreSQL 12–15 sources working.
     /// </summary>
     private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
     {
@@ -70,7 +73,10 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
         builder.Append(')');
     }
 
-    /// <summary>#1966: <c>jsonb_path_exists</c> (PostgreSQL 12+) in lax mode; silent, so an error is FALSE (Trino: FALSE ON ERROR).</summary>
+    /// <summary>
+    /// #1966: <c>jsonb_path_exists</c> (PostgreSQL 12+) in lax mode; silent, so a path error is FALSE (Trino: FALSE ON ERROR). #2011 L-2
+    /// divergence: input that is not JSON fails the <c>CAST(… AS jsonb)</c> and the statement (see <see cref="FormatJsonValue"/>).
+    /// </summary>
     private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
     {
         builder.Append("jsonb_path_exists(CAST(");

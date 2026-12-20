@@ -74,8 +74,8 @@ public sealed partial class HttpApiSyncGovernanceStage
         }
 
         // Baseline of the table class: the effective class of an existing table; for a table created by the commit the default of the container
-        // that `owner` assigns (none without owner).
-        var baseline = current?.DeclaredTableClass ?? target.Container?.DefaultClass;
+        // that `owner` assigns, else the Confidential fallback every unclassified table has. A lower declared class is a lowering like any other.
+        ProtectionClass baseline = current?.DeclaredTableClass ?? target.Container?.DefaultClass ?? ProtectionClass.Confidential;
         ProtectionClass? tableClass = null;
         if (governance.Classification is { } declaredClass)
         {

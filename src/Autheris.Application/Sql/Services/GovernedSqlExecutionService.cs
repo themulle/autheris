@@ -118,7 +118,8 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             execution.ScopeGuard,
             rewrite.ClientIpResolver,
             execution.ResultCache,
-            execution.LiveEnablement);
+            execution.LiveEnablement,
+            execution.InFlightBudget);
     }
 
     /// <summary>Fail-closed: a cross-source query without a federated executor is rejected, never executed locally.</summary>

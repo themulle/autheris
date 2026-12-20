@@ -63,6 +63,10 @@ public static class GatewayDiagnostics
     public static readonly Counter<long> AuditDeadLetterCounter =
         Meter.CreateCounter<long>("autheris_audit_dead_letter_total", description: "Total number of audit events diverted to dead-letter storage");
 
+    /// <summary>#2011 M-6: failed attempts of the coalesced external (KMS/HSM) audit chain anchor signature; writes continue with the HMAC anchor.</summary>
+    public static readonly Counter<long> AuditAnchorSignatureFailedCounter =
+        Meter.CreateCounter<long>("autheris_audit_anchor_signature_failed_total", description: "Failed attempts of the external audit chain anchor signature (retried; audit writes continue)");
+
     public static readonly Counter<long> AuditLostOnShutdownCounter =
         Meter.CreateCounter<long>("autheris_audit_lost_on_shutdown_total", description: "Audit events lost when persistence and dead-letter fallback both fail");
 

@@ -29,6 +29,15 @@ internal static class ProductionStartupChecks
         var options = context.Options;
         var dangerBypasses = context.DangerBypasses;
 
+        // A configured profile may only tighten the host environment; the resolver already treats a relaxing value as Production.
+        if (options.DeploymentProfile is { } configured &&
+            !DeploymentProfileResolver.IsPermitted(configured, context.Environment.EnvironmentName))
+        {
+            throw new ValidationException(
+                $"Security violation: Gateway:DeploymentProfile = {configured} must not relax the host environment '{context.Environment.EnvironmentName}'. " +
+                "Development requires a Development host and Test a Development or Test host.");
+        }
+
         if (context.IsDevelopment)
         {
             return;
@@ -73,8 +82,7 @@ internal static class ProductionStartupChecks
         }
 
         // Only DANGER entries are blocked outside Development (consent bypass is also permitted in Test); WARN entries are permitted (reported above).
-        var profile = DeploymentProfileResolver.Resolve(options.DeploymentProfile, context.Environment.EnvironmentName);
-        bool isDevOrTest = profile is DeploymentProfile.Development or DeploymentProfile.Test;
+        bool isDevOrTest = context.Profile is DeploymentProfile.Development or DeploymentProfile.Test;
 
         var blockedBypasses = isDevOrTest
             ? dangerBypasses.Where(b => !string.Equals(b, "DANGER:danger_bypass_consent_checks", StringComparison.Ordinal)).ToList()

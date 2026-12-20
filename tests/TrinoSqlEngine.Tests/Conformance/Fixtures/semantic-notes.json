@@ -1,4 +1,12 @@
 {
+  "json-009": {
+    "*": "semantic-note: #2011 L-2: input that is not JSON yields NULL (NULL ON ERROR): the call is guarded by ISJSON on SQL Server and json_valid on DuckDB; Oracle answers NULL ON ERROR natively.",
+    "PostgreSql": "semantic-note: #2011 L-2 divergence: CAST(... AS jsonb) raises on input that is not JSON, so the statement fails instead of yielding NULL. The only guards (pg_input_is_valid, IS JSON) need PostgreSQL 16 and the compiler knows no PostgreSQL server version, so the emission stays unguarded for PostgreSQL 12-15 sources."
+  },
+  "json-010": {
+    "*": "semantic-note: #2011 L-2: JSON_EXISTS on input that is not JSON is FALSE (FALSE ON ERROR), so NOT JSON_EXISTS keeps the row; NULL input stays NULL.",
+    "PostgreSql": "semantic-note: #2011 L-2 divergence: CAST(... AS jsonb) raises on input that is not JSON, so the statement fails instead of answering FALSE (no PostgreSQL server version is known to emit the PostgreSQL 16 pg_input_is_valid guard)."
+  },
   "operator-004": {
     "*": "semantic-note: integer / integer is emitted unchanged, so the result type is backend semantics (plan 3.3): integer division on PostgreSQL, SQL Server and SQLite, exact NUMBER division on Oracle, DOUBLE on Databricks.",
     "DuckDb": "semantic-note: a zero divisor raises (CASE ... error()) instead of DuckDB's NULL; a catalog-typed integer division is emitted as // (truncates toward zero)."

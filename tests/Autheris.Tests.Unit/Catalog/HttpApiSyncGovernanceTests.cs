@@ -248,6 +248,33 @@ public sealed partial class HttpApiSyncGovernanceTests
             """)))).Reason.ShouldBe(HttpApiSyncReasons.GovernanceLoweringRejected);
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("classification: public")]
+    [InlineData("classification: internal")]
+    [InlineData("columns:\n      email: { classification: public }")]
+    public async Task NewTableWithoutOwner_DeclaringBelowTheConfidentialFallback_IsALowering(string declaration)
+    {
+        // a table created without an owner has no container default: its baseline is the Confidential fallback every unclassified table has
+        var h = Create();
+
+        (await Rejected(() => h.Service.PlanAsync(Request("tables:\n  customer:\n    " + declaration + "\n")))).Reason
+            .ShouldBe(HttpApiSyncReasons.GovernanceLoweringRejected);
+        h.Writer.TableWrites.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("confidential")]
+    [InlineData("secret")]
+    public async Task NewTableWithoutOwner_DeclaringTheFallbackOrStricter_IsAccepted(string declared)
+    {
+        var h = Create();
+
+        var plan = await h.Service.PlanAsync(Request("tables:\n  customer:\n    classification: " + declared + "\n"));
+
+        plan.ShouldNotBeNull();
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task Apply_WeakerMaskingRule_OrRemovedPiiFlag_RejectsTheCommit()
