@@ -217,6 +217,70 @@ public sealed class AuditChainIntegrityMonitorLeaseTests
         monitor.LastCheckedAt.ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task A_held_slot_without_a_verdict_does_not_suppress_verification_past_the_freshness_window()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 17, 0, 0, 0, TimeSpan.Zero));
+        var state = new InMemoryClusterStateProvider(time);
+        await state.SetIfNotExistsAsync(AuditChainIntegrityMonitor.VerificationSlotKey, "held", TimeSpan.FromDays(30));
+        var repo = new CountingAuditRepository(intact: true);
+        var monitor = Monitor(repo, state, time);
+
+        await monitor.RunScheduledCycleAsync(Interval, CancellationToken.None);
+        repo.Calls.ShouldBe(0, "within the freshness window the slot holder is still verifying");
+
+        time.Advance(Interval + TimeSpan.FromHours(2));
+        await monitor.RunScheduledCycleAsync(Interval, CancellationToken.None);
+
+        repo.Calls.ShouldBe(1, "no valid shared verdict newer than the interval plus tolerance exists, so the replica verifies on its own");
+        monitor.LastCheckedAt.ShouldBe(time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task A_deleted_verdict_does_not_keep_an_adopted_verdict_forever()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 17, 0, 0, 0, TimeSpan.Zero));
+        var state = new InMemoryClusterStateProvider(time);
+        var a = Monitor(new CountingAuditRepository(intact: true), state, time);
+        var repoB = new CountingAuditRepository(intact: true);
+        var b = Monitor(repoB, state, time);
+
+        await a.RunScheduledCycleAsync(Interval, CancellationToken.None);
+        time.Advance(TimeSpan.FromMinutes(1));
+        await b.RunScheduledCycleAsync(Interval, CancellationToken.None);
+        repoB.Calls.ShouldBe(0);
+
+        // The verdict is removed and the slot is kept occupied by another writer of the cluster store.
+        time.Advance(Interval);
+        await state.RemoveAsync(AuditChainIntegrityMonitor.VerdictKey);
+        await state.SetAsync(AuditChainIntegrityMonitor.VerificationSlotKey, "held", TimeSpan.FromDays(30));
+        await b.RunScheduledCycleAsync(Interval, CancellationToken.None);
+        repoB.Calls.ShouldBe(0, "the adopted verdict is still within the freshness window");
+
+        time.Advance(TimeSpan.FromHours(2));
+        await b.RunScheduledCycleAsync(Interval, CancellationToken.None);
+        repoB.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_verdict_of_a_foreign_slot_does_not_suppress_verification_past_the_freshness_window()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 17, 0, 0, 0, TimeSpan.Zero));
+        var state = new InMemoryClusterStateProvider(time);
+        var repo = new CountingAuditRepository(intact: true);
+        var monitor = Monitor(repo, state, time);
+        await monitor.VerifyNowAsync();
+        repo.Calls.ShouldBe(1);
+
+        time.Advance(Interval + TimeSpan.FromHours(2));
+        await PutVerdictAsync(state, Signed(completed: true, intact: true, time.GetUtcNow() - TimeSpan.FromMinutes(1), slotId: "other"));
+        await state.SetAsync(AuditChainIntegrityMonitor.VerificationSlotKey, "held", TimeSpan.FromDays(30));
+
+        await monitor.RunScheduledCycleAsync(Interval, CancellationToken.None);
+
+        repo.Calls.ShouldBe(2);
+    }
+
     private sealed class CountingAuditRepository(bool intact, byte[]? key = null, bool useDefaultKey = true) : IAuditLogRepository, IAuditPurgeKeyProvider
     {
         public byte[]? GetAuditHmacKey() => key ?? (useDefaultKey ? AuditKey : null);
