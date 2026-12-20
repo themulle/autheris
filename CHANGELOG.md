@@ -21,6 +21,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-20
+
+### Added
+- Entra Agent ID blueprint admission (#1990, #2000): admit Microsoft Entra Agent ID identities by blueprint via `EntraId:AgentBlueprints`,
+  enforcing fail-closed agent-identity fallback rules across table-roots-only access, WebSQL view resolution, and tier limits, and validating
+  `EntraId:TenantId` when `AgentBlueprints` are configured.
+- Governed SQL JSON support (#1966, #1859): governed `JSON_VALUE` and `JSON_EXISTS` subset in the `TrinoSqlEngine` AST, plus
+  `JsonObjectExpression` and `JsonArrayAggExpression` AST nodes with dialect emitters, security guards, and `TrinoSqlEngine.Ast.Generators`
+  routing for `TreeSqlCompiler`.
+- Streaming async job exports & parity channels (#1860): stream async job exports above 64 MiB with in-flight byte budgets, enforce
+  cross-source statement deadlines, and add OData and Trino parity channels.
+- Cluster deployment profile & CDC partitioning (#1854): fenced cluster leases, coordination-mode ratchet, CDC stream partitioning,
+  cluster-backed WebSQL state, and split storage DI registration.
+
+### Changed
+- Policy enforcement & PDP consolidation (#1859): consolidated bypass-flag reads exclusively into PDP decisions, adopted
+  `GovernedReadAuthorizer` and `InMemoryDecisionApplier` across read channels, lifted hook and consent deny row filters to typed
+  `PolicyPredicate`, pushed down cross-source row policies, and removed `LegacyTextRowFilterEvaluator`.
+- Persistence & modular architecture refactoring (#1856, #1857, #1858): extracted standalone governance repositories and stores over
+  `IGovernanceDbSession` (eliminating concrete `GovernanceRepository` DI resolutions in `Api` and `Infrastructure`), folded and retired
+  `Autheris.Extensions`, split `HandleWebSqlRequest`, and added adapter-namespace and dialect-branch architecture ratchets.
+
+### Fixed
+- Security & repository-wide code-review hardening (#1941, #1859): resolved all 50 code-review findings (High, Medium, and Low), hardened
+  query-pipeline masking, OLAP, coverage, and concurrency guards, and fixed `AuthPluginHost` assembly-load-context and disposal races.
+- SQL compiler & MCP argument validation (#1968, #1987): fail closed on `BETWEEN SYMMETRIC` and partial simple-`CASE` predicates instead
+  of dropping them; treat empty optional MCP arguments as omitted and report the argument name and rule in `invalid_arguments`.
+- Migrations & Entra realm admission (#1945, #1946): fixed governance migration step 0004 partial-index `NULL` collisions and Entra realm
+  admission claim mapping.
+
 ## [3.2.0] - 2026-12-18
 
 ### Added
