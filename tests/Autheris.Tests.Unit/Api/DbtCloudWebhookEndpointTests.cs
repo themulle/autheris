@@ -262,11 +262,14 @@ public sealed class DbtCloudWebhookEndpointTests
         public int Calls { get; private set; }
         public string? LastPayload { get; private set; }
 
+        /// <summary>When set, the answer of the call; otherwise a processed result.</summary>
+        public Func<DbtWebhookProcessingResult>? Outcome { get; set; }
+
         public Task<DbtWebhookProcessingResult> HandleVerifiedAsync(string payload, CancellationToken ct)
         {
             Calls++;
             LastPayload = payload;
-            return Task.FromResult(new DbtWebhookProcessingResult(true, "Processed", "job_run.completed", 1L));
+            return Task.FromResult(Outcome?.Invoke() ?? new DbtWebhookProcessingResult(true, "Processed", "job_run.completed", 1L));
         }
     }
 
@@ -330,6 +333,43 @@ public sealed class DbtCloudWebhookEndpointTests
 
         first.Handler.Calls.ShouldBe(1);
         replay.Handler.Calls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Delivery_the_handler_could_not_process_is_processed_on_the_provider_retry()
+    {
+        // #2011 L-3: a 503 from the module (its own store unavailable) releases the replay key, so the retry is not lost as a duplicate
+        var store = new Autheris.Application.State.InMemoryClusterStateProvider();
+        var first = Create(replayStore: store);
+        first.Handler.Outcome = () => new DbtWebhookProcessingResult(false, "Store unavailable.", StoreUnavailable: true);
+        first.Context.Request.Headers["X-Dbt-Signature"] = DbtCloudWebhookSignatureTests.Hex(Payload, Secret);
+        var retry = Create(replayStore: store);
+        retry.Context.Request.Headers["X-Dbt-Signature"] = DbtCloudWebhookSignatureTests.Hex(Payload, Secret);
+        var replay = Create(replayStore: store);
+        replay.Context.Request.Headers["X-Dbt-Signature"] = DbtCloudWebhookSignatureTests.Hex(Payload, Secret);
+
+        (await InvokeAsync(first)).Status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        (await InvokeAsync(retry)).Status.ShouldBe(StatusCodes.Status200OK);
+        (await InvokeAsync(replay)).Status.ShouldBe(StatusCodes.Status200OK);
+
+        retry.Handler.Calls.ShouldBe(1, "the retry of an unprocessed delivery reaches the handler");
+        replay.Handler.Calls.ShouldBe(0, "a processed delivery stays a duplicate");
+    }
+
+    [Fact]
+    public async Task Delivery_whose_handler_throws_is_processed_on_the_provider_retry()
+    {
+        var store = new Autheris.Application.State.InMemoryClusterStateProvider();
+        var first = Create(replayStore: store);
+        first.Handler.Outcome = () => throw new InvalidOperationException("module failure");
+        first.Context.Request.Headers["X-Dbt-Signature"] = DbtCloudWebhookSignatureTests.Hex(Payload, Secret);
+        var retry = Create(replayStore: store);
+        retry.Context.Request.Headers["X-Dbt-Signature"] = DbtCloudWebhookSignatureTests.Hex(Payload, Secret);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => WebhookEndpoints.HandleDbtCloudWebhookAsync(first.Context));
+        (await InvokeAsync(retry)).Status.ShouldBe(StatusCodes.Status200OK);
+
+        retry.Handler.Calls.ShouldBe(1);
     }
 
     [Theory]

@@ -674,6 +674,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             ProcedureDefinition definition,
             IReadOnlyDictionary<string, object?> parameters,
             ProcedureSecurityContext context,
+            long? maxAffectedRows,
             CancellationToken ct) =>
             throw new InvalidOperationException("Invoker must not be called for denied write procedure.");
     }

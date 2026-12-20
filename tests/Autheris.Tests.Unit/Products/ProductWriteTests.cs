@@ -103,7 +103,7 @@ public sealed class ProductWriteTests
             .Returns(call => readGrant
                 ? TableAccessDecision.Allowed(call.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel> { ["order_id"] = ColumnAccessLevel.Clear })
                 : TableAccessDecision.Denied(call.ArgAt<TableIdentifier>(3), "no read grant"));
-        _invoker.ExecuteWriteAsync(Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<CancellationToken>())
+        _invoker.ExecuteWriteAsync(Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 _order.Add("CALL");
@@ -161,7 +161,7 @@ public sealed class ProductWriteTests
 
     private static WriteRule CappedExecuteWrite(long cap) => new(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.AllRows, MaxRowsPerStatement: cap);
 
-    private Task NeverCalledAsync() => _invoker.DidNotReceiveWithAnyArgs().ExecuteWriteAsync(default!, default!, default!, default);
+    private Task NeverCalledAsync() => _invoker.DidNotReceiveWithAnyArgs().ExecuteWriteAsync(default!, default!, default!, default, default);
 
     [Fact]
     public async Task ExecuteWrite_requires_write_grant()
@@ -362,12 +362,12 @@ public sealed class ProductWriteTests
 
         var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => RunAsync(service));
 
-        ex.ErrorCode.ShouldBe(GovernedProcedureExecutionService.WriteRowCapUnenforceableCode);
+        ex.ErrorCode.ShouldBe(ProcedureWriteRowCap.UnenforceableCode);
         await NeverCalledAsync();
         _order.ShouldBe(["PROCEDURE_DENIED"], "the refusal is audited and no write intent is recorded");
         var denied = _entries.Single();
         denied.Decision.ShouldBe("DENY");
-        denied.DetailsJson.ShouldContain(GovernedProcedureExecutionService.WriteRowCapUnenforceableReason);
+        denied.DetailsJson.ShouldContain(ProcedureWriteRowCap.UnenforceableReason);
         denied.DetailsJson.ShouldContain(_product.Id.ToString());
     }
 
@@ -396,12 +396,92 @@ public sealed class ProductWriteTests
         _entries.ShouldNotContain(e => e.EventType == "PROCEDURE_WRITE_INTENT");
     }
 
-    [Fact]
-    public async Task SqlServer_WriteGrantWithRowCap_Unchanged()
+    [Theory]
+    [InlineData("SqlServer")]
+    [InlineData("PostgreSql")]
+    public async Task WriteGrantWithRowCap_HandsTheStrictestCapToTheInvoker(string provider)
     {
-        var service = await CreateAsync([Grant(CappedExecuteWrite(5))], options: SourceOptions("SqlServer"));
+        var service = await CreateAsync([Grant(CappedExecuteWrite(9)), Grant(CappedExecuteWrite(5))], options: SourceOptions(provider));
 
         (await RunAsync(service)).RowCount.ShouldBe(3);
+
         _order.ShouldBe(["PROCEDURE_WRITE_INTENT", "CALL", "PROCEDURE_WRITE_OUTCOME"]);
+        await _invoker.Received(1).ExecuteWriteAsync(
+            Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), 5L, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task WriteGrantWithoutRowCap_HandsNoCapToTheInvoker()
+    {
+        var service = await CreateAsync([Grant(ExecuteWrite())], options: SourceOptions("SqlServer"));
+
+        await RunAsync(service);
+
+        await _invoker.Received(1).ExecuteWriteAsync(
+            Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), null, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("SqlServer", 50L)]
+    [InlineData("SqlServer", null)]
+    [InlineData("PostgreSql", null)]
+    public async Task WriteOverRowCap_RolledBack_AuditedAsDenied(string provider, long? reported)
+    {
+        var service = await CreateAsync([Grant(CappedExecuteWrite(5))], options: SourceOptions(provider));
+        _invoker.ExecuteWriteAsync(Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns<Task<ProcedureWriteOutcome>>(_ =>
+            {
+                _order.Add("CALL");
+                throw new ProcedureWriteRowCapExceededException(reported, 5);
+            });
+
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => RunAsync(service));
+
+        ex.ErrorCode.ShouldBe(ProcedureWriteRowCap.ExceededCode);
+        _order.ShouldBe(["PROCEDURE_WRITE_INTENT", "CALL", "PROCEDURE_WRITE_OUTCOME"]);
+        var outcome = _entries.Single(e => e.EventType == "PROCEDURE_WRITE_OUTCOME");
+        outcome.Decision.ShouldBe("DENY");
+        outcome.DetailsJson.ShouldContain("rolled-back");
+        outcome.DetailsJson.ShouldContain(ProcedureWriteRowCap.ExceededReason);
+        outcome.DetailsJson.ShouldContain(_product.Id.ToString());
+    }
+
+    [Fact]
+    public async Task ExecuteWriteRule_WithRowFilter_NeverAuthorizesTheCall()
+    {
+        // a procedure call cannot be limited to rows, so a row-restricted rule fails closed instead of running unrestricted
+        var filtered = new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.OwnRows, RowFilter: [RowScopeEntry()]);
+        var service = await CreateAsync([Grant(filtered)], options: SourceOptions("SqlServer"));
+
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(service));
+
+        await NeverCalledAsync();
+        _entries.ShouldNotContain(e => e.EventType == "PROCEDURE_WRITE_INTENT");
+    }
+
+    [Fact]
+    public async Task OwnRowsExecuteWrite_OnGrantWithRowScope_NeverAuthorizesTheCall()
+    {
+        var ownRows = new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.OwnRows);
+        var grant = Grant(ownRows);
+        grant.RowScope = [RowScopeEntry()];
+        var service = await CreateAsync([grant], options: SourceOptions("SqlServer"));
+
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(service));
+
+        await NeverCalledAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteWrite_UnrestrictedRuleNextToARowRestrictedOne_Runs()
+    {
+        var filtered = new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.OwnRows, RowFilter: [RowScopeEntry()]);
+        var ownRowsWithoutFilter = new WriteRule(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.OwnRows);
+        var service = await CreateAsync([Grant(filtered), Grant(ownRowsWithoutFilter)], options: SourceOptions("SqlServer"));
+
+        (await RunAsync(service)).RowCount.ShouldBe(3);
+    }
+
+    private static GrantRowScopeEntry RowScopeEntry() =>
+        new("region", new Dictionary<string, JsonElement> { ["region"] = JsonSerializer.SerializeToElement("EU") });
 }

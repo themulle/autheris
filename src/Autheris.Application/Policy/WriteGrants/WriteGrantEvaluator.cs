@@ -120,24 +120,10 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
             }
         }
 
-        var opRulesWithGrant = new List<(Consent Grant, WriteRule Rule)>();
-        foreach (var consent in matchingConsents)
-        {
-            if (consent.WriteRules is { Count: > 0 })
-            {
-                foreach (var rule in consent.WriteRules)
-                {
-                    if (rule.Operation == query.Operation)
-                    {
-                        opRulesWithGrant.Add((consent, rule));
-                    }
-                }
-            }
-        }
-
+        var (opRulesWithGrant, rowRestrictedOnly) = CollectOperationRules(matchingConsents, query.Operation);
         if (opRulesWithGrant.Count == 0)
         {
-            return WriteGrantDecision.Denied("no_write_grant");
+            return WriteGrantDecision.Denied(rowRestrictedOnly ? RowScopeUnenforceableDenyCode : "no_write_grant");
         }
 
         TableWritePolicy? tablePolicy = null;
@@ -278,6 +264,49 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
             statementGrantIds,
             tablePolicy);
     }
+
+    /// <summary>
+    /// The write rules of <paramref name="operation"/> on the matching grants. A write procedure (<see cref="WriteOperation.ExecuteWrite"/>) is
+    /// opaque on every dialect: Autheris cannot restrict the rows it touches, so a rule that carries a row restriction never authorizes the
+    /// call (fail closed) instead of running unrestricted. <c>RowRestrictedOnly</c> is true when such rules were the only ones.
+    /// </summary>
+    private static (List<(Consent Grant, WriteRule Rule)> Rules, bool RowRestrictedOnly) CollectOperationRules(
+        List<Consent> matchingConsents, WriteOperation operation)
+    {
+        var rules = new List<(Consent Grant, WriteRule Rule)>();
+        var rowRestricted = false;
+        foreach (var consent in matchingConsents)
+        {
+            foreach (var rule in consent.WriteRules ?? [])
+            {
+                if (rule.Operation != operation)
+                {
+                    continue;
+                }
+
+                if (operation == WriteOperation.ExecuteWrite && IsRowRestricted(consent, rule))
+                {
+                    rowRestricted = true;
+                    continue;
+                }
+
+                rules.Add((consent, rule));
+            }
+        }
+
+        return (rules, rowRestricted && rules.Count == 0);
+    }
+
+    /// <summary>Deny code of an execute-write grant whose only matching rules restrict rows, which a procedure call cannot apply.</summary>
+    public const string RowScopeUnenforceableDenyCode = "write_grant_row_scope_unenforceable";
+
+    /// <summary>
+    /// A rule restricts rows when it carries its own row filter, or when it is scoped to the caller's own rows on a grant with row filters or
+    /// row scope entries (the rows an <see cref="WriteRowScope.OwnRows"/> table write would be limited to).
+    /// </summary>
+    private static bool IsRowRestricted(Consent grant, WriteRule rule) =>
+        rule.RowFilter is { Count: > 0 } ||
+        (rule.RowScope == WriteRowScope.OwnRows && (grant.RowFilters is { Count: > 0 } || grant.RowScope is { Count: > 0 }));
 
     private static bool IsGroupResolutionDegraded(ClaimsPrincipal user)
     {

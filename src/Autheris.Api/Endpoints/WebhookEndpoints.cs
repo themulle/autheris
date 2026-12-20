@@ -73,8 +73,8 @@ public static class WebhookEndpoints
             logger?.LogWarning("Dbt webhook signature validation is bypassed by dangerous configuration.");
         }
 
-        var verification = await VerifyAsync(
-            context, DbtCloudProfile, payload, new InboundWebhookDelivery(signatureHeader, allowPrefix), options.Dbt.WebhookSecret, bypass, ct);
+        var delivery = new InboundWebhookDelivery(signatureHeader, allowPrefix);
+        var verification = await VerifyAsync(context, DbtCloudProfile, payload, delivery, options.Dbt.WebhookSecret, bypass, ct);
         switch (verification.Outcome)
         {
             case InboundWebhookOutcome.Unauthorized:
@@ -90,11 +90,24 @@ public static class WebhookEndpoints
                 return ApiProblems.PayloadTooLarge("Webhook payload exceeds maximum allowed size (2 MB).", context);
         }
 
-        // Step 5: only a verified payload reaches the module; the handler is resolved here, never earlier.
+        // Step 5: only a verified payload reaches the module; the handler is resolved here, never earlier. The replay key was taken by the
+        // verifier; a delivery the handler did not process (failure answer or exception) releases it, so dbt Cloud's retry is processed
+        // instead of being acknowledged as a duplicate (#2011 L-3).
         var handler = context.RequestServices.GetRequiredService<IDbtCloudWebhookHandler>();
-        var result = await handler.HandleVerifiedAsync(payload, ct);
+        DbtWebhookProcessingResult result;
+        try
+        {
+            result = await handler.HandleVerifiedAsync(payload, ct);
+        }
+        catch
+        {
+            await ReleaseReplayAsync(context, DbtCloudProfile, payload, delivery, logger);
+            throw;
+        }
+
         if (!result.Success)
         {
+            await ReleaseReplayAsync(context, DbtCloudProfile, payload, delivery, logger);
             var statusCode = result.StoreUnavailable
                 ? StatusCodes.Status503ServiceUnavailable
                 : StatusCodes.Status401Unauthorized;
@@ -168,6 +181,32 @@ public static class WebhookEndpoints
             context.RequestServices?.GetService<TimeProvider>());
         var secretBytes = string.IsNullOrWhiteSpace(secret) ? [] : Encoding.UTF8.GetBytes(secret);
         return verifier.VerifyAsync(profile, Encoding.UTF8.GetBytes(payload), delivery, secretBytes, bypass, ct);
+    }
+
+    /// <summary>
+    /// Releases the replay key of a verified delivery the handler did not process. Never throws: a failed release only means the provider's
+    /// retry is answered as a duplicate until the replay window ends, which is logged.
+    /// </summary>
+    internal static async Task ReleaseReplayAsync(
+        HttpContext context, InboundWebhookProfile profile, string payload, InboundWebhookDelivery delivery, ILogger? logger)
+    {
+        var verifier = new InboundWebhookVerifier(
+            context.RequestServices?.GetService<IDistributedClusterStateProvider>(),
+            context.RequestServices?.GetService<TimeProvider>());
+        bool released;
+        try
+        {
+            released = await verifier.ReleaseReplayAsync(profile, Encoding.UTF8.GetBytes(payload), delivery, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            released = false;
+        }
+
+        if (!released)
+        {
+            logger?.LogWarning("The replay key of an unprocessed {Webhook} webhook delivery could not be released.", profile.Name);
+        }
     }
 
     internal static readonly InboundWebhookProfile DbtCloudProfile = new()
