@@ -9,7 +9,7 @@ public sealed class GatewayOptions
     public const string SectionName = GatewaySections.Root;
 
     /// <summary>
-    /// Explicit deployment profile overriding host environment detection. Defaults to <see cref="Options.DeploymentProfile.Production"/> outside <c>Development</c>.
+    /// Explicit deployment profile that may only tighten the host environment: <c>Development</c> requires a <c>Development</c> host and <c>Test</c> a <c>Development</c> or <c>Test</c> host, otherwise start-up fails. Defaults to <see cref="Options.DeploymentProfile.Production"/> outside <c>Development</c>.
     /// </summary>
     public DeploymentProfile? DeploymentProfile { get; set; }
 

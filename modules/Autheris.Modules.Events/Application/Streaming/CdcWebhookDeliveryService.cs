@@ -229,11 +229,9 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             return;
         }
 
-        var localNodeId = _peerState?.LocalNodeId;
-        var liveNodeIds = _peerState?.LiveNodeIds ?? [];
-        var ownedSubscriptions = subscriptions
-            .Where(s => ClusterRendezvousPartitioner.OwnsKey(s.Id, localNodeId, liveNodeIds))
-            .ToList();
+        // #2011 H-1: channel events reach every replica, so each one keeps only the subscriptions it owns. Durable-stream events
+        // (compatibility feed) are consumed by the single replica holding the compat lease, so that replica serves all of them.
+        var ownedSubscriptions = fromStream ? subscriptions : OwnedSubscriptions(subscriptions);
         if (ownedSubscriptions.Count == 0)
         {
             return;
@@ -269,6 +267,15 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
                 _logger.LogError("CDC webhook subscription evaluation failed ({ErrorType}).", ex.GetType().Name);
             }
         }
+    }
+
+    private IReadOnlyList<CloudEventWebhookSubscription> OwnedSubscriptions(IReadOnlyList<CloudEventWebhookSubscription> subscriptions)
+    {
+        var localNodeId = _peerState?.LocalNodeId;
+        var liveNodeIds = _peerState?.LiveNodeIds ?? [];
+        return subscriptions
+            .Where(s => ClusterRendezvousPartitioner.OwnsKey(s.Id, localNodeId, liveNodeIds))
+            .ToList();
     }
 
     private async ValueTask<bool> IsStepUpBlockedAsync(CdcEvent cdcEvent, CancellationToken ct)

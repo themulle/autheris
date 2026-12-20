@@ -15,7 +15,15 @@ namespace Autheris.Api.Security;
 internal sealed class BasicAuthAttemptGuard
 {
     internal const int MaxTrackedEntries = 10_000;
-    private static readonly TimeSpan PurgeMinInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>Entries one eviction scan of a full table tries to free, so the O(n) scan amortizes over this many new keys.</summary>
+    internal const int EvictionBatch = MaxTrackedEntries / 10;
+
+    /// <summary>
+    /// After a scan of a full table that could not free a whole batch (most entries are active lockouts), the next scan waits this
+    /// long. New keys meanwhile fail closed, so the scan cost stays bounded however the table is filled.
+    /// </summary>
+    internal static readonly TimeSpan EvictionScanBackoff = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Atomic failure increment, TTL sliding window initialization, and lockout flag setting via Lua script.
@@ -46,7 +54,8 @@ internal sealed class BasicAuthAttemptGuard
     private readonly string? _markerKeyRef;
     private byte[]? _sharedMarkerKey;
     private int _sharedMarkerKeyResolved;
-    private long _lastPurgeTicks;
+    private readonly object _evictionGate = new();
+    private long _nextEvictionScanTicks;
 
     internal int TrackedFailureCount => _failures.Count;
 
@@ -55,6 +64,7 @@ internal sealed class BasicAuthAttemptGuard
         public int Count;
         public DateTimeOffset WindowStart;
         public DateTimeOffset? LockedUntil;
+        public DateTimeOffset LastFailure;
     }
 
     private sealed record SuccessEntry(string Username, DateTimeOffset ExpiresAt);
@@ -241,14 +251,15 @@ internal sealed class BasicAuthAttemptGuard
             }
         }
 
+        var now = _timeProvider.GetUtcNow();
         if (!_failures.TryGetValue(attemptKey, out var state))
         {
-            return false;
+            // Fail closed: a key that cannot be tracked because the table is saturated with active lockouts counts as locked out.
+            return IsSaturated(now);
         }
 
         lock (state)
         {
-            var now = _timeProvider.GetUtcNow();
             if (state.LockedUntil is { } until)
             {
                 if (now < until)
@@ -312,19 +323,15 @@ internal sealed class BasicAuthAttemptGuard
             }
         }
 
-        if (_failures.Count >= MaxTrackedEntries)
-        {
-            TryPurgeExpired(now);
-        }
-
         if (!_failures.TryGetValue(attemptKey, out var state))
         {
-            if (_failures.Count >= MaxTrackedEntries)
+            if (_failures.Count >= MaxTrackedEntries && !TryMakeRoom(now))
             {
+                // Fail closed: the key stays untracked and IsLockedOutAsync reports it as locked out while the table is saturated.
                 return;
             }
 
-            state = _failures.GetOrAdd(attemptKey, _ => new FailureState { WindowStart = now });
+            state = _failures.GetOrAdd(attemptKey, _ => new FailureState { WindowStart = now, LastFailure = now });
         }
 
         lock (state)
@@ -336,6 +343,7 @@ internal sealed class BasicAuthAttemptGuard
             }
 
             state.Count++;
+            state.LastFailure = now;
             if (state.Count >= limit)
             {
                 state.LockedUntil = now + _window;
@@ -420,38 +428,101 @@ internal sealed class BasicAuthAttemptGuard
         _successes[HashHeader(authorizationHeader)] = new SuccessEntry(username, now + _successLifetime);
     }
 
-    private void TryPurgeExpired(DateTimeOffset now)
+    /// <summary>True while the table is full and the next eviction scan is not yet due: new keys then fail closed.</summary>
+    private bool IsSaturated(DateTimeOffset now) =>
+        now.UtcTicks < Volatile.Read(ref _nextEvictionScanTicks) && _failures.Count >= MaxTrackedEntries;
+
+    /// <summary>
+    /// Frees room for a new key in a full table: expired entries first, then the least recently failed entries that are not locked
+    /// out. Active lockouts are never evicted. Returns false when no room could be made (the new key then fails closed).
+    /// </summary>
+    private bool TryMakeRoom(DateTimeOffset now)
     {
-        var lastTicks = Volatile.Read(ref _lastPurgeTicks);
-        var nowTicks = now.UtcTicks;
-        if (nowTicks - lastTicks < PurgeMinInterval.Ticks)
+        lock (_evictionGate)
         {
-            return;
-        }
+            if (_failures.Count < MaxTrackedEntries)
+            {
+                return true;
+            }
 
-        if (Interlocked.CompareExchange(ref _lastPurgeTicks, nowTicks, lastTicks) != lastTicks)
-        {
-            return;
-        }
+            if (now.UtcTicks < Volatile.Read(ref _nextEvictionScanTicks))
+            {
+                return false;
+            }
 
-        PurgeExpired(now);
+            if (EvictExpiredAndOldestUnlocked(now) < EvictionBatch)
+            {
+                Volatile.Write(ref _nextEvictionScanTicks, (now + EvictionScanBackoff).UtcTicks);
+            }
+
+            return _failures.Count < MaxTrackedEntries;
+        }
     }
 
-    private void PurgeExpired(DateTimeOffset now)
+    private int EvictExpiredAndOldestUnlocked(DateTimeOffset now)
     {
+        var freed = 0;
+
+        // Min-heap on the negated last-failure time: the root is the most recent of the kept candidates, so the heap keeps the
+        // EvictionBatch least recently failed entries in O(n log EvictionBatch).
+        var oldest = new PriorityQueue<KeyValuePair<string, FailureState>, long>(EvictionBatch);
         foreach (var kv in _failures)
         {
             var state = kv.Value;
+            long lastFailureTicks;
             lock (state)
             {
-                var expired = state.LockedUntil is { } until ? now >= until : now - state.WindowStart > _window;
-                if (expired)
+                if (IsExpired(state, now))
                 {
-                    _failures.TryRemove(kv.Key, out _);
+                    if (_failures.TryRemove(kv))
+                    {
+                        freed++;
+                    }
+
+                    continue;
+                }
+
+                if (state.LockedUntil is not null)
+                {
+                    continue;
+                }
+
+                lastFailureTicks = state.LastFailure.UtcTicks;
+            }
+
+            if (oldest.Count < EvictionBatch)
+            {
+                oldest.Enqueue(kv, -lastFailureTicks);
+            }
+            else if (oldest.TryPeek(out _, out var newestKept) && -lastFailureTicks > newestKept)
+            {
+                oldest.EnqueueDequeue(kv, -lastFailureTicks);
+            }
+        }
+
+        var needed = Math.Max(0, EvictionBatch - freed);
+        while (oldest.Count > needed)
+        {
+            oldest.Dequeue();
+        }
+
+        while (oldest.TryDequeue(out var candidate, out _))
+        {
+            lock (candidate.Value)
+            {
+                // Re-checked under the entry lock: an entry that locked out since the scan is kept.
+                if (candidate.Value.LockedUntil is null && _failures.TryRemove(candidate))
+                {
+                    freed++;
                 }
             }
         }
+
+        return freed;
     }
+
+    private bool IsExpired(FailureState state, DateTimeOffset now) =>
+        state.LockedUntil is { } until ? now >= until : now - state.WindowStart > _window;
 
     // Keyed HMAC so the cache never stores credentials (or an offline-crackable plain hash) in memory.
     private string HashHeader(string authorizationHeader) =>
