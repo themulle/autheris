@@ -51,13 +51,14 @@ internal sealed class DatabricksDataReader : DbDataReader, IDbColumnSchemaGenera
     /// the ADO.NET contract: a null buffer returns the value length, otherwise up to <paramref name="length"/> characters from
     /// <paramref name="dataOffset"/> are copied and their count is returned (0 at the end of the value).
     /// </summary>
-    public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
-    {
-        if (_inner.GetValue(ordinal) is not string text)
-        {
-            return _inner.GetChars(ordinal, dataOffset, buffer, bufferOffset, length);
-        }
+    public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) =>
+        _inner.GetValue(ordinal) is string text
+            ? CopyChars(text, dataOffset, buffer, bufferOffset, length)
+            : _inner.GetChars(ordinal, dataOffset, buffer, bufferOffset, length);
 
+    /// <summary>The ADO.NET <c>GetChars</c> copy of a string cell (shared with <see cref="DatabricksStreamingDataReader"/>).</summary>
+    internal static long CopyChars(string text, long dataOffset, char[]? buffer, int bufferOffset, int length)
+    {
         if (buffer is null)
         {
             return text.Length;
@@ -80,6 +81,7 @@ internal sealed class DatabricksDataReader : DbDataReader, IDbColumnSchemaGenera
         text.CopyTo((int)dataOffset, buffer, bufferOffset, count);
         return count;
     }
+
     public override string GetDataTypeName(int ordinal) => _schema[ordinal].DataTypeName ?? _inner.GetDataTypeName(ordinal);
     public override DateTime GetDateTime(int ordinal) => _inner.GetDateTime(ordinal);
     public override decimal GetDecimal(int ordinal) => _inner.GetDecimal(ordinal);
@@ -124,18 +126,19 @@ internal sealed class DatabricksDataReader : DbDataReader, IDbColumnSchemaGenera
         _table.Dispose();
         await base.DisposeAsync().ConfigureAwait(false);
     }
+}
 
-    private sealed class DatabricksDbColumn : DbColumn
+/// <summary>Column metadata with the Databricks <c>type_name</c>, precision and scale.</summary>
+internal sealed class DatabricksDbColumn : DbColumn
+{
+    public DatabricksDbColumn(string name, int ordinal, Type dataType, string dataTypeName, int? precision, int? scale)
     {
-        public DatabricksDbColumn(string name, int ordinal, Type dataType, string dataTypeName, int? precision, int? scale)
-        {
-            ColumnName = name;
-            ColumnOrdinal = ordinal;
-            DataType = dataType;
-            DataTypeName = dataTypeName;
-            NumericPrecision = precision;
-            NumericScale = scale;
-            AllowDBNull = true;
-        }
+        ColumnName = name;
+        ColumnOrdinal = ordinal;
+        DataType = dataType;
+        DataTypeName = dataTypeName;
+        NumericPrecision = precision;
+        NumericScale = scale;
+        AllowDBNull = true;
     }
 }

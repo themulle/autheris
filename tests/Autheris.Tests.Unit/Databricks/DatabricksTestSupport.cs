@@ -77,7 +77,11 @@ internal static class DatabricksTestSupport
         Action<Dictionary<string, DataSourceConnectionOptions>>? extra = null,
         string? oboModeAuthClientId = null,
         int commandTimeoutSeconds = 30,
-        int pollIntervalMilliseconds = 10)
+        int pollIntervalMilliseconds = 10,
+        DatabricksResultDisposition disposition = DatabricksResultDisposition.Inline,
+        IReadOnlyList<string>? externalLinkHosts = null,
+        long maxStreamedBytes = 1073741824,
+        long maxStreamedRows = 10000000)
     {
         var connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
         {
@@ -93,6 +97,10 @@ internal static class DatabricksTestSupport
                     Schema = "default",
                     ByteLimit = byteLimit,
                     PollIntervalMilliseconds = pollIntervalMilliseconds,
+                    ResultDisposition = disposition,
+                    ExternalLinkAllowedHosts = externalLinkHosts ?? [],
+                    MaxStreamedBytes = maxStreamedBytes,
+                    MaxStreamedRows = maxStreamedRows,
                     Auth = mode switch
                     {
                         DatabricksAuthMode.Pat => new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://dbx-pat" },
