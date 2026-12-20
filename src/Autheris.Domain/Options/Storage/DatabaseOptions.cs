@@ -311,6 +311,16 @@ public enum DatabricksAuthMode
     OAuthObo = 2
 }
 
+/// <summary>How the Databricks Statement Execution client receives query results.</summary>
+public enum DatabricksResultDisposition
+{
+    /// <summary>JSON rows inside the API response, bounded by <see cref="DatabricksDataSourceOptions.ByteLimit"/> (default).</summary>
+    Inline = 0,
+
+    /// <summary>Arrow chunks downloaded from pre-signed cloud storage links and streamed row by row (opt-in).</summary>
+    ExternalLinks = 1
+}
+
 
 /// <summary>
 /// Issue #238: Configuration for Azure Databricks OAuth 2.0 On-Behalf-Of (OBO) token exchange.
@@ -379,6 +389,26 @@ public sealed class DatabricksDataSourceOptions
 
     /// <summary>Delay between status polls in milliseconds.</summary>
     [Range(10, 10000)] public int PollIntervalMilliseconds { get; init; } = 500;
+
+    /// <summary>
+    /// Result transfer of row-returning commands: <c>Inline</c> (default) or <c>ExternalLinks</c>, which streams Arrow chunks from
+    /// pre-signed cloud storage links. <c>ExternalLinks</c> requires <see cref="ExternalLinkAllowedHosts"/>.
+    /// </summary>
+    public DatabricksResultDisposition ResultDisposition { get; init; } = DatabricksResultDisposition.Inline;
+
+    /// <summary>
+    /// Storage hosts that external links may point to: an exact host name (<c>acct.dfs.core.windows.net</c>) or a suffix with a
+    /// leading dot (<c>.dfs.core.windows.net</c>). Links to any other host are refused.
+    /// </summary>
+    public IReadOnlyList<string> ExternalLinkAllowedHosts { get; init; } = [];
+
+    /// <summary>Maximum bytes downloaded for one result with <c>ExternalLinks</c>; a larger result fails without partial data.</summary>
+    [Range(1024d, 107374182400d)]
+    public long MaxStreamedBytes { get; init; } = 1073741824;
+
+    /// <summary>Maximum rows read for one result with <c>ExternalLinks</c>; a larger result fails without partial data.</summary>
+    [Range(1d, 1000000000d)]
+    public long MaxStreamedRows { get; init; } = 10000000;
 
     /// <summary>Provisioning of approved grants as Unity Catalog privileges; null when the data source is not provisioning-managed.</summary>
     public DatabricksProvisioningOptions? Provisioning { get; init; }

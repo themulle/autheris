@@ -20,7 +20,8 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Databricks SQL Statement Execution API 2.0 client (design §6.3, WP-X0i). Security controls: every URL is built
 /// from the configured host and fixed paths; server-supplied ids and chunk links are validated and never used as URLs;
-/// disposition is always INLINE (<c>external_links</c> are rejected); redirects are never followed; response buffers are
+/// disposition is INLINE (<c>external_links</c> are rejected) unless a data source opts into <c>ExternalLinks</c> for
+/// streamed readers (#2006, see <see cref="DatabricksResultStream"/>); redirects are never followed; response buffers are
 /// bounded; tokens are held in memory only and never logged or put into exception messages; errors carry no driver text.
 /// </summary>
 public sealed partial class DatabricksStatementExecutionClient(
@@ -31,7 +32,8 @@ public sealed partial class DatabricksStatementExecutionClient(
     DatabricksTokenCache? tokenCache = null,
     ILogger<DatabricksStatementExecutionClient>? logger = null,
     TimeProvider? timeProvider = null,
-    IDatabricksCredentialProvider? credentialProvider = null)
+    IDatabricksCredentialProvider? credentialProvider = null,
+    DatabricksExternalLinkFetcher? externalLinkFetcher = null)
 {
     /// <summary>Allowance for the manifest and JSON framing on top of <c>ByteLimit</c> (also used for the HttpClient buffer).</summary>
     public const int ResponseOverheadBytes = 256 * 1024;
@@ -55,11 +57,34 @@ public sealed partial class DatabricksStatementExecutionClient(
 
     private sealed record Settings(DatabricksDataSourceOptions Databricks, int CommandTimeoutSeconds);
 
-    public async Task<DatabricksStatementResult> ExecuteAsync(DatabricksStatementRequest request, CancellationToken ct)
+    public Task<DatabricksStatementResult> ExecuteAsync(DatabricksStatementRequest request, CancellationToken ct) =>
+        RunStatementAsync(
+            request,
+            externalLinks: false,
+            (context, root, cancellation) => ReadResultAsync(context.Db, context.Token, context.StatementId, root, context.Delegation, cancellation),
+            ct);
+
+    /// <summary>The settings, credential and statement id a result reader needs after the statement reached a terminal state.</summary>
+    private sealed record StatementContext(DatabricksDataSourceOptions Db, string Token, string StatementId, DelegationContext? Delegation, int CommandTimeoutSeconds)
+    {
+        /// <summary>Never prints the token.</summary>
+        public override string ToString() => $"Databricks statement {StatementId}";
+    }
+
+    private async Task<T> RunStatementAsync<T>(
+        DatabricksStatementRequest request,
+        bool externalLinks,
+        Func<StatementContext, JsonElement, CancellationToken, Task<T>> readResult,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var settings = ResolveSettings(request.DataSource);
         ValidateRequest(request);
+        if (externalLinks)
+        {
+            EnsureExternalLinksConfigured(settings.Databricks);
+        }
+
         var token = await _credentialProvider.AcquireTokenAsync(settings.Databricks, request.Delegation, ct).ConfigureAwait(false);
 
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), _time);
@@ -69,7 +94,7 @@ public sealed partial class DatabricksStatementExecutionClient(
         try
         {
             var db = settings.Databricks;
-            using var firstDoc = await SendAsync(db, token, HttpMethod.Post, "/api/2.0/sql/statements/", BuildBody(request, db, settings.CommandTimeoutSeconds), request.Delegation, deadline.Token).ConfigureAwait(false);
+            using var firstDoc = await SendAsync(db, token, HttpMethod.Post, "/api/2.0/sql/statements/", BuildBody(request, db, settings.CommandTimeoutSeconds, externalLinks), request.Delegation, deadline.Token).ConfigureAwait(false);
             statementId = ReadStatementId(firstDoc.RootElement);
             var current = firstDoc;
 
@@ -90,7 +115,8 @@ public sealed partial class DatabricksStatementExecutionClient(
                 }
 
                 terminal = IsTerminalState(ReadState(current.RootElement));
-                return await ReadResultAsync(db, token, statementId, current.RootElement, request.Delegation, deadline.Token).ConfigureAwait(false);
+                var context = new StatementContext(db, token, statementId, request.Delegation, settings.CommandTimeoutSeconds);
+                return await readResult(context, current.RootElement, deadline.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -321,7 +347,7 @@ public sealed partial class DatabricksStatementExecutionClient(
 
     // ---- request / response mapping ----
 
-    private static string BuildBody(DatabricksStatementRequest request, DatabricksDataSourceOptions db, int commandTimeoutSeconds)
+    private static string BuildBody(DatabricksStatementRequest request, DatabricksDataSourceOptions db, int commandTimeoutSeconds, bool externalLinks)
     {
         var waitTimeout = FormatWaitTimeout(request.WaitTimeout, commandTimeoutSeconds);
         using var stream = new MemoryStream();
@@ -356,9 +382,9 @@ public sealed partial class DatabricksStatementExecutionClient(
             w.WriteEndArray();
             w.WriteString("wait_timeout", waitTimeout);
             w.WriteString("on_wait_timeout", "CONTINUE");
-            w.WriteString("disposition", "INLINE");
-            w.WriteString("format", "JSON_ARRAY");
-            w.WriteNumber("byte_limit", db.ByteLimit);
+            w.WriteString("disposition", externalLinks ? "EXTERNAL_LINKS" : "INLINE");
+            w.WriteString("format", externalLinks ? "ARROW_STREAM" : "JSON_ARRAY");
+            w.WriteNumber("byte_limit", externalLinks ? db.MaxStreamedBytes : db.ByteLimit);
 
             var queryTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (request.QueryTags is not null)
@@ -510,13 +536,14 @@ public sealed partial class DatabricksStatementExecutionClient(
         return false;
     }
 
-    private async Task<DatabricksStatementResult> ReadResultAsync(DatabricksDataSourceOptions db, string token, string statementId, JsonElement root, DelegationContext? delegation, CancellationToken ct)
+    /// <summary>Throws the sanitised failure for a statement that did not succeed (only the validated error class is kept).</summary>
+    private void EnsureSucceeded(JsonElement root)
     {
         var state = ReadState(root);
         switch (state)
         {
             case "SUCCEEDED":
-                break;
+                return;
             case "FAILED":
                 var (errorClass, serviceCode) = ReadFailure(root);
                 logger?.LogWarning("Databricks statement failed with service error code {ServiceErrorCode} and error class {ErrorClass}.", serviceCode, errorClass);
@@ -526,7 +553,11 @@ public sealed partial class DatabricksStatementExecutionClient(
             default:
                 throw Protocol("The statement state is not recognised.");
         }
+    }
 
+    private async Task<DatabricksStatementResult> ReadResultAsync(DatabricksDataSourceOptions db, string token, string statementId, JsonElement root, DelegationContext? delegation, CancellationToken ct)
+    {
+        EnsureSucceeded(root);
         var columns = ReadColumns(root);
         var rows = new List<string?[]>();
         long dataBytes = 0;

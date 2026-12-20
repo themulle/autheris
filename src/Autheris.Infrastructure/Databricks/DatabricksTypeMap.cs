@@ -6,7 +6,7 @@ using System.Globalization;
 /// Maps Databricks Statement Execution <c>type_name</c> metadata to CLR column types and parses
 /// <c>JSON_ARRAY</c> cell values using <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
-internal static class DatabricksTypeMap
+internal static partial class DatabricksTypeMap
 {
     private static readonly string[] DateFormats = ["yyyy-MM-dd", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
 
