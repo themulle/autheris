@@ -56,13 +56,14 @@ public sealed class CdcWebhookDeliveryPartitioningTests
             ValueTask.FromResult(new StreamSecurityDecision(true, cdcEvent.After!));
     }
 
-    [Fact]
-    public async Task ProcessEventAsync_PartitionsSubscriptionsAcrossLiveReplicas_ViaRendezvousHash()
+    private static readonly string[] Nodes = ["node-a", "node-b", "node-c"];
+
+    private static async Task<InMemoryCloudEventSubscriptionStore> CreateStoreAsync(int count)
     {
         var store = new InMemoryCloudEventSubscriptionStore();
-        for (var i = 0; i < 30; i++)
+        for (var i = 0; i < count; i++)
         {
-            var sub = new CloudEventWebhookSubscription(
+            await store.RegisterSubscriptionAsync(new CloudEventWebhookSubscription(
                 $"sub-{i:D2}",
                 "https://example.test/hook",
                 "*",
@@ -71,26 +72,27 @@ public sealed class CdcWebhookDeliveryPartitioningTests
                 CreatedBySid: "S-1-5-21-CREATOR",
                 CreatedByGroupSids: [],
                 CreatedByRoles: [],
-                CreatedAt: Now.AddMinutes(-1));
-            await store.RegisterSubscriptionAsync(sub);
+                CreatedAt: Now.AddMinutes(-1)));
         }
 
-        string[] nodes = ["node-a", "node-b", "node-c"];
-        var outboxes = new Dictionary<string, RecordingOutbox>(StringComparer.Ordinal);
-        var services = new List<CdcWebhookDeliveryService>();
+        return store;
+    }
 
+    /// <summary>One delivery service and outbox per simulated replica, all sharing the subscription store and the live membership.</summary>
+    private static Dictionary<string, (CdcWebhookDeliveryService Service, RecordingOutbox Outbox)> CreateCluster(ICloudEventSubscriptionStore store)
+    {
         var scopeFactory = CreateScopeFactory();
         var monitor = Substitute.For<IOptionsMonitor<CdcWebhooksOptions>>();
         monitor.CurrentValue.Returns(new CdcWebhooksOptions { Enabled = true, SubscriptionCacheSeconds = 5 });
         var time = new FakeTimeProvider(Now);
+        var cluster = new Dictionary<string, (CdcWebhookDeliveryService, RecordingOutbox)>(StringComparer.Ordinal);
 
-        foreach (var node in nodes)
+        foreach (var node in Nodes)
         {
             var peerState = new ClusterPeerState();
-            peerState.Record(new ClusterTopologyVerdict(ClusterTopologyStatus.Clustered, nodes.Length), node, nodes);
+            peerState.Record(new ClusterTopologyVerdict(ClusterTopologyStatus.Clustered, Nodes.Length), node, Nodes);
             var outbox = new RecordingOutbox();
-            outboxes[node] = outbox;
-            services.Add(new CdcWebhookDeliveryService(
+            cluster[node] = (new CdcWebhookDeliveryService(
                 Substitute.For<ICdcEventChannel>(),
                 store,
                 scopeFactory,
@@ -102,9 +104,16 @@ public sealed class CdcWebhookDeliveryPartitioningTests
                 time,
                 NullLogger<CdcWebhookDeliveryService>.Instance,
                 compatFeed: null,
-                peerState: peerState));
+                peerState: peerState), outbox);
         }
 
+        return cluster;
+    }
+
+    [Fact]
+    public async Task ProcessEventAsync_PartitionsSubscriptionsAcrossLiveReplicas_ViaRendezvousHash()
+    {
+        var cluster = CreateCluster(await CreateStoreAsync(30));
         var cdcEvent = new CdcEvent(
             "evt-partition-1",
             Orders,
@@ -113,14 +122,40 @@ public sealed class CdcWebhookDeliveryPartitioningTests
             new Dictionary<string, object?> { ["id"] = 42 },
             Now);
 
-        foreach (var svc in services)
+        foreach (var (service, _) in cluster.Values)
         {
-            await svc.ProcessEventAsync(cdcEvent, CancellationToken.None);
+            await service.ProcessEventAsync(cdcEvent, CancellationToken.None);
         }
 
-        var deliveredSubIds = outboxes.Values.SelectMany(o => o.Rows).Select(r => r.SubscriptionId).ToList();
+        var deliveredSubIds = cluster.Values.SelectMany(n => n.Outbox.Rows).Select(r => r.SubscriptionId).ToList();
         deliveredSubIds.Count.ShouldBe(30);
         deliveredSubIds.Distinct(StringComparer.Ordinal).Count().ShouldBe(30);
+    }
+
+    [Theory]
+    [InlineData("node-a")]
+    [InlineData("node-b")]
+    [InlineData("node-c")]
+    public async Task ProcessStreamEventAsync_CompatFeedLeaseHolder_DeliversToEverySubscriptionExactlyOnce(string leaseHolder)
+    {
+        // #2011 H-1: the durable-stream compatibility feed runs only on the replica holding the compat lease, so the rendezvous
+        // partition filter must not discard the subscriptions owned by the other replicas.
+        var cluster = CreateCluster(await CreateStoreAsync(30));
+        var streamEvent = new CdcEvent(
+            "stream-1:000000000000000042",
+            Orders,
+            CdcOperation.Insert,
+            null,
+            new Dictionary<string, object?> { ["id"] = 42 },
+            Now);
+
+        // Only the lease holder runs the compat feed; the other replicas never see the stream event.
+        await cluster[leaseHolder].Service.ProcessStreamEventAsync(streamEvent, CancellationToken.None);
+
+        var delivered = cluster.Values.SelectMany(n => n.Outbox.Rows).Select(r => r.SubscriptionId).ToList();
+        delivered.Count.ShouldBe(30);
+        delivered.Distinct(StringComparer.Ordinal).Count().ShouldBe(30);
+        cluster[leaseHolder].Outbox.Rows.Count.ShouldBe(30);
     }
 
     private static IServiceScopeFactory CreateScopeFactory()

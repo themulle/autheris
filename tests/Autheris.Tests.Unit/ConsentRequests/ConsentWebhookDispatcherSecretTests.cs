@@ -35,7 +35,8 @@ public sealed class ConsentWebhookDispatcherSecretTests
     [Trait("Category", "Security")]
     [InlineData("Development", DeploymentProfile.Production, false)]
     [InlineData("Development", DeploymentProfile.Test, false)]
-    [InlineData("Production", DeploymentProfile.Development, true)]
+    [InlineData("Production", DeploymentProfile.Development, false)]
+    [InlineData("Development", DeploymentProfile.Development, true)]
     [InlineData("Development", null, true)]
     [InlineData("Test", null, false)]
     public async Task ConsentWebhookDispatcher_DiWiring_GatesPlaintextSecretOnResolvedDevelopmentProfile(
