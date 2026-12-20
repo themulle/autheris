@@ -1,6 +1,7 @@
 namespace Autheris.Infrastructure.Databricks;
 
 using Autheris.Domain.Common;
+using Autheris.Domain.Options;
 using System.Collections.Immutable;
 using System.Data;
 using System.Data.Common;
@@ -11,7 +12,8 @@ using System.Globalization;
 /// Command of the Databricks facade (WP-X0j): sends the statement with named, typed parameters through the REST client. Values are
 /// never inlined into the statement text (INV-13). A parameter whose type has no safe textual mapping is refused before any request
 /// is sent. The command timeout comes from the data source (<c>CommandTimeoutSeconds</c>); the REST client enforces it and cancels
-/// the statement on the server.
+/// the statement on the server. A data source with <c>ResultDisposition = ExternalLinks</c> streams reader results chunk by chunk
+/// (<see cref="DatabricksStreamingDataReader"/>, #2006); scalar and non-query commands stay INLINE.
 /// </summary>
 public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.ISourceExecutionStatsProvider
 {
@@ -78,28 +80,24 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
+        if (DbConnection is DatabricksDbConnection { Options.ResultDisposition: DatabricksResultDisposition.ExternalLinks })
+        {
+            var stream = await RunAsync((client, request, ct) => client.ExecuteStreamingAsync(request, ct), s => s.StatementId, cancellationToken).ConfigureAwait(false);
+            return await DatabricksStreamingDataReader.OpenAsync(stream, BuildSchema(stream.Columns), cancellationToken).ConfigureAwait(false);
+        }
+
         var result = await RunAsync(cancellationToken).ConfigureAwait(false);
         var table = new DataTable { Locale = CultureInfo.InvariantCulture };
         try
         {
-            var schema = new List<(string Name, DatabricksColumn Column, Type ClrType)>(result.Columns.Length);
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var column in result.Columns)
+            var schema = BuildSchema(result.Columns);
+            foreach (var (name, _, clrType) in schema)
             {
-                var name = column.Name;
-                for (var i = 1; !used.Add(name); i++)
-                {
-                    name = $"{column.Name}_{i.ToString(CultureInfo.InvariantCulture)}";
-                }
-
-                var clrType = DatabricksTypeMap.ResolveClrType(column.TypeName, column.Precision);
                 var dataCol = table.Columns.Add(name, clrType);
                 if (clrType == typeof(DateTime))
                 {
                     dataCol.DateTimeMode = DataSetDateTime.Unspecified;
                 }
-
-                schema.Add((name, column, clrType));
             }
 
             foreach (var row in result.Rows)
@@ -125,7 +123,32 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
         }
     }
 
-    private async Task<DatabricksStatementResult> RunAsync(CancellationToken cancellationToken)
+    /// <summary>Unique column names (case-insensitive, suffixed <c>_1</c>, <c>_2</c>, ...) with the CLR type of each manifest column.</summary>
+    private static List<(string Name, DatabricksColumn Column, Type ClrType)> BuildSchema(ImmutableArray<DatabricksColumn> columns)
+    {
+        var schema = new List<(string Name, DatabricksColumn Column, Type ClrType)>(columns.Length);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var column in columns)
+        {
+            var name = column.Name;
+            for (var i = 1; !used.Add(name); i++)
+            {
+                name = $"{column.Name}_{i.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            schema.Add((name, column, DatabricksTypeMap.ResolveClrType(column.TypeName, column.Precision)));
+        }
+
+        return schema;
+    }
+
+    private Task<DatabricksStatementResult> RunAsync(CancellationToken cancellationToken) =>
+        RunAsync((client, request, ct) => client.ExecuteAsync(request, ct), r => r.StatementId, cancellationToken);
+
+    private async Task<T> RunAsync<T>(
+        Func<DatabricksStatementExecutionClient, DatabricksStatementRequest, CancellationToken, Task<T>> execute,
+        Func<T, string> statementId,
+        CancellationToken cancellationToken)
     {
         var connection = DbConnection as DatabricksDbConnection
                          ?? throw new InvalidOperationException("The command is not attached to a Databricks connection.");
@@ -152,8 +175,8 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
         Volatile.Write(ref _running, cts);
         try
         {
-            var result = await connection.Client.ExecuteAsync(request, cts.Token).ConfigureAwait(false);
-            _lastExecutionStats = new Autheris.Application.Usage.SourceExecutionStats(null, null, null, result.StatementId);
+            var result = await execute(connection.Client, request, cts.Token).ConfigureAwait(false);
+            _lastExecutionStats = new Autheris.Application.Usage.SourceExecutionStats(null, null, null, statementId(result));
             return result;
         }
         finally

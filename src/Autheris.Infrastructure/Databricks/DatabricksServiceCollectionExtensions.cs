@@ -43,6 +43,19 @@ public static class DatabricksServiceCollectionExtensions
             .AddSecureOutboundHandlers(EgressIntegrations.Databricks)
             .RedactLoggedHeaders(["Authorization"]);
 
+        // #2006: storage downloads of EXTERNAL_LINKS results use their own client: no credential handler, no cookies, no redirects,
+        // and no HttpClient logging handlers, so a pre-signed URL never reaches a log.
+        services.AddHttpClient<DatabricksExternalLinkFetcher>(client => client.Timeout = TimeSpan.FromSeconds(120))
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var handler = SecureOutboundHttp.CreatePrimaryHandler(sp, EgressIntegrations.Databricks);
+                handler.UseCookies = false;
+                handler.AllowAutoRedirect = false;
+                return handler;
+            })
+            .AddHttpMessageHandler(sp => SsrfProtectionHandler.Create(sp, EgressIntegrations.Databricks))
+            .RemoveAllLoggers();
+
         services.AddHttpClient<DatabricksSourceCostCollector>(client =>
             {
                 client.MaxResponseContentBufferSize = 4 * 1024 * 1024;

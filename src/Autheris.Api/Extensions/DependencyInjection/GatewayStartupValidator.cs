@@ -261,6 +261,8 @@ public static class GatewayStartupValidator
                 throw new ValidationException($"Databricks data source '{name}': WarehouseId is required.");
             }
 
+            DatabricksExternalLinkPolicy.Validate(name, db);
+
             // Issue #238: EnforcementMode cross-validation
             if (connection.EnforcementMode is EnforcementMode.Delegated or EnforcementMode.DelegatedDefenceInDepth)
             {
