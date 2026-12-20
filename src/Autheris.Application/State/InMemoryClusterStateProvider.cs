@@ -27,10 +27,43 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
     private readonly Dictionary<string, LeaseEntry> _leases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _fences = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
+    private long _nextSweepAtTicks;
+
+    /// <summary>
+    /// Minimum time between two sweeps of expired keys. A key that is never read again is otherwise only removed by its own read,
+    /// so the store would grow with every written key (#2011 H-2).
+    /// </summary>
+    internal static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(1);
 
     public InMemoryClusterStateProvider(TimeProvider? timeProvider = null)
     {
         _time = timeProvider ?? TimeProvider.System;
+        _nextSweepAtTicks = _time.GetUtcNow().Add(SweepInterval).UtcTicks;
+    }
+
+    /// <summary>The number of stored keys, expired ones included until they are swept or read.</summary>
+    internal int EntryCount => _store.Count;
+
+    /// <summary>
+    /// Removes expired keys at most once per <see cref="SweepInterval"/>, piggybacked on writes. Only one caller wins the interval;
+    /// removal compares the entry, so a key rewritten concurrently is kept.
+    /// </summary>
+    private void SweepExpiredIfDue(DateTimeOffset now)
+    {
+        var due = Volatile.Read(ref _nextSweepAtTicks);
+        if (now.UtcTicks < due ||
+            Interlocked.CompareExchange(ref _nextSweepAtTicks, now.Add(SweepInterval).UtcTicks, due) != due)
+        {
+            return;
+        }
+
+        foreach (var pair in _store)
+        {
+            if (pair.Value.ExpiresAt <= now)
+            {
+                _store.TryRemove(pair);
+            }
+        }
     }
 
     private sealed record LeaseEntry(Guid Owner, long Token, DateTimeOffset ExpiresAt);
@@ -61,7 +94,9 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
 
-        var expiresAt = (ttl <= TimeSpan.Zero || ttl == TimeSpan.MaxValue) ? DateTimeOffset.MaxValue : _time.GetUtcNow().Add(ttl);
+        var now = _time.GetUtcNow();
+        SweepExpiredIfDue(now);
+        var expiresAt = (ttl <= TimeSpan.Zero || ttl == TimeSpan.MaxValue) ? DateTimeOffset.MaxValue : now.Add(ttl);
         var serialized = JsonSerializer.Serialize(value);
         lock (_kvLock)
         {
@@ -77,6 +112,7 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
         ArgumentNullException.ThrowIfNull(value);
 
         var now = _time.GetUtcNow();
+        SweepExpiredIfDue(now);
         var expiresAt = (ttl <= TimeSpan.Zero || ttl == TimeSpan.MaxValue) ? DateTimeOffset.MaxValue : now.Add(ttl);
         var serialized = JsonSerializer.Serialize(value);
         lock (_kvLock)
@@ -103,6 +139,8 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
     public ValueTask<long?> IncrementAsync(string key, long delta, TimeSpan ttl, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        SweepExpiredIfDue(_time.GetUtcNow());
 
         // All numeric operations share _budgetLock so a concurrent increment and budget consume cannot lose updates.
         lock (_budgetLock)
@@ -133,6 +171,7 @@ public class InMemoryClusterStateProvider : IDistributedClusterStateProvider
         string key, long cost, long limit, TimeSpan ttl, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        SweepExpiredIfDue(_time.GetUtcNow());
 
         lock (_budgetLock)
         {

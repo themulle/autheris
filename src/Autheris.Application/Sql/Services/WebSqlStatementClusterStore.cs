@@ -2,7 +2,6 @@ namespace Autheris.Application.Sql.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Sql.Errors;
@@ -16,6 +15,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 public sealed record WebSqlStatementCancelSignal(string StatementId, string OwnerSid);
 
+/// <summary>
+/// The metadata of a WebSQL statement shared across replicas. It never carries result rows: <see cref="StatementExecutionStatus.Data"/>
+/// is always <see langword="null"/> and <see cref="RowCount"/> tells how many rows the owning replica holds.
+/// </summary>
 public sealed record WebSqlStatementClusterRecord(
     string StatementId,
     string OwnerSid,
@@ -23,14 +26,24 @@ public sealed record WebSqlStatementClusterRecord(
     IReadOnlyList<string> SourceNames,
     StatementExecutionStatus Status,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? CompletedAtUtc = null);
+    DateTimeOffset? CompletedAtUtc = null,
+    int RowCount = 0);
 
 /// <summary>
-/// Persists WebSQL statement execution state and cross-replica cancel signals in <see cref="IDistributedClusterStateProvider"/>.
+/// Persists WebSQL statement metadata (state, owner, columns, timing, failure) and cross-replica cancel signals in
+/// <see cref="IDistributedClusterStateProvider"/>. Result rows stay in the memory of the replica that ran the statement: they are
+/// stripped before the record is written, so neither the shared store nor the in-memory provider ever holds result values.
 /// </summary>
 public sealed class WebSqlStatementClusterStore
 {
     internal const string CancelChannel = "websql:stmt:cancel";
+
+    /// <summary>Error code of a poll that reaches a replica other than the one holding the statement's result rows.</summary>
+    public const string ResultNodeLocalCode = "WEBSQL_RESULT_NODE_LOCAL";
+
+    /// <summary>Fixed message of <see cref="ResultNodeLocalCode"/>.</summary>
+    public const string ResultNodeLocalMessage =
+        "The statement result is held by the gateway node that ran it. Route the client to that node (session affinity) or run the statement again.";
 
     private readonly IDistributedClusterStateProvider _clusterState;
     private readonly TimeSpan _retentionPeriod;
@@ -68,13 +81,13 @@ public sealed class WebSqlStatementClusterStore
 
         try
         {
-            var effective = record;
+            var effective = WithoutResultData(record);
             if (!string.Equals(record.Status.State, "CANCELED", StringComparison.Ordinal))
             {
                 var cancelMarker = await _clusterState.GetAsync<string>(CancelKey(record.StatementId), ct).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(cancelMarker))
                 {
-                    effective = ToCancelledRecord(record, _time.GetUtcNow());
+                    effective = ToCancelledRecord(effective, _time.GetUtcNow());
                 }
             }
 
@@ -114,7 +127,8 @@ public sealed class WebSqlStatementClusterStore
                 }
             }
 
-            return record with { Status = NormalizeStatus(record.Status) };
+            // Defense in depth: a record written by an older replica may still carry rows; they are never served from shared state.
+            return WithoutResultData(record);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -187,37 +201,22 @@ public sealed class WebSqlStatementClusterStore
             CompletedAtUtc = existing.CompletedAtUtc ?? now
         };
 
-    private static StatementExecutionStatus NormalizeStatus(StatementExecutionStatus status)
+    /// <summary>
+    /// The record without result values: no rows, and a failure reduced to its classified fields (the exception text can quote
+    /// values). <see cref="WebSqlStatementClusterRecord.RowCount"/> keeps how many rows the owning replica holds.
+    /// </summary>
+    internal static WebSqlStatementClusterRecord WithoutResultData(WebSqlStatementClusterRecord record)
     {
-        if (status.Data is null || status.Data.Count == 0)
+        var status = record.Status;
+        if (status.Data is null && status.Failure?.Exception is null)
         {
-            return status;
+            return record;
         }
 
-        var normalizedRows = new List<IReadOnlyList<object?>>(status.Data.Count);
-        foreach (var row in status.Data)
+        return record with
         {
-            var values = new object?[row.Count];
-            for (var i = 0; i < row.Count; i++)
-            {
-                values[i] = row[i] is JsonElement element ? UnwrapJsonElement(element) : row[i];
-            }
-
-            normalizedRows.Add(values);
-        }
-
-        return status with { Data = normalizedRows };
+            Status = status with { Data = null, Failure = status.Failure is { } failure ? failure with { Exception = null } : null },
+            RowCount = status.Data?.Count ?? record.RowCount
+        };
     }
-
-    private static object? UnwrapJsonElement(JsonElement element) => element.ValueKind switch
-    {
-        JsonValueKind.Null or JsonValueKind.Undefined => null,
-        JsonValueKind.String => element.GetString(),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Number when element.TryGetInt32(out var intVal) => intVal,
-        JsonValueKind.Number when element.TryGetInt64(out var longVal) => longVal,
-        JsonValueKind.Number when element.TryGetDouble(out var doubleVal) => doubleVal,
-        _ => element
-    };
 }
