@@ -126,8 +126,14 @@ public static class UnknownGatewayKeyGuard
         (KeyPattern(@"Gateway:Telemetry:(Metrics:)?IncludeTenant"), $"Gateway:Telemetry:IncludeTenant ({SingleDomain}; telemetry carries no tenant attribute)")
     ];
 
+    // Linear-time matching: the patterns are constant and need no backtracking, so a slow (e.g. CPU-starved) host cannot turn a
+    // configuration key check into a start-up failure. The timeout stays as a defensive upper bound.
+    internal static TimeSpan KeyPatternTimeout => TimeSpan.FromSeconds(2);
+
+    internal static IEnumerable<Regex> RemovedTenancyKeyPatterns => RemovedTenancyKeys.Select(k => k.Pattern);
+
     private static Regex KeyPattern(string pattern) =>
-        new("^" + pattern + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        new("^" + pattern + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, KeyPatternTimeout);
 
     /// <summary>The messages of every removed tenancy key present in <paramref name="configuration"/> (deduplicated, configuration order).</summary>
     public static IReadOnlyList<string> FindRemovedTenancyKeys(IConfiguration configuration)
