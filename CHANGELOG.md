@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A product sync webhook whose required audit write fails releases its replay key so the provider's retry is processed.
 - Startup next to rows of recently stopped replicas waits up to one liveness window before the cluster topology check aborts the start
   (a startup with a real second replica still aborts, about 31 seconds later).
+- YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h).
 
 ## [3.4.0] - 2026-12-20
 
