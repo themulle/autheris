@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Databricks data sources with `ResultDisposition = ExternalLinks` download result chunks ahead in parallel while rows are still
+  delivered in order (#2024). `ExternalLinkPrefetchChunks` (0 to 8, default 3) sets the number of chunks ahead; `0` restores one chunk
+  at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
+
 ### Fixed
 - Explicit deny and mask rules apply the same way when a consent decision is served from the shared (Redis) decision cache: cached
   decisions keep their denial kind, reasons, grants and restrictions. Existing cache entries are evaluated again once after the upgrade.

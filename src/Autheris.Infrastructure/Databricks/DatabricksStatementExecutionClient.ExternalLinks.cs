@@ -57,7 +57,9 @@ public sealed partial class DatabricksStatementExecutionClient
             db.MaxStreamedRows,
             MaxChunks,
             TimeSpan.FromSeconds(context.CommandTimeoutSeconds),
-            _time);
+            _time,
+            db.ExternalLinkPrefetchChunks,
+            inFlightBudget);
         return new DatabricksResultStream(
             context.StatementId,
             columns,
