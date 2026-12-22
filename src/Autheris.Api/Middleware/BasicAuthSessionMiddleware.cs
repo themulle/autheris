@@ -50,9 +50,16 @@ public sealed class BasicAuthSessionMiddleware
         // CR-API-04: issue the session cookie only on 2xx responses so authorization, security-context, and
         // subject-lockout rejections (401/403) never receive a signed session cookie.
         var issued = false;
+        var cookieHeadersBefore = CountSessionCookieHeaders(context);
         async Task IssueIfSuccessAsync()
         {
             if (issued || context.Response.StatusCode is < 200 or >= 300)
+            {
+                return;
+            }
+
+            // A request that already wrote the session cookie itself (logout signs the session scheme out) must not end with a new session.
+            if (CountSessionCookieHeaders(context) > cookieHeadersBefore)
             {
                 return;
             }
@@ -73,6 +80,21 @@ public sealed class BasicAuthSessionMiddleware
         {
             await IssueIfSuccessAsync().ConfigureAwait(false);
         }
+    }
+
+    private int CountSessionCookieHeaders(HttpContext context)
+    {
+        var prefix = _options.Authentication.BasicAuth.Session.CookieName + "=";
+        var count = 0;
+        foreach (var header in context.Response.Headers.SetCookie)
+        {
+            if (header is not null && header.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private async Task<bool> ShouldIssueAsync(HttpContext context)
