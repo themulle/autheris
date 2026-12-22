@@ -96,6 +96,15 @@ public sealed class ProductEffectiveClassificationTests
     }
 
     [Fact]
+    public async Task Public_column_with_a_masking_rule_is_pii()
+    {
+        var table = StaffTable() with { ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["salary"] = new MaskingRule { RuleType = "REDACT" } } };
+        var columns = await new ProductCatalogColumns(Metadata(table), new EffectiveColumnClassificationReader(RepoWith(table, "salary", ClassificationScopes.PublicCode))).GetColumnsAsync(Staff);
+
+        columns!.Single(c => c.Name == "salary").IsPii.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Hidden_base_column_is_pii()
     {
         var table = StaffTable(hiddenSalary: true);

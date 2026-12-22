@@ -73,8 +73,8 @@ public static class EffectiveColumnClassifications
         metadata with { ColumnClassifications = await ReadAsync(repository, metadata, ct).ConfigureAwait(false) };
 
     /// <summary>
-    /// The columns that must be treated as protected: discovery-hidden columns and columns carrying any classification other than PUBLIC
-    /// (an unknown or inactive code included). Columns without a classification are protected when <paramref name="unclassifiedIsProtected"/> says so.
+    /// The columns that must be treated as protected: discovery-hidden columns, columns with a masking rule (whatever
+    /// their classification) and columns carrying any classification other than PUBLIC (an unknown or inactive code included). Columns without a classification are protected when <paramref name="unclassifiedIsProtected"/> says so.
     /// </summary>
     public static HashSet<string> ProtectedColumns(
         TableMetadata metadata,
@@ -84,7 +84,7 @@ public static class EffectiveColumnClassifications
         var protectedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in metadata.Columns)
         {
-            if (col.DiscoveryHidden)
+            if (col.DiscoveryHidden || metadata.ColumnMaskingRules.ContainsKey(col.ColumnName))
             {
                 protectedColumns.Add(col.ColumnName);
             }
@@ -95,7 +95,7 @@ public static class EffectiveColumnClassifications
                     protectedColumns.Add(col.ColumnName);
                 }
             }
-            else if (unclassifiedIsProtected?.Invoke(col) == true || metadata.ColumnMaskingRules.ContainsKey(col.ColumnName))
+            else if (unclassifiedIsProtected?.Invoke(col) == true)
             {
                 protectedColumns.Add(col.ColumnName);
             }
