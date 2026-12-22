@@ -101,10 +101,10 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     _cteScopeStack.Peek().Add(cteKey);
                 }
 
-                _cteOutputShapes.Peek()[cteKey] = cteShape;
+                SetCteOutputShape(cteKey, cteShape);
                 if (cteMasked.Count > 0)
                 {
-                    _cteMaskedColumns.Peek()[cteKey] = cteMasked;
+                    SetCteMaskedColumns(cteKey, cteMasked);
                 }
             }
         }

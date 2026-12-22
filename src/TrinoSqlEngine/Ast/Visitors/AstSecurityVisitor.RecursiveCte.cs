@@ -28,7 +28,7 @@ public sealed partial class AstSecurityVisitor
         {
             if (result.Count > 0)
             {
-                _cteMaskedColumns.Peek()[cteKey] = new HashSet<string>(result, StringComparer.OrdinalIgnoreCase);
+                SetCteMaskedColumns(cteKey, new HashSet<string>(result, StringComparer.OrdinalIgnoreCase));
             }
 
             var next = new HashSet<string>(result, StringComparer.OrdinalIgnoreCase);
@@ -48,6 +48,20 @@ public sealed partial class AstSecurityVisitor
 
         throw new SecurityException("A masked column in a recursive CTE could not be tracked.");
     }
+
+    /// <summary>
+    /// Records the masked columns of a CTE. The shape memo identifies the CTE scope by reference, so every change of the scope (also
+    /// between the rounds of a recursive CTE) continues with a new scope object and never meets a shape computed before the change.
+    /// </summary>
+    private void SetCteMaskedColumns(string cteKey, HashSet<string> maskedColumns)
+    {
+        _cteMaskedColumns.Peek()[cteKey] = maskedColumns;
+        _cteOutputShapes.Push(new Dictionary<string, OutputMaskShape>(_cteOutputShapes.Pop(), CteScopeComparer));
+    }
+
+    /// <summary>Records the output shape of a CTE; see <see cref="SetCteMaskedColumns"/>.</summary>
+    private void SetCteOutputShape(string cteKey, OutputMaskShape shape) =>
+        _cteOutputShapes.Push(new Dictionary<string, OutputMaskShape>(_cteOutputShapes.Pop(), CteScopeComparer) { [cteKey] = shape });
 
     private static void FlattenSetOperationMembers(QueryBody body, List<QueryBody> members)
     {
