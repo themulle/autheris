@@ -21,6 +21,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Governed SQL compilation bounds the repetition of a JSON call's input (SQL Server, DuckDB) before emission, the same way as for
+  `greatest`/`least`, and the emitter stops once the emitted text crosses the absolute length cap.
+- The typed in-memory row evaluator treats text comparisons that a case- or trailing-space-insensitive source could decide differently
+  (equality, `IN`, `LIKE`, ordering, `IS [NOT] DISTINCT FROM`) as unknown, like the text evaluator, so negative filters deny such rows.
+- Federated statements that read one table more than once stage it once, whole: no pushdown filter, key-set plan or subtree pushdown is
+  derived from a single reference, the staged projection covers every reference, and a table whose request arguments are involved is
+  refused when referenced twice.
+- Streaming federated results report truncation through `IRowLimitProbe`.
+- Inner-join `ON` conjuncts are not pushed to a table that a nested left join null-extends.
+- Key-set batches keep text keys that a case- or trailing-space-insensitive source could treat as equal together.
+- The HTTP API sync masking ratchet compares a declared rule with the default redaction for a sensitive column without a stored rule.
+- Federated staging audits the source reads that completed even when the caller cancelled or the query timed out.
+- A Basic login request that signs the session scheme out (logout) no longer receives a new session cookie.
+- An OAuth2 token request in flight while its secret is replaced is not cached, and leaves no refresh token or failure backoff behind.
+- A tuple `IN` list whose arity differs from its column list denies every row in the in-memory row filter.
+- The `RUNNING` record of a WebSQL statement is persisted before the execution starts and cannot replace a terminal record.
+- The Databricks result stream applies the command timeout per read instead of across the whole download and consumer time.
+- A product sync webhook whose required audit write fails releases its replay key so the provider's retry is processed.
+- Startup next to rows of recently stopped replicas waits up to one liveness window before the cluster topology check aborts the start
+  (a startup with a real second replica still aborts, about 31 seconds later).
+
 ## [3.4.0] - 2026-12-20
 
 ### Added
