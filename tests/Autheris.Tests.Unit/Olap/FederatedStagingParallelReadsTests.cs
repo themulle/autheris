@@ -282,6 +282,27 @@ public sealed class FederatedStagingParallelReadsTests
         staged.Select(s => s.StagingTableName).ShouldBe([fixture.StagingName("ms"), fixture.StagingName("pg"), fixture.StagingName("dbx")]);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task StageAsync_CallerCancellation_StillAuditsTheReadsThatCompleted()
+    {
+        var fixture = new Fixture();
+        using var caller = new CancellationTokenSource();
+        var cancelled = new ConcurrentBag<string>();
+        fixture.Add("ms", (_, _) => Task.FromResult(Rows(1)));
+        fixture.Add("pg", async (_, ct) =>
+        {
+            await Eventually.WaitAsync(() => fixture.Probe.Started == 2, Timeout);
+            await caller.CancelAsync();
+            await WaitForCancellationAsync("pg", cancelled, ct);
+            return Rows(1);
+        });
+
+        await Should.ThrowAsync<OperationCanceledException>(() => fixture.StageAsync(Budget(parallel: 2), caller.Token).WaitAsync(Timeout));
+
+        fixture.Audit.Entries.ShouldNotBeEmpty("the read of ms left its source and is audited although the caller cancelled");
+    }
+
     private static async Task WaitForCancellationAsync(string source, ConcurrentBag<string> cancelled, CancellationToken ct)
     {
         try
@@ -400,7 +421,7 @@ public sealed class FederatedStagingParallelReadsTests
                 KeySetPlan: keySet));
         }
 
-        public Task<IReadOnlyList<OlapTableSource>> StageAsync(FederationBudget budget)
+        public Task<IReadOnlyList<OlapTableSource>> StageAsync(FederationBudget budget, CancellationToken ct = default)
         {
             var service = new FederatedStagingService(
                 new TableConnectorRegistry(_connectors),
@@ -408,7 +429,7 @@ public sealed class FederatedStagingParallelReadsTests
                 Audit,
                 Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = [.. Sources] } }),
                 NullLogger<FederatedStagingService>.Instance);
-            return service.StageAsync(Requests, PlannerTestIdentity.User, budget);
+            return service.StageAsync(Requests, PlannerTestIdentity.User, budget, ct);
         }
     }
 

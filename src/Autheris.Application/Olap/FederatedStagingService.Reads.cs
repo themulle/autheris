@@ -78,7 +78,8 @@ public sealed partial class FederatedStagingService
         if (batch.Count == 1)
         {
             var read = await ReadSourceAsync(batch[0], run, ct).ConfigureAwait(false);
-            await RecordAuditAsync(read, run, ct).ConfigureAwait(false);
+            await RecordAuditAsync(read, run).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             Commit(read, run);
             return;
         }
@@ -117,20 +118,22 @@ public sealed partial class FederatedStagingService
         }
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
 
-        if (FirstFailureInSourceOrder(failures) is { } failure)
+        if (ct.IsCancellationRequested || FirstFailureInSourceOrder(failures) is not null)
         {
-            // The reads that completed still left their source: they are audited (in source order), then the whole query fails
-            // closed. Nothing of the batch is staged.
-            await RecordCompletedReadsAsync(reads, run, ct).ConfigureAwait(false);
-            failure.Throw();
+            // The reads that completed still left their source: they are audited (in source order, independent of the caller's
+            // cancellation), then the whole query fails closed. Nothing of the batch is staged.
+            await RecordCompletedReadsAsync(reads, run).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            FirstFailureInSourceOrder(failures)!.Throw();
         }
 
         foreach (var read in reads)
         {
-            await RecordAuditAsync(read!, run, ct).ConfigureAwait(false);
+            await RecordAuditAsync(read!, run).ConfigureAwait(false);
         }
+
+        ct.ThrowIfCancellationRequested();
 
         foreach (var read in reads)
         {
@@ -160,7 +163,7 @@ public sealed partial class FederatedStagingService
         return cancellation is null ? null : ExceptionDispatchInfo.Capture(cancellation);
     }
 
-    private async Task RecordCompletedReadsAsync(FederatedSourceRead?[] reads, FederatedStagingRun run, CancellationToken ct)
+    private async Task RecordCompletedReadsAsync(FederatedSourceRead?[] reads, FederatedStagingRun run)
     {
         foreach (var read in reads)
         {
@@ -171,7 +174,7 @@ public sealed partial class FederatedStagingService
 
             try
             {
-                await RecordAuditAsync(read, run, ct).ConfigureAwait(false);
+                await RecordAuditAsync(read, run).ConfigureAwait(false);
             }
             catch (InvalidOperationException ex)
             {
@@ -181,9 +184,17 @@ public sealed partial class FederatedStagingService
         }
     }
 
-    /// <summary>Writes the audit records of one read (fail-closed, INV-17).</summary>
-    private async Task RecordAuditAsync(FederatedSourceRead read, FederatedStagingRun run, CancellationToken ct)
+    /// <summary>Upper bound of the audit write of a completed read, which must not depend on the caller's cancellation or timeout.</summary>
+    private static readonly TimeSpan CompletedReadAuditTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Writes the audit records of one completed read (fail-closed, INV-17). A read that completed has left its source, so its audit is
+    /// written under its own short bound and not under the caller's token, which may already be cancelled.
+    /// </summary>
+    private async Task RecordAuditAsync(FederatedSourceRead read, FederatedStagingRun run)
     {
+        using var auditBound = new CancellationTokenSource(CompletedReadAuditTimeout);
+        var ct = auditBound.Token;
         try
         {
             foreach (var audit in read.Audits)
@@ -199,7 +210,7 @@ public sealed partial class FederatedStagingService
                 }, ct).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || auditBound.IsCancellationRequested)
         {
             _logger.Error(ex, "Federated staging audit write failed for {Scope}; failing closed.", read.AuditScope);
             throw new InvalidOperationException($"Audit logging failed for {read.AuditScope}; federated staging aborted.", ex);
