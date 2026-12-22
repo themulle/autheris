@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.4.1-rc.1] - 2026-12-22
+
 ### Fixed
 - Governed SQL compilation bounds the repetition of a JSON call's input (SQL Server, DuckDB) before emission, the same way as for
   `greatest`/`least`, and the emitter stops once the emitted text crosses the absolute length cap.
