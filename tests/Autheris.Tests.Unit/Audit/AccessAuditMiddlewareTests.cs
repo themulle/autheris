@@ -96,7 +96,7 @@ public sealed class AccessAuditMiddlewareTests
         context.Request.Method = "POST";
         context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.42");
         context.User = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("sid", "S-1-5-21-USER1"),
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER1"),
             new Claim("tid", "tenant-alpha")
         ], "TestAuth"));
 
@@ -457,7 +457,7 @@ public sealed class AccessAuditMiddlewareTests
                 Roles = new HashSet<string>(),
                 AuthenticationScheme = "TestAuth"
             },
-            new Claim("sid", "S-1-5-21-USER1"),
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER1"),
             new Claim("tid", "tenant-claim"));
     }
 
@@ -573,5 +573,36 @@ public sealed class AccessAuditMiddlewareTests
 
         auditContext.AdditionalDetails.ContainsKey("tenantOverride").ShouldBeFalse();
         auditContext.AdditionalDetails.ContainsKey("homeTenant").ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ResolveSecurityContext_SessionIdClaim_IsNotTheActor()
+    {
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("sid", "3f6c2d1e-session-id"), new Claim("oid", "11111111-2222-3333-4444-555555555555")], "Bearer"))
+        };
+        var auditContext = new AuditContext();
+
+        AccessAuditMiddleware.ResolveSecurityContext(context, auditContext);
+
+        auditContext.ActorSid.Value.ShouldBe("11111111-2222-3333-4444-555555555555");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ResolveSecurityContext_ServicePrincipalWithoutSid_UsesSubject()
+    {
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "service-app-subject")], "Bearer"))
+        };
+        var auditContext = new AuditContext();
+
+        AccessAuditMiddleware.ResolveSecurityContext(context, auditContext);
+
+        auditContext.ActorSid.Value.ShouldBe("service-app-subject");
     }
 }
