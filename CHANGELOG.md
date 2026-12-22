@@ -26,7 +26,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   delivered in order (#2024). `ExternalLinkPrefetchChunks` (0 to 8, default 3) sets the number of chunks ahead; `0` restores one chunk
   at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
 
+### Changed
+- A realm with `AllowedClientIds` answers 401 for a token of another client or without a client id; until now such a caller was
+  authenticated without groups.
+- The access audit (`actor_sid`) names the caller by the canonical user SID instead of the identity provider's session id.
+- `PUT .../definition` answers 409 when it would remove a column that carries a classification or a mask override, unless
+  `acknowledgeProtectionRemoval` is `true`. The audit entry lists the removed protections.
+- An access profile request whose profile has the masking mode `Strict` or `Unmasked` is refused with 422 at approval. The runbook
+  (4.ak1) lists the check for grants approved before this version.
+- Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
+  subqueries; stored metric filters follow the same rule.
+- Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
+
 ### Fixed
+- Explicit deny rules have one implementation for reads, per-cell reads, classification and writes: column rules of a DENY apply to all
+  rows, its row filters apply to reads and writes, and pattern DENY consents apply to writes.
+- Mandatory row policies are resolved by one component for enforcement, explanation and reports. A profile that binds an SQL filter whose
+  referenced table left its recorded container denies until the filter is saved again.
+- Row filters of write rules restrict a write on top of the read scope, also for `AllRows` rules, and never widen the columns of another rule.
+- An access profile approved through a request grants the row scope and write rules of the profile; one component creates these grants.
+- Catalog writes merge with the stored governance state inside the write transaction: activation and lifecycle state, required filters, mask
+  overrides, classifications and column fields are not overwritten by a write built from an earlier read. Git sync and product freshness
+  lift only deactivations they wrote themselves.
+- Data product column classes, product loads and Git sync use the effective (global and local) classifications of the base columns. A
+  cached product result is bound to the definition it was loaded under and is never served for another definition.
+- The audit retention purge completes, resumes after an interruption, and chain verification accepts rows below the signed checkpoint
+  that are not deleted yet.
+- The mask analysis of nested derived tables runs once per statement and scope, counts against the compile budget and refuses a wildcard
+  expansion beyond 16384 columns.
+- Federated same-source reads name their data source, respect the staging row limit, fail instead of truncating and keep column types.
 - Explicit deny and mask rules apply the same way when a consent decision is served from the shared (Redis) decision cache: cached
   decisions keep their denial kind, reasons, grants and restrictions. Existing cache entries are evaluated again once after the upgrade.
 - A denied decision without a denial kind, or with a deny rule that cannot be evaluated, stays denied on Public and Internal tables.
