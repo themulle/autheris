@@ -35,4 +35,20 @@ public sealed record CatalogWriteIntent
     /// only by the origin that wrote it; a stored lifecycle state that denies access is never lifted.
     /// </summary>
     public string? ActivationOrigin { get; init; }
+
+    /// <summary>
+    /// The caller owns the model identity and descriptive fields of the table (dbt unique id, object kind, source type, titles, descriptions,
+    /// source marker and the column titles, meta and roles) and writes them as given, including a cleared value. A stored lifecycle state and
+    /// a stored deactivation origin are still kept. The non-personal flag is lowered whenever the caller delivers false.
+    /// </summary>
+    public bool IncomingOwnsModelIdentity { get; init; }
+
+    /// <summary>
+    /// With <see cref="IncomingOwnsModelIdentity"/>: the caller applied its own rules to the non-personal flag, so it may also raise it.
+    /// Without it a stored false stays false.
+    /// </summary>
+    public bool IncomingDecidesNonPersonal { get; init; }
+
+    /// <summary>The caller owns the discovery visibility of a table it has just onboarded and may make it visible.</summary>
+    public bool IncomingOwnsDiscoveryVisibility { get; init; }
 }

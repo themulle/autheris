@@ -14,4 +14,7 @@ public static class CatalogActivationOrigins
 
     /// <summary>Data product freshness (or retirement) deactivated the catalog object of a product.</summary>
     public const string ProductFreshness = "product_freshness";
+
+    /// <summary>The dbt semantic manifest import deactivated the virtual table of a model that its manifest no longer contains.</summary>
+    public const string SemanticImport = "semantic_import";
 }

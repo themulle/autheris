@@ -315,6 +315,8 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         public InMemorySemanticCatalog Catalog { get; }
         public DbtSemanticManifestIngestionService Service { get; }
         public ITableMetadataRepository Tables => _tables;
+
+        public void ForceStore(TableMetadata metadata) => _tables.ForceStore(metadata);
         public IDataProductRepository Products => _products;
         public FakeOutbox Outbox => _outbox;
 
@@ -371,13 +373,15 @@ public sealed class DbtSemanticModelProductAndMetadataTests
     {
         private readonly Dictionary<TableIdentifier, TableMetadata> _store = [];
 
+        /// <summary>Stores a state as it is, without a merge (a state an earlier version of the importer left behind).</summary>
+        public void ForceStore(TableMetadata metadata) => _store[metadata.Identifier] = metadata;
+
         public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(_store.GetValueOrDefault(table));
 
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            var id = metadata.Table.Id == Guid.Empty ? Guid.NewGuid() : metadata.Table.Id;
-            var stored = metadata with { Table = metadata.Table with { Id = id } };
+            var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, _store.GetValueOrDefault(metadata.Identifier));
             _store[metadata.Identifier] = stored;
             return Task.FromResult(stored);
         }

@@ -409,8 +409,9 @@ public sealed class GoldenQueryMetaImportTests
 
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            _tables[metadata.Identifier] = metadata;
-            return Task.FromResult(metadata);
+            var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, _tables.GetValueOrDefault(metadata.Identifier));
+            _tables[metadata.Identifier] = stored;
+            return Task.FromResult(stored);
         }
 
         public Task<IReadOnlyList<CatalogTableUpsertResult>> UpsertTableMetadataBatchAsync(IReadOnlyList<TableMetadata> batch, CancellationToken ct = default)
@@ -418,8 +419,9 @@ public sealed class GoldenQueryMetaImportTests
             var results = new List<CatalogTableUpsertResult>(batch.Count);
             foreach (var item in batch)
             {
-                _tables[item.Identifier] = item;
-                results.Add(new CatalogTableUpsertResult(item, CatalogUpsertKind.Updated, CatalogWriteClassification.Restrictive));
+                var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(item, _tables.GetValueOrDefault(item.Identifier));
+                _tables[item.Identifier] = stored;
+                results.Add(new CatalogTableUpsertResult(stored, CatalogUpsertKind.Updated, CatalogWriteClassification.Restrictive));
             }
 
             return Task.FromResult<IReadOnlyList<CatalogTableUpsertResult>>(results);

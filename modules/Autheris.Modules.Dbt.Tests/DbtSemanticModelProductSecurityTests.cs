@@ -282,8 +282,7 @@ public sealed class DbtSemanticModelProductSecurityTests
             Task.FromResult(_store.GetValueOrDefault(table));
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            var id = metadata.Table.Id == Guid.Empty ? Guid.NewGuid() : metadata.Table.Id;
-            var stored = metadata with { Table = metadata.Table with { Id = id } };
+            var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, _store.GetValueOrDefault(metadata.Identifier));
             _store[metadata.Identifier] = stored;
             return Task.FromResult(stored);
         }

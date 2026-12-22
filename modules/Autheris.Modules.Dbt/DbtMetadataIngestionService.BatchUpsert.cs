@@ -51,7 +51,7 @@ public sealed partial class DbtMetadataIngestionService
 
         var upsertBatch = pendingModelUpdates
             .Where(static u => u.UpsertMetadata)
-            .Select(static u => u.Metadata)
+            .Select(static u => u.Metadata with { WriteIntent = DbtCatalogWriteIntents.ManifestSync })
             .ToList();
         if (upsertBatch.Count > 0)
         {

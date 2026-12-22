@@ -85,7 +85,9 @@ public sealed class WebSqlResultCacheIntegrationTests : IClassFixture<WebSqlResu
             Identifier = new TableIdentifier("default", "public", "rc_items"),
             Columns = names.Select(c => new TableColumn { ColumnName = c, DataType = "varchar" }).ToList(),
             ColumnClassifications = masking == null ? new Dictionary<string, IReadOnlyList<ColumnClassification>>() : TableMetadataClassificationTestExtensions.PiiFor(masking.Keys.ToArray()),
-            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
+            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),
+            // every registration starts from the given state, whatever an earlier test left behind
+            WriteIntent = new CatalogWriteIntent { Mode = CatalogWriteMode.Replace }
         });
     }
 

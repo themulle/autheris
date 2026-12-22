@@ -109,10 +109,20 @@ public static class CatalogGovernanceRatchet
             };
         }
 
+        if (intent.IncomingOwnsModelIdentity)
+        {
+            table = OwnModelIdentity(table, exTable, inTable, intent);
+        }
+
+        if (intent.IncomingOwnsDiscoveryVisibility)
+        {
+            table = table with { DiscoveryHidden = inTable.DiscoveryHidden };
+        }
+
         // A replace-columns write (a definition) removes the columns it omits together with their protection; the writer is responsible for
         // having refused or acknowledged that. Every other write keeps a vanished column and its protection unchanged.
         var dropVanished = incoming.ReplaceColumns;
-        var mergedColumns = MergeColumns(incoming, existing, tableId, dropVanished);
+        var mergedColumns = MergeColumns(incoming, existing, tableId, dropVanished, intent.IncomingOwnsModelIdentity);
 
         var mergedRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase);
         foreach (var (colName, rule) in existing.ColumnMaskingRules)
@@ -125,7 +135,8 @@ public static class CatalogGovernanceRatchet
 
         foreach (var (colName, rule) in incoming.ColumnMaskingRules)
         {
-            if (!mergedRules.TryGetValue(colName, out var current) || MaskingRuleStrength(rule) > MaskingRuleStrength(current))
+            // a rule replaces the stored one unless it relaxes it; an identical or equally strict rule is a no-op replacement
+            if (!mergedRules.TryGetValue(colName, out var current) || !IsMaskingRelaxation(current, rule))
             {
                 mergedRules[colName] = rule;
             }
@@ -510,7 +521,7 @@ public static class CatalogGovernanceRatchet
     /// The columns of the result: every incoming column with the stored fields it does not deliver (display name, localized texts, role, meta,
     /// collation), followed by the stored columns the incoming snapshot omits unless <paramref name="dropVanished"/>.
     /// </summary>
-    private static List<TableColumn> MergeColumns(TableMetadata incoming, TableMetadata existing, Guid tableId, bool dropVanished)
+    private static List<TableColumn> MergeColumns(TableMetadata incoming, TableMetadata existing, Guid tableId, bool dropVanished, bool incomingOwnsModel)
     {
         var existingColumns = new Dictionary<string, TableColumn>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in existing.Columns)
@@ -536,7 +547,7 @@ public static class CatalogGovernanceRatchet
                 Id = exCol?.Id ?? col.Id,
                 TableId = tableId,
                 ColumnName = col.ColumnName,
-                DisplayName = !string.IsNullOrWhiteSpace(col.DisplayName) ? col.DisplayName : exCol?.DisplayName,
+                DisplayName = incomingOwnsModel && exCol is not null ? col.DisplayName : !string.IsNullOrWhiteSpace(col.DisplayName) ? col.DisplayName : exCol?.DisplayName,
                 DataType = string.IsNullOrWhiteSpace(col.DataType) && exCol != null ? exCol.DataType : col.DataType,
                 Collation = col.Collation ?? exCol?.Collation,
                 LengthSemantics = col.LengthSemantics ?? exCol?.LengthSemantics,
@@ -544,9 +555,11 @@ public static class CatalogGovernanceRatchet
                 LongDescription = col.LongDescription ?? exCol?.LongDescription,
                 Texts = col.Texts is { IsEmpty: false } ? col.Texts : (exCol?.Texts ?? LocalizedTexts.Empty),
                 DocumentationSource = col.DocumentationSource ?? exCol?.DocumentationSource,
-                Meta = col.Meta is { Count: > 0 } ? col.Meta : (exCol?.Meta ?? col.Meta),
+                Meta = incomingOwnsModel && exCol is not null
+                    ? col.Meta
+                    : col.Meta is { Count: > 0 } ? col.Meta : (exCol?.Meta ?? col.Meta),
                 DiscoveryHidden = (exCol?.DiscoveryHidden == true) || col.DiscoveryHidden,
-                Role = col.Role ?? exCol?.Role
+                Role = incomingOwnsModel && exCol is not null ? col.Role : col.Role ?? exCol?.Role
             });
         }
 
@@ -593,8 +606,35 @@ public static class CatalogGovernanceRatchet
         var hasLifecycleState = stored.SourceMeta is not null &&
             stored.SourceMeta.TryGetValue(DatasetLifecycle.StateSourceMetaKey, out var state) &&
             !string.IsNullOrWhiteSpace(state);
-        return !hasLifecycleState && string.Equals(origin, CatalogActivationOrigins.ProductFreshness, StringComparison.Ordinal);
+        if (hasLifecycleState)
+        {
+            return false;
+        }
+
+        // the semantic model import deactivated such a row before it wrote the marker; other rows without a marker stay inactive
+        return string.Equals(origin, CatalogActivationOrigins.ProductFreshness, StringComparison.Ordinal) ||
+            (string.Equals(origin, CatalogActivationOrigins.SemanticImport, StringComparison.Ordinal) &&
+             stored.ObjectKind == DiscoveryObjectKind.SemanticModel);
     }
+
+    /// <summary>
+    /// The model identity and descriptive fields of a table whose writer owns them (<see cref="CatalogWriteIntent.IncomingOwnsModelIdentity"/>):
+    /// the writer's values replace the stored ones, a cleared value stays cleared. The non-personal flag is lowered whenever the writer says
+    /// so and raised only by a writer that decides it (<see cref="CatalogWriteIntent.IncomingDecidesNonPersonal"/>).
+    /// </summary>
+    private static Table OwnModelIdentity(Table merged, Table stored, Table incoming, CatalogWriteIntent intent) => merged with
+    {
+        DbtUniqueId = incoming.DbtUniqueId,
+        ObjectKind = incoming.ObjectKind,
+        MetricViewCountMeasure = incoming.MetricViewCountMeasure,
+        SourceType = !string.IsNullOrWhiteSpace(incoming.SourceType) ? incoming.SourceType : merged.SourceType,
+        DisplayName = incoming.DisplayName,
+        Description = incoming.Description,
+        LongDescription = incoming.LongDescription,
+        SourceDescription = incoming.SourceDescription,
+        SourceMeta = FinalSourceMeta(incoming.SourceMeta, stored.SourceMeta, merged.IsActive),
+        NonPersonal = !incoming.NonPersonal ? false : stored.NonPersonal || intent.IncomingDecidesNonPersonal
+    };
 
     /// <summary>Replace mode: the given state is written as it is; only the activation rules and the stored lifecycle marker still apply.</summary>
     private static TableMetadata ReplaceKeepingDeniedLifecycle(TableMetadata incoming, TableMetadata existing, CatalogWriteIntent intent)

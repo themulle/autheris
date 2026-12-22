@@ -134,7 +134,9 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             Identifier = new TableIdentifier("default", "public", tableName),
             Columns = columns,
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(piiColumns),
-            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
+            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),
+            // every registration starts from the given state, whatever an earlier test left behind
+            WriteIntent = new CatalogWriteIntent { Mode = CatalogWriteMode.Replace }
         });
     }
 
@@ -448,7 +450,9 @@ public sealed class GovernedWebSqlIntegrationTests : IClassFixture<GovernedWebSq
             Identifier = new TableIdentifier("default", "public", "org"),
             Columns = columns,
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(withSsn ? new[] { "ssn" } : Array.Empty<string>()),
-            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
+            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),
+            // every registration starts from the given state, whatever an earlier test left behind
+            WriteIntent = new CatalogWriteIntent { Mode = CatalogWriteMode.Replace }
         });
     }
 
