@@ -15,7 +15,9 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
     private static readonly Sid Alice = new("S-1-5-21-CATALOG-ALICE");
     private static readonly Sid Bob = new("S-1-5-21-CATALOG-BOB");
     private static readonly Sid Admin = new("S-1-5-21-CATALOG-ADMIN");
-    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
+
+    // The container listing filters by the wall clock, so the grants must be valid today; whole seconds survive both engines unchanged.
+    private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
     private ICatalogVisibilityGrantRepository Repo => Store.CatalogVisibilityGrants;
 
