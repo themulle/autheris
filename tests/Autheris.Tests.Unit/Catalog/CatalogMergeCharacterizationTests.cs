@@ -103,11 +103,12 @@ public sealed class CatalogMergeCharacterizationTests
     [Fact]
     public void Merge_KeepsStoredRoutingFields()
     {
+        var stored = Stored() with { Table = Stored().Table with { PluginName = "stored-plugin" } };
         var incoming = Incoming() with { Table = Incoming().Table with { SourceType = "PostgreSQL", PluginName = "other" } };
 
-        var merged = CatalogGovernanceRatchet.Merge(incoming, Stored());
+        var merged = CatalogGovernanceRatchet.Merge(incoming, stored);
 
         merged.Table.SourceType.ShouldBe("SqlServer");
-        merged.Table.PluginName.ShouldBeNull();
+        merged.Table.PluginName.ShouldBe("stored-plugin");
     }
 }

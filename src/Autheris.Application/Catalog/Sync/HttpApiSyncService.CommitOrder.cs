@@ -166,7 +166,8 @@ public sealed partial class HttpApiSyncService
 
         return payload with
         {
-            Table = payload.Table with { SourceMeta = meta }
+            Table = payload.Table with { SourceMeta = meta },
+            WriteIntent = GitSyncIntent
         };
     }
 

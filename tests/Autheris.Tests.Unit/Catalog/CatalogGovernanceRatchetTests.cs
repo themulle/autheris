@@ -366,6 +366,8 @@ public sealed class CatalogGovernanceRatchetTests
         // Kept empty: PhysicalIndexes removed in WP-SIMPL-44 PR 4.
         nameof(TableMetadata.ReplaceKeyDefinition),
         nameof(TableMetadata.ReplaceColumns),
+        // The write intent of the writer: carried from the incoming side, never from the stored state.
+        nameof(TableMetadata.WriteIntent),
         nameof(TableMetadata.CatalogTags),
         // In-memory search text of a semantic model (#1753), read from the semantic catalog; never persisted, so never merged.
         nameof(TableMetadata.SemanticMetrics),

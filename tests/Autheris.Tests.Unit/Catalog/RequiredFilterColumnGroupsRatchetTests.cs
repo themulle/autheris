@@ -240,7 +240,8 @@ public sealed class RequiredFilterColumnGroupsRatchetTests
 
         result.Success.ShouldBeTrue();
         result.Warnings.ShouldBeEmpty();
-        var saved = repo.UpsertedTables.ShouldHaveSingleItem();
+        // The ingestion writes the declared state; the repository merges it with the stored state inside its write transaction.
+        var saved = CatalogGovernanceRatchet.Merge(repo.UpsertedTables.ShouldHaveSingleItem(), existing);
         saved.RequiredFilterColumnGroups.Length.ShouldBe(1);
         saved.RequiredFilterColumnGroups[0].ShouldBe(["a", "b"]);
     }

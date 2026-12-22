@@ -93,11 +93,11 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.Conflict(ApiErrorCodes.Conflict, "The dataset is managed by Git sync; change its declaration in the repository.", httpContext);
         }
 
-        var removedProtections = await FindRemovedColumnProtectionsAsync(
+        var removedProtections = await CatalogDefinitionProtection.FindRemovedAsync(
             existing, definition!.Columns.Select(static c => c.ColumnName), httpContext, ct).ConfigureAwait(false);
         if (removedProtections.Count > 0 && !request.AcknowledgeProtectionRemoval)
         {
-            return ApiProblems.Conflict(ApiErrorCodes.Conflict, RemovedProtectionMessage(removedProtections), httpContext);
+            return ApiProblems.Conflict(ApiErrorCodes.Conflict, CatalogDefinitionProtection.RefusalMessage(removedProtections), httpContext);
         }
 
         var metadata = BuildPluginTable(tableId, definition!, existing);

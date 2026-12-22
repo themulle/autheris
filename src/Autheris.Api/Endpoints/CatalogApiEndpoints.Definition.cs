@@ -157,10 +157,10 @@ public static partial class CatalogApiEndpoints
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The existing dataset is not a SQL dataset.", httpContext);
             }
 
-            removedProtections = await FindRemovedColumnProtectionsAsync(existing, colNames, httpContext, ct).ConfigureAwait(false);
+            removedProtections = await CatalogDefinitionProtection.FindRemovedAsync(existing, colNames, httpContext, ct).ConfigureAwait(false);
             if (removedProtections.Count > 0 && !request.AcknowledgeProtectionRemoval)
             {
-                return ApiProblems.Conflict(ApiErrorCodes.Conflict, RemovedProtectionMessage(removedProtections), httpContext);
+                return ApiProblems.Conflict(ApiErrorCodes.Conflict, CatalogDefinitionProtection.RefusalMessage(removedProtections), httpContext);
             }
 
             var existingColsByName = existing.Columns.ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);

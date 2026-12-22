@@ -462,9 +462,7 @@ public sealed partial class HttpApiSyncService(
                 continue;
             }
 
-            // The preview of the write (diff and warnings) is the same merge the upsert runs inside its transaction.
-            var declared = incoming with { WriteIntent = GitSyncIntent };
-            var merged = CatalogGovernanceRatchet.Merge(declared, existing, out var suppressedRelaxations);
+            var merged = CatalogGovernanceRatchet.Merge(incoming with { WriteIntent = GitSyncIntent }, existing, out var suppressedRelaxations);
             if (suppressedRelaxations.Count > 0)
             {
                 warnings.Add($"Table '{incoming.Identifier}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s).");
@@ -474,7 +472,7 @@ public sealed partial class HttpApiSyncService(
             var commitHeadPayload = action == HttpApiSyncAction.Unchanged &&
                 !string.Equals(TryGetMetaValue(existing, GitCommitMetaKey), request.Commit.Trim(), StringComparison.OrdinalIgnoreCase)
                 ? EnrichCommitSourceMeta(
-                    existing with { WriteIntent = GitSyncIntent },
+                    existing,
                     normalizedRepo,
                     sourceName,
                     request.Commit,
@@ -483,7 +481,7 @@ public sealed partial class HttpApiSyncService(
                 : null;
             var updatePayload = action == HttpApiSyncAction.Update
                 ? EnrichCommitSourceMeta(
-                    declared,
+                    incoming,
                     normalizedRepo,
                     sourceName,
                     request.Commit,
@@ -559,7 +557,6 @@ public sealed partial class HttpApiSyncService(
 
             var deactivated = existing with
             {
-                WriteIntent = GitSyncIntent,
                 Table = existing.Table with
                 {
                     IsActive = false,
@@ -809,7 +806,10 @@ public sealed partial class HttpApiSyncService(
         : !existing.Table.IsActive && !IsDeactivatedBySync(existing) ? DeactivatedByAdminDriftReason
         : null;
 
-    /// <summary>The write intent of the sync: the repository owns the routing, and the sync lifts only the deactivations it wrote.</summary>
+    /// <summary>
+    /// The write intent of the sync (set on every payload by <c>EnrichCommitSourceMeta</c>): the repository owns the routing, and the sync
+    /// lifts only the deactivations it wrote. The upsert merges the payload with the stored state inside its transaction.
+    /// </summary>
     internal static readonly CatalogWriteIntent GitSyncIntent = new()
     {
         IncomingOwnsRouting = true,

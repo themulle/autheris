@@ -10,17 +10,18 @@ using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
-public static partial class CatalogApiEndpoints
-{
-    /// <summary>The protection a definition would remove together with one column: its classifications and the number of mask overrides.</summary>
-    internal sealed record RemovedColumnProtection(string Column, IReadOnlyList<string> Classifications, int MaskOverrides);
+/// <summary>The protection a definition would remove together with one column: its classifications and the number of mask overrides.</summary>
+internal sealed record RemovedColumnProtection(string Column, IReadOnlyList<string> Classifications, int MaskOverrides);
 
+/// <summary>Finds the classified or masked columns a dataset definition would remove, so the endpoints can refuse or audit the removal.</summary>
+internal static class CatalogDefinitionProtection
+{
     /// <summary>
     /// The columns of <paramref name="existing"/> that a definition declaring <paramref name="declaredColumns"/> would remove while they carry an
     /// effective classification (global or local scope) or a mask override. A definition replaces the column set, and a renamed or re-added
     /// column starts unprotected, so the removal needs an explicit acknowledgement.
     /// </summary>
-    internal static async Task<IReadOnlyList<RemovedColumnProtection>> FindRemovedColumnProtectionsAsync(
+    internal static async Task<IReadOnlyList<RemovedColumnProtection>> FindRemovedAsync(
         TableMetadata? existing,
         IEnumerable<string> declaredColumns,
         HttpContext httpContext,
@@ -82,7 +83,7 @@ public static partial class CatalogApiEndpoints
         }
     }
 
-    internal static string RemovedProtectionMessage(IReadOnlyList<RemovedColumnProtection> removed) =>
+    internal static string RefusalMessage(IReadOnlyList<RemovedColumnProtection> removed) =>
         "The definition would remove columns that carry a classification or a mask override: " +
         string.Join(", ", removed.Select(static r => r.Column)) +
         ". Keep the columns, or set acknowledgeProtectionRemoval to true to remove them together with their protection.";
