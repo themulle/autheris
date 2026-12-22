@@ -225,7 +225,9 @@ public sealed partial class HttpApiSyncService
                         continue;
                     }
 
-                    await _metadataRepository.UpsertTableMetadataAsync(entry.PreviousState, ct).ConfigureAwait(false);
+                    // The previous state is written back as it was; the stored lifecycle state of a governance decision still wins.
+                    await _metadataRepository.UpsertTableMetadataAsync(
+                        entry.PreviousState with { WriteIntent = GitSyncIntent with { Mode = CatalogWriteMode.Replace } }, ct).ConfigureAwait(false);
                     rolledBack.Add(entry.Item);
                 }
             }

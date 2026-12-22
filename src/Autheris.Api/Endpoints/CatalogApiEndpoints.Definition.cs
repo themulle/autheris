@@ -115,23 +115,10 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The index count exceeds the limit of 32.", httpContext);
         }
 
-        var colNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var col in request.Columns)
+        var invalidColumn = ValidateDefinitionColumns(request.Columns, httpContext, out var colNames);
+        if (invalidColumn is not null)
         {
-            if (string.IsNullOrWhiteSpace(col.Name) || !DefinitionColumnNameRegex().IsMatch(col.Name))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A column name is invalid.", httpContext);
-            }
-
-            if (!colNames.Add(col.Name))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Duplicate column names are not allowed.", httpContext);
-            }
-
-            if (string.IsNullOrWhiteSpace(col.NativeType) || !DefinitionNativeTypeRegex().IsMatch(col.NativeType.Trim()))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A column declared an invalid native type.", httpContext);
-            }
+            return invalidColumn;
         }
 
         var pkCols = new List<string>();
@@ -161,12 +148,19 @@ public static partial class CatalogApiEndpoints
         }
 
         var existing = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
+        IReadOnlyList<RemovedColumnProtection> removedProtections = [];
         TableMetadata metadata;
         if (existing != null)
         {
             if (existing.Table.DataSourceType != DataSourceType.Sql)
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The existing dataset is not a SQL dataset.", httpContext);
+            }
+
+            removedProtections = await FindRemovedColumnProtectionsAsync(existing, colNames, httpContext, ct).ConfigureAwait(false);
+            if (removedProtections.Count > 0 && !request.AcknowledgeProtectionRemoval)
+            {
+                return ApiProblems.Conflict(ApiErrorCodes.Conflict, RemovedProtectionMessage(removedProtections), httpContext);
             }
 
             var existingColsByName = existing.Columns.ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
@@ -189,7 +183,8 @@ public static partial class CatalogApiEndpoints
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
                 ReplaceKeyDefinition = true,
-                ReplaceColumns = true
+                ReplaceColumns = true,
+                WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
             };
         }
         else
@@ -254,7 +249,8 @@ public static partial class CatalogApiEndpoints
                 action = existing == null ? "create" : "replace",
                 columns = metadata.Columns.Count,
                 primaryKey = pkCols,
-                indexes = indexDefs.Select(i => i.Name).ToArray()
+                indexes = indexDefs.Select(i => i.Name).ToArray(),
+                removedProtections
             })
         }, CancellationToken.None).ConfigureAwait(false);
 
@@ -266,6 +262,32 @@ public static partial class CatalogApiEndpoints
             table = tableId.TableName,
             status = ApiStatusValues.Saved
         });
+    }
+
+    /// <summary>Checks the declared columns (name, uniqueness, native type) and answers the first problem, or null with the set of names.</summary>
+    private static IResult? ValidateDefinitionColumns(
+        IReadOnlyList<CatalogDatasetDefinitionColumn> columns, HttpContext httpContext, out HashSet<string> colNames)
+    {
+        colNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in columns)
+        {
+            if (string.IsNullOrWhiteSpace(col.Name) || !DefinitionColumnNameRegex().IsMatch(col.Name))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A column name is invalid.", httpContext);
+            }
+
+            if (!colNames.Add(col.Name))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Duplicate column names are not allowed.", httpContext);
+            }
+
+            if (string.IsNullOrWhiteSpace(col.NativeType) || !DefinitionNativeTypeRegex().IsMatch(col.NativeType.Trim()))
+            {
+                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A column declared an invalid native type.", httpContext);
+            }
+        }
+
+        return null;
     }
 
     private static bool TryParseIndexes(
@@ -327,7 +349,14 @@ public sealed record CatalogDatasetDefinitionRequest(
     System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionColumn> Columns,
     System.Collections.Generic.IReadOnlyList<string>? PrimaryKey = null,
     System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionIndex>? Indexes = null,
-    CatalogDatasetPluginDefinition? Plugin = null);
+    CatalogDatasetPluginDefinition? Plugin = null)
+{
+    /// <summary>
+    /// Allows the definition to remove columns that carry a classification or a mask override; without it such a definition is refused
+    /// with 409. The removed protections are recorded in the audit entry.
+    /// </summary>
+    public bool AcknowledgeProtectionRemoval { get; init; }
+}
 
 public sealed record CatalogDatasetDefinitionColumn(
     string Name,

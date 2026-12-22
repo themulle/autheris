@@ -435,7 +435,8 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                         continue;
                     }
 
-                    tableMetadata = CatalogGovernanceRatchet.Merge(tableMetadata, existing, out var suppressedRelaxations);
+                    // The upsert merges with the stored state inside its transaction; this preview only reports what the merge will suppress.
+                    CatalogGovernanceRatchet.Merge(tableMetadata, existing, out var suppressedRelaxations);
                     if (suppressedRelaxations.Count > 0)
                     {
                         _logger.LogWarning("Schema '{Schema}': suppressed {Count} required filter column group relaxation(s) for table '{TableId}'.", schemaName, suppressedRelaxations.Count, tableId);

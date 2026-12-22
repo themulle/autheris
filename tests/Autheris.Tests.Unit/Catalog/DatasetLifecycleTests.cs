@@ -11,7 +11,7 @@ public sealed class DatasetLifecycleTests
     [InlineData("active", true, null)]
     [InlineData("deprecated", true, "deprecated")]
     [InlineData("quarantined", false, "quarantined")]
-    [InlineData("inactive", false, null)]
+    [InlineData("inactive", false, "inactive")]
     public void Apply_ThenResolve_RoundTrips(string state, bool isActive, string? marker)
     {
         var table = DatasetLifecycle.Apply(new Table { IsActive = true }, state);

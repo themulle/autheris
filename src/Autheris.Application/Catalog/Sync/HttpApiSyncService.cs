@@ -12,6 +12,7 @@ using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -51,8 +52,8 @@ public sealed partial class HttpApiSyncService(
     public const string ManagedByMetaValue = "git_http_api_sync";
     public const string ApiSourceMetaKey = "api_source";
     public const string GitCommitMetaKey = "git_commit";
-    public const string DeactivatedByMetaKey = "deactivated_by";
-    public const string DeactivatedBySyncValue = "sync";
+    public const string DeactivatedByMetaKey = CatalogActivationOrigins.MetaKey;
+    public const string DeactivatedBySyncValue = CatalogActivationOrigins.Sync;
     public const string DeactivatedByAdminDriftReason = "DEACTIVATED_BY_ADMIN";
 
     internal const int MaxDeactivationsPerSync = 50;
@@ -461,7 +462,9 @@ public sealed partial class HttpApiSyncService(
                 continue;
             }
 
-            var merged = MergeGitManagedTable(incoming, existing, out var suppressedRelaxations);
+            // The preview of the write (diff and warnings) is the same merge the upsert runs inside its transaction.
+            var declared = incoming with { WriteIntent = GitSyncIntent };
+            var merged = CatalogGovernanceRatchet.Merge(declared, existing, out var suppressedRelaxations);
             if (suppressedRelaxations.Count > 0)
             {
                 warnings.Add($"Table '{incoming.Identifier}': suppressed {suppressedRelaxations.Count} required filter column group relaxation(s).");
@@ -471,7 +474,7 @@ public sealed partial class HttpApiSyncService(
             var commitHeadPayload = action == HttpApiSyncAction.Unchanged &&
                 !string.Equals(TryGetMetaValue(existing, GitCommitMetaKey), request.Commit.Trim(), StringComparison.OrdinalIgnoreCase)
                 ? EnrichCommitSourceMeta(
-                    existing,
+                    existing with { WriteIntent = GitSyncIntent },
                     normalizedRepo,
                     sourceName,
                     request.Commit,
@@ -480,7 +483,7 @@ public sealed partial class HttpApiSyncService(
                 : null;
             var updatePayload = action == HttpApiSyncAction.Update
                 ? EnrichCommitSourceMeta(
-                    merged,
+                    declared,
                     normalizedRepo,
                     sourceName,
                     request.Commit,
@@ -556,6 +559,7 @@ public sealed partial class HttpApiSyncService(
 
             var deactivated = existing with
             {
+                WriteIntent = GitSyncIntent,
                 Table = existing.Table with
                 {
                     IsActive = false,
@@ -805,7 +809,15 @@ public sealed partial class HttpApiSyncService(
         : !existing.Table.IsActive && !IsDeactivatedBySync(existing) ? DeactivatedByAdminDriftReason
         : null;
 
+    /// <summary>The write intent of the sync: the repository owns the routing, and the sync lifts only the deactivations it wrote.</summary>
+    internal static readonly CatalogWriteIntent GitSyncIntent = new()
+    {
+        IncomingOwnsRouting = true,
+        ActivationOrigin = CatalogActivationOrigins.Sync
+    };
+
     internal static bool IsDeactivatedBySync(TableMetadata table) =>
+        !DatasetLifecycle.HasDenyingState(table.Table) &&
         table.Table.SourceMeta is not null &&
         table.Table.SourceMeta.TryGetValue(DeactivatedByMetaKey, out var value) &&
         string.Equals(value, DeactivatedBySyncValue, StringComparison.OrdinalIgnoreCase);
@@ -825,33 +837,6 @@ public sealed partial class HttpApiSyncService(
         return table.Table.SourceMeta is not null &&
                table.Table.SourceMeta.TryGetValue(ManagedByMetaKey, out var managedBy) &&
                string.Equals(managedBy, ManagedByMetaValue, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static TableMetadata MergeGitManagedTable(
-        TableMetadata incoming,
-        TableMetadata existing,
-        out IReadOnlyList<string> suppressedRelaxations)
-    {
-        // Preserve all governance protections (masking rules, classifications, required filters, min group size, discovery flags)
-        // via CatalogGovernanceRatchet, then apply the Git-owned HTTP endpoint, active state, tags, and sync metadata.
-        var ratcheted = CatalogGovernanceRatchet.Merge(incoming, existing, out suppressedRelaxations);
-        var endpoint = incoming.Table.HttpEndpoint;
-        if (endpoint is not null && existing.Table.HttpEndpoint is { Id: var existingEndpointId } && existingEndpointId != Guid.Empty)
-        {
-            endpoint = HttpApiSyncTableSettings.WithId(endpoint, existingEndpointId);
-        }
-
-        return HttpApiSyncPluginTables.ApplyGitOwnedRouting(ratcheted with
-        {
-            Table = ratcheted.Table with
-            {
-                IsActive = existing.Table.IsActive || IsDeactivatedBySync(existing),
-                DocumentationSource = ManagedDocumentationSource,
-                Tags = incoming.Table.Tags,
-                SourceMeta = ratcheted.Table.SourceMeta ?? incoming.Table.SourceMeta,
-                HttpEndpoint = endpoint
-            }
-        }, incoming);
     }
 
     private Task AuditAsync(string eventType, HttpApiSyncRequest request, string decision, object details, CancellationToken ct) =>
