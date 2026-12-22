@@ -119,6 +119,51 @@ public sealed class WebSqlStatementClusterTests : IDisposable
     }
 
     [Fact]
+    public async Task SlowRunningWrite_NeverReplacesTheTerminalRecord()
+    {
+        var records = new System.Collections.Concurrent.ConcurrentDictionary<string, WebSqlStatementClusterRecord>();
+        var writes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var state = Substitute.For<IDistributedClusterStateProvider>();
+#pragma warning disable CA2012 // NSubstitute configuration calls, not consumption of the ValueTask
+        state.GetAsync<WebSqlStatementClusterRecord>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new ValueTask<WebSqlStatementClusterRecord?>(records.GetValueOrDefault((string)ci[0])));
+        state.SetAsync(Arg.Any<string>(), Arg.Any<WebSqlStatementClusterRecord>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new ValueTask(Task.Run(async () =>
+            {
+                var record = (WebSqlStatementClusterRecord)ci[1];
+                if (record.Status.State == "RUNNING")
+                {
+                    await Task.Delay(400);
+                }
+
+                records[(string)ci[0]] = record;
+                writes.Enqueue(record.Status.State);
+            })));
+#pragma warning restore CA2012
+        var manager = CreateManager(_sqlReplicaA, state);
+        var request = new GovernedSqlQueryRequest("SELECT id FROM sales.orders");
+        _sqlReplicaA.ExecuteQueryBufferedAsync(request, AliceUser, Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await Task.Delay(50);
+                return new GovernedSqlResult(request.Sql, ["id"], [], 0, 3);
+            });
+
+        var status = await manager.SubmitOrWaitAsync(request, AliceUser, AliceSid, TimeSpan.FromSeconds(10), DataSourceTransportFlags.Rest);
+        status.State.ShouldBe("FINISHED");
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!writes.Contains("FINISHED") && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        await Task.Delay(600);
+        writes.ToArray().ShouldBe(["RUNNING", "FINISHED"]);
+        records.Values.ShouldHaveSingleItem().Status.State.ShouldBe("FINISHED");
+        manager.Dispose();
+    }
+
+    [Fact]
     public async Task PollFromReplicaB_OfFinishedStatementWithoutRows_AnswersFinishedWithColumns()
     {
         var request = new GovernedSqlQueryRequest("SELECT id FROM sales.orders WHERE 1 = 0");
