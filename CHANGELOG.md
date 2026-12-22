@@ -48,8 +48,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Catalog writes merge with the stored governance state inside the write transaction: activation and lifecycle state, required filters, mask
   overrides, classifications and column fields are not overwritten by a write built from an earlier read. Git sync and product freshness
   lift only deactivations they wrote themselves.
+- The dbt sync owns the model identity, titles, descriptions and non-personal flag it computes. Re-adding a removed semantic model
+  reactivates its catalog entry. An equally strict or stricter mask of an import replaces the stored one; a weaker one never does.
 - Data product column classes, product loads and Git sync use the effective (global and local) classifications of the base columns. A
   cached product result is bound to the definition it was loaded under and is never served for another definition.
+  A scheduled product without a result of its current definition is loaded again after at most five minutes.
 - The audit retention purge completes, resumes after an interruption, and chain verification accepts rows below the signed checkpoint
   that are not deleted yet.
 - The mask analysis of nested derived tables runs once per statement and scope, counts against the compile budget and refuses a wildcard
