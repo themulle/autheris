@@ -82,6 +82,8 @@ public sealed class PersistedVocabularyCheckConstraintTests
         ("data_products", "visibility", false, ["OPEN", "ON_REQUEST"]),
         ("data_product_versions", "authority", false, [.. Values(PersistedVocabularies.ProductAuthority)]),
         ("governance_manifest_proposals", "status", false, [.. Values(PersistedVocabularies.ManifestProposalStatus)]),
+        ("data_products", "lifecycle", false, [.. Values(PersistedVocabularies.DataProductLifecycle)]),
+        ("data_product_intake_decisions", "decision", false, [.. Values(PersistedVocabularies.ProductIntakeDecision)]),
         ("data_contracts", "status", false, [.. Values(PersistedVocabularies.DataContractStatus)]),
         ("data_contracts", "enforcement", false, [.. Values(PersistedVocabularies.ContractEnforcement)]),
         ("data_contract_assertions", "assertion_type", false, [.. Values(PersistedVocabularies.DataContractAssertionType)]),

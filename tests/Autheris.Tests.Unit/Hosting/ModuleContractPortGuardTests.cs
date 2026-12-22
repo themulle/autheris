@@ -20,6 +20,9 @@ public sealed class ModuleContractPortGuardTests
         typeof(IContractReadGate),
         typeof(IMetadataProposalStore),
         typeof(IMetadataProposalDecisionService),
+        typeof(Autheris.Application.Governance.ProductLifecycle.IProductLifecycleStore),
+        typeof(Autheris.Application.Governance.ProductLifecycle.IProductLoadRunStore),
+        typeof(Autheris.Application.Governance.ProductLifecycle.IProductRefreshQueue),
     };
 
     [Theory]

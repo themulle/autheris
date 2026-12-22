@@ -82,6 +82,9 @@ internal static class ModuleSecurityGuards
         typeof(Autheris.Application.Governance.Contracts.IContractReadGate),
         typeof(Autheris.Application.Governance.Metadata.IMetadataProposalStore),
         typeof(Autheris.Application.Governance.Metadata.IMetadataProposalDecisionService),
+        typeof(Autheris.Application.Governance.ProductLifecycle.IProductLifecycleStore),
+        typeof(Autheris.Application.Governance.ProductLifecycle.IProductLoadRunStore),
+        typeof(Autheris.Application.Governance.ProductLifecycle.IProductRefreshQueue),
     ];
 
     private static readonly string[] ProtectedNamespaces =

@@ -94,3 +94,7 @@ Secrets are not personal data in this sense and are stored protected only (`data
 | `METADATA_IMPORT_RUNS` | `submitted_by` | Actor | Mutable |
 | `METADATA_PROPOSALS` | `submitted_by`, `decided_by` | Actor | Mutable |
 | `METADATA_PROPOSALS` | `reason` | Free text | Mutable |
+| `DATA_PRODUCT_INTAKE_DECISIONS` | `decided_by` | Actor | Mutable |
+| `DATA_PRODUCT_INTAKE_DECISIONS` | `reason` | Free text | Mutable |
+| `DATA_PRODUCT_REFRESH_REQUESTS` | `requested_by` | Actor | Mutable |
+| `DATA_PRODUCT_REFRESH_REQUESTS` | `reason` | Free text | Mutable |

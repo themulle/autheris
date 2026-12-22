@@ -316,6 +316,13 @@ public static partial class GatewayGovernanceServiceExtensions
         // Issue #1971: persistent data contracts with their assertion results and the generation replicas poll.
         services.AddSingleton<Autheris.Application.Governance.Contracts.IDataContractStore>(sp =>
             new DataContractStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        // Issue #1971: product lifecycle, intake decisions, load history and durable refresh requests.
+        services.AddSingleton<Autheris.Application.Governance.ProductLifecycle.IProductLifecycleStore>(sp =>
+            new Autheris.Infrastructure.Persistence.Products.ProductLifecycleStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        services.AddSingleton<Autheris.Application.Governance.ProductLifecycle.IProductLoadRunStore>(sp =>
+            new Autheris.Infrastructure.Persistence.Products.ProductLoadRunStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        services.AddSingleton<Autheris.Application.Governance.ProductLifecycle.IProductRefreshQueue>(sp =>
+            new Autheris.Infrastructure.Persistence.Products.ProductRefreshQueueStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
         // Issue #1971: metadata imports and reviewable proposals.
         services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalStore>(sp =>
             new MetadataProposalStore(sp.GetRequiredService<IGovernanceSqlDialect>()));

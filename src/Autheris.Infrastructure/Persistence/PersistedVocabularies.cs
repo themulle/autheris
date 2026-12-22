@@ -170,4 +170,20 @@ public static class PersistedVocabularies
         (Application.Governance.Metadata.MetadataProposalStatus.Approved, "APPROVED"),
         (Application.Governance.Metadata.MetadataProposalStatus.Rejected, "REJECTED"),
         (Application.Governance.Metadata.MetadataProposalStatus.Expired, "EXPIRED"));
+
+    public static readonly StoredVocabulary<DataProductLifecycle> DataProductLifecycle = new(
+        "data_products.lifecycle",
+        (Domain.Model.DataProductLifecycle.Proposed, "PROPOSED"),
+        (Domain.Model.DataProductLifecycle.InReview, "IN_REVIEW"),
+        (Domain.Model.DataProductLifecycle.Deferred, "DEFERRED"),
+        (Domain.Model.DataProductLifecycle.Rejected, "REJECTED"),
+        (Domain.Model.DataProductLifecycle.Published, "PUBLISHED"),
+        (Domain.Model.DataProductLifecycle.Deprecated, "DEPRECATED"));
+
+    public static readonly StoredVocabulary<ProductIntakeDecisionKind> ProductIntakeDecision = new(
+        "data_product_intake_decisions.decision",
+        (ProductIntakeDecisionKind.Build, "BUILD"),
+        (ProductIntakeDecisionKind.Extend, "EXTEND"),
+        (ProductIntakeDecisionKind.Defer, "DEFER"),
+        (ProductIntakeDecisionKind.Reject, "REJECT"));
 }
