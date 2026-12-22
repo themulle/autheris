@@ -137,6 +137,47 @@ public sealed class DatabricksExternalLinksPrefetchTests(ITestOutputHelper outpu
     }
 
     [Fact]
+    public async Task A_chunk_that_arrives_slowly_but_steadily_is_not_cut_off_by_the_read_deadline()
+    {
+        var clock = Clock();
+        ChunkedResult? result = null;
+        // four parts, 20 seconds each: longer than the 30 second command timeout in total, never stalled for that long
+        result = new ChunkedResult(1, (index, ct) => Task.FromResult<HttpResponseMessage?>(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SteadyStream(result!.Chunks[index], 4, () => clock.Advance(TimeSpan.FromSeconds(20)))) }));
+
+        await using var reader = await result.OpenAsync(prefetch: 2, clock);
+
+        (await ChunkedResult.ReadAllAsync(reader).WaitAsync(Guard)).ShouldBe(result.ExpectedRows);
+        result.CancelRequests.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Downloading_ahead_stops_at_half_of_the_process_wide_budget()
+    {
+        var budget = new GlobalInFlightByteBudget(4L * DatabricksChunkBuffer.SegmentBytes);
+        using var buffer = new DatabricksChunkBuffer(budget);
+
+        buffer.TryAddSegment(out _).ShouldBeTrue();
+        buffer.TryAddSegment(out _).ShouldBeTrue();
+        buffer.TryAddSegment(out _).ShouldBeFalse();
+
+        budget.TryReserve(2L * DatabricksChunkBuffer.SegmentBytes, out var other).ShouldBeTrue("the other half stays free for other requests");
+        other.Dispose();
+    }
+
+    [Fact]
+    public void Refunded_bytes_of_a_discarded_download_can_be_charged_again()
+    {
+        var bytes = new DatabricksByteBudget(10);
+        bytes.Charge(8);
+        bytes.Refund(8);
+
+        bytes.Charge(10);
+
+        bytes.Remaining.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Failures_of_several_downloads_cancel_the_statement_once_and_no_buffer_stays_reserved()
     {
         var inFlight = new GlobalInFlightByteBudget(64L * 1024 * 1024);
@@ -276,7 +317,7 @@ public sealed class DatabricksExternalLinksPrefetchTests(ITestOutputHelper outpu
     [Fact]
     public void Chunk_buffer_does_not_wait_for_budget_when_it_is_exhausted()
     {
-        var budget = new GlobalInFlightByteBudget(DatabricksChunkBuffer.SegmentBytes);
+        var budget = new GlobalInFlightByteBudget(2L * DatabricksChunkBuffer.SegmentBytes);
         using var buffer = new DatabricksChunkBuffer(budget);
 
         buffer.TryAddSegment(out _).ShouldBeTrue();

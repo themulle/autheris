@@ -163,3 +163,21 @@ internal sealed class NeverEndingStream(TaskCompletionSource started) : Stream
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
+
+/// <summary>Body stream that delivers its data in equal parts and reports before each part, for example to advance a fake clock.</summary>
+internal sealed class SteadyStream(byte[] data, int parts, Action beforePart) : MemoryStream(data, writable: false)
+{
+    private readonly int _part = (data.Length + parts - 1) / parts;
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        await Task.Yield();
+        if (Position < Length)
+        {
+            beforePart();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return base.Read(buffer.Span[..Math.Min(buffer.Length, _part)]);
+    }
+}

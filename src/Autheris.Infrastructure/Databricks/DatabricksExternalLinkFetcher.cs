@@ -132,6 +132,9 @@ internal sealed class DatabricksByteBudget(long limit)
             throw new DatabricksResultTooLargeException();
         }
     }
+
+    /// <summary>Gives back bytes of a download that was discarded and will be transferred again.</summary>
+    public void Refund(long bytes) => Interlocked.Add(ref _remaining, bytes);
 }
 
 /// <summary>Read-only body stream of one chunk download that charges every byte to the budget and owns the HTTP response.</summary>

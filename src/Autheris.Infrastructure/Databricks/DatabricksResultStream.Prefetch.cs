@@ -70,8 +70,11 @@ internal sealed partial class DatabricksResultStream
         _pump = PumpAsync(stop);
     }
 
-    private async Task<bool> OpenNextPrefetchedAsync(CancellationToken ct)
+    private async Task<bool> OpenNextPrefetchedAsync(CancellationTokenSource readDeadline, CancellationToken ct)
     {
+        // The link request and the download have their own stall deadlines and report every failure through the slot. A whole chunk that
+        // arrives slowly but steadily must not run into the deadline of a single read, so that one is paused while waiting for them.
+        readDeadline.CancelAfter(System.Threading.Timeout.InfiniteTimeSpan);
         EnsurePumpStarted();
         if (!await _slots!.Reader.WaitToReadAsync(ct).ConfigureAwait(false) || !_slots.Reader.TryRead(out var slot))
         {
@@ -82,6 +85,7 @@ internal sealed partial class DatabricksResultStream
         var buffer = await slot.Download.WaitAsync(ct).ConfigureAwait(false);
         _waiting = null;
         _current = slot;
+        readDeadline.CancelAfter(_readTimeout);
         if (buffer is not null)
         {
             _body = buffer;
@@ -202,6 +206,7 @@ internal sealed partial class DatabricksResultStream
     {
         DatabricksChunkBuffer? buffer = null;
         IdleDeadline? idle = null;
+        long received = 0;
         try
         {
             idle = new IdleDeadline(_readTimeout, _time, stop);
@@ -213,6 +218,8 @@ internal sealed partial class DatabricksResultStream
                 {
                     buffer.Dispose();
                     buffer = null;
+                    // The chunk is transferred again when the reader reaches it; its bytes count once against the result limit.
+                    _bytes.Refund(received);
                     _degraded = true;
                     return null;
                 }
@@ -227,6 +234,7 @@ internal sealed partial class DatabricksResultStream
                     }
 
                     filled += read;
+                    received += read;
                     idle.Touch();
                 }
 

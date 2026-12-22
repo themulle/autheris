@@ -88,7 +88,7 @@ internal sealed partial class DatabricksResultStream : IAsyncDisposable, IDispos
                     throw recorded;
                 }
 
-                if (_reader is null && !await OpenNextChunkAsync(linked.Token).ConfigureAwait(false))
+                if (_reader is null && !await OpenNextChunkAsync(readDeadline, linked.Token).ConfigureAwait(false))
                 {
                     _completed = true;
                     break;
@@ -174,11 +174,11 @@ internal sealed partial class DatabricksResultStream : IAsyncDisposable, IDispos
 
     internal static DatabricksProviderException Protocol(string message) => new(DatabricksErrorCodes.ProtocolViolation, message);
 
-    private async Task<bool> OpenNextChunkAsync(CancellationToken ct)
+    private async Task<bool> OpenNextChunkAsync(CancellationTokenSource readDeadline, CancellationToken ct)
     {
         if (_prefetch > 0)
         {
-            return await OpenNextPrefetchedAsync(ct).ConfigureAwait(false);
+            return await OpenNextPrefetchedAsync(readDeadline, ct).ConfigureAwait(false);
         }
 
         if (_pending.Count == 0)

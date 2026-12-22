@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Databricks data sources with `ResultDisposition = ExternalLinks` download result chunks ahead in parallel while rows are still
+  delivered in order (#2024). `ExternalLinkPrefetchChunks` (0 to 8, default 3) sets the number of chunks ahead; `0` restores one chunk
+  at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
+
 ### Fixed
 - Governed SQL compilation bounds the repetition of a JSON call's input (SQL Server, DuckDB) before emission, the same way as for
   `greatest`/`least`, and the emitter stops once the emitted text crosses the absolute length cap.

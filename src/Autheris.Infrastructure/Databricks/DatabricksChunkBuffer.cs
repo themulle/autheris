@@ -37,12 +37,13 @@ internal sealed class DatabricksChunkBuffer : Stream
 
     /// <summary>
     /// Reserves and rents one more segment; false when the process-wide budget cannot cover it (nothing is rented then and the caller
-    /// must give the chunk up instead of waiting for budget).
+    /// must give the chunk up instead of waiting for budget). Downloading ahead is optional work: it stops at half of the budget, so it
+    /// never makes the gateway refuse another request.
     /// </summary>
     internal bool TryAddSegment(out Memory<byte> segment)
     {
         var lease = GlobalInFlightByteBudget.InFlightByteLease.Empty;
-        if (_budget is not null && !_budget.TryReserve(SegmentBytes, out lease))
+        if (_budget is not null && (_budget.CurrentBytes + SegmentBytes > _budget.MaxBytes / 2 || !_budget.TryReserve(SegmentBytes, out lease)))
         {
             segment = default;
             return false;
