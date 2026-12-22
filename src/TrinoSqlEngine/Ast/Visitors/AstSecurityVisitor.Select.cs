@@ -61,8 +61,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     cteMaskedCols = CollectRecursiveCteMaskedColumns(cte, cteKey);
                     cteShape = BuildRecursiveCteOutputShape(cte, cteMaskedCols);
                     if (cteMaskedCols.Count > 0)
-                        _cteMaskedColumns.Peek()[cteKey] = cteMaskedCols;
-                    _cteOutputShapes.Peek()[cteKey] = cteShape;
+                        SetCteMaskedColumns(cteKey, cteMaskedCols);
+                    SetCteOutputShape(cteKey, cteShape);
                 }
                 else
                 {
@@ -85,8 +85,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 }
                 _cteScopeStack.Peek().Add(cteKey);
                 if (cteMaskedCols.Count > 0)
-                    _cteMaskedColumns.Peek()[cteKey] = cteMaskedCols;
-                _cteOutputShapes.Peek()[cteKey] = cteShape;
+                    SetCteMaskedColumns(cteKey, cteMaskedCols);
+                SetCteOutputShape(cteKey, cteShape);
                 _cteMasksStack.Peek()[cteKey] = ComputeRootOutputColumnMasks(cteQuery.Body);
 
                 // CR-ADG-01 / INV-11: on the typed path the definition is emitted as the delimited scope key, so the gateway's

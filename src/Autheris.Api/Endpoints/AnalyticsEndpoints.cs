@@ -116,7 +116,7 @@ public static class AnalyticsEndpoints
             }
 
             TableFilterClause? whereClause = !string.IsNullOrWhiteSpace(request.Where)
-                ? TableFilterClause.FromTrinoText(request.Where, Array.Empty<string>())
+                ? ClientFilterPredicate.Parse(request.Where)
                 : null;
 
             var orderBy = ParseOrderByList(request.OrderBy);
@@ -237,7 +237,7 @@ public static class AnalyticsEndpoints
         try
         {
             TableFilterClause? whereClause = !string.IsNullOrWhiteSpace(request.Where)
-                ? TableFilterClause.FromTrinoText(request.Where, Array.Empty<string>())
+                ? ClientFilterPredicate.Parse(request.Where)
                 : null;
 
             var orderBy = ParseOrderByList(request.OrderBy);

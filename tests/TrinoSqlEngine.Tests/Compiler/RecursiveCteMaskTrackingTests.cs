@@ -67,6 +67,17 @@ public class RecursiveCteMaskTrackingTests
     }
 
     [Fact]
+    public void MaskThatMovesBetweenRoundsThroughADerivedTable_IsTracked()
+    {
+        // round one marks "a"; only round two can see that the derived table hands "a" on to "b"
+        const string Head = "WITH RECURSIVE r (n, a, b) AS (SELECT id, email, 'x' FROM orders UNION ALL SELECT s.n, 'x', s.a FROM (SELECT n, a, b FROM r) s WHERE s.n < 3) ";
+
+        Assert.NotNull(Compile(Head + "SELECT n FROM r WHERE n = 1"));
+        Assert.Throws<MaskedColumnPredicateException>(() => Compile(Head + "SELECT n FROM r WHERE a = 'x'"));
+        Assert.Throws<MaskedColumnPredicateException>(() => Compile(Head + "SELECT n FROM r WHERE b = 'x'"));
+    }
+
+    [Fact]
     public void WildcardMember_MarksEveryOutputColumn()
     {
         const string Head = "WITH RECURSIVE r (a, b, c, d, e, f) AS (SELECT 1, 'x', 'x', 'x', 1, 'x' UNION ALL SELECT o.* FROM orders o CROSS JOIN r WHERE o.id < 3) ";
