@@ -393,7 +393,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             return;
         }
 
-        if (IsGreatestLeast(fn, out bool greatest))
+        if (OperandRepetition.IsGreatestLeast(fn, out bool greatest))
         {
             if (fn.Name.Parts.Count != 1)
             {

@@ -112,6 +112,17 @@ public sealed class SqlEmitterContext
 
     public IReadOnlyList<EmittedRange> Ranges => _ranges ?? (IReadOnlyList<EmittedRange>)Array.Empty<EmittedRange>();
 
+    /// <summary>Cooperative cancellation (every 256 emitted nodes) and the emitted-length cap, checked on every call.</summary>
+    internal void Tick(int emittedLength)
+    {
+        if (emittedLength > MaxEmittedLength)
+        {
+            throw new SqlLimitExceededException(SqlLimitKind.EmittedSqlLength, Dialect, emittedLength, MaxEmittedLength);
+        }
+
+        Tick();
+    }
+
     /// <summary>Cooperative cancellation: checked every 256 emitted nodes.</summary>
     public void Tick()
     {

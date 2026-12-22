@@ -11,33 +11,11 @@ namespace TrinoSqlEngine.Ast.Generators;
 public abstract partial class SqlDialectGeneratorBase
 {
     private const int MaxGreatestLeastArguments = 8;
-    private const int MaxGreatestLeastExpansion = 64;
 
     /// <summary>
     /// True when the dialect has no native <c>GREATEST</c>/<c>LEAST</c> (SQL Server before 2022): the call is rebuilt as a pure CASE expression.
     /// </summary>
     protected virtual bool GreatestLeastAsPureCase => false;
-
-    /// <summary>
-    /// Matches on the last name part, ignoring quoting, so a quoted or schema-qualified spelling cannot reach the native function.
-    /// </summary>
-    private static bool IsGreatestLeast(FunctionCallExpression fn, out bool greatest)
-    {
-        greatest = false;
-        if (fn.Name.Parts.Count == 0)
-        {
-            return false;
-        }
-
-        string name = fn.Name.Parts[^1].Value;
-        if (name.Equals("greatest", StringComparison.OrdinalIgnoreCase))
-        {
-            greatest = true;
-            return true;
-        }
-
-        return name.Equals("least", StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>Maximum number of times one argument is emitted: n + 1 for the pure CASE form, 2 for the guard form.</summary>
     private int GreatestLeastMultiplicity(int argumentCount) => GreatestLeastAsPureCase ? argumentCount + 1 : 2;
@@ -48,52 +26,10 @@ public abstract partial class SqlDialectGeneratorBase
     /// </summary>
     protected virtual int JsonInputMultiplicity => 1;
 
-    /// <summary>
-    /// Emission factor of a subtree: how many times its most repeated operand is written. Operands that a construct repeats multiply along
-    /// nesting, so the factor is bounded before any text is emitted. Saturates at <c>MaxGreatestLeastExpansion + 1</c>.
-    /// </summary>
-    private int OperandRepetitionFactor(SqlNode node)
-    {
-        ExecutionStackGuard.Ensure();
-        if (node is FunctionCallExpression call && IsGreatestLeast(call, out _))
-        {
-            int nested = 1;
-            foreach (Expression argument in call.Arguments)
-            {
-                nested = Math.Max(nested, OperandRepetitionFactor(argument));
-            }
-
-            return Saturate((long)GreatestLeastMultiplicity(call.Arguments.Count) * nested);
-        }
-
-        Expression? repeatedInput = node switch
-        {
-            JsonValueExpression value when JsonInputMultiplicity > 1 => value.Input,
-            JsonExistsExpression exists when JsonInputMultiplicity > 1 => exists.Input,
-            _ => null,
-        };
-
-        int max = 1;
-        foreach (SqlNode child in node.EnumerateChildren())
-        {
-            int factor = OperandRepetitionFactor(child);
-            if (ReferenceEquals(child, repeatedInput))
-            {
-                factor = Saturate((long)JsonInputMultiplicity * factor);
-            }
-
-            max = Math.Max(max, factor);
-        }
-
-        return repeatedInput is not null ? Math.Max(max, JsonInputMultiplicity) : max;
-    }
-
-    private static int Saturate(long total) => total > MaxGreatestLeastExpansion ? MaxGreatestLeastExpansion + 1 : (int)total;
-
     /// <summary>Rejects, before anything is emitted, a repeating construct whose nested repetition exceeds the bound.</summary>
     private void EnsureRepetitionBound(SqlNode node, string construct)
     {
-        if (OperandRepetitionFactor(node) > MaxGreatestLeastExpansion)
+        if (OperandRepetition.Factor(node, GreatestLeastMultiplicity, JsonInputMultiplicity) > OperandRepetition.MaxFactor)
         {
             throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, construct + " nesting depth");
         }

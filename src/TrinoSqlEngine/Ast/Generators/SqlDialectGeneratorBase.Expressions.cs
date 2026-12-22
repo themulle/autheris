@@ -18,11 +18,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     public virtual void GenerateExpression(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         ExecutionStackGuard.Ensure();
-        context.Tick();
-        if (builder.Length > context.MaxEmittedLength)
-        {
-            throw new SqlLimitExceededException(SqlLimitKind.EmittedSqlLength, TargetDialect, builder.Length, context.MaxEmittedLength);
-        }
+        context.Tick(builder.Length);
 
         switch (expression)
         {
