@@ -195,7 +195,7 @@ public sealed partial class SemanticMetricQueryService
     }
 
     internal static string CleanDbtFilterTemplate(string rawFilter) =>
-        Autheris.Application.Analytics.Semantic.SemanticDbtFilterTemplate.CleanSimple(rawFilter);
+        ClientFilterPredicate.RequirePlain(Autheris.Application.Analytics.Semantic.SemanticDbtFilterTemplate.CleanSimple(rawFilter));
 
     internal static bool HasUnbalancedOrBreakoutParentheses(string predicate)
     {

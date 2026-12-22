@@ -344,7 +344,7 @@ public sealed partial class GovernedTableReadPlanner : IGovernedTableReadPlanner
 
         if (predicate != null)
         {
-            sb.Append(" WHERE ").Append(predicate);
+            sb.Append(" WHERE (").Append(predicate).Append(')');
         }
 
         if (groupByExpressions.Count > 0)

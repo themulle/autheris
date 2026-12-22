@@ -520,8 +520,9 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
         if (plan.Where is not null && !string.IsNullOrWhiteSpace(plan.Where.SqlPredicate))
         {
-            sb.Append(" WHERE ");
+            sb.Append(" WHERE (");
             sb.Append(QualifyWhereColumns(plan.Where.SqlPredicate, plan, modelAliases));
+            sb.Append(')');
         }
 
         if (groupByParts.Count > 0)

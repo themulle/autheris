@@ -219,14 +219,8 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
             if (!string.IsNullOrWhiteSpace(translated))
             {
                 var knownColumns = metadata.Columns.Select(c => c.ColumnName).ToList();
-                filter = TableFilterClause.FromTrinoText(
-                    translated,
-                    DataApiFilterTranslator.ExtractReferencedColumns(request.FilterExpression, metadata))
-                    with
-                    {
-                        ConstrainedColumns = TrinoSqlEngine.Ast.Visitors.AstSecurityVisitor
-                            .ExtractSingleTableConstrainedColumns(translated, knownColumns)
-                    };
+                filter = Autheris.Application.Analytics.ClientFilterPredicate.Parse(
+                    translated, DataApiFilterTranslator.ExtractReferencedColumns(request.FilterExpression, metadata), knownColumns);
             }
         }
 

@@ -231,7 +231,7 @@ public sealed class SemanticCorrectnessAndGuardrailTests
 
         var sql = SqlEngineSemanticBackend.BuildJoinedAggregationSql(plan);
 
-        sql.ShouldContain("WHERE m1.\"plant_code\" = 'Plant North' AND m1.\"plant_code\" <> 'it''s a plant' AND LOWER(m1.\"plant_code\") = 'plant' AND m1.\"plant_code\" = @plant");
+        sql.ShouldContain("WHERE (m1.\"plant_code\" = 'Plant North' AND m1.\"plant_code\" <> 'it''s a plant' AND LOWER(m1.\"plant_code\") = 'plant' AND m1.\"plant_code\" = @plant)");
         sql.ShouldNotContain("'m1.");
     }
 
