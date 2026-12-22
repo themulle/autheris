@@ -391,11 +391,12 @@ public sealed partial class QueryAnalysisService
             if (parsedStatement != null && resolvedTables.Count >= 2)
             {
                 var maxTablesPerSubtree = (_gatewayOptions.WebSql?.CrossSource ?? new CrossSourceOptions()).MaxTablesPerSubtree;
+                var multiReference = Autheris.Application.Sql.Services.CrossSourcePlanner.MultiReferenceTables(resolvedTables);
                 var partitionResult = Autheris.Application.Sql.Federation.Subtrees.SubtreeGraphPartitioner.PartitionSubtrees(
                     parsedStatement,
                     resolvedTables,
                     maxTablesPerSubtree,
-                    t => TryIsPushdownEligible(t, scopeContext.TableDecisions));
+                    t => TryIsPushdownEligible(t, scopeContext.TableDecisions, multiReference));
                 foreach (var st in partitionResult.Subtrees)
                 {
                     var gen = TrinoSqlEngine.Ast.Generators.SqlDialectGeneratorFactory.GetGenerator(st.Dialect);
@@ -420,12 +421,14 @@ public sealed partial class QueryAnalysisService
 
     internal static bool TryIsPushdownEligible(
         ResolvedSourceTable table,
-        IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions) =>
-        TryIsPushdownEligible(table, id => decisions.TryGetValue(id, out var d) ? d : null);
+        IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
+        ISet<TableIdentifier>? multiReference = null) =>
+        TryIsPushdownEligible(table, id => decisions.TryGetValue(id, out var d) ? d : null, multiReference);
 
     internal static bool TryIsPushdownEligible(
         ResolvedSourceTable table,
-        Func<TableIdentifier, TableAccessDecision?> lookupDecision)
+        Func<TableIdentifier, TableAccessDecision?> lookupDecision,
+        ISet<TableIdentifier>? multiReference = null)
     {
         try
         {
@@ -435,7 +438,7 @@ public sealed partial class QueryAnalysisService
                 return false;
             }
 
-            return SubtreeCompiler.IsPushdownEligible(table, decision);
+            return SubtreeCompiler.IsPushdownCandidate(table, decision, multiReference ?? new HashSet<TableIdentifier>());
         }
         catch
         {
