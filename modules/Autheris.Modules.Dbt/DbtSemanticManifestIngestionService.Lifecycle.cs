@@ -194,15 +194,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             var current = await _tableRepository.GetTableMetadataAsync(candidate.Identifier, ct).ConfigureAwait(false);
             if (current is { Table.IsActive: true } && SemanticVirtualTables.BelongsToDomain(current))
             {
-                deactivated.Add(current with
-                {
-                    Table = current.Table with
-                    {
-                        IsActive = false,
-                        SourceMeta = DbtCatalogWriteIntents.WithSemanticDeactivationMarker(current.Table.SourceMeta)
-                    },
-                    WriteIntent = DbtCatalogWriteIntents.SemanticImport
-                });
+                deactivated.Add(DbtCatalogWriteIntents.Deactivated(current));
             }
         }
 

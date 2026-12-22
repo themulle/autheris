@@ -55,8 +55,13 @@ internal static class SemanticImportGovernanceHelper
         TableMetadata? written = null;
         var repository = Substitute.For<ITableMetadataRepository>();
         repository.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(stored);
-        repository.UpsertTableMetadataAsync(Arg.Do<TableMetadata>(m => written = m), Arg.Any<CancellationToken>())
-            .Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
+        // like the persistent repository, the write is merged with the stored state
+        repository.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                written = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(ci.Arg<TableMetadata>(), stored);
+                return Task.FromResult(written);
+            });
         var single = SemanticCatalogTestKit.Mode();
         var service = new DbtSemanticManifestIngestionService(new InMemorySemanticCatalog(single),
             NullLogger<DbtSemanticManifestIngestionService>.Instance, repository, gatewayOptions: single);

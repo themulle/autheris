@@ -138,7 +138,10 @@ public sealed class ClientFilterPredicateTests
         viaResolver.ShouldContain($"\"{amount}\"");
         viaResolver.ShouldContain($"\"{region}\"");
         // the dialect generator keeps a quoted identifier as written
-        RenderFor(dialect, viaResolver).ShouldContain($"{amount}");
+        // (a string literal is never rendered into Databricks text: the engine binds every value there, so the identifier check uses no string literal)
+        var rendered = RenderFor(dialect, $"\"{amount}\" > 5 AND \"{region}\" IS NOT NULL");
+        rendered.ShouldContain(amount);
+        rendered.ShouldContain(region);
         Should.NotThrow(() => ClientFilterPredicate.Parse(viaResolver));
     }
 

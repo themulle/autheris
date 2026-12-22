@@ -106,15 +106,9 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
         // 3. The administrator activates the table, then the consent manifest applies cleanly, and a second sync keeps it active.
         using (var scope = host.Services.CreateScope())
         {
-            var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
-            var current = (await repo.GetTableMetadataAsync(id))!;
-            var activated = new Table
-            {
-                Id = current.Table.Id, SourceType = current.Table.SourceType, SourceName = current.Table.SourceName,
-                SchemaName = current.Table.SchemaName, TableName = current.Table.TableName, DisplayName = current.Table.DisplayName,
-                Description = current.Table.Description, IsActive = true
-            };
-            await repo.UpsertTableMetadataAsync(new TableMetadata { Identifier = id, Table = activated, Columns = current.Columns });
+            // the administrator's activation is a lifecycle decision on the dataset settings, not a plain catalog write
+            var settings = scope.ServiceProvider.GetRequiredService<IDatasetSettingsRepository>();
+            await settings.ApplyDatasetSettingsAsync(new DatasetSettingsWrite(id, new Sid("S-1-5-21-ADMIN-SID"), State: "active"));
         }
 
         var apply = await client.PostAsync("/api/v1/governance/consent-manifests/apply", new StringContent(consents, Encoding.UTF8, "application/json"));

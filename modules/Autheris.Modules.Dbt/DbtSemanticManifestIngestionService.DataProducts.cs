@@ -727,15 +727,11 @@ public sealed partial class DbtSemanticManifestIngestionService
 
             // The upsert merges with the stored state in its transaction. Only a model that is back after this import deactivated it lifts
             // the deactivation (an entry deactivated by anyone else stays inactive), and a newly onboarded visible model becomes visible.
-            var intent = productState.Reactivate
-                ? DbtCatalogWriteIntents.SemanticImport
-                : CatalogWriteIntent.Preserve;
-            if (productState.NewlyOnboarded && !productState.DiscoveryHidden)
+            var intent = productState.Reactivate ? DbtCatalogWriteIntents.SemanticImport : CatalogWriteIntent.Preserve;
+            pendingTables.Add(tableMeta with
             {
-                intent = intent with { IncomingOwnsDiscoveryVisibility = true };
-            }
-
-            pendingTables.Add(tableMeta with { WriteIntent = intent });
+                WriteIntent = productState.NewlyOnboarded && !productState.DiscoveryHidden ? intent with { IncomingOwnsDiscoveryVisibility = true } : intent
+            });
         }
 
         if (pendingTables.Count > 0)

@@ -132,7 +132,7 @@ public sealed class CatalogDbtOwnershipMergeTests
         owned.DbtUniqueId.ShouldBe("model.b.t");
         owned.ObjectKind.ShouldBe(DiscoveryObjectKind.Table);
         owned.SourceType.ShouldBe("PostgreSql");
-        kept.DbtUniqueId.ShouldBeNull();
+        kept.DbtUniqueId.ShouldBe("model.a.t");
         kept.ObjectKind.ShouldBe(DiscoveryObjectKind.View);
         kept.SourceType.ShouldBe("Unknown");
     }

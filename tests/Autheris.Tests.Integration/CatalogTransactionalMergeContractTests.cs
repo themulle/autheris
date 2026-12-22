@@ -6,7 +6,10 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
+using Autheris.Modules.Dbt;
+using Microsoft.Extensions.Logging.Abstractions;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -143,6 +146,51 @@ public abstract class CatalogTransactionalMergeContractTestsBase
         await Repo.UpsertTableMetadataAsync(Declared(id, new CatalogWriteIntent { ActivationOrigin = CatalogActivationOrigins.ProductFreshness }));
         InvalidateCache();
         (await Repo.GetTableMetadataAsync(id))!.Table.IsActive.ShouldBeTrue();
+    }
+
+    private const string SemanticManifest = """
+    { "semantic_models": [ { "name": "orders_source", "description": "Orders",
+        "node_relation": { "relation_name": "analytics.public.orders" },
+        "entities": [ { "name": "order_id", "type": "primary" } ],
+        "measures": [ { "name": "order_total", "agg": "sum", "expr": "amount" } ],
+        "dimensions": [ { "name": "status", "type": "categorical" } ] } ],
+      "metrics": [] }
+    """;
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SemanticReimport_KeepsTheStoredGovernanceOfTheVirtualTable()
+    {
+        if (!Available) return;
+        var options = Options.Create(new GatewayOptions());
+        var service = new DbtSemanticManifestIngestionService(
+            new InMemorySemanticCatalog(options), NullLogger<DbtSemanticManifestIngestionService>.Instance, Repo, gatewayOptions: options);
+        await service.ParseAndIngestAsync(SemanticManifest);
+        var id = SemanticVirtualTables.IdentifierFor("orders_source");
+        InvalidateCache();
+        var stored = (await Repo.GetTableMetadataAsync(id))!;
+
+        // stored governance: a mask, a classification, a group size and a required filter, then a deactivation by an administrator (no origin marker)
+        await Repo.UpsertTableMetadataAsync(stored with
+        {
+            Table = stored.Table with { MinGroupSize = 20, RequiredFilterColumns = ImmutableArray.Create("status") },
+            ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["status"] = new MaskingRule { RuleType = "REDACT" } },
+            ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("status")
+        });
+        InvalidateCache();
+        var governed = (await Repo.GetTableMetadataAsync(id))!;
+        await Repo.UpsertTableMetadataAsync(governed with { Table = governed.Table with { IsActive = false } });
+        InvalidateCache();
+
+        await service.ParseAndIngestAsync(SemanticManifest);
+        InvalidateCache();
+
+        var read = (await Repo.GetTableMetadataAsync(id))!;
+        read.Table.IsActive.ShouldBeFalse();
+        read.Table.MinGroupSize.ShouldBe(20);
+        read.RequiredFilterColumns.ShouldBe(["status"]);
+        read.ColumnMaskingRules["status"].RuleType.ShouldBe("REDACT");
+        read.ColumnClassifications["status"].ShouldContain(c => c.Code.Equals("PII", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

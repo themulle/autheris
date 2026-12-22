@@ -35,4 +35,11 @@ internal static class DbtCatalogWriteIntents
         copy[CatalogActivationOrigins.MetaKey] = CatalogActivationOrigins.SemanticImport;
         return copy;
     }
+
+    /// <summary>The deactivation write of a virtual table whose model left the manifest: inactive, marked with the import's origin.</summary>
+    public static TableMetadata Deactivated(TableMetadata current) => current with
+    {
+        Table = current.Table with { IsActive = false, SourceMeta = WithSemanticDeactivationMarker(current.Table.SourceMeta) },
+        WriteIntent = SemanticImport
+    };
 }

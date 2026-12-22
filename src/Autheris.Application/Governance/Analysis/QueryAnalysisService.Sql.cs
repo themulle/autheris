@@ -420,15 +420,11 @@ public sealed partial class QueryAnalysisService
     }
 
     internal static bool TryIsPushdownEligible(
-        ResolvedSourceTable table,
-        IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
-        ISet<TableIdentifier>? multiReference = null) =>
+        ResolvedSourceTable table, IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions, ISet<TableIdentifier>? multiReference = null) =>
         TryIsPushdownEligible(table, id => decisions.TryGetValue(id, out var d) ? d : null, multiReference);
 
     internal static bool TryIsPushdownEligible(
-        ResolvedSourceTable table,
-        Func<TableIdentifier, TableAccessDecision?> lookupDecision,
-        ISet<TableIdentifier>? multiReference = null)
+        ResolvedSourceTable table, Func<TableIdentifier, TableAccessDecision?> lookupDecision, ISet<TableIdentifier>? multiReference = null)
     {
         try
         {
