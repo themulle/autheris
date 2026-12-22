@@ -75,6 +75,13 @@ internal static class ModuleSecurityGuards
         typeof(Autheris.Application.Security.IManagedSecretStore),
         typeof(Autheris.Application.Security.IDatasourceSecretOwnerCheck),
         typeof(Autheris.Application.Security.ISecretChangeNotifier),
+        // #1971: contract state and its enforcement decide reads and persist governance state: registered by the host only.
+        typeof(Autheris.Application.Governance.Contracts.IDataContractStore),
+        typeof(Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider),
+        typeof(Autheris.Application.Governance.Interfaces.IDataContractEngine),
+        typeof(Autheris.Application.Governance.Contracts.IContractReadGate),
+        typeof(Autheris.Application.Governance.Metadata.IMetadataProposalStore),
+        typeof(Autheris.Application.Governance.Metadata.IMetadataProposalDecisionService),
     ];
 
     private static readonly string[] ProtectedNamespaces =

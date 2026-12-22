@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Contracts;
+using Autheris.Tests.Common;
 using Autheris.Domain.Model;
 using Shouldly;
 using Xunit;

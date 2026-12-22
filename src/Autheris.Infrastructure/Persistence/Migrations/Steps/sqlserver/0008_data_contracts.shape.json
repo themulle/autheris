@@ -25,7 +25,7 @@
       "nullable": true
      },
      {
-      "name": "table_key",
+      "name": "qualified_name",
       "type": "NVARCHAR",
       "family": "string",
       "nullable": false
@@ -120,10 +120,10 @@
     ],
     "indexes": [
      {
-      "name": "ux_data_contracts_table_key",
+      "name": "ux_data_contracts_qualified_name",
       "unique": true,
       "columns": [
-       "table_key"
+       "qualified_name"
       ]
      },
      {
@@ -232,6 +232,10 @@
      }
     ],
     "checks": [
+     {
+      "name": "ck_data_contract_assertions_assertion_type",
+      "definition": "([assertion_type]=N'SCHEMA_COMPLIANCE' OR [assertion_type]=N'COMPLETENESS' OR [assertion_type]=N'SQL_EXPRESSION' OR [assertion_type]=N'ROW_COUNT' OR [assertion_type]=N'FRESHNESS')"
+     },
      {
       "name": "ck_data_contract_assertions_severity",
       "definition": "([severity]=N'CRITICAL' OR [severity]=N'WARNING' OR [severity]=N'INFO')"

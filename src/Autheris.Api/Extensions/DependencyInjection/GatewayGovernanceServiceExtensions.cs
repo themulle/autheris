@@ -316,6 +316,9 @@ public static partial class GatewayGovernanceServiceExtensions
         // Issue #1971: persistent data contracts with their assertion results and the generation replicas poll.
         services.AddSingleton<Autheris.Application.Governance.Contracts.IDataContractStore>(sp =>
             new DataContractStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        // Issue #1971: metadata imports and reviewable proposals.
+        services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalStore>(sp =>
+            new MetadataProposalStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
         // Issue #1122: Unity Catalog provisioning ledger and feedback (writes carry their audit in the governance transaction).
         services.AddSingleton<Autheris.Application.Governance.Provisioning.IUcProvisioningStore>(sp =>
             new UcProvisioningStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>(), timeProvider: sp.GetService<TimeProvider>()));

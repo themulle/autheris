@@ -111,7 +111,28 @@ public static partial class GatewayGovernanceServiceExtensions
         // Governance Data Classification Engine & Workflows
         services.AddAutherisDataClassification();
 
-        // Data Contract Engine
-        services.AddSingleton<IDataContractEngine, InMemoryDataContractEngine>();
+        // Data Contract Engine over the persistent store (#1971): the snapshot of this replica follows the generation of the contract state.
+        services.AddSingleton<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(sp =>
+            new Autheris.Application.Governance.Contracts.DataContractSnapshotProvider(
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractStore>(),
+                sp.GetService<TimeProvider>()));
+        services.AddSingleton<IDataContractEngine>(sp =>
+            new Autheris.Application.Governance.Contracts.PersistentDataContractEngine(
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractStore>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),
+                sp.GetService<TimeProvider>()));
+
+        // The read gate applies the contract state rules (#1971). It has no caller yet: the decision point consults it in a later change.
+        services.AddSingleton<Autheris.Application.Governance.Contracts.IContractReadGate>(sp =>
+            new Autheris.Application.Governance.Contracts.ContractReadGate(
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),
+                sp.GetService<TimeProvider>()));
+
+        // Decisions on metadata proposals: never by the submitter, bound to the state hash, expiring, first decision wins (#1971).
+        services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalDecisionService>(sp =>
+            new Autheris.Application.Governance.Metadata.MetadataProposalDecisionService(
+                sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalStore>(),
+                sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
+                sp.GetService<TimeProvider>()));
     }
 }

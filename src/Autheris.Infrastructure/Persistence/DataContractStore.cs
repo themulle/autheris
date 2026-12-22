@@ -202,7 +202,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
             int updated;
             await using (var apply = conn.CreateGovernanceCommand(tx, ApplyResultSql))
             {
-                apply.AddBound("@state", result.Passed ? "PASS" : "FAIL");
+                apply.AddBound("@state", PersistedVocabularies.AssertionState.ToStored(result.Passed ? AssertionState.Pass : AssertionState.Fail));
                 apply.AddBound("@reason", result.ReasonCode, DbType.String);
                 apply.AddBoundTimestamp("@evaluatedAt", result.EvaluatedAt);
                 apply.AddBoundTimestamp("@expiresAt", result.ExpiresAt);
@@ -375,11 +375,11 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
         await using var cmd = conn.CreateGovernanceCommand(tx, sql);
         cmd.AddBound("@id", contractId);
         cmd.AddBound("@assertionId", a.AssertionId);
-        cmd.AddBound("@type", a.Type.ToString());
+        cmd.AddBound("@type", PersistedVocabularies.DataContractAssertionType.ToStored(a.Type));
         cmd.AddBound("@column", a.Column, DbType.String);
         cmd.AddBound("@rule", a.RuleJson, DbType.String);
-        cmd.AddBound("@severity", a.Severity.ToString().ToUpperInvariant());
-        cmd.AddBound("@state", a.State.ToString().ToUpperInvariant());
+        cmd.AddBound("@severity", PersistedVocabularies.AssertionSeverity.ToStored(a.Severity));
+        cmd.AddBound("@state", PersistedVocabularies.AssertionState.ToStored(a.State));
         cmd.AddBound("@reason", a.ReasonCode, DbType.String);
         cmd.AddBoundTimestamp("@evaluatedAt", a.EvaluatedAt);
         cmd.AddBoundTimestamp("@expiresAt", a.ExpiresAt);
@@ -396,8 +396,8 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
         cmd.AddBound("@schema", c.SchemaName);
         cmd.AddBound("@table", c.TableName);
         cmd.AddBound("@version", c.Version);
-        cmd.AddBound("@status", c.Status.ToString().ToUpperInvariant());
-        cmd.AddBound("@enforcement", c.Enforcement.ToString().ToUpperInvariant());
+        cmd.AddBound("@status", PersistedVocabularies.DataContractStatus.ToStored(c.Status));
+        cmd.AddBound("@enforcement", PersistedVocabularies.ContractEnforcement.ToStored(c.Enforcement));
         cmd.AddBound("@maxAge", c.ResultMaxAgeMinutes, DbType.Int32);
         cmd.AddBound("@sla", c.SlaJson, DbType.String);
         cmd.AddBound("@metadata", c.MetadataJson, DbType.String);
@@ -443,8 +443,8 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
         SchemaName: r.GetString(5),
         TableName: r.GetString(6),
         Version: r.GetString(7),
-        Status: ParseEnum<DataContractStatus>(r.GetString(8)),
-        Enforcement: ParseEnum<ContractEnforcement>(r.GetString(9)),
+        Status: PersistedVocabularies.DataContractStatus.FromStored(r.GetString(8)),
+        Enforcement: PersistedVocabularies.ContractEnforcement.FromStored(r.GetString(9)),
         Assertions: [],
         UpdatedBy: r.GetString(15),
         CreatedAt: UtcTimestamp.Read(r, 16),
@@ -459,19 +459,14 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
 
     private static StoredAssertion ReadAssertion(DbDataReader r) => new(
         AssertionId: r.GetString(1),
-        Type: ParseEnum<AssertionType>(r.GetString(2)),
+        Type: PersistedVocabularies.DataContractAssertionType.FromStored(r.GetString(2)),
         Column: r.IsDBNull(3) ? null : r.GetString(3),
         RuleJson: r.IsDBNull(4) ? null : r.GetString(4),
-        Severity: ParseEnum<AssertionSeverity>(r.GetString(5)),
-        State: ParseEnum<AssertionState>(r.GetString(6)),
+        Severity: PersistedVocabularies.AssertionSeverity.FromStored(r.GetString(5)),
+        State: PersistedVocabularies.AssertionState.FromStored(r.GetString(6)),
         ReasonCode: r.IsDBNull(7) ? null : r.GetString(7),
         EvaluatedAt: UtcTimestamp.ReadNullable(r, 8),
         ExpiresAt: UtcTimestamp.ReadNullable(r, 9));
-
-    private static T ParseEnum<T>(string value) where T : struct, Enum =>
-        Enum.TryParse<T>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
-            ? parsed
-            : throw new InvalidOperationException("A stored data contract value is not recognised (fail closed).");
 
     private async Task<DbConnection> OpenAsync(CancellationToken ct)
     {

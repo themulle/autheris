@@ -280,5 +280,10 @@ public static class AuditEventTypes
 
     // dbt sync opt-in deactivation of an entry whose node left the manifest (Issue #1718)
     public const string DbtOrphanDeactivated = "DBT_ORPHAN_DEACTIVATED";
-}
 
+    // Data contract apply and enforcement changes (Issue #1971)
+    public const string DataContractChanged = "DATA_CONTRACT_CHANGED";
+
+    // Decision on a metadata proposal, a change that needs a second person (Issue #1971)
+    public const string MetadataProposalDecided = "METADATA_PROPOSAL_DECIDED";
+}

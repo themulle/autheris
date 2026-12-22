@@ -14,8 +14,14 @@ public sealed class InMemoryDataContractStore : IDataContractStore
     private readonly List<ContractEvaluation> _evaluations = [];
     private long _generation = 1;
 
+    private volatile bool _failReads;
+
     /// <summary>When true every read throws, like an unreachable governance database.</summary>
-    public volatile bool FailReads;
+    public bool FailReads
+    {
+        get => _failReads;
+        set => _failReads = value;
+    }
 
     public int GenerationReads { get; private set; }
 
@@ -58,6 +64,9 @@ public sealed class InMemoryDataContractStore : IDataContractStore
             return Task.FromResult(_byId.Values.FirstOrDefault(c => c.TableKey == tableKey));
         }
     }
+
+    /// <summary>Stores a contract synchronously (test arrangement); same rules as <see cref="UpsertAsync"/>.</summary>
+    public void Seed(StoredContract contract) => UpsertAsync(contract, null).Wait();
 
     public Task<ContractWriteResult> UpsertAsync(StoredContract contract, long? expectedRowVersion, CancellationToken ct = default)
     {

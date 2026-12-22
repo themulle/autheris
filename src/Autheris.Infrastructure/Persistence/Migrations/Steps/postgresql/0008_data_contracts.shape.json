@@ -25,7 +25,7 @@
       "nullable": true
      },
      {
-      "name": "table_key",
+      "name": "qualified_name",
       "type": "CHARACTER VARYING(512)",
       "family": "string",
       "nullable": false
@@ -120,10 +120,10 @@
     ],
     "indexes": [
      {
-      "name": "ux_data_contracts_table_key",
+      "name": "ux_data_contracts_qualified_name",
       "unique": true,
       "columns": [
-       "table_key"
+       "qualified_name"
       ]
      },
      {
@@ -232,6 +232,10 @@
      }
     ],
     "checks": [
+     {
+      "name": "ck_data_contract_assertions_assertion_type",
+      "definition": "CHECK (((assertion_type)::text = ANY ((ARRAY['FRESHNESS'::character varying, 'ROW_COUNT'::character varying, 'SQL_EXPRESSION'::character varying, 'COMPLETENESS'::character varying, 'SCHEMA_COMPLIANCE'::character varying])::text[])))"
+     },
      {
       "name": "ck_data_contract_assertions_severity",
       "definition": "CHECK (((severity)::text = ANY ((ARRAY['INFO'::character varying, 'WARNING'::character varying, 'CRITICAL'::character varying])::text[])))"

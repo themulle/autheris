@@ -70,18 +70,34 @@ public static class StrictYamlReader
     private static YamlNode Parse(string text, StrictYamlLimits limits)
     {
         CheckCharacters(text);
+        return Guarded(() => Build(text, limits));
+    }
+
+    /// <summary>
+    /// Runs the parse so that no exception type of the parser library (or of a failure inside it) can reach the caller with part of the
+    /// document: a <see cref="StrictYamlException"/> passes unchanged, a YAML error keeps its position, and every other failure except
+    /// running out of memory becomes <see cref="StrictYamlError.Syntax"/>.
+    /// </summary>
+    internal static YamlNode Guarded(Func<YamlNode> build)
+    {
         try
         {
-            return Build(text, limits);
+            return build();
+        }
+        catch (StrictYamlException)
+        {
+            throw;
         }
         catch (YamlException ex)
         {
             throw new StrictYamlException(StrictYamlError.Syntax, Line(ex.Start), Column(ex.Start));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException or ArgumentException or OverflowException)
+#pragma warning disable CA1031 // Any failure of the parser becomes a text-free syntax error; only running out of memory is left alone.
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             throw new StrictYamlException(StrictYamlError.Syntax);
         }
+#pragma warning restore CA1031
     }
 
     private static void CheckCharacters(string text)

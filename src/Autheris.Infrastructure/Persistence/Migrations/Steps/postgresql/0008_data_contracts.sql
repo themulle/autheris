@@ -1,5 +1,5 @@
 -- guard: SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'data_contract_state'
--- Governance schema step 0008 (postgresql), issue #1971: persistent data contracts. One row per governed table (table_key is the lower-case
+-- Governance schema step 0008 (postgresql), issue #1971: persistent data contracts. One row per governed table (qualified_name is the lower-case
 -- qualified name and is not a foreign key, so re-creating a catalog table keeps its contract). Assertions carry the latest result, the
 -- evaluation table keeps the history (one row per reported run), and data_contract_state holds the generation every write increments in
 -- the same transaction, so replicas detect changes by comparing one number.
@@ -7,7 +7,7 @@ CREATE TABLE data_contracts (
     id VARCHAR(128) PRIMARY KEY,
     source_contract_id VARCHAR(256) NULL,
     source_object VARCHAR(256) NULL,
-    table_key VARCHAR(512) NOT NULL,
+    qualified_name VARCHAR(512) NOT NULL,
     data_source VARCHAR(128) NOT NULL,
     schema_name VARCHAR(256) NOT NULL,
     table_name VARCHAR(256) NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE data_contracts (
     CONSTRAINT ck_data_contracts_status CHECK (status IN ('DRAFT', 'ACTIVE', 'BROKEN', 'DEPRECATED')),
     CONSTRAINT ck_data_contracts_enforcement CHECK (enforcement IN ('OFF', 'WARN', 'BLOCK'))
 );
-CREATE UNIQUE INDEX ux_data_contracts_table_key ON data_contracts (table_key);
+CREATE UNIQUE INDEX ux_data_contracts_qualified_name ON data_contracts (qualified_name);
 CREATE INDEX ix_data_contracts_source ON data_contracts (source_contract_id);
 
 CREATE TABLE data_contract_assertions (
@@ -41,6 +41,7 @@ CREATE TABLE data_contract_assertions (
     expires_at TIMESTAMPTZ NULL,
     CONSTRAINT pk_data_contract_assertions PRIMARY KEY (contract_id, assertion_id),
     CONSTRAINT fk_data_contract_assertions_contract FOREIGN KEY (contract_id) REFERENCES data_contracts (id) ON DELETE CASCADE,
+    CONSTRAINT ck_data_contract_assertions_assertion_type CHECK (assertion_type IN ('FRESHNESS', 'ROW_COUNT', 'SQL_EXPRESSION', 'COMPLETENESS', 'SCHEMA_COMPLIANCE')),
     CONSTRAINT ck_data_contract_assertions_severity CHECK (severity IN ('INFO', 'WARNING', 'CRITICAL')),
     CONSTRAINT ck_data_contract_assertions_state CHECK (state IN ('UNKNOWN', 'PASS', 'FAIL'))
 );
