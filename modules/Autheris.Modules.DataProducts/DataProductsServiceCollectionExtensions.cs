@@ -23,6 +23,10 @@ public static class DataProductsServiceCollectionExtensions
             .Bind(moduleConfiguration.GetSection(DataProductsModuleOptions.SectionName))
             .ValidateOnStart();
 
+        services.AddSingleton<Plan.IContractPlanState, Plan.CatalogContractPlanState>();
+        services.AddSingleton<Plan.ContractPlanBuilder>();
+
+
         return services;
     }
 }
