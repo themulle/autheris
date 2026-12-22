@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
 
 ### Fixed
+- Explicit deny and mask rules apply the same way when a consent decision is served from the shared (Redis) decision cache: cached
+  decisions keep their denial kind, reasons, grants and restrictions. Existing cache entries are evaluated again once after the upgrade.
+- A denied decision without a denial kind, or with a deny rule that cannot be evaluated, stays denied on Public and Internal tables.
 - Governed SQL compilation bounds the repetition of a JSON call's input (SQL Server, DuckDB) before emission, the same way as for
   `greatest`/`least`, and the emitter stops once the emitted text crosses the absolute length cap.
 - The typed in-memory row evaluator treats text comparisons that a case- or trailing-space-insensitive source could decide differently

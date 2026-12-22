@@ -72,6 +72,13 @@ public sealed record TableAccessDecision(
     /// <summary>Structured trace of reasons that produced this decision (OD-30).</summary>
     public IReadOnlyList<DecisionReason> Reasons { get; init; } = [];
 
+    /// <summary>
+    /// The restrictions of explicit DENY consents (hard-denied columns, masked columns, deny row filters, a deny that could not be
+    /// evaluated), always set by the consent stage and cached with the decision. Stages after the consent stage read this member,
+    /// never <see cref="Reasons"/>, which only explain the decision.
+    /// </summary>
+    public Autheris.Domain.Model.ExplicitRestrictions ExplicitRestrictions { get; init; } = Autheris.Domain.Model.ExplicitRestrictions.None;
+
     /// <summary>Policy epoch at the time the decision was evaluated.</summary>
     public long PolicyEpoch { get; init; } = 0;
 

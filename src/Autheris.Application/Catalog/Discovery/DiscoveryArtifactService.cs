@@ -494,7 +494,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         EffectiveProtection? protection)
     {
         var restrictedCaller = _restrictedScopes.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count > 0;
-        var explicitConstraints = ExtractExplicitColumnConstraints(decision);
+        var explicitConstraints = (decision?.ExplicitRestrictions ?? ExplicitRestrictions.None).ToColumnAccess();
         var visibleColumns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var maskColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in table.Columns)
@@ -530,51 +530,6 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         }
 
         return ExtractProjectedRows(samplesJson, maxRows, visibleColumns, maskColumns.Count > 0 ? maskColumns : null, table);
-    }
-
-    private static Dictionary<string, ColumnAccessLevel> ExtractExplicitColumnConstraints(TableAccessDecision? decision)
-    {
-        var result = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
-        if (decision is null)
-        {
-            return result;
-        }
-
-        foreach (var reason in decision.Reasons)
-        {
-            if (reason.Step != DecisionStep.ExplicitDeny || string.IsNullOrWhiteSpace(reason.Column))
-            {
-                continue;
-            }
-
-            if (string.Equals(reason.Code, "COLUMN_DENY", StringComparison.Ordinal))
-            {
-                result[reason.Column] = ColumnAccessLevel.Deny;
-            }
-            else if (string.Equals(reason.Code, "COLUMN_MASK", StringComparison.Ordinal)
-                     && (!result.TryGetValue(reason.Column, out var existing) || existing != ColumnAccessLevel.Deny))
-            {
-                result[reason.Column] = ColumnAccessLevel.Mask;
-            }
-        }
-
-        if (!decision.IsAllowed && decision.Grants.Count == 0)
-        {
-            foreach (var (column, level) in decision.ColumnAccess)
-            {
-                if (level == ColumnAccessLevel.Deny)
-                {
-                    result[column] = ColumnAccessLevel.Deny;
-                }
-                else if (level == ColumnAccessLevel.Mask
-                         && (!result.TryGetValue(column, out var existing) || existing != ColumnAccessLevel.Deny))
-                {
-                    result[column] = ColumnAccessLevel.Mask;
-                }
-            }
-        }
-
-        return result;
     }
 
     private static bool IsRestrictedImportColumn(

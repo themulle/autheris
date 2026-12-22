@@ -101,7 +101,8 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             return TableAccessDecision.Denied(table, "Hard DENY: Active table-level DENY applies to subject.") with
             {
                 DenialKind = TableAccessDenialKind.ConsentDeny,
-                Reasons = denyReasons
+                Reasons = denyReasons,
+                ExplicitRestrictions = BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: false)
             };
         }
 
@@ -127,7 +128,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             string? denyRowFilterSql = null;
             if (orderedDenies.Any(static c => c.RowFilters.Count > 0) && !TryBuildRowFilter([], orderedDenies, dialect, out denyRowFilterSql))
             {
-                return RowFilterNotEvaluable(table);
+                return RowFilterNotEvaluable(table, BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: true));
             }
 
             var denyRecipe = denyRowFilterSql is null
@@ -144,6 +145,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                 denyMaskedCols,
                 denyRowFilterSql,
                 denyRecipe,
+                BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: false),
                 dialect,
                 isHiddenTable,
                 now,
@@ -251,7 +253,9 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         // Rule 4: Row Predicate resolution delegated to dedicated IRowFilterSqlBuilder
         if (!TryBuildRowFilter(aConsents, dConsents, dialect, out var rowFilterSql))
         {
-            return RowFilterNotEvaluable(table);
+            var denyNotEvaluable = dConsents.Any(static c => c.RowFilters.Count > 0)
+                && !TryBuildRowFilter([], dConsents, dialect, out _);
+            return RowFilterNotEvaluable(table, BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable));
         }
 
         // SEC H-11: Columns without any explicit rule (e.g. 'ssn' when only 'name' is mentioned) default to Clear only if
@@ -276,6 +280,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             with
             {
                 ConsentFilterRecipe = recipe,
+                ExplicitRestrictions = BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: false),
                 ScopeClearance = scopeClearance,
                 Grants = grants,
                 Reasons = reasons
@@ -302,10 +307,24 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         }
     }
 
-    private static TableAccessDecision RowFilterNotEvaluable(TableIdentifier table) =>
+    private static ExplicitRestrictions BuildExplicitRestrictions(
+        IReadOnlyList<Consent> dConsents,
+        IReadOnlySet<string>? callerScopes,
+        bool denyNotEvaluable)
+    {
+        var (denied, masked) = CollectDenyColumnRules(dConsents, callerScopes);
+        return ExplicitRestrictions.Create(
+            denied,
+            masked,
+            dConsents.OrderBy(static c => c.Id).Where(static c => c.RowFilters.Count > 0).Select(static c => c.RowFilters),
+            denyNotEvaluable);
+    }
+
+    private static TableAccessDecision RowFilterNotEvaluable(TableIdentifier table, ExplicitRestrictions restrictions) =>
         TableAccessDecision.Denied(table, "Access denied: a row filter of an applicable grant cannot be evaluated.") with
         {
             DenialKind = TableAccessDenialKind.Policy,
+            ExplicitRestrictions = restrictions,
             Reasons = [new DecisionReason(DecisionStep.DefaultDeny, RowFilterNotEvaluableCode, "RowFilter", null)]
         };
 
@@ -812,6 +831,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         HashSet<string> denyMaskedCols,
         string? denyRowFilterSql,
         ConsentRowFilterRecipe? denyRecipe,
+        ExplicitRestrictions explicitRestrictions,
         DatabaseDialect dialect,
         bool isHiddenTable,
         DateTimeOffset now,
@@ -853,6 +873,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             CombinedRowFilterSql = denyRowFilterSql,
             RowPolicy = denyRowPolicy,
             ConsentFilterRecipe = denyRecipe,
+            ExplicitRestrictions = explicitRestrictions,
             Reasons = missingReasons
         };
     }
