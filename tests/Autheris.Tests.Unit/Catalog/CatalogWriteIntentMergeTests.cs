@@ -82,6 +82,31 @@ public sealed class CatalogWriteIntentMergeTests
     }
 
     [Fact]
+    public void ASyncDeactivationThatWasQuarantinedLaterCountsAsDeactivatedByAnAdmin()
+    {
+        var syncOnly = Stored(false, (CatalogActivationOrigins.MetaKey, CatalogActivationOrigins.Sync));
+        var quarantined = Stored(false, (CatalogActivationOrigins.MetaKey, CatalogActivationOrigins.Sync), (Lifecycle, "quarantined"));
+
+        Autheris.Application.Catalog.Sync.HttpApiSyncService.IsDeactivatedBySync(syncOnly).ShouldBeTrue();
+        Autheris.Application.Catalog.Sync.HttpApiSyncService.IsDeactivatedBySync(quarantined).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AnExplicitLifecycleStateEndsTheDeactivationOrigin()
+    {
+        var syncOnly = Stored(false, (CatalogActivationOrigins.MetaKey, CatalogActivationOrigins.Sync)).Table;
+
+        var quarantined = Autheris.Application.Governance.Services.DatasetLifecycle.Apply(syncOnly, "quarantined");
+
+        quarantined.SourceMeta!.ContainsKey(CatalogActivationOrigins.MetaKey).ShouldBeFalse();
+        Autheris.Application.Governance.Services.DatasetLifecycle.HasDenyingState(quarantined).ShouldBeTrue();
+        Autheris.Application.Governance.Services.DatasetLifecycle.HasDenyingState(
+            Autheris.Application.Governance.Services.DatasetLifecycle.Apply(syncOnly, "inactive")).ShouldBeTrue();
+        Autheris.Application.Governance.Services.DatasetLifecycle.HasDenyingState(
+            Autheris.Application.Governance.Services.DatasetLifecycle.Apply(syncOnly, "deprecated")).ShouldBeFalse();
+    }
+
+    [Fact]
     public void Merge_AReactivatedTableCarriesNoDeactivationOrigin()
     {
         var stored = Stored(false, (CatalogActivationOrigins.MetaKey, CatalogActivationOrigins.Sync), ("keep", "1"));
