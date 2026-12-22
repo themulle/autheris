@@ -37,6 +37,9 @@ public sealed class SqlEmitterContext
 
     public TargetSqlDialect Dialect { get; init; }
     public int MaxParameterBudget { get; init; }
+
+    /// <summary>Emission stops with a governed limit error once the emitted text crosses this length; unbounded by default (legacy string overloads).</summary>
+    internal long MaxEmittedLength { get; init; } = long.MaxValue;
     public int ParameterCount { get; set; }
     public bool InPredicateContext { get; set; }
 
@@ -108,6 +111,17 @@ public sealed class SqlEmitterContext
     public ImmutableArray<BoundParameter> Parameters => _bound is null ? ImmutableArray<BoundParameter>.Empty : _bound.ToImmutableArray();
 
     public IReadOnlyList<EmittedRange> Ranges => _ranges ?? (IReadOnlyList<EmittedRange>)Array.Empty<EmittedRange>();
+
+    /// <summary>Cooperative cancellation (every 256 emitted nodes) and the emitted-length cap, checked on every call.</summary>
+    internal void Tick(int emittedLength)
+    {
+        if (emittedLength > MaxEmittedLength)
+        {
+            throw new SqlLimitExceededException(SqlLimitKind.EmittedSqlLength, Dialect, emittedLength, MaxEmittedLength);
+        }
+
+        Tick();
+    }
 
     /// <summary>Cooperative cancellation: checked every 256 emitted nodes.</summary>
     public void Tick()

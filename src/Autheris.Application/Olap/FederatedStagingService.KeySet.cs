@@ -91,6 +91,12 @@ public sealed partial class FederatedStagingService
         }
 
         var batches = distinctKeys.Count == 0 ? [Array.Empty<object>()] : KeyBatcher.CreateBatches(distinctKeys, batchSize);
+        if (KeyBatcher.ExceedsBatchSize(batches, batchSize) || batches.Count > keySetOpts.MaxKeySetBatches)
+        {
+            // keys a tolerant collation treats as equal cannot be separated; the plain read is the safe fallback
+            return KeySetReadOutcome.NotApplied;
+        }
+
         var combinedRows = new List<IReadOnlyDictionary<string, object?>>();
         int batchesExecuted = 0;
         bool rlsPushedDown = false;

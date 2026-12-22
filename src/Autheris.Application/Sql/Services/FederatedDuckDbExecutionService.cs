@@ -166,11 +166,13 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         return _scopeGuard.RunAsync(user, apiKey: null, Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver), async (_, scopedCt) =>
         {
-            var (duckDbResult, plan, _) = await ExecuteFederatedInternalAsync(request, user, scopedCt).ConfigureAwait(false);
+            var (duckDbResult, plan, truncated) = await ExecuteFederatedInternalAsync(request, user, scopedCt).ConfigureAwait(false);
 
             using var dataTable = ConvertToDataTable(duckDbResult);
-            using var reader = dataTable.CreateDataReader();
-            var columns = SqlResultColumns.Describe(reader);
+            using var tableReader = dataTable.CreateDataReader();
+            var columns = SqlResultColumns.Describe(tableReader);
+            // consumers read IRowLimitProbe to tell a cut result from a complete one
+            using var reader = new Autheris.Application.Sql.TruncationProbeDataReader(tableReader, truncated);
             var maskArray = MaskedColumnFlags(duckDbResult, plan);
             if (maskArray.Length != reader.FieldCount)
             {

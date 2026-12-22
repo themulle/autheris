@@ -110,9 +110,6 @@ public sealed partial class WebSqlStatementManager
             CreatedAt: status.CreatedAt ?? record.CreatedAtUtc);
     }
 
-    private Task PersistStatusAsync(StatementSession session, StatementExecutionStatus status, DateTimeOffset? completedAt) =>
-        PersistStatusCoreAsync(session.StatementId, session.UserSid, session.Ingress, session.Sources.Names, session.CreatedAt, status, completedAt);
-
     private Task PersistStatusCoreAsync(
         string statementId,
         string ownerSid,

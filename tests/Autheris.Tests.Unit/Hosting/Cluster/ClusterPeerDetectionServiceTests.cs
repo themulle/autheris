@@ -18,7 +18,7 @@ public sealed class ClusterPeerDetectionServiceTests
     private static readonly DateTimeOffset Now = new(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
 
     private static (ClusterPeerDetectionService Service, ClusterPeerState State, FakeRegistry Registry) Create(
-        string environment = "Production", bool redis = false)
+        string environment = "Production", bool redis = false, TimeProvider? time = null)
     {
         var options = new GatewayOptions { Caching = new() { Redis = new() { Enabled = redis } } };
         var registry = new FakeRegistry();
@@ -28,25 +28,85 @@ public sealed class ClusterPeerDetectionServiceTests
             state,
             Options.Create(options),
             new Autheris.Tests.Unit.Security.FakeHostEnvironment(environment),
-            NullLogger<ClusterPeerDetectionService>.Instance);
+            NullLogger<ClusterPeerDetectionService>.Instance,
+            time);
         return (service, state, registry);
     }
 
     private static ClusterNodeHeartbeat Peer(string id, TimeSpan age) => new(id, id, Now - age, Now, SharedState: false);
 
+    /// <summary>Runs <paramref name="start"/> while advancing the fake clock, so the startup wait elapses without real time.</summary>
+    private static async Task RunWithClockAsync(Task start, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!start.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Yield();
+        }
+
+        await start;
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task Start_with_two_live_peers_without_shared_state_aborts_outside_development()
     {
-        var (service, state, registry) = Create();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var (service, state, registry) = Create(time: time);
         registry.Peers = [Peer("peer-host-alpha", TimeSpan.FromMinutes(1)), Peer("peer-host-beta", TimeSpan.FromMinutes(2))];
 
-        var ex = await Should.ThrowAsync<InvalidOperationException>(() => service.StartAsync(CancellationToken.None));
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() => RunWithClockAsync(service.StartAsync(CancellationToken.None), time));
 
         ex.Message.ShouldContain("Caching:Redis:Enabled");
         ex.Message.ShouldNotContain("peer-host", Case.Insensitive);
         state.Status.ShouldBe(ClusterTopologyStatus.Conflict);
         registry.Removed.ShouldContain(service.NodeId, "an aborted start must not stay registered as a live replica");
+    }
+
+    [Fact]
+    public async Task Start_next_to_crashed_predecessors_waits_one_liveness_window_and_starts_when_their_rows_are_gone()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var (service, state, registry) = Create(time: time);
+        var stale = new[] { Peer("old-a", TimeSpan.FromMinutes(1)), Peer("old-b", TimeSpan.FromMinutes(1)) };
+        // the registry stops reporting the rows once their heartbeat is older than the liveness window
+        registry.PeersByCall = call => call <= 2 ? stale : [];
+
+        await RunWithClockAsync(service.StartAsync(CancellationToken.None), time);
+        await service.StopAsync(CancellationToken.None);
+
+        state.Status.ShouldBe(ClusterTopologyStatus.SingleNode);
+        registry.Calls.ShouldBeGreaterThan(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Start_next_to_replicas_that_keep_their_heartbeat_still_aborts_after_the_window()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var (service, _, registry) = Create(time: time);
+        registry.Peers = [Peer("live-a", TimeSpan.FromSeconds(1)), Peer("live-b", TimeSpan.FromSeconds(2))];
+
+        await Should.ThrowAsync<InvalidOperationException>(() => RunWithClockAsync(service.StartAsync(CancellationToken.None), time));
+
+        registry.Calls.ShouldBeGreaterThan(2, "the topology was evaluated again during the window");
+        time.GetUtcNow().ShouldBeGreaterThanOrEqualTo(new Microsoft.Extensions.Time.Testing.FakeTimeProvider().GetUtcNow() + ClusterPeerDetector.Liveness);
+    }
+
+    [Fact]
+    public async Task Startup_wait_is_cancellable()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var (service, _, registry) = Create(time: time);
+        registry.Peers = [Peer("live-a", TimeSpan.FromSeconds(1)), Peer("live-b", TimeSpan.FromSeconds(2))];
+        using var cts = new CancellationTokenSource();
+
+        var start = service.StartAsync(cts.Token);
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => start);
+        registry.Removed.ShouldContain(service.NodeId);
     }
 
     [Fact]
@@ -150,17 +210,22 @@ public sealed class ClusterPeerDetectionServiceTests
 
         public List<string> Removed { get; } = [];
 
+        public int Calls { get; private set; }
+
+        public Func<int, IReadOnlyList<ClusterNodeHeartbeat>>? PeersByCall { get; set; }
+
         public Task<ClusterMembership> HeartbeatAsync(ClusterNodeIdentity self, TimeSpan liveness, CancellationToken ct = default)
         {
             LastIdentity = self;
             LastLiveness = liveness;
+            Calls++;
             if (Failure is not null)
             {
                 return Task.FromException<ClusterMembership>(Failure);
             }
 
             var own = new ClusterNodeHeartbeat(self.NodeId, self.NodeName, Now - SelfAge, Now, self.SharedState);
-            return Task.FromResult(new ClusterMembership(own, Peers));
+            return Task.FromResult(new ClusterMembership(own, PeersByCall?.Invoke(Calls) ?? Peers));
         }
 
         public Task RemoveAsync(string nodeId, CancellationToken ct = default)

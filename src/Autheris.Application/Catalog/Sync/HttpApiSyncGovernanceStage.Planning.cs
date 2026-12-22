@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Governance.Classification;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -104,7 +105,8 @@ public sealed partial class HttpApiSyncGovernanceStage
             }
 
             PlanPii(existing, column, declaredColumn.Pii, fileIndex, Line);
-            PlanMaskingRule(existing, column, declaredColumn.MaskingRule, fileIndex, Line);
+            var maskCategory = currentColumn is not null ? currentColumn.EffectiveMaskCategory : current?.TableMaskCategory;
+            PlanMaskingRule(existing, column, declaredColumn.MaskingRule, !string.IsNullOrWhiteSpace(maskCategory), fileIndex, Line);
         }
 
         var declaresSecret = governance.Classification == ProtectionClass.Secret ||
@@ -137,7 +139,7 @@ public sealed partial class HttpApiSyncGovernanceStage
         line("pii", stored == declared ? ActionUnchanged : ActionSet, column, declared ? "true" : "false");
     }
 
-    private static void PlanMaskingRule(TableMetadata? existing, string column, MaskingRule? declared, int fileIndex, Action<string, string, string?, string?> line)
+    private static void PlanMaskingRule(TableMetadata? existing, string column, MaskingRule? declared, bool maskedByProtection, int fileIndex, Action<string, string, string?, string?> line)
     {
         if (declared is null)
         {
@@ -150,9 +152,15 @@ public sealed partial class HttpApiSyncGovernanceStage
             stored = found;
         }
 
-        if (stored is not null && CatalogGovernanceRatchet.IsMaskingRelaxation(stored, declared))
+        // An existing column that is sensitive or carries a mask category is masked with the default redaction when it has no stored rule;
+        // that is the baseline a declared rule must not weaken. A new table, or a column that was not masked before, has no baseline.
+        var baseline = stored ?? (existing is not null && (maskedByProtection || ClassificationMetadata.IsColumnSensitive(existing, column))
+            ? InMemoryDecisionApplier.DefaultRedactRule
+            : null);
+
+        if (baseline is not null && CatalogGovernanceRatchet.IsMaskingRelaxation(baseline, declared))
         {
-            throw Lowering(fileIndex, $"column '{existing!.Identifier}.{column}': masking rule {declared.RuleType} is weaker than the stored rule");
+            throw Lowering(fileIndex, $"column '{existing!.Identifier}.{column}': masking rule {declared.RuleType} is weaker than the effective masking");
         }
 
         var unchanged = stored is not null && !CatalogGovernanceRatchet.IsMaskingRelaxation(declared, stored);

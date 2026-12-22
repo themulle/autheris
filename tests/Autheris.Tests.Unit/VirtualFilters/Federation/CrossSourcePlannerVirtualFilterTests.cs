@@ -84,13 +84,16 @@ public sealed class CrossSourcePlannerVirtualFilterTests
     }
 
     [Fact]
-    public void Plan_SelfJoin_AttachesThePlanToEveryOccurrence()
+    public void Plan_SelfJoin_StagesTheTableOnceWithThePlanForEveryOccurrence()
     {
         const string sql = "SELECT a.id, b.id FROM crm_api.public.customers a JOIN crm_api.public.customers b ON a.id = b.id";
         var plan = Plan(sql, new Dictionary<TableIdentifier, VirtualFilterTablePlan> { [Crm.Identifier] = PlanFor(Crm) });
 
-        plan.StagingRequests.Count.ShouldBe(2);
+        // both occurrences read the one staged table, which carries the plan
+        plan.StagingRequests.Count.ShouldBe(1);
         plan.StagingRequests.ShouldAllBe(r => r.VirtualFilterPlan != null);
+        plan.GeneratedDuckDbSql.ShouldContain("\"s0\" AS \"a\"");
+        plan.GeneratedDuckDbSql.ShouldContain("\"s0\" AS \"b\"");
     }
 
     [Fact]

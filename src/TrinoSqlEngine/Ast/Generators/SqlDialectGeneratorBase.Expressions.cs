@@ -18,7 +18,8 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     public virtual void GenerateExpression(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         ExecutionStackGuard.Ensure();
-        context.Tick();
+        context.Tick(builder.Length);
+
         switch (expression)
         {
             case MaskExpression mask:

@@ -174,19 +174,26 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             var sources = new SourceHolder();
             var cancelFlag = new CancelFlag();
             var createdAt = DateTimeOffset.UtcNow;
+
+            // RUNNING is persisted before the execution starts, so it can never overwrite the terminal record the execution writes.
+            // A failure here is still before the commit: the reservation and the admission are released below.
+            if (_clusterStore is not null)
+            {
+                await PersistStatusCoreAsync(
+                    statementId,
+                    userSid,
+                    ingress,
+                    sources.Names,
+                    createdAt,
+                    new StatementExecutionStatus(statementId, "RUNNING", null, null, sw.ElapsedMilliseconds, CreatedAt: createdAt),
+                    completedAt: null).ConfigureAwait(false);
+            }
+
             var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, sessionToken);
 
             var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag);
             CommitSession(reservationKey, session);
             committed = true;
-
-            if (_clusterStore is not null && !executionTask.IsCompleted)
-            {
-                await PersistStatusAsync(
-                    session,
-                    new StatementExecutionStatus(statementId, "RUNNING", null, null, sw.ElapsedMilliseconds, CreatedAt: session.CreatedAt),
-                    completedAt: null).ConfigureAwait(false);
-            }
 
             return await WaitForSessionAsync(session, waitTimeout, ct).ConfigureAwait(false);
         }

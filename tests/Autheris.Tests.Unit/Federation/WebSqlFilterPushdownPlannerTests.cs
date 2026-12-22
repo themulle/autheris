@@ -115,6 +115,25 @@ public sealed class WebSqlFilterPushdownPlannerTests
     }
 
     [Fact]
+    public void Split_InnerJoinOnConjunct_IsNotAllowedOnATableANestedLeftJoinNullExtends()
+    {
+        var sql = "SELECT * FROM users a LEFT JOIN emp b ON a.id = b.id JOIN dept c ON c.id = a.id AND b.region IS NULL";
+        var statement = Parse(sql);
+
+        var conjuncts = SqlConjunctSplitter.Split(statement);
+
+        var inner = conjuncts.Where(c => c.Origin == ConjunctOrigin.InnerJoinOn).ToList();
+        inner.Count.ShouldBe(2);
+        foreach (var conjunct in inner)
+        {
+            var allowed = conjunct.AllowedTableSources!.OfType<NamedTableSource>().Select(t => t.Alias!.Value).ToList();
+            allowed.ShouldNotContain("b");
+            allowed.ShouldContain("a");
+            allowed.ShouldContain("c");
+        }
+    }
+
+    [Fact]
     public void Split_FullOuterJoin_ExcludesAllPushdown()
     {
         var sql = "SELECT * FROM orders o FULL OUTER JOIN customers c ON o.customer_id = c.id WHERE o.total > 100";

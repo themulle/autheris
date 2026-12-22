@@ -84,6 +84,98 @@ public sealed class HttpOAuth2SecretChangeTests
         tokenCalls.ShouldBe(4);
     }
 
+    [Theory]
+    [InlineData("secret")]
+    [InlineData("password-grant-client-secret")]
+    [InlineData("all")]
+    public async Task TokenRequestInFlightDuringInvalidation_IsNotCached(string invalidation)
+    {
+        var clock = new AdjustableTestTimeProvider(new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
+        var secrets = new InMemorySecretProvider { [SecretRef] = ClientSecretValue };
+        var tokenCalls = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tokenHandler = new StubHttpMessageHandler(async (_, _) =>
+        {
+            var n = Interlocked.Increment(ref tokenCalls);
+            if (n == 1)
+            {
+                entered.SetResult();
+                await release.Task;
+            }
+
+            return JsonResponse(HttpStatusCode.OK, $$"""{"access_token":"tok-{{n}}","expires_in":300,"token_type":"Bearer"}""");
+        });
+        var factory = new NamedHttpClientFactory(new Dictionary<string, HttpMessageHandler> { [HttpOAuth2TokenProvider.HttpClientName] = tokenHandler });
+        using var tokenProvider = new HttpOAuth2TokenProvider(
+            factory,
+            NullLogger<HttpOAuth2TokenProvider>.Instance,
+            secrets,
+            Options.Create(OptionsAllowingTokenHost("idp.partner.example")),
+            environment: null,
+            timeProvider: clock,
+            resolvedUrlValidator: (_, _, _) => Task.CompletedTask);
+        var descriptor = CreateOAuth2Descriptor();
+
+        var inFlight = tokenProvider.GetAccessTokenAsync(descriptor);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var listener = (ISecretChangeListener)tokenProvider;
+        switch (invalidation)
+        {
+            case "secret": listener.OnSecretChanged(SecretRef); break;
+            case "password-grant-client-secret": listener.OnSecretChanged(SecretRef + DatasourceSecretRefPolicy.PasswordGrantClientSecretSuffix); break;
+            default: listener.OnAllSecretsChanged(); break;
+        }
+
+        release.SetResult();
+        (await inFlight).ShouldBe("tok-1");
+
+        // the result of the request that began before the change was not stored: the next call acquires a new token.
+        (await tokenProvider.GetAccessTokenAsync(descriptor)).ShouldBe("tok-2");
+        tokenCalls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task FailureOfARequestInFlightDuringInvalidation_LeavesNoBackoff()
+    {
+        var clock = new AdjustableTestTimeProvider(new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
+        var secrets = new InMemorySecretProvider { [SecretRef] = ClientSecretValue };
+        var tokenCalls = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tokenHandler = new StubHttpMessageHandler(async (_, _) =>
+        {
+            var n = Interlocked.Increment(ref tokenCalls);
+            if (n == 1)
+            {
+                entered.SetResult();
+                await release.Task;
+                return JsonResponse(HttpStatusCode.Unauthorized, """{"error":"invalid_client"}""");
+            }
+
+            return JsonResponse(HttpStatusCode.OK, $$"""{"access_token":"tok-{{n}}","expires_in":300,"token_type":"Bearer"}""");
+        });
+        var factory = new NamedHttpClientFactory(new Dictionary<string, HttpMessageHandler> { [HttpOAuth2TokenProvider.HttpClientName] = tokenHandler });
+        using var tokenProvider = new HttpOAuth2TokenProvider(
+            factory,
+            NullLogger<HttpOAuth2TokenProvider>.Instance,
+            secrets,
+            Options.Create(OptionsAllowingTokenHost("idp.partner.example")),
+            environment: null,
+            timeProvider: clock,
+            resolvedUrlValidator: (_, _, _) => Task.CompletedTask);
+        var descriptor = CreateOAuth2Descriptor();
+
+        var inFlight = tokenProvider.GetAccessTokenAsync(descriptor);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        ((ISecretChangeListener)tokenProvider).OnSecretChanged(SecretRef);
+        release.SetResult();
+        await Should.ThrowAsync<Exception>(() => inFlight);
+
+        // the failure belongs to the replaced secret, so the new one is tried at once (no failure backoff at the same instant).
+        (await tokenProvider.GetAccessTokenAsync(descriptor)).ShouldBe("tok-2");
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 

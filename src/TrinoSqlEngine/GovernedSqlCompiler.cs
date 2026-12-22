@@ -328,7 +328,7 @@ internal sealed class GovernedSqlCompiler
         var parameterSource = new ParameterSource(typed.PolicyValues, ClientNoValues);
         var measurements = new EmitMeasurements();
         var compiled = (generator is SqlDialectGeneratorBase capabilityAware
-                ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth, measurements: measurements)
+                ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth, measurements: measurements, maxEmittedLength: 4L * _engine.MaxQueryLength)
                 : generator.Generate(secured, parameterSource, token))
             with
             {

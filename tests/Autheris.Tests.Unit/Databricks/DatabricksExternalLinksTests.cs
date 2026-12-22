@@ -216,6 +216,74 @@ public sealed class DatabricksExternalLinksTests
     }
 
     [Fact]
+    public async Task Command_timeout_does_not_count_the_time_the_consumer_needs_between_batches()
+    {
+        var batches = Enumerable.Range(0, 5).Select(i => IdNameBatch((i, "x"))).ToArray();
+        var chunk = ArrowChunk(batches);
+        var databricks = Databricks(SucceededLinks(Link(0, 5, chunk.Length), 5, chunk.Length));
+        var storage = new FakeStorageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new CountingStream(chunk), 64) });
+        var options = ExternalOptions();
+        var clock = Clock();
+        await using var connection = Connection(StreamingClient(databricks, storage, options, clock), options);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, name FROM t";
+
+        await using var reader = (DatabricksStreamingDataReader)await command.ExecuteReaderAsync();
+
+        var seen = 0;
+        while (await reader.ReadAsync())
+        {
+            seen++;
+            // a slow consumer: far longer than the 30 s command timeout passes between two reads
+            clock.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        seen.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task A_stalled_chunk_download_still_times_out()
+    {
+        var chunk = ArrowChunk(IdNameBatch((1, "a")));
+        var databricks = Databricks(SucceededLinks(Link(0, 1, chunk.Length), 1, chunk.Length));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new FakeStorageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new StalledStream(started), 64) });
+        var options = ExternalOptions();
+        var clock = Clock();
+        await using var connection = Connection(StreamingClient(databricks, storage, options, clock), options);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, name FROM t";
+
+        // the first batch is read while the reader is created
+        var execute = command.ExecuteReaderAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        clock.Advance(TimeSpan.FromSeconds(31));
+
+        await Should.ThrowAsync<Exception>(() => execute).WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private sealed class StalledStream(TaskCompletionSource started) : Stream
+    {
+        public override bool CanSeek => false;
+        public override bool CanRead => true;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult();
+            await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
+            return 0;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
     public async Task Arrow_values_types_and_schema_match_the_inline_reader()
     {
         const string columns =

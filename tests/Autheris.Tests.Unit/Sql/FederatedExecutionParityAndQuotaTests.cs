@@ -36,7 +36,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1")
         ], "TestAuth")));
 
-    private static (GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, CountingQueryCostQuota Quota) CreateHarness()
+    private static (GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, CountingQueryCostQuota Quota) CreateHarness(int orderRows = 1)
     {
         var ordersMeta = new TableMetadata
         {
@@ -85,9 +85,9 @@ public sealed class FederatedExecutionParityAndQuotaTests
         var tables = new InMemoryTableMetadataRepository([ordersMeta, shipmentsMeta]);
         var connectors = new InMemoryConnectorRegistry();
         connectors.RegisterConnector("crm", new StubAutherisConnector("crm",
-        [
-            new Dictionary<string, object?> { ["id"] = 101, ["tracking_id"] = "TRK-1" }
-        ]));
+            Enumerable.Range(0, orderRows)
+                .Select(i => (Dictionary<string, object?>)new() { ["id"] = 101 + i, ["tracking_id"] = "TRK-1" })
+                .ToList()));
         connectors.RegisterConnector("logistics", new StubAutherisConnector("logistics",
         [
             new Dictionary<string, object?> { ["id"] = "TRK-1", ["status"] = "IN_TRANSIT" }
@@ -183,6 +183,34 @@ public sealed class FederatedExecutionParityAndQuotaTests
         result.RowCount.ShouldBe(1);
         quota.AdmitCalls.ShouldBe(0);
         quota.SettledAdmissions.ShouldHaveSingleItem().ShouldBeSameAs(preAdmitted);
+    }
+
+    [Theory]
+    [InlineData(3, 2, true)]
+    [InlineData(2, 2, false)]
+    [InlineData(1, 0, false)]
+    public async Task ExecuteGovernedQueryAsync_Streaming_ReportsTruncationThroughTheRowLimitProbe(int orderRows, int maxRows, bool expectedTruncated)
+    {
+        var (_, federated, _) = CreateHarness(orderRows);
+        var request = new GovernedSqlQueryRequest(
+            "SELECT o.id, s.status FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.tracking_id = s.id ORDER BY o.id",
+            RowLimit: maxRows > 0 ? new SqlRowLimit(maxRows, maxRows) : null,
+            Transport: SqlTransports.Trino);
+
+        bool? hasMore = null;
+        int rows = 0;
+        await federated.ExecuteGovernedQueryAsync(request, Caller(), async (reader, ct) =>
+        {
+            hasMore = (reader as IRowLimitProbe)?.HasMoreRows;
+            while (await reader.ReadAsync(ct))
+            {
+                rows++;
+            }
+        });
+
+        hasMore.ShouldNotBeNull();
+        hasMore.Value.ShouldBe(expectedTruncated);
+        rows.ShouldBe(maxRows > 0 ? Math.Min(orderRows, maxRows) : orderRows);
     }
 
     [Fact]

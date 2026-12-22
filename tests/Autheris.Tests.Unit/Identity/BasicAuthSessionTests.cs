@@ -488,4 +488,48 @@ public sealed class BasicAuthSessionTests
         var hasCookie = context.Response.Headers.SetCookie.ToString().Contains(CookieName + "=", StringComparison.Ordinal);
         hasCookie.ShouldBe(expectsCookie);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SessionMiddleware_DoesNotIssueANewCookie_ForARequestThatSignedTheSessionOut()
+    {
+        var options = CreateOptions();
+        var (services, _) = CreateServices(options);
+        await using var _ = services;
+
+        var context = CreateContext(services);
+        context.Request.Path = "/api/v1/auth/logout";
+        context.User = BasicPrincipal();
+
+        var middleware = new BasicAuthSessionMiddleware(
+            async ctx => await ctx.SignOutAsync(BasicAuthSession.SchemeName),
+            Options.Create(options),
+            Env("Development"),
+            NullLogger<BasicAuthSessionMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        var setCookie = context.Response.Headers.SetCookie.Where(h => h!.StartsWith(CookieName + "=", StringComparison.Ordinal)).ToList();
+        setCookie.Count.ShouldBe(1);
+        setCookie[0]!.ShouldContain("expires=Thu, 01 Jan 1970");
+    }
+
+    [Fact]
+    public async Task SessionMiddleware_ReplacesAnInvalidCookie_WhenTheRequestDidNotSignOut()
+    {
+        var options = CreateOptions();
+        var (services, _) = CreateServices(options);
+        await using var _ = services;
+
+        var context = CreateContext(services);
+        context.User = BasicPrincipal();
+        // the authentication stage already removed an invalid cookie
+        context.Response.Headers.Append("Set-Cookie", CookieName + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/");
+
+        var middleware = new BasicAuthSessionMiddleware(_ => Task.CompletedTask, Options.Create(options), Env("Development"),
+            NullLogger<BasicAuthSessionMiddleware>.Instance);
+        await middleware.InvokeAsync(context);
+
+        context.Response.Headers.SetCookie.Count(h => h!.StartsWith(CookieName + "=", StringComparison.Ordinal)).ShouldBe(2);
+    }
 }

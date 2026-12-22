@@ -147,6 +147,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             }
         }
 
+        var multiReference = MultiReferenceTables(tables);
+
         // A Virtual Filter plan for a table that is not part of the query cannot be attached; deny instead of ignoring it.
         if (virtualFilterPlans != null)
         {
@@ -187,6 +189,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             }
         }
 
+        RefuseArgumentsPerReference(statement, tables, tableDecisions, multiReference, parameters);
+
         // 4. Staging names and minimal projections
         var targetToStaging = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var targetToAlias = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -220,6 +224,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 decisionDict,
                 options,
                 conjunctsByTable);
+            keySetPlans = keySetPlans.Where(p => !multiReference.Contains(p.DrivenTable.ResolvedIdentifier) && !multiReference.Contains(p.DrivingTable.ResolvedIdentifier)).ToList();
         }
 
         var plannedTables = tables.ToList();
@@ -269,7 +274,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         // Issue #123: AST Subtree Graph Partitioning
         var partitionResult = SubtreeGraphPartitioner.Partition(
             statement, tables, options.MaxTablesPerSubtree,
-            t => SubtreeCompiler.IsPushdownEligible(t, RequireDecision(decisions, t)));
+            t => !multiReference.Contains(DecisionKey(t)) && SubtreeCompiler.IsPushdownEligible(t, RequireDecision(decisions, t)));
         var subtreePlans = new List<SubtreeExecutionPlan>();
 
         var singleIds = new HashSet<TableIdentifier>(partitionResult.RemainingSingleTables.Select(DecisionKey));
@@ -352,8 +357,13 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         // Process remaining single tables
         foreach (var t in partitionResult.RemainingSingleTables)
         {
-            string stagingName = $"s{stagingIndex++}";
-            stagingNames.Add(stagingName);
+            var identifier = DecisionKey(t);
+            bool laterReference = multiReference.Contains(identifier) && identifierToStaging.ContainsKey(identifier);
+            string stagingName = laterReference ? identifierToStaging[identifier] : $"s{stagingIndex++}";
+            if (!laterReference)
+            {
+                stagingNames.Add(stagingName);
+            }
 
             string? alias = t.Target.Alias;
             if (string.IsNullOrWhiteSpace(alias) && tableNameCounts[t.Target.TableName] == 1)
@@ -361,7 +371,6 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 alias = t.Target.TableName;
             }
 
-            var identifier = DecisionKey(t);
             identifierToStaging[identifier] = stagingName;
             MapName(targetToStaging, t.Target.FullName, stagingName, shortName: false);
             MapName(targetToStaging, identifier.ToString(), stagingName, shortName: false);
@@ -381,41 +390,29 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 }
             }
 
+            if (laterReference)
+            {
+                // shares the staging table of the first reference (its projection covers every reference); only the names are added
+                continue;
+            }
+
             // Minimal projection
             var dec = RequireDecision(decisions, t);
-
-            var projected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var col in t.Metadata.Columns)
-            {
-                // a Deny column is never staged; a Mask column is staged by the governed read, already masked.
-                if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) == ColumnAccessLevel.Deny)
-                    continue;
-
-                if (IsReferenced(statementColumns, col.ColumnName, t.Target) ||
-                    (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Any(jc => GovernedSqlExecutionService.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, t.Target))) ||
-                    (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Any(fc => GovernedSqlExecutionService.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, t.Target))) ||
-                    (metadata.WindowColumnReferences != null && metadata.WindowColumnReferences.Any(wc => GovernedSqlExecutionService.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, t.Target))))
-                {
-                    projected.Add(col.ColumnName);
-                }
-            }
-
-            if (projected.Count == 0)
-            {
-                foreach (var col in t.Metadata.Columns)
-                {
-                    if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) != ColumnAccessLevel.Deny)
-                        projected.Add(col.ColumnName);
-                }
-            }
+            var projectionTargets = multiReference.Contains(identifier)
+                ? plannedTables.Where(x => DecisionKey(x) == identifier).Select(static x => x.Target).ToList()
+                : [t.Target];
+            var projected = StagedProjection(t, dec, projectionTargets, statementColumns, metadata);
 
             VirtualFilterTablePlan? vfPlan = null;
             virtualFilterPlans?.TryGetValue(identifier, out vfPlan);
 
             TableFilterClause? pushdownFilter = null;
             PushedParameterAudit? paramAudit = null;
-            if (conjunctsByTable != null &&
+            if (multiReference.Contains(identifier))
+            {
+                // no pushdown: a filter of one reference must not narrow the rows the other references read
+            }
+            else if (conjunctsByTable != null &&
                 conjunctsByTable.TryGetValue(identifier, out var tableConjuncts))
             {
                 var pushableConjuncts = new List<SingleTableConjunct>();
@@ -563,6 +560,76 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The columns staged for a table: allowed columns that the statement reads through any of <paramref name="targets"/> (one target per
+    /// reference); every allowed column when none is attributed. A Deny column is never staged; a Mask column is staged already masked.
+    /// </summary>
+    private static HashSet<string> StagedProjection(
+        ResolvedSourceTable t,
+        TableAccessDecision dec,
+        IReadOnlyList<TableAccessTarget> targets,
+        StatementColumnReferences statementColumns,
+        SqlQueryMetadata metadata)
+    {
+        var projected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in t.Metadata.Columns)
+        {
+            if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) == ColumnAccessLevel.Deny)
+                continue;
+
+            if (targets.Any(target =>
+                    IsReferenced(statementColumns, col.ColumnName, target) ||
+                    (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Any(jc => GovernedSqlExecutionService.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target))) ||
+                    (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Any(fc => GovernedSqlExecutionService.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target))) ||
+                    (metadata.WindowColumnReferences != null && metadata.WindowColumnReferences.Any(wc => GovernedSqlExecutionService.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target)))))
+            {
+                projected.Add(col.ColumnName);
+            }
+        }
+
+        if (projected.Count == 0)
+        {
+            foreach (var col in t.Metadata.Columns)
+            {
+                if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) != ColumnAccessLevel.Deny)
+                    projected.Add(col.ColumnName);
+            }
+        }
+
+        return projected;
+    }
+
+    /// <summary>The identities that the statement reads more than once (self-join, a second reference in a subquery).</summary>
+    private static HashSet<TableIdentifier> MultiReferenceTables(IReadOnlyList<ResolvedSourceTable> tables) =>
+        tables.GroupBy(DecisionKey).Where(static g => g.Count() > 1).Select(static g => g.Key).ToHashSet();
+
+    /// <summary>
+    /// A multiply referenced table is staged once, whole: filters, key sets and subtree pushdown are decided per reference, so none of them
+    /// may be derived from one reference and applied to the others. A table that takes request arguments for any of its references is
+    /// refused, because one staged table cannot serve references whose arguments differ.
+    /// </summary>
+    private static void RefuseArgumentsPerReference(
+        SqlStatement statement,
+        IReadOnlyList<ResolvedSourceTable> tables,
+        IReadOnlyList<TableAccessDecision> tableDecisions,
+        HashSet<TableIdentifier> multiReference,
+        FederatedParameterContract? parameters)
+    {
+        for (int i = 0; i < tables.Count; i++)
+        {
+            if (!multiReference.Contains(DecisionKey(tables[i])) || !Autheris.Domain.Model.HttpEndpointParameterRules.IsOperationTable(tables[i].Metadata.Table))
+            {
+                continue;
+            }
+
+            var extracted = HttpOperationArgumentPushdownExtractor.Extract(statement, tables[i], tableDecisions[i], tables, parameters?.ClientValues);
+            if (extracted.OperationArguments is { Count: > 0 } || extracted.NonColumnParameterReplacements is { Count: > 0 })
+            {
+                throw new WebSqlPolicyException("A table that takes request arguments cannot be referenced more than once in a federated query.");
+            }
+        }
     }
 
     private static TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException RequiredFilterMissing() => new();

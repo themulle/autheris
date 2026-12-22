@@ -98,7 +98,12 @@ public static partial class InMemoryRowFilterEvaluator
         }
 
         var normalized = NormalizeBracketedIdentifiersOutsideStrings(inlined);
-        var expanded = ExpandTupleIn(normalized);
+        if (ExpandTupleIn(normalized) is not { } expanded)
+        {
+            // a tuple whose arity differs from the column list cannot be evaluated; every row is denied (a replacement term could be negated).
+            return [];
+        }
+
         if (TryParseTypedPredicate(expanded, metadata, out var predicate))
         {
             return PolicyPredicateRowEvaluator.Filter(rows, predicate, metadata);
@@ -345,7 +350,8 @@ public static partial class InMemoryRowFilterEvaluator
         return tuples;
     }
 
-    private static string ExpandTupleIn(string sql)
+    /// <summary>Expands <c>(a, b) IN ((1, 2), ...)</c> into comparisons; null when any tuple does not match the column list in arity (unsupported).</summary>
+    private static string? ExpandTupleIn(string sql)
     {
         var normalized = sql;
         var tupleInRegex = TupleInRegex();
@@ -365,6 +371,11 @@ public static partial class InMemoryRowFilterEvaluator
             var tuples = ParseTuples(match.Groups[2].Value);
             string replacement;
 
+            if (colNames.Length == 0 || colNames.Any(static c => c.Length == 0) || tuples.Any(t => t.Count != colNames.Length))
+            {
+                return null;
+            }
+
             if (tuples.Count == 0)
             {
                 replacement = "(1 = 0)";
@@ -375,7 +386,7 @@ public static partial class InMemoryRowFilterEvaluator
                 foreach (var tuple in tuples)
                 {
                     var andClauses = new List<string>();
-                    for (int i = 0; i < colNames.Length && i < tuple.Count; i++)
+                    for (int i = 0; i < colNames.Length; i++)
                     {
                         andClauses.Add($"({colNames[i]} = {tuple[i]})");
                     }

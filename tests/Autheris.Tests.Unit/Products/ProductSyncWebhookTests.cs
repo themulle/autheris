@@ -104,6 +104,22 @@ public sealed class ProductSyncWebhookTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Audit_failure_after_verification_releases_the_replay_key_for_the_retry()
+    {
+        var body = Body();
+        var delivery = Signed(SecretA, Now(), body, "delivery-91");
+        _audit.FailOnEventType = AuditEventTypes.ProductSyncWebhookReceived;
+
+        await Should.ThrowAsync<InvalidOperationException>(() => _webhook.HandleAsync(body, delivery));
+
+        // the provider's retry of the unprocessed delivery is processed, not acknowledged as a duplicate
+        _audit.FailOnEventType = null;
+        (await _webhook.HandleAsync(body, delivery)).ShouldBe(ProductSyncWebhookStatus.Accepted);
+        (await _webhook.HandleAsync(body, delivery)).ShouldBe(ProductSyncWebhookStatus.Duplicate);
+    }
+
+    [Fact]
     public async Task Oversize_body_rejected()
     {
         var body = new byte[ProductSyncWebhookService.MaxBodyBytes + 1];

@@ -365,6 +365,7 @@ public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
     /// </summary>
     private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
     {
+        EnsureJsonRepetitionBound(json);
         if (json.ReturningType is not null) builder.Append("TRY_CAST(");
         AppendJsonValidCase(ref builder, json.Input, context);
         builder.Append("json_extract_string(json_value(");
@@ -383,6 +384,7 @@ public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
     /// <summary>#1966: DuckDB <c>json_exists</c>. #2011 L-2: input that <c>json_valid</c> rejects is FALSE (Trino: FALSE ON ERROR).</summary>
     private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
     {
+        EnsureJsonRepetitionBound(json);
         AppendJsonValidCase(ref builder, json.Input, context);
         builder.Append("json_exists(");
         GenerateExpression(json.Input, ref builder, context);
@@ -398,6 +400,9 @@ public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
         GenerateExpression(input, ref builder, context);
         builder.Append(") WHEN TRUE THEN ");
     }
+
+    /// <summary>The json_valid guard repeats the input of a JSON value/exists call.</summary>
+    protected override int JsonInputMultiplicity => 2;
 
     public override TargetSqlDialect TargetDialect => TargetSqlDialect.DuckDb;
     protected override bool SupportsTryCast => true;

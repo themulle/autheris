@@ -21,7 +21,7 @@
     <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
     <PackageReference Include="System.IO.Hashing" Version="11.0.0" />
     <PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <PropertyGroup>
