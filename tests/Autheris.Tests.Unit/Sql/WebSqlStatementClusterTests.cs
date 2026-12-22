@@ -14,6 +14,7 @@ using Autheris.Application.Sql.Services;
 using Autheris.Application.State;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options.DataSources;
+using Autheris.Tests.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -121,45 +122,43 @@ public sealed class WebSqlStatementClusterTests : IDisposable
     [Fact]
     public async Task SlowRunningWrite_NeverReplacesTheTerminalRecord()
     {
-        var records = new System.Collections.Concurrent.ConcurrentDictionary<string, WebSqlStatementClusterRecord>();
         var writes = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        var state = Substitute.For<IDistributedClusterStateProvider>();
-#pragma warning disable CA2012 // NSubstitute configuration calls, not consumption of the ValueTask
-        state.GetAsync<WebSqlStatementClusterRecord>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(ci => new ValueTask<WebSqlStatementClusterRecord?>(records.GetValueOrDefault((string)ci[0])));
-        state.SetAsync(Arg.Any<string>(), Arg.Any<WebSqlStatementClusterRecord>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(ci => new ValueTask(Task.Run(async () =>
+        var runningWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRunningWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseExecution = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inner = new InMemoryClusterStateProvider();
+        var state = new GatedClusterState(inner, async record =>
+        {
+            if (record.Status.State == "RUNNING")
             {
-                var record = (WebSqlStatementClusterRecord)ci[1];
-                if (record.Status.State == "RUNNING")
-                {
-                    await Task.Delay(400);
-                }
+                runningWriteStarted.TrySetResult();
+                await releaseRunningWrite.Task;
+            }
 
-                records[(string)ci[0]] = record;
-                writes.Enqueue(record.Status.State);
-            })));
-#pragma warning restore CA2012
+            writes.Enqueue(record.Status.State);
+        });
         var manager = CreateManager(_sqlReplicaA, state);
         var request = new GovernedSqlQueryRequest("SELECT id FROM sales.orders");
         _sqlReplicaA.ExecuteQueryBufferedAsync(request, AliceUser, Arg.Any<CancellationToken>())
             .Returns(async _ =>
             {
-                await Task.Delay(50);
+                await releaseExecution.Task;
                 return new GovernedSqlResult(request.Sql, ["id"], [], 0, 3);
             });
 
-        var status = await manager.SubmitOrWaitAsync(request, AliceUser, AliceSid, TimeSpan.FromSeconds(10), DataSourceTransportFlags.Rest);
-        status.State.ShouldBe("FINISHED");
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!writes.Contains("FINISHED") && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(10);
-        }
+        var submit = manager.SubmitOrWaitAsync(request, AliceUser, AliceSid, TimeSpan.FromSeconds(30), DataSourceTransportFlags.Rest);
+        await runningWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-        await Task.Delay(600);
+        // the execution is allowed to finish while the RUNNING write is still pending; whether its terminal write can overtake is what is checked
+        releaseExecution.SetResult();
+        await Eventually.WaitAsync(() => writes.Contains("FINISHED"), TimeSpan.FromSeconds(2));
+        releaseRunningWrite.SetResult();
+
+        var submitted = await submit;
+        submitted.State.ShouldBe("FINISHED");
+        (await Eventually.WaitAsync(() => writes.Contains("FINISHED"), TimeSpan.FromSeconds(30))).ShouldBeTrue();
         writes.ToArray().ShouldBe(["RUNNING", "FINISHED"]);
-        records.Values.ShouldHaveSingleItem().Status.State.ShouldBe("FINISHED");
+        (await inner.GetAsync<WebSqlStatementClusterRecord>("websql:stmt:" + submitted.StatementId))!.Status.State.ShouldBe("FINISHED");
         manager.Dispose();
     }
 
@@ -311,5 +310,44 @@ public sealed class WebSqlStatementClusterTests : IDisposable
         var statusFromB = await _replicaB.GetStatusOrWaitAsync(
             submitted.StatementId, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);
         statusFromB.State.ShouldBe("CANCELED");
+    }
+
+    /// <summary>Forwards to an in-memory provider; the write of a statement record waits for <c>beforeStatementWrite</c>.</summary>
+    private sealed class GatedClusterState(InMemoryClusterStateProvider inner, Func<WebSqlStatementClusterRecord, Task> beforeStatementWrite) : IDistributedClusterStateProvider
+    {
+        public ValueTask<T?> GetAsync<T>(string key, CancellationToken ct = default) => inner.GetAsync<T>(key, ct);
+
+        public async ValueTask SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
+        {
+            if (value is WebSqlStatementClusterRecord record)
+            {
+                await beforeStatementWrite(record);
+            }
+
+            await inner.SetAsync(key, value, ttl, ct);
+        }
+
+        public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default) => inner.SetIfNotExistsAsync(key, value, ttl, ct);
+
+        public ValueTask<bool> RemoveAsync(string key, CancellationToken ct = default) => inner.RemoveAsync(key, ct);
+
+        public ValueTask<long?> IncrementAsync(string key, long delta, TimeSpan ttl, CancellationToken ct = default) => inner.IncrementAsync(key, delta, ttl, ct);
+
+        public ValueTask<(BudgetConsumeOutcome Outcome, long ConsumedAfter)> TryConsumeBudgetAsync(string key, long cost, long limit, TimeSpan ttl, CancellationToken ct = default) =>
+            inner.TryConsumeBudgetAsync(key, cost, limit, ttl, ct);
+
+        public ValueTask PublishEventAsync<T>(string channel, T payload, CancellationToken ct = default) => inner.PublishEventAsync(channel, payload, ct);
+
+        public IAsyncDisposable SubscribeAsync<T>(string channel, Func<T, ValueTask> handler, CancellationToken ct = default) => inner.SubscribeAsync(channel, handler, ct);
+
+        public ValueTask<IAsyncDisposable?> TryAcquireLockAsync(string resourceKey, TimeSpan expiry, CancellationToken ct = default) => inner.TryAcquireLockAsync(resourceKey, expiry, ct);
+
+        public ValueTask<IDistributedLease?> TryAcquireLeaseAsync(string resourceKey, TimeSpan ttl, CancellationToken ct = default) => inner.TryAcquireLeaseAsync(resourceKey, ttl, ct);
+
+        public ValueTask<bool?> TryAcquireSlotAsync(string setKey, string member, int limit, TimeSpan ttl, CancellationToken ct = default) => inner.TryAcquireSlotAsync(setKey, member, limit, ttl, ct);
+
+        public ValueTask<bool> RenewSlotAsync(string setKey, string member, TimeSpan ttl, CancellationToken ct = default) => inner.RenewSlotAsync(setKey, member, ttl, ct);
+
+        public ValueTask ReleaseSlotAsync(string setKey, string member, CancellationToken ct = default) => inner.ReleaseSlotAsync(setKey, member, ct);
     }
 }

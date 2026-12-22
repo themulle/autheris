@@ -42,7 +42,7 @@ public sealed class ClusterPeerDetectionServiceTests
         while (!start.IsCompleted && DateTime.UtcNow < deadline)
         {
             time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(1);
+            await Task.Yield();
         }
 
         await start;
