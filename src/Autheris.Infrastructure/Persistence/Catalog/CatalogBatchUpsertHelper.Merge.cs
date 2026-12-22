@@ -20,8 +20,9 @@ internal static partial class CatalogBatchUpsertHelper
 
     /// <summary>
     /// The one merge of a write with the stored governance state (<see cref="CatalogGovernanceRatchet.Merge(TableMetadata, TableMetadata?)"/>),
-    /// run on the rows this transaction has locked and read, so it never depends on a read that happened before the lock. A table that is
-    /// new, or whose stored rows cannot be read, is written as requested.
+    /// run on the rows this transaction has locked and read, so it never depends on a read that happened before the lock. A new table
+    /// is written as requested. When single column or mask rows cannot be read, the write replaces those rows, while the table's own state
+    /// (activation and lifecycle, required filters, group size) and every readable row are still merged.
     /// </summary>
     private static TableMetadata[] MergeWithStoredState(
         IReadOnlyList<TableMetadata> requested,
@@ -32,8 +33,7 @@ internal static partial class CatalogBatchUpsertHelper
         for (var i = 0; i < requested.Count; i++)
         {
             var incoming = requested[i];
-            if (!existingTables.TryGetValue(NormalizedIdentifierKey.From(incoming.Identifier), out var stored) ||
-                before.CorruptedIds.Contains(stored.Id))
+            if (!existingTables.TryGetValue(NormalizedIdentifierKey.From(incoming.Identifier), out var stored))
             {
                 merged[i] = incoming;
                 continue;
