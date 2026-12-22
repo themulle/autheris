@@ -6,6 +6,7 @@ using System.Net.Http;
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using Apache.Arrow.Types;
+using Autheris.Application.Runtime.Budgets;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Databricks;
 using Microsoft.Extensions.Logging;
@@ -88,12 +89,13 @@ internal static class DatabricksExternalLinksTestSupport
 
     public static string ChunkPath(int index) => $"/api/2.0/sql/statements/{StatementId}/result/chunks/{index.ToString(CultureInfo.InvariantCulture)}";
 
-    public static GatewayOptions ExternalOptions(long maxBytes = 1073741824, long maxRows = 10000000, IReadOnlyList<string>? hosts = null) =>
+    public static GatewayOptions ExternalOptions(long maxBytes = 1073741824, long maxRows = 10000000, IReadOnlyList<string>? hosts = null, int prefetchChunks = 0) =>
         Options(
             disposition: DatabricksResultDisposition.ExternalLinks,
             externalLinkHosts: hosts ?? [StorageHost],
             maxStreamedBytes: maxBytes,
-            maxStreamedRows: maxRows);
+            maxStreamedRows: maxRows,
+            prefetchChunks: prefetchChunks);
 
     public static FakeTimeProvider Clock() => new(Now);
 
@@ -102,7 +104,8 @@ internal static class DatabricksExternalLinksTestSupport
         HttpMessageHandler storage,
         GatewayOptions options,
         TimeProvider? time = null,
-        ILogger<DatabricksStatementExecutionClient>? logger = null) =>
+        ILogger<DatabricksStatementExecutionClient>? logger = null,
+        GlobalInFlightByteBudget? inFlight = null) =>
         new(
             new HttpClient(databricks),
             Microsoft.Extensions.Options.Options.Create(options),
@@ -112,7 +115,8 @@ internal static class DatabricksExternalLinksTestSupport
             logger,
             time ?? Clock(),
             null,
-            new DatabricksExternalLinkFetcher(new HttpClient(storage)));
+            new DatabricksExternalLinkFetcher(new HttpClient(storage)),
+            inFlight);
 
     public static DatabricksDbConnection Connection(DatabricksStatementExecutionClient client, GatewayOptions options)
     {

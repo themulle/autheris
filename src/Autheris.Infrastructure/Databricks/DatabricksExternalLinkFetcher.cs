@@ -120,16 +120,21 @@ public sealed class DatabricksExternalLinkFetcher(HttpClient http)
 /// <summary>The bytes still allowed for one streamed result (<see cref="Autheris.Domain.Options.DatabricksDataSourceOptions.MaxStreamedBytes"/>).</summary>
 internal sealed class DatabricksByteBudget(long limit)
 {
-    public long Remaining { get; private set; } = limit;
+    private long _remaining = limit;
 
+    public long Remaining => Interlocked.Read(ref _remaining);
+
+    /// <summary>Thread-safe: chunks downloaded ahead charge the same budget concurrently (#2024).</summary>
     public void Charge(int bytes)
     {
-        Remaining -= bytes;
-        if (Remaining < 0)
+        if (Interlocked.Add(ref _remaining, -bytes) < 0)
         {
             throw new DatabricksResultTooLargeException();
         }
     }
+
+    /// <summary>Gives back bytes of a download that was discarded and will be transferred again.</summary>
+    public void Refund(long bytes) => Interlocked.Add(ref _remaining, bytes);
 }
 
 /// <summary>Read-only body stream of one chunk download that charges every byte to the budget and owns the HTTP response.</summary>
