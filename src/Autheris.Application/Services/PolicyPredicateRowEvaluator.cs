@@ -124,6 +124,8 @@ internal static class PolicyPredicateRowEvaluator
         public IReadOnlyDictionary<string, object?> Row { get; set; } = new Dictionary<string, object?>();
 
         public Dictionary<(string Pattern, char? Escape, bool Wildcards), Regex> Patterns { get; } = [];
+
+        public Dictionary<(string Pattern, char? Escape, bool Wildcards), Regex> TolerantPatterns { get; } = [];
     }
 
     // The whole tree is checked once before any row is evaluated, so short-circuiting can never hide an unsupported node.
@@ -222,8 +224,20 @@ internal static class PolicyPredicateRowEvaluator
             {
                 var left = Evaluate(distinct.Left, context);
                 var right = Evaluate(distinct.Right, context);
-                bool isDistinct = left is null || right is null ? !(left is null && right is null) : Compare(left, right) != 0;
-                return distinct.IsNotDistinctFrom ? !isDistinct : isDistinct;
+                if (left is null || right is null)
+                {
+                    bool nullDistinct = !(left is null && right is null);
+                    return distinct.IsNotDistinctFrom ? !nullDistinct : nullDistinct;
+                }
+
+                // Equality of two strings that a collation-tolerant source may decide differently is UNKNOWN (INF-09), so the row is denied
+                // whichever way the predicate reads it.
+                if (CompareVerdict(BinaryOperator.Equal, left, right) is not { } equal)
+                {
+                    return null;
+                }
+
+                return distinct.IsNotDistinctFrom ? equal : !equal;
             }
 
             default:
@@ -264,17 +278,34 @@ internal static class PolicyPredicateRowEvaluator
             return null;
         }
 
-        int cmp = Compare(l, r);
-        return binary.Operator switch
+        return CompareVerdict(binary.Operator, l, r);
+    }
+
+    private static bool? Apply(BinaryOperator op, int cmp) => op switch
+    {
+        BinaryOperator.Equal => cmp == 0,
+        BinaryOperator.NotEqual => cmp != 0,
+        BinaryOperator.LessThan => cmp < 0,
+        BinaryOperator.LessThanOrEqual => cmp <= 0,
+        BinaryOperator.GreaterThan => cmp > 0,
+        BinaryOperator.GreaterThanOrEqual => cmp >= 0,
+        _ => throw new UnsupportedPredicateException()
+    };
+
+    /// <summary>
+    /// The verdict of a comparison of two non-null operands. INF-09: a source may compare text case- and trailing-space-insensitively, so when
+    /// the ordinal verdict and the tolerant verdict disagree the result is UNKNOWN (null) and the row is denied, for negative forms too.
+    /// </summary>
+    private static bool? CompareVerdict(BinaryOperator op, object left, object right)
+    {
+        if (left is string a && right is string b)
         {
-            BinaryOperator.Equal => cmp == 0,
-            BinaryOperator.NotEqual => cmp != 0,
-            BinaryOperator.LessThan => cmp < 0,
-            BinaryOperator.LessThanOrEqual => cmp <= 0,
-            BinaryOperator.GreaterThan => cmp > 0,
-            BinaryOperator.GreaterThanOrEqual => cmp >= 0,
-            _ => throw new UnsupportedPredicateException()
-        };
+            bool? ordinal = Apply(op, string.CompareOrdinal(a, b));
+            bool? tolerant = Apply(op, string.Compare(a.TrimEnd(), b.TrimEnd(), StringComparison.OrdinalIgnoreCase));
+            return ordinal == tolerant ? ordinal : null;
+        }
+
+        return Apply(op, Compare(left, right));
     }
 
     private static object? EvaluateUnary(UnaryExpression unary, Context context)
@@ -304,10 +335,16 @@ internal static class PolicyPredicateRowEvaluator
             if (value is null)
             {
                 sawNull = true;
+                continue;
             }
-            else if (Compare(operand, value) == 0)
+
+            switch (CompareVerdict(BinaryOperator.Equal, operand, value))
             {
-                return !list.IsNotIn;
+                case true:
+                    return !list.IsNotIn;
+                case null:
+                    sawNull = true;
+                    break;
             }
         }
 
@@ -319,8 +356,8 @@ internal static class PolicyPredicateRowEvaluator
         var operand = Evaluate(between.Operand, context);
         var lower = Evaluate(between.Lower, context);
         var upper = Evaluate(between.Upper, context);
-        bool? geLower = operand is null || lower is null ? null : Compare(operand, lower) >= 0;
-        bool? leUpper = operand is null || upper is null ? null : Compare(operand, upper) <= 0;
+        bool? geLower = operand is null || lower is null ? null : CompareVerdict(BinaryOperator.GreaterThanOrEqual, operand, lower);
+        bool? leUpper = operand is null || upper is null ? null : CompareVerdict(BinaryOperator.LessThanOrEqual, operand, upper);
         bool? result = geLower is false || leUpper is false ? false : geLower is null || leUpper is null ? null : true;
         return result is { } b && between.IsNotBetween ? !b : result;
     }
@@ -356,10 +393,28 @@ internal static class PolicyPredicateRowEvaluator
         }
 
         bool matched = regex.IsMatch(text);
+        // INF-09: a case- or trailing-space-insensitive source may match a pattern that the ordinal match rejects; a disagreement is UNKNOWN.
+        if (matched != TolerantLikeRegex(context, patternText, escape, wildcards).IsMatch(text))
+        {
+            return null;
+        }
+
         return like.IsNotLike ? !matched : matched;
     }
 
-    private static string ToRegex(string pattern, char? escape, bool wildcards)
+    private static Regex TolerantLikeRegex(Context context, string pattern, char? escape, bool wildcards)
+    {
+        var key = (pattern, escape, wildcards);
+        if (!context.TolerantPatterns.TryGetValue(key, out var regex))
+        {
+            regex = new Regex(ToRegex(pattern, escape, wildcards, trailingSpaces: true), RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.IgnoreCase, RegexTimeout);
+            context.TolerantPatterns[key] = regex;
+        }
+
+        return regex;
+    }
+
+    private static string ToRegex(string pattern, char? escape, bool wildcards, bool trailingSpaces = false)
     {
         var sb = new StringBuilder("\\A");
         for (int i = 0; i < pattern.Length; i++)
@@ -383,7 +438,7 @@ internal static class PolicyPredicateRowEvaluator
             }
         }
 
-        return sb.Append("\\z").ToString();
+        return sb.Append(trailingSpaces ? " *\\z" : "\\z").ToString();
     }
 
     private static bool? AsBoolean(object? value) => value switch
