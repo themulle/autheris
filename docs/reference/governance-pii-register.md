@@ -87,3 +87,7 @@ Secrets are not personal data in this sense and are stored protected only (`data
 | `DOC_LINKS` | `created_by` | Actor | Mutable |
 | `USAGE_TARIFF` | `created_by` | Actor | Mutable |
 | `AUTHERIS_CDC_WATERMARKS` | `updated_by` | Actor | Mutable |
+| `DATA_CONTRACTS` | `updated_by` | Actor | Mutable |
+| `DATA_CONTRACT_ASSERTIONS` | `reason_code` | Free text | Mutable |
+| `DATA_CONTRACT_EVALUATIONS` | `reported_by` | Actor | Mutable |
+| `DATA_CONTRACT_EVALUATIONS` | `reason_code` | Free text | Mutable |

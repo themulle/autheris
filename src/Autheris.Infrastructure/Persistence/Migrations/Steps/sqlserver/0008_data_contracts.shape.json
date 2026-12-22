@@ -1,0 +1,377 @@
+{
+ "ops": [
+  {
+   "op": "addTable",
+   "table": "data_contracts",
+   "newTable": {
+    "name": "data_contracts",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "source_contract_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "source_object",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "table_key",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "data_source",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "schema_name",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "table_name",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "contract_version",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "status",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "enforcement",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "result_max_age_minutes",
+      "type": "INT",
+      "family": "integer",
+      "nullable": true
+     },
+     {
+      "name": "sla_json",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "metadata_json",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "content_hash",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "row_version",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "updated_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "updated_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ux_data_contracts_table_key",
+      "unique": true,
+      "columns": [
+       "table_key"
+      ]
+     },
+     {
+      "name": "ix_data_contracts_source",
+      "unique": false,
+      "columns": [
+       "source_contract_id"
+      ]
+     }
+    ],
+    "foreignKeys": [],
+    "checks": [
+     {
+      "name": "ck_data_contracts_status",
+      "definition": "([status]=N'DEPRECATED' OR [status]=N'BROKEN' OR [status]=N'ACTIVE' OR [status]=N'DRAFT')"
+     },
+     {
+      "name": "ck_data_contracts_enforcement",
+      "definition": "([enforcement]=N'BLOCK' OR [enforcement]=N'WARN' OR [enforcement]=N'OFF')"
+     }
+    ]
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_contract_assertions",
+   "newTable": {
+    "name": "data_contract_assertions",
+    "columns": [
+     {
+      "name": "contract_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "assertion_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "assertion_type",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "column_name",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "rule_json",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "severity",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "state",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "reason_code",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "evaluated_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": true
+     },
+     {
+      "name": "expires_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "contract_id",
+     "assertion_id"
+    ],
+    "indexes": [],
+    "foreignKeys": [
+     {
+      "columns": [
+       "contract_id"
+      ],
+      "referencedTable": "data_contracts",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": [
+     {
+      "name": "ck_data_contract_assertions_severity",
+      "definition": "([severity]=N'CRITICAL' OR [severity]=N'WARNING' OR [severity]=N'INFO')"
+     },
+     {
+      "name": "ck_data_contract_assertions_state",
+      "definition": "([state]=N'FAIL' OR [state]=N'PASS' OR [state]=N'UNKNOWN')"
+     }
+    ]
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_contract_evaluations",
+   "newTable": {
+    "name": "data_contract_evaluations",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "contract_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "assertion_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "passed",
+      "type": "BIT",
+      "family": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "reason_code",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "source",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "run_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "reported_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "evaluated_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ux_data_contract_evaluations_run",
+      "unique": true,
+      "columns": [
+       "contract_id",
+       "assertion_id",
+       "source",
+       "run_id"
+      ]
+     },
+     {
+      "name": "ix_data_contract_evaluations_evaluated",
+      "unique": false,
+      "columns": [
+       "evaluated_at"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "contract_id"
+      ],
+      "referencedTable": "data_contracts",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_contract_state",
+   "newTable": {
+    "name": "data_contract_state",
+    "columns": [
+     {
+      "name": "id",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "generation",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": [
+     {
+      "name": "ck_data_contract_state_singleton",
+      "definition": "([id]=(1))"
+     }
+    ]
+   }
+  }
+ ]
+}
