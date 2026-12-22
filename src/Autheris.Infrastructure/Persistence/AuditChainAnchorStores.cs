@@ -191,14 +191,9 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore, IDisposa
 
             using var processLock = AcquireProcessLock(PurgeLockPath);
 
-            var current = ReadCurrentPurgeCheckpoint(purgePath);
-            if (current != null)
+            if (!AuditPurgeCheckpointRules.ShouldStore(ReadCurrentPurgeCheckpoint(purgePath), checkpoint))
             {
-                if (checkpoint.FirstSurvivingSequence <= current.FirstSurvivingSequence || checkpoint.PurgedCount <= current.PurgedCount)
-                {
-                    throw new InvalidOperationException(
-                        $"Purge checkpoint must be strictly monotonic. Current seq: {current.FirstSurvivingSequence}, new: {checkpoint.FirstSurvivingSequence}.");
-                }
+                return;
             }
 
             var tempPath = purgePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -363,13 +358,9 @@ public sealed class InMemoryAuditChainAnchorStore : IAuditChainAnchorStore
         while (true)
         {
             var current = Volatile.Read(ref _purgeCheckpoint);
-            if (current != null)
+            if (!AuditPurgeCheckpointRules.ShouldStore(current, checkpoint))
             {
-                if (checkpoint.FirstSurvivingSequence <= current.FirstSurvivingSequence || checkpoint.PurgedCount <= current.PurgedCount)
-                {
-                    throw new InvalidOperationException(
-                        $"Purge checkpoint must be strictly monotonic. Current seq: {current.FirstSurvivingSequence}, new: {checkpoint.FirstSurvivingSequence}.");
-                }
+                return;
             }
 
             if (ReferenceEquals(Interlocked.CompareExchange(ref _purgeCheckpoint, checkpoint, current), current))
@@ -586,6 +577,11 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
         Directory.CreateDirectory(_directory);
+        if (!AuditPurgeCheckpointRules.ShouldStore(LoadPurgeCheckpoint(), checkpoint))
+        {
+            return;
+        }
+
         var name = string.Create(CultureInfo.InvariantCulture, $"purge-{checkpoint.FirstSurvivingSequence:D20}-{checkpoint.CreatedAtUtc.UtcTicks:D20}.json");
         var path = Path.Combine(_directory, name);
         try
