@@ -57,6 +57,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private readonly ConcurrentDictionary<string, RetryCooldownEntry> _backoffs = new(StringComparer.Ordinal);
     private bool _disposed;
 
+    // Bumped, under _invalidationGate, by every secret invalidation. A token request remembers the value it started with and is only stored
+    // (together with its refresh token and backoff bookkeeping) when no invalidation happened since, so a request that began with a
+    // replaced secret never repopulates the cache.
+    private readonly object _invalidationGate = new();
+    private long _invalidationGeneration;
+
     private sealed class KeyLock
     {
         public SemaphoreSlim Semaphore { get; } = new(1, 1);
@@ -173,6 +179,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             await keyLock.Semaphore.WaitAsync(ct).ConfigureAwait(false);
             acquiredLock = true;
 
+            long generation = ReadInvalidationGeneration();
             var now = _timeProvider.GetUtcNow();
             if (_cache.TryGetValue(cacheKey, out var current))
             {
@@ -215,13 +222,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                     acquired = acquired with { LastForcedRefreshUtc = _timeProvider.GetUtcNow() };
                 }
 
-                _backoffs.TryRemove(cacheKey, out _);
-                StoreCacheEntry(cacheKey, acquired);
+                TryStoreAcquired(cacheKey, acquired, generation);
                 return acquired.AccessToken;
             }
             catch (HttpOAuth2TokenException)
             {
-                RecordFailureBackoff(cacheKey);
+                RecordFailureBackoff(cacheKey, generation);
                 throw;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -234,7 +240,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             }
             catch (Exception ex)
             {
-                RecordFailureBackoff(cacheKey);
+                RecordFailureBackoff(cacheKey, generation);
                 _logger.LogWarning(
                     "Declarative HTTP OAuth2 token acquisition failed for endpoint {EndpointName} ({ExceptionType}).",
                     LogSanitizer.Sanitize(descriptor.Name),
@@ -508,6 +514,29 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         toDispose?.Dispose();
     }
 
+    private long ReadInvalidationGeneration()
+    {
+        lock (_invalidationGate)
+        {
+            return _invalidationGeneration;
+        }
+    }
+
+    /// <summary>Stores the token only when no secret invalidation happened since the request started; the check and the store are one step.</summary>
+    private void TryStoreAcquired(string cacheKey, CachedTokenEntry entry, long generation)
+    {
+        lock (_invalidationGate)
+        {
+            if (_invalidationGeneration != generation)
+            {
+                return;
+            }
+
+            _backoffs.TryRemove(cacheKey, out _);
+            StoreCacheEntry(cacheKey, entry);
+        }
+    }
+
     private void StoreCacheEntry(string cacheKey, CachedTokenEntry entry)
     {
         if (_cache.Count >= MaxCacheEntries)
@@ -533,7 +562,18 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         _cache[cacheKey] = entry;
     }
 
-    private void RecordFailureBackoff(string cacheKey)
+    private void RecordFailureBackoff(string cacheKey, long generation)
+    {
+        lock (_invalidationGate)
+        {
+            if (_invalidationGeneration == generation)
+            {
+                RecordFailureBackoffCore(cacheKey);
+            }
+        }
+    }
+
+    private void RecordFailureBackoffCore(string cacheKey)
     {
         var now = _timeProvider.GetUtcNow();
         if (_backoffs.Count >= MaxCacheEntries)
@@ -581,14 +621,19 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         var passwordRef = changed.EndsWith(DatasourceSecretRefPolicy.PasswordGrantClientSecretSuffix, StringComparison.OrdinalIgnoreCase)
             ? changed[..^DatasourceSecretRefPolicy.PasswordGrantClientSecretSuffix.Length]
             : null;
-        foreach (var key in _cache.Keys.Concat(_backoffs.Keys).ToArray())
+        lock (_invalidationGate)
         {
-            var bound = SecretRefOf(key);
-            if (string.Equals(bound, changed, StringComparison.OrdinalIgnoreCase) ||
-                (passwordRef is not null && string.Equals(bound, passwordRef, StringComparison.OrdinalIgnoreCase)))
+            // Requests in flight started with the previous secret: their result is discarded (see TryStoreAcquired).
+            _invalidationGeneration++;
+            foreach (var key in _cache.Keys.Concat(_backoffs.Keys).ToArray())
             {
-                _cache.TryRemove(key, out _);
-                _backoffs.TryRemove(key, out _);
+                var bound = SecretRefOf(key);
+                if (string.Equals(bound, changed, StringComparison.OrdinalIgnoreCase) ||
+                    (passwordRef is not null && string.Equals(bound, passwordRef, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _cache.TryRemove(key, out _);
+                    _backoffs.TryRemove(key, out _);
+                }
             }
         }
     }
@@ -596,8 +641,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     /// <summary>#1936: drops every cached token and backoff.</summary>
     public void OnAllSecretsChanged()
     {
-        _cache.Clear();
-        _backoffs.Clear();
+        lock (_invalidationGate)
+        {
+            _invalidationGeneration++;
+            _cache.Clear();
+            _backoffs.Clear();
+        }
     }
 
     /// <summary>The secret reference field of a cache key (see <see cref="BuildCacheKey"/>).</summary>
