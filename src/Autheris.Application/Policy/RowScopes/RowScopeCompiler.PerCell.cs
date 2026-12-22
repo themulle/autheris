@@ -50,14 +50,13 @@ public sealed partial class RowScopeCompiler
                 metadata, contributingAllows, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
         }
 
-        var (hardDenied, hardMasked) = CollectFilterlessDenyColumnCaps(
-            activeConsents, table, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, callerScopes);
-
-        var denyRowFilters = activeConsents
-            .Where(c => c.Effect == ConsentEffect.Deny && c.RowFilters.Count > 0 &&
-                        ConsentResolutionService.IsApplicable(c, table, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, _grantLimits))
-            .Select(static c => c.RowFilters)
-            .ToList();
+        // One rule for every path: the column rules of each applicable DENY apply to all rows, its row filters apply in addition.
+        var restrictions = ExplicitDenyCollector.Collect(
+            ExplicitDenyCollector.ApplicableDenies(activeConsents, table, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, _grantLimits),
+            callerScopes);
+        var hardDenied = restrictions.DeniedColumns;
+        var hardMasked = restrictions.MaskedColumns;
+        var denyRowFilters = restrictions.DenyRowFilters;
 
         var columnUniverse = CollectColumnUniverse(metadata, contributingAllows);
         var groups = new Dictionary<string, SignatureGroup>(StringComparer.Ordinal);
@@ -100,7 +99,7 @@ public sealed partial class RowScopeCompiler
 
             if (singleOutcome.IsDenied)
             {
-                return DeniedPerCell(table, singleOutcome);
+                return DeniedPerCell(table, singleOutcome, restrictions);
             }
 
             var cleared = baseDecision with
@@ -124,7 +123,7 @@ public sealed partial class RowScopeCompiler
         VirtualFilterSnapshot? snapshot = null;
         if (_snapshots is not null)
         {
-            snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
+            snapshot = await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
         }
         var renderer = new PolicyPredicateRenderer();
         int paramSeq = 0;
@@ -152,7 +151,7 @@ public sealed partial class RowScopeCompiler
                 groupReq, snapshot, dialect, nextSeq, ct).ConfigureAwait(false);
             if (denial is not null)
             {
-                return DeniedPerCell(table, denial);
+                return DeniedPerCell(table, denial, restrictions);
             }
 
             bool isUnfiltered = unfilteredUnion || groupPred is null;
@@ -229,15 +228,16 @@ public sealed partial class RowScopeCompiler
         return new PerCellCompileResult(clearedBase, allAudits);
     }
 
-    private static PerCellCompileResult DeniedPerCell(TableIdentifier table, RowScopeCompileOutcome outcome) =>
+    private static PerCellCompileResult DeniedPerCell(TableIdentifier table, RowScopeCompileOutcome outcome, ExplicitRestrictions restrictions) =>
         new(TableAccessDecision.Denied(table, outcome.DenyReason ?? "Denied by row scope.") with
         {
             DenialKind = TableAccessDenialKind.Policy,
+            ExplicitRestrictions = restrictions,
             Reasons = [new DecisionReason(outcome.DenyStep ?? DecisionStep.DefaultDeny, outcome.DenyCode ?? "ROW_SCOPE_DENIED", "RowScope", null)]
         }, []);
 
     internal static PerCellCompileResult DeniedPerCellForTesting(TableIdentifier table, string reason) =>
-        DeniedPerCell(table, RowScopeCompileOutcome.Deny("ROW_SCOPE_DENIED", reason));
+        DeniedPerCell(table, RowScopeCompileOutcome.Deny("ROW_SCOPE_DENIED", reason), ExplicitRestrictions.None);
 
     private static async Task<(PolicyPredicate Predicate, IReadOnlyList<CallerAttributeAuditEntry> Audit)> ResolveAttributesAsync(
         PolicyPredicate predicate,
@@ -292,50 +292,6 @@ public sealed partial class RowScopeCompiler
         }
 
         return scopes;
-    }
-
-    private (HashSet<string> HardDenied, HashSet<string> HardMasked) CollectFilterlessDenyColumnCaps(
-        IReadOnlyList<Consent> activeConsents,
-        TableIdentifier table,
-        DateTimeOffset now,
-        Sid userSid,
-        IReadOnlySet<Sid> groupSids,
-        IReadOnlySet<string> roles,
-        IReadOnlySet<Sid>? allUserSids,
-        IReadOnlySet<string> callerScopes)
-    {
-        var denied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var masked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var consent in activeConsents)
-        {
-            if (consent.Effect != ConsentEffect.Deny ||
-                consent.RowFilters.Count > 0 ||
-                consent.RowScope.Count > 0 ||
-                !ConsentResolutionService.IsApplicable(consent, table, now, userSid, groupSids, roles, allUserSids, _grantLimits))
-            {
-                continue;
-            }
-
-            foreach (var rule in consent.ColumnRules)
-            {
-                if (!ConsentResolutionService.RuleAppliesToScopes(rule, callerScopes))
-                {
-                    continue;
-                }
-
-                if (rule.AccessLevel == ColumnAccessLevel.Deny)
-                {
-                    denied.Add(rule.ColumnName);
-                }
-                else if (rule.AccessLevel == ColumnAccessLevel.Mask)
-                {
-                    masked.Add(rule.ColumnName);
-                }
-            }
-        }
-
-        return (denied, masked);
     }
 
     private static List<string> CollectColumnUniverse(TableMetadata metadata, IReadOnlyList<Consent> allows)

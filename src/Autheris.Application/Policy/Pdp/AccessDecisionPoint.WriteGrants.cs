@@ -618,15 +618,21 @@ public sealed partial class AccessDecisionPoint
         IReadOnlyList<Consent> read = prefetch is not null && prefetch.TryGetActiveConsents(subjects, table, now, out var prefetched)
             ? prefetched
             : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
+        // Allow grants of a table are matched by table; DENY consents use the same target match as reads (pattern consents included).
         var loaded = read
-            .Where(c => c.TableIdentifier == table && c.GrantKind == PermissionGrantKind.Data && c.IsActive(now, _grantLimits))
+            .Where(c => c.GrantKind == PermissionGrantKind.Data
+                && c.IsActive(now, _grantLimits)
+                && (c.Effect == ConsentEffect.Deny ? ConsentResolutionService.IsTableTargetMatch(c, table) : c.TableIdentifier == table))
             .ToList();
 
         if (supplementalConsents is { Count: > 0 })
         {
             foreach (var extra in supplementalConsents)
             {
-                if (extra.TableIdentifier == table && extra.GrantKind == PermissionGrantKind.Data && extra.IsActive(now, _grantLimits) && loaded.All(e => e.Id != extra.Id))
+                if (extra.GrantKind == PermissionGrantKind.Data
+                    && extra.IsActive(now, _grantLimits)
+                    && (extra.Effect == ConsentEffect.Deny ? ConsentResolutionService.IsTableTargetMatch(extra, table) : extra.TableIdentifier == table)
+                    && loaded.All(e => e.Id != extra.Id))
                 {
                     loaded.Add(extra);
                 }
@@ -634,7 +640,6 @@ public sealed partial class AccessDecisionPoint
         }
 
         var matchingAllows = new List<Consent>();
-        var denyRowFilters = new List<Consent>();
         var allMatchingDenies = new List<Consent>();
         var hasUnconditionalDeny = false;
 
@@ -655,14 +660,11 @@ public sealed partial class AccessDecisionPoint
                 {
                     hasUnconditionalDeny = true;
                 }
-                else if (consent.ColumnRules.Count == 0 && consent.RowFilters.Count > 0)
-                {
-                    denyRowFilters.Add(consent);
-                }
             }
         }
 
-        return new LoadedWriteConsents(hasUnconditionalDeny, matchingAllows, denyRowFilters, allMatchingDenies);
+        // The row filters of every DENY apply to writes, also when that DENY has column rules.
+        return new LoadedWriteConsents(hasUnconditionalDeny, matchingAllows, ExplicitDenyCollector.WithRowFilters(allMatchingDenies), allMatchingDenies);
     }
 
     private IReadOnlyList<DecisionGrantRef> BuildWriteGrantRefs(IReadOnlyList<string> grantIds, IReadOnlyList<Consent> matchingAllows)
