@@ -108,13 +108,13 @@ public sealed class AuditRetentionPurgeWorkerTests
         await worker.ExecutePurgeCycleAsync(options, CancellationToken.None);
 
         // Verify anchor store and DB persistence
-        _anchorStore.Received(1).SavePurgeCheckpoint(Arg.Is<AuditPurgeCheckpoint>(cp =>
+        // The repository anchors and stores the checkpoint; the worker saves nothing to the anchor store itself.
+        _anchorStore.DidNotReceive().SavePurgeCheckpoint(Arg.Any<AuditPurgeCheckpoint>());
+        await _repository.Received(1).SavePurgeCheckpointAsync(Arg.Is<AuditPurgeCheckpoint>(cp =>
             cp.FirstSurvivingSequence == 51 &&
             cp.SurvivingPrevHash == "prev-hash-51" &&
             cp.PurgedCount == 50 &&
-            !string.IsNullOrEmpty(cp.Signature)));
-
-        await _repository.Received(1).SavePurgeCheckpointAsync(Arg.Any<AuditPurgeCheckpoint>(), Arg.Any<CancellationToken>());
+            !string.IsNullOrEmpty(cp.Signature)), Arg.Any<CancellationToken>());
         await _repository.Received(1).ExecutePurgeBatchAsync(50L, 100, Arg.Any<CancellationToken>());
 
         // Verify Zero-Payload Tier A self-audit entry (AC-161-07, AC-161-08)

@@ -78,10 +78,7 @@ public sealed class AuditRetentionSecurityTests
                 return 60;
             });
 
-        AuditPurgeCheckpoint? anchored = null;
         var anchorStore = Substitute.For<IAuditChainAnchorStore>();
-        anchorStore.When(a => a.SavePurgeCheckpoint(Arg.Any<AuditPurgeCheckpoint>()))
-            .Do(c => anchored = c.Arg<AuditPurgeCheckpoint>());
         AuditPurgeCheckpoint? persisted = null;
         repository.When(r => r.SavePurgeCheckpointAsync(Arg.Any<AuditPurgeCheckpoint>(), Arg.Any<CancellationToken>()))
             .Do(c => persisted = c.Arg<AuditPurgeCheckpoint>());
@@ -113,14 +110,12 @@ public sealed class AuditRetentionSecurityTests
 
         await worker.ExecutePurgeCycleAsync(options, CancellationToken.None);
 
-        anchored.ShouldNotBeNull();
-        anchored.Signature.ShouldNotBeNullOrEmpty();
-        anchored.FirstSurvivingSequence.ShouldBe(61);
         persisted.ShouldNotBeNull();
-        persisted.Signature.ShouldBe(anchored.Signature);
+        persisted.Signature.ShouldNotBeNullOrEmpty();
+        persisted.FirstSurvivingSequence.ShouldBe(61);
 
         rows.Count.ShouldBe(40);
-        ChainValid(rows, anchored.SurvivingPrevHash).ShouldBeTrue();
+        ChainValid(rows, persisted.SurvivingPrevHash).ShouldBeTrue();
     }
 
     private sealed record Row(long Seq, string PrevHash, string Hash);

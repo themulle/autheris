@@ -171,7 +171,7 @@ public sealed class ProfileAssignmentTests
 
     internal sealed class Fixture :
         IAccessProfileRepository, ITableMetadataRepository, IConsentApprovalRepository, IContainerOwnership,
-        IProfileAssignmentStore, IConsentWorkflowConfigRepository, IConsentWorkflowAdminRepository, IGrantRecordStore, IAuditLogRepository
+        IProfileAssignmentStore, Autheris.Application.Governance.Requests.IConsentExtrasWriter, IConsentWorkflowConfigRepository, IConsentWorkflowAdminRepository, IGrantRecordStore, IAuditLogRepository
     {
         private long _seq;
         private string _hash = GrantRecordChain.GenesisHash;
@@ -184,6 +184,14 @@ public sealed class ProfileAssignmentTests
         public List<ConsentRequest> Requests { get; } = [];
         public List<ProfileAssignmentItemRow> Items { get; } = [];
         public List<Consent> Consents { get; } = [];
+        public List<Consent> PersistedExtras { get; } = [];
+
+        public Task PersistDataGrantExtrasAsync(Autheris.Application.Governance.Requests.IGovernanceTransaction transaction, Consent consent, CancellationToken ct = default)
+        {
+            PersistedExtras.Add(consent);
+            return Task.CompletedTask;
+        }
+
         public List<GrantRecord> Records { get; } = [];
         public List<AuditLogEntry> Audits { get; } = [];
         public int EpochBumps { get; private set; }
@@ -223,7 +231,7 @@ public sealed class ProfileAssignmentTests
             var router = new ConsentWorkflowRouter(this, adminRepository: this, timeProvider: Clock);
             var grantPolicy = new GrantPolicy();
             var validityPolicy = GrantValidityPolicy.CreateDefault();
-            Materializer = new ProfileGrantMaterializer(writer, this, Clock);
+            Materializer = new ProfileGrantMaterializer(writer, this, this, this, Clock);
             Maintenance = new ProfileAssignmentMaintenanceService(this, this, Materializer, grantPolicy, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>());
         }
 
