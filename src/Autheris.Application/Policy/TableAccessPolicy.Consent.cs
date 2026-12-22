@@ -279,6 +279,7 @@ public sealed partial class TableAccessPolicy
             return TableAccessDecision.Denied(table, "Grant row scopes require RowScopeCompiler.") with
             {
                 DenialKind = TableAccessDenialKind.Policy,
+                ExplicitRestrictions = decision.ExplicitRestrictions,
                 Reasons = [new DecisionReason(DecisionStep.DefaultDeny, "ROW_SCOPE_COMPILER_UNAVAILABLE", "RowScope", null)]
             };
         }
