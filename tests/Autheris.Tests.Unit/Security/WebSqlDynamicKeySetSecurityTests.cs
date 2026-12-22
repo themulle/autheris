@@ -342,7 +342,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         var customerRows = new[]
         {
             Row(("id", "1"), ("code", "ABC")),
-            Row(("id", "2"), ("code", "abc"))
+            Row(("id", "2"), ("code", "XYZ"))
         };
 
         var duplicateOrder = Row(("id", "order_1"), ("customer_code", "ABC"), ("total", "99"));
@@ -382,7 +382,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
                 {
                     DynamicKeySet = new DynamicKeySetOptions
                     {
-                        MaxKeySetBatchSize = 1 // Forces 2 disjoint batches: "ABC" and "abc"
+                        MaxKeySetBatchSize = 1 // Forces 2 disjoint batches: "ABC" and "XYZ" (keys a tolerant collation could equate share a batch)
                     }
                 }
             }
