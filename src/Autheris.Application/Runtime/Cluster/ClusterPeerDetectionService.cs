@@ -84,12 +84,53 @@ public sealed class ClusterPeerDetectionService : BackgroundService
         var verdict = await BeatAsync(atStartup: true, cancellationToken).ConfigureAwait(false);
         if (verdict?.Status == ClusterTopologyStatus.Conflict && !_development)
         {
+            // Rows of recently crashed predecessors stay "live" for one liveness window. Before the start aborts, the topology is evaluated
+            // again until that window has passed: a peer that does not refresh its heartbeat is gone, a real second replica keeps refreshing.
+            verdict = await ReevaluateStartupConflictAsync(cancellationToken).ConfigureAwait(false) ?? verdict;
+        }
+
+        if (verdict?.Status == ClusterTopologyStatus.Conflict && !_development)
+        {
             // Leave no row behind: the aborted process must not count as a live replica for the others.
             await RemoveOwnRowAsync().ConfigureAwait(false);
             throw new InvalidOperationException("Cluster topology conflict: " + ConflictMessage);
         }
 
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Re-evaluates a startup conflict once per heartbeat until <see cref="ClusterPeerDetector.Liveness"/> has passed (plus one second), stopping as
+    /// soon as the verdict clears. Returns the last verdict, or null when a heartbeat failed (the caller keeps the earlier verdict).
+    /// Cancellable through <paramref name="ct"/> (the host start token); time is read from the injected <see cref="TimeProvider"/>.
+    /// </summary>
+    private async Task<ClusterTopologyVerdict?> ReevaluateStartupConflictAsync(CancellationToken ct)
+    {
+        _logger.LogWarning("Cluster topology conflict at start; waiting up to {Seconds} s for peers that no longer refresh their heartbeat before aborting.", (int)ClusterPeerDetector.Liveness.TotalSeconds);
+        var window = ClusterPeerDetector.Liveness + TimeSpan.FromSeconds(1);
+        var waited = TimeSpan.Zero;
+        ClusterTopologyVerdict? verdict = null;
+        try
+        {
+            while (waited < window)
+            {
+                var delay = window - waited < ClusterPeerDetector.HeartbeatInterval ? window - waited : ClusterPeerDetector.HeartbeatInterval;
+                await Task.Delay(delay, _time, ct).ConfigureAwait(false);
+                waited += delay;
+                verdict = await BeatAsync(atStartup: true, ct).ConfigureAwait(false);
+                if (verdict?.Status != ClusterTopologyStatus.Conflict)
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await RemoveOwnRowAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return verdict;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
