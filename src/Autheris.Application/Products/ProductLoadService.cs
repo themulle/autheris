@@ -156,7 +156,7 @@ public sealed class ProductLoadService(
 
             current = await EscalateColumnClassesAsync(current, timeout.Token).ConfigureAwait(false);
             _lastAttempt[key] = (started, ProductResultBinding.Of(current));
-            await DropMismatchedAsync(current, key).ConfigureAwait(false);
+            await DropMismatchedAsync(current, key, ct: timeout.Token).ConfigureAwait(false);
             var result = await StageAsync(current, key, limits, started, timeout.Token).ConfigureAwait(false);
             await SetStatusAsync(current, DataProductStatus.Active, ct).ConfigureAwait(false);
             var rowsLoaded = catalog.TryGet(key, out var m) ? m?.RowCount : null;
