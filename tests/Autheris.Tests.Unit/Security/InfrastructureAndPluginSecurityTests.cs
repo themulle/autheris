@@ -610,7 +610,8 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var result = await service.IngestOpenApiJsonAsync(spec, domain: "payments");
 
         result.Success.ShouldBeTrue();
-        var merged = upserted.Single();
+        // The repository merges the write with the stored state.
+        var merged = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(upserted.Single(), existing);
         ClassificationMetadata.IsColumnSensitive(merged, "pan").ShouldBeTrue();
         merged.ColumnMaskingRules.ShouldContainKey("pan");
         merged.HttpEndpoint!.BaseUrl.ShouldBe("https://payments.internal.corp");
