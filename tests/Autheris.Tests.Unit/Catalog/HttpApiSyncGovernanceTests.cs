@@ -303,6 +303,57 @@ public sealed partial class HttpApiSyncGovernanceTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Apply_MaskingRuleWeakerThanTheDefaultRedaction_OfASensitiveColumnWithoutStoredRule_RejectsTheCommit()
+    {
+        var h = Create();
+        await h.Service.ApplyAsync(Request("""
+            tables:
+              customer:
+                columns:
+                  email: { pii: true }
+            """));
+        h.Tables.Items[CustomerId].ColumnMaskingRules.ContainsKey("email").ShouldBeFalse();
+
+        (await Rejected(() => h.Service.ApplyAsync(Request("""
+            tables:
+              customer:
+                columns:
+                  email: { maskingRule: mask_email }
+            """)))).Reason.ShouldBe(HttpApiSyncReasons.GovernanceLoweringRejected);
+        h.Tables.Items[CustomerId].ColumnMaskingRules.ContainsKey("email").ShouldBeFalse();
+
+        await h.Service.ApplyAsync(Request("""
+            tables:
+              customer:
+                columns:
+                  email: { maskingRule: nullify }
+            """));
+        h.Tables.Items[CustomerId].ColumnMaskingRules["email"].RuleType.ShouldBe("NULLIFY");
+    }
+
+    [Fact]
+    public async Task Apply_MaskingRule_OfAColumnThatWasNotSensitiveBefore_IsAccepted()
+    {
+        var h = Create();
+        await h.Service.ApplyAsync(Request("""
+            tables:
+              customer:
+                columns:
+                  name: { maskingRule: hmac }
+            """));
+
+        await h.Service.ApplyAsync(Request("""
+            tables:
+              customer:
+                columns:
+                  email: { maskingRule: mask_email }
+            """));
+
+        h.Tables.Items[CustomerId].ColumnMaskingRules["email"].RuleType.ShouldBe("MASK_EMAIL");
+    }
+
+    [Fact]
     public async Task Apply_StricterMaskingRule_UpdatesTheTable()
     {
         var h = Create();
