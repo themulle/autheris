@@ -1,0 +1,211 @@
+{
+ "ops": [
+  {
+   "op": "addTable",
+   "table": "metadata_import_runs",
+   "newTable": {
+    "name": "metadata_import_runs",
+    "columns": [
+     {
+      "name": "id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "kind",
+      "type": "CHARACTER VARYING(32)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "commit_id",
+      "type": "CHARACTER VARYING(128)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "repository",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "plan_hash",
+      "type": "CHARACTER VARYING(64)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "document_count",
+      "type": "INTEGER",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "submitted_by",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "applied_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": true
+     },
+     {
+      "name": "counts_json",
+      "type": "TEXT",
+      "family": "string",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "metadata_proposals",
+   "newTable": {
+    "name": "metadata_proposals",
+    "columns": [
+     {
+      "name": "id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "run_id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "qualified_name",
+      "type": "CHARACTER VARYING(512)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "column_name",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "change_kind",
+      "type": "CHARACTER VARYING(64)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "current_value",
+      "type": "TEXT",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "proposed_value",
+      "type": "TEXT",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "state_hash",
+      "type": "CHARACTER VARYING(64)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "status",
+      "type": "CHARACTER VARYING(16)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "submitted_by",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "submitted_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "decided_by",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "decided_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": true
+     },
+     {
+      "name": "reason",
+      "type": "CHARACTER VARYING(1024)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "expires_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ix_metadata_proposals_status_expires",
+      "unique": false,
+      "columns": [
+       "status",
+       "expires_at"
+      ]
+     },
+     {
+      "name": "ix_metadata_proposals_name_status",
+      "unique": false,
+      "columns": [
+       "qualified_name",
+       "status"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "run_id"
+      ],
+      "referencedTable": "metadata_import_runs",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "NO_ACTION"
+     }
+    ],
+    "checks": [
+     {
+      "name": "ck_metadata_proposals_status",
+      "definition": "CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'EXPIRED'::character varying])::text[])))"
+     }
+    ]
+   }
+  }
+ ]
+}

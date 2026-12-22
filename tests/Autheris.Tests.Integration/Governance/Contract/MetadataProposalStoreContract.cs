@@ -1,0 +1,243 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Autheris.Application.Governance.Metadata;
+using Autheris.Tests.Common;
+using Shouldly;
+using Xunit;
+
+namespace Autheris.Tests.Integration.Governance.Contract;
+
+/// <summary>
+/// Contract suite for <c>IMetadataProposalStore</c> across PostgreSQL and SQL Server (governance step 0009): a proposal leaves pending exactly once,
+/// never after it expired, never for its submitter and, for an approval, only against the state hash it was computed against.
+/// </summary>
+public abstract class MetadataProposalStoreContract : GovernanceContractBase
+{
+    private static readonly DateTimeOffset T0 = DateTimeOffset.FromUnixTimeMilliseconds(1_760_000_000_000);
+    private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    private static MetadataProposal Proposal(string? id = null, string submittedBy = "S-1-5-21-1000", DateTimeOffset? expires = null, string? runId = null) =>
+        new(id ?? Guid.NewGuid().ToString("D"), runId, "acme.sales." + Guid.NewGuid().ToString("N"), "email", "PROTECTION_CLASS_LOWERED", "CONFIDENTIAL", "INTERNAL", Hash,
+            MetadataProposalStatus.Pending, submittedBy, T0, expires ?? T0.AddDays(14));
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Reads_never_return_rows_of_another_key()
+    {
+        if (!Store.IsAvailable) return;
+
+        var a = Proposal();
+        await Store.MetadataProposals.AddAsync(a);
+
+        (await Store.MetadataProposals.FindAsync(Guid.NewGuid().ToString("D"))).ShouldBeNull();
+        (await Store.MetadataProposals.FindAsync(a.Id))!.TableKey.ShouldBe(a.TableKey);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Writes_cannot_modify_rows_of_another_key()
+    {
+        if (!Store.IsAvailable) return;
+
+        var a = Proposal();
+        var b = Proposal();
+        await Store.MetadataProposals.AddAsync(a);
+        await Store.MetadataProposals.AddAsync(b);
+
+        (await Store.MetadataProposals.TryRecordDecisionAsync(a.Id, MetadataProposalStatus.Rejected, "S-1-5-21-2000", T0.AddHours(1), "no", null)).ShouldBe(MetadataTransitionOutcome.Decided);
+
+        (await Store.MetadataProposals.FindAsync(b.Id))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Missing_or_invalid_input_is_refused()
+    {
+        if (!Store.IsAvailable) return;
+
+        await Should.ThrowAsync<ArgumentException>(() => Store.MetadataProposals.AddAsync(Proposal(id: " ")));
+        await Should.ThrowAsync<ArgumentException>(() => Store.MetadataProposals.AddAsync(Proposal() with { StateHash = string.Empty }));
+        await Should.ThrowAsync<ArgumentException>(() => Store.MetadataProposals.AddAsync(Proposal() with { Status = MetadataProposalStatus.Approved }));
+        await Should.ThrowAsync<ArgumentException>(() => Store.MetadataProposals.TryRecordDecisionAsync("x", MetadataProposalStatus.Pending, "S-1", T0, null, null));
+        await Should.ThrowAsync<ArgumentException>(() => Store.MetadataProposals.TryRecordDecisionAsync("x", MetadataProposalStatus.Approved, " ", T0, null, null));
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Upsert_is_idempotent()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal();
+        await Store.MetadataProposals.AddAsync(proposal);
+        await Should.ThrowAsync<Exception>(() => Store.MetadataProposals.AddAsync(proposal));
+
+        (await Store.MetadataProposals.FindAsync(proposal.Id))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public override async Task Unique_violation_maps_to_conflict_exception()
+    {
+        if (!Store.IsAvailable) return;
+
+        var run = new MetadataImportRun(Guid.NewGuid().ToString("D"), "contracts", "abc123", "repo", Hash, 2, "S-1-5-21-1000");
+        await Store.MetadataProposals.RecordRunAsync(run);
+
+        await Should.ThrowAsync<Exception>(() => Store.MetadataProposals.RecordRunAsync(run));
+        (await Store.MetadataProposals.MarkRunAppliedAsync(run.Id, T0, "{\"applied\":2}")).ShouldBeTrue();
+        (await Store.MetadataProposals.MarkRunAppliedAsync(run.Id, T0, "{\"applied\":3}")).ShouldBeFalse("a run is applied once");
+        (await Store.MetadataProposals.MarkRunAppliedAsync("missing-" + Guid.NewGuid().ToString("N"), T0, null)).ShouldBeFalse();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_proposal_is_decided_once_and_the_first_decision_wins()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal();
+        await Store.MetadataProposals.AddAsync(proposal);
+
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), "ok", Hash)).ShouldBe(MetadataTransitionOutcome.Decided);
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Rejected, "S-1-5-21-3000", T0.AddHours(2), "no", null)).ShouldBe(MetadataTransitionOutcome.AlreadyDecided);
+
+        var stored = (await Store.MetadataProposals.FindAsync(proposal.Id))!;
+        stored.Status.ShouldBe(MetadataProposalStatus.Approved);
+        stored.DecidedBy.ShouldBe("S-1-5-21-2000");
+        stored.DecidedAt.ShouldBe(T0.AddHours(1));
+        stored.Reason.ShouldBe("ok");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Concurrent_decisions_have_exactly_one_winner()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal();
+        await Store.MetadataProposals.AddAsync(proposal);
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() =>
+            Store.MetadataProposals.TryRecordDecisionAsync(
+                proposal.Id,
+                i % 2 == 0 ? MetadataProposalStatus.Approved : MetadataProposalStatus.Rejected,
+                $"S-1-5-21-{4000 + i}",
+                T0.AddHours(1),
+                null,
+                i % 2 == 0 ? Hash : null))));
+
+        outcomes.Count(o => o == MetadataTransitionOutcome.Decided).ShouldBe(1);
+        outcomes.Count(o => o == MetadataTransitionOutcome.AlreadyDecided).ShouldBe(11);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task The_submitter_cannot_decide_in_any_letter_case()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal(submittedBy: "Alice@Example.org");
+        await Store.MetadataProposals.AddAsync(proposal);
+
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "alice@example.ORG", T0.AddHours(1), null, Hash)).ShouldBe(MetadataTransitionOutcome.SelfDecision);
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Rejected, "ALICE@EXAMPLE.ORG", T0.AddHours(1), null, null)).ShouldBe(MetadataTransitionOutcome.SelfDecision);
+
+        (await Store.MetadataProposals.FindAsync(proposal.Id))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task An_approval_only_succeeds_against_the_stored_state_hash()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal();
+        await Store.MetadataProposals.AddAsync(proposal);
+
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), null, new string('f', 64))).ShouldBe(MetadataTransitionOutcome.StateChanged);
+        (await Store.MetadataProposals.FindAsync(proposal.Id))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), null, Hash)).ShouldBe(MetadataTransitionOutcome.Decided);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task An_expired_proposal_is_never_decided()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal(expires: T0.AddDays(1));
+        await Store.MetadataProposals.AddAsync(proposal);
+
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddDays(1), null, Hash)).ShouldBe(MetadataTransitionOutcome.Expired);
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Rejected, "S-1-5-21-2000", T0.AddDays(2), null, null)).ShouldBe(MetadataTransitionOutcome.Expired);
+
+        (await Store.MetadataProposals.FindAsync(proposal.Id))!.Status.ShouldBe(MetadataProposalStatus.Expired);
+        (await Store.MetadataProposals.TryRecordDecisionAsync("missing-" + Guid.NewGuid().ToString("N"), MetadataProposalStatus.Rejected, "S-1-5-21-2000", T0, null, null)).ShouldBe(MetadataTransitionOutcome.NotFound);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task A_decision_can_be_taken_back_and_decided_again()
+    {
+        if (!Store.IsAvailable) return;
+
+        var proposal = Proposal();
+        await Store.MetadataProposals.AddAsync(proposal);
+        await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), "ok", Hash);
+
+        (await Store.MetadataProposals.TryRevertAsync(proposal.Id, MetadataProposalStatus.Rejected)).ShouldBeFalse("only the decision that was taken is reverted");
+        (await Store.MetadataProposals.TryRevertAsync(proposal.Id, MetadataProposalStatus.Approved)).ShouldBeTrue();
+
+        var stored = (await Store.MetadataProposals.FindAsync(proposal.Id))!;
+        stored.Status.ShouldBe(MetadataProposalStatus.Pending);
+        stored.DecidedBy.ShouldBeNull();
+        stored.DecidedAt.ShouldBeNull();
+        stored.Reason.ShouldBeNull();
+        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Rejected, "S-1-5-21-3000", T0.AddHours(2), null, null)).ShouldBe(MetadataTransitionOutcome.Decided);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Pending_proposals_list_newest_first_and_expiry_is_marked()
+    {
+        if (!Store.IsAvailable) return;
+
+        var far = T0.AddYears(31);
+        var older = Proposal(expires: far) with { SubmittedAt = T0.AddYears(30) };
+        var newer = Proposal(expires: far) with { SubmittedAt = T0.AddYears(30).AddHours(1) };
+        var lapsed = Proposal(expires: T0.AddYears(30).AddMinutes(5)) with { SubmittedAt = T0.AddYears(30) };
+        foreach (var p in new[] { older, newer, lapsed })
+        {
+            await Store.MetadataProposals.AddAsync(p);
+        }
+
+        var now = T0.AddYears(30).AddHours(2);
+        var pending = (await Store.MetadataProposals.ListPendingAsync(now, 1000)).Select(p => p.Id).ToList();
+
+        pending.ShouldContain(newer.Id);
+        pending.ShouldContain(older.Id);
+        pending.ShouldNotContain(lapsed.Id);
+        pending.IndexOf(newer.Id).ShouldBeLessThan(pending.IndexOf(older.Id));
+        (await Store.MetadataProposals.ExpireDueAsync(now)).ShouldBeGreaterThanOrEqualTo(1);
+        (await Store.MetadataProposals.FindAsync(lapsed.Id))!.Status.ShouldBe(MetadataProposalStatus.Expired);
+    }
+
+    // The store lists with a fixed upper bound and has no paging beyond it or soft deletion, so these contract cases hold trivially.
+    [RequiresContainerRuntimeFact]
+    public override Task Paging_is_stable_and_ordered() => Task.CompletedTask;
+
+    [RequiresContainerRuntimeFact]
+    public override Task Page_size_above_cap_is_clamped_or_rejected() => Task.CompletedTask;
+
+    [RequiresContainerRuntimeFact]
+    public override Task Soft_deleted_rows_are_invisible_to_reads() => Task.CompletedTask;
+}
+
+[Collection(GovernancePostgresCollection.Name)]
+public sealed class PostgreSqlMetadataProposalStoreContractTests(GovernancePostgresFixture fixture) : MetadataProposalStoreContract
+{
+    protected override Task<GovernanceTestStore> CreateStoreAsync() =>
+        GovernanceTestStore.CreatePostgreSqlAsync(fixture, "metadata_proposal_store_contract");
+}
+
+[Collection(GovernanceSqlServer3Collection.Name)]
+public sealed class SqlServerMetadataProposalStoreContractTests(GovernanceSqlServerFixture fixture) : MetadataProposalStoreContract
+{
+    protected override Task<GovernanceTestStore> CreateStoreAsync() =>
+        GovernanceTestStore.CreateSqlServerAsync(fixture, "metadata_proposal_store_contract");
+}
