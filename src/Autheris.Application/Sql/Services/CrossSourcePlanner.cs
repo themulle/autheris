@@ -274,7 +274,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         // Issue #123: AST Subtree Graph Partitioning
         var partitionResult = SubtreeGraphPartitioner.Partition(
             statement, tables, options.MaxTablesPerSubtree,
-            t => !multiReference.Contains(DecisionKey(t)) && SubtreeCompiler.IsPushdownEligible(t, RequireDecision(decisions, t)));
+            t => !multiReference.Contains(DecisionKey(t)) && SubtreeCompiler.IsPushdownDialect(t) && SubtreeCompiler.IsPushdownEligible(t, RequireDecision(decisions, t)));
         var subtreePlans = new List<SubtreeExecutionPlan>();
 
         var singleIds = new HashSet<TableIdentifier>(partitionResult.RemainingSingleTables.Select(DecisionKey));

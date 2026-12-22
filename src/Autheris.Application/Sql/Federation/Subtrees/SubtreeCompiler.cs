@@ -165,11 +165,12 @@ public static class SubtreeCompiler
 
         // 7. Transitive Masking Heritage & Synthetic TableMetadata
         var (projectedColNames, maskedColumns) = CollectMaskingHeritage(subtree, memberDecisions);
+        var projectedTypes = CollectProjectedTypes(subtree);
         var syntheticMetadata = new TableMetadata
         {
             Identifier = new TableIdentifier(subtree.SourceName, "public", subtree.SubtreeId),
             Table = new Table { TableName = subtree.SubtreeId, SchemaName = "public", DataSourceType = DataSourceType.Sql, SourceName = subtree.SourceName, IsActive = true },
-            Columns = projectedColNames.Distinct(StringComparer.OrdinalIgnoreCase).Select(c => new TableColumn { ColumnName = c, DataType = "varchar" }).ToList(),
+            Columns = projectedColNames.Distinct(StringComparer.OrdinalIgnoreCase).Select(c => new TableColumn { ColumnName = c, DataType = projectedTypes.GetValueOrDefault(c, "varchar") }).ToList(),
             ColumnMaskingRules = maskedColumns.ToDictionary(mc => mc, _ => new MaskingRule { RuleType = "REDACT" })
         };
 
@@ -178,6 +179,55 @@ public static class SubtreeCompiler
             projectedColNames, maskedColumns.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             syntheticMetadata, isolatedParams, isolatedSql);
     }
+
+    /// <summary>
+    /// The catalog data type of each projected output column that is a plain column reference of a member table, so the staged table keeps
+    /// the source types (ordering, MIN/MAX and comparisons are not evaluated on text). Other items are absent and stage as text.
+    /// </summary>
+    private static Dictionary<string, string> CollectProjectedTypes(SourceSubtree subtree)
+    {
+        var types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var proj in subtree.ProjectedItems)
+        {
+            if (proj is ColumnSelectItem { Expression: ColumnReference cr } colSelect)
+            {
+                var outName = colSelect.Alias?.Value ?? cr.Name.Parts[^1].Value;
+                var colName = cr.Name.Parts[^1].Value;
+                var qual = cr.Name.Parts.Count > 1 ? cr.Name.Parts[^2].Value : null;
+                foreach (var m in subtree.MemberTables)
+                {
+                    if ((qual == null || MatchesTable(qual, m)) && m.Metadata.GetColumn(colName) is { } column && !string.IsNullOrWhiteSpace(column.DataType))
+                    {
+                        types.TryAdd(outName, column.DataType);
+                        break;
+                    }
+                }
+            }
+            else if (proj is WildcardSelectItem)
+            {
+                foreach (var m in subtree.MemberTables)
+                {
+                    foreach (var c in m.Metadata.Columns)
+                    {
+                        if (!string.IsNullOrWhiteSpace(c.DataType))
+                        {
+                            types.TryAdd(c.ColumnName, c.DataType);
+                        }
+                    }
+                }
+            }
+        }
+
+        return types;
+    }
+
+    /// <summary>
+    /// True when the compiled subtree text of <paramref name="table"/>'s dialect is the text the governed pipeline parses again (the
+    /// double-quoted ANSI form). Other dialects stage their tables separately.
+    /// </summary>
+    internal static bool IsPushdownDialect(ResolvedSourceTable table) =>
+        !Autheris.Application.Sql.SqlDialectMapper.TryToTargetDialect(table.Metadata.Dialect, out var dialect)
+        || dialect is TargetSqlDialect.Ansi or TargetSqlDialect.PostgreSql or TargetSqlDialect.DuckDb;
 
     private static (List<string> Projected, HashSet<string> Masked) CollectMaskingHeritage(
         SourceSubtree subtree, Dictionary<TableIdentifier, TableAccessDecision> memberDecisions)
