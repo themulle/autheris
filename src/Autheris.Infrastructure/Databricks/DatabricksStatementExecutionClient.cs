@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Budgets;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Connectors;
@@ -33,7 +34,8 @@ public sealed partial class DatabricksStatementExecutionClient(
     ILogger<DatabricksStatementExecutionClient>? logger = null,
     TimeProvider? timeProvider = null,
     IDatabricksCredentialProvider? credentialProvider = null,
-    DatabricksExternalLinkFetcher? externalLinkFetcher = null)
+    DatabricksExternalLinkFetcher? externalLinkFetcher = null,
+    GlobalInFlightByteBudget? inFlightBudget = null)
 {
     /// <summary>Allowance for the manifest and JSON framing on top of <c>ByteLimit</c> (also used for the HttpClient buffer).</summary>
     public const int ResponseOverheadBytes = 256 * 1024;

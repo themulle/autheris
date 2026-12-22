@@ -81,7 +81,8 @@ internal static class DatabricksTestSupport
         DatabricksResultDisposition disposition = DatabricksResultDisposition.Inline,
         IReadOnlyList<string>? externalLinkHosts = null,
         long maxStreamedBytes = 1073741824,
-        long maxStreamedRows = 10000000)
+        long maxStreamedRows = 10000000,
+        int prefetchChunks = 0)
     {
         var connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
         {
@@ -101,6 +102,7 @@ internal static class DatabricksTestSupport
                     ExternalLinkAllowedHosts = externalLinkHosts ?? [],
                     MaxStreamedBytes = maxStreamedBytes,
                     MaxStreamedRows = maxStreamedRows,
+                    ExternalLinkPrefetchChunks = prefetchChunks,
                     Auth = mode switch
                     {
                         DatabricksAuthMode.Pat => new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://dbx-pat" },
