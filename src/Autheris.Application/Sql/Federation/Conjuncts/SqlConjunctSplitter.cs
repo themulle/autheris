@@ -188,6 +188,8 @@ public static class SqlConjunctSplitter
                 FlattenAnd(onCond.Predicate, onConjuncts);
                 var allLeaves = new HashSet<TableSource>(leftLeaves);
                 allLeaves.UnionWith(rightLeaves);
+                // A leaf that an outer join below null-extends is not filtered before the join: its ON conjunct decides after the extension.
+                allLeaves.ExceptWith(nullSupplyingLeafTables);
                 foreach (var expr in onConjuncts)
                 {
                     result.Add(new ExtractedConjunct(expr, ConjunctOrigin.InnerJoinOn, allLeaves));
