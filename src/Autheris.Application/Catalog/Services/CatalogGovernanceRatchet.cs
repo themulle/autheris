@@ -529,6 +529,11 @@ public static class CatalogGovernanceRatchet
 
             existingColumns.TryGetValue(col.ColumnName, out var exCol);
 
+            // collation and length semantics describe the native type: a definition states them itself (omitting them clears them), and a
+            // column whose native type changed does not keep the ones of the old type
+            var keepTypeDetails = !dropVanished && exCol != null &&
+                (string.IsNullOrWhiteSpace(col.DataType) || string.Equals(col.DataType, exCol.DataType, StringComparison.OrdinalIgnoreCase));
+
             // TableColumn is a class (no `with`), so every property is listed; persisted values that the
             // catalog does not deliver (display name, localized texts, ...) are kept.
             mergedColumns.Add(new TableColumn
@@ -538,8 +543,8 @@ public static class CatalogGovernanceRatchet
                 ColumnName = col.ColumnName,
                 DisplayName = !string.IsNullOrWhiteSpace(col.DisplayName) ? col.DisplayName : exCol?.DisplayName,
                 DataType = string.IsNullOrWhiteSpace(col.DataType) && exCol != null ? exCol.DataType : col.DataType,
-                Collation = col.Collation ?? exCol?.Collation,
-                LengthSemantics = col.LengthSemantics ?? exCol?.LengthSemantics,
+                Collation = col.Collation ?? (keepTypeDetails ? exCol?.Collation : null),
+                LengthSemantics = col.LengthSemantics ?? (keepTypeDetails ? exCol?.LengthSemantics : null),
                 Description = col.Description ?? exCol?.Description,
                 LongDescription = col.LongDescription ?? exCol?.LongDescription,
                 Texts = col.Texts is { IsEmpty: false } ? col.Texts : (exCol?.Texts ?? LocalizedTexts.Empty),

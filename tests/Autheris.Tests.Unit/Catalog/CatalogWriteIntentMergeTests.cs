@@ -163,9 +163,37 @@ public sealed class CatalogWriteIntentMergeTests
 
         merged.Columns.Select(c => c.ColumnName).ShouldBe(["a"]);
         merged.ColumnMaskingRules.ShouldNotContainKey("mail");
-        merged.Columns[0].Collation.ShouldBe("nocase");
-        merged.Columns[0].LengthSemantics.ShouldBe("char");
         merged.ReplaceColumns.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Merge_ReplaceColumns_TakesCollationAndLengthSemanticsFromTheIncomingColumn()
+    {
+        var incoming = Incoming(null) with { ReplaceColumns = true };
+
+        var cleared = CatalogGovernanceRatchet.Merge(incoming, Stored(true)).Columns[0];
+        cleared.Collation.ShouldBeNull();
+        cleared.LengthSemantics.ShouldBeNull();
+
+        var given = incoming with { Columns = [new TableColumn { ColumnName = "a", DataType = "int", Collation = "binary", LengthSemantics = "byte" }] };
+        var kept = CatalogGovernanceRatchet.Merge(given, Stored(true)).Columns[0];
+        kept.Collation.ShouldBe("binary");
+        kept.LengthSemantics.ShouldBe("byte");
+    }
+
+    [Fact]
+    public void Merge_AChangedNativeType_DoesNotKeepTheStoredCollationAndLengthSemantics()
+    {
+        var retyped = Incoming(null) with { Columns = [new TableColumn { ColumnName = "a", DataType = "varchar" }] };
+        var sameType = Incoming(null);
+
+        var changed = CatalogGovernanceRatchet.Merge(retyped, Stored(true)).Columns[0];
+        changed.Collation.ShouldBeNull();
+        changed.LengthSemantics.ShouldBeNull();
+
+        var unchanged = CatalogGovernanceRatchet.Merge(sameType, Stored(true)).Columns[0];
+        unchanged.Collation.ShouldBe("nocase");
+        unchanged.LengthSemantics.ShouldBe("char");
     }
 
     [Fact]
