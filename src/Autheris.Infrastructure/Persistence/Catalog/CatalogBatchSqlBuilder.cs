@@ -49,7 +49,8 @@ internal static class CatalogBatchSqlBuilder
         Guid ColumnId,
         string MaskFunction,
         string? ParamsJson,
-        string? KeyRef);
+        string? KeyRef,
+        string CatalogText);
 
     internal readonly record struct PrimaryKeyInsertRow(
         Guid TableId,
@@ -504,7 +505,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
 
         if (insertRows.Count > 0)
         {
-            var insChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(insertRows.Count, 5, 0, dbDialect, 50);
+            var insChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(insertRows.Count, 6, 0, dbDialect, 50);
             for (var offset = 0; offset < insertRows.Count; offset += insChunkSize)
             {
                 var count = Math.Min(insChunkSize, insertRows.Count - offset);
@@ -526,7 +527,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
                       .Append(", NULL, @fn").Append(suffix)
                       .Append(", @params").Append(suffix)
                       .Append(", @keyRef").Append(suffix)
-                      .Append(", 'VISIBLE', 'system:catalog-upsert', CURRENT_TIMESTAMP)");
+                      .Append(", @catText").Append(suffix).Append(", 'system:catalog-upsert', CURRENT_TIMESTAMP)");
 
                     var row = insertRows[offset + i];
                     insCmd.AddBound("@id" + suffix, Guid.NewGuid(), DbType.Guid);
@@ -534,6 +535,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
                     insCmd.AddBound("@fn" + suffix, row.MaskFunction);
                     insCmd.AddBound("@params" + suffix, (object?)row.ParamsJson ?? DBNull.Value);
                     insCmd.AddBound("@keyRef" + suffix, (object?)row.KeyRef ?? DBNull.Value);
+                    insCmd.AddBound("@catText" + suffix, row.CatalogText);
                 }
 
                 insCmd.CommandText = sb.ToString();
