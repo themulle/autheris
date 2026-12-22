@@ -439,7 +439,7 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         }
 
         var user = httpContext.User;
-        var sidValue = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        var sidValue = user.GetUserSid()?.Value
             ?? user?.Identity?.Name
             ?? (user?.Identity?.IsAuthenticated == true ? "authenticated-user" : "anonymous");
         var auditPolicy = httpContext.GetEndpoint()?.Metadata.GetMetadata<AuditPolicy>();
