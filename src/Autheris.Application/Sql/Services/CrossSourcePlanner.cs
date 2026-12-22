@@ -147,17 +147,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             }
         }
 
-        // A table that the statement reads more than once (self-join, a second reference in a subquery) is staged once, whole: filters, key sets
-        // and subtree pushdown are decided per reference, so none of them may be derived from one reference and applied to the others.
-        var multiReference = tables.GroupBy(DecisionKey).Where(static g => g.Count() > 1).Select(static g => g.Key).ToHashSet();
-        foreach (var t in tables)
-        {
-            if (multiReference.Contains(DecisionKey(t)) && Autheris.Domain.Model.HttpEndpointParameterRules.IsOperationTable(t.Metadata.Table))
-            {
-                // the arguments of an operation table differ per reference; one staged table cannot serve both
-                throw new WebSqlPolicyException("A table that takes request arguments cannot be referenced more than once in a federated query.");
-            }
-        }
+        var multiReference = MultiReferenceTables(tables);
 
         // A Virtual Filter plan for a table that is not part of the query cannot be attached; deny instead of ignoring it.
         if (virtualFilterPlans != null)
@@ -199,6 +189,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             }
         }
 
+        RefuseArgumentsPerReference(statement, tables, tableDecisions, multiReference, parameters);
+
         // 4. Staging names and minimal projections
         var targetToStaging = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var targetToAlias = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -232,12 +224,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 decisionDict,
                 options,
                 conjunctsByTable);
-            if (keySetPlans is { Count: > 0 } && multiReference.Count > 0)
-            {
-                keySetPlans = keySetPlans
-                    .Where(p => !multiReference.Contains(p.DrivenTable.ResolvedIdentifier) && !multiReference.Contains(p.DrivingTable.ResolvedIdentifier))
-                    .ToList();
-            }
+            keySetPlans = keySetPlans.Where(p => !multiReference.Contains(p.DrivenTable.ResolvedIdentifier) && !multiReference.Contains(p.DrivingTable.ResolvedIdentifier)).ToList();
         }
 
         var plannedTables = tables.ToList();
@@ -414,33 +401,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             var projectionTargets = multiReference.Contains(identifier)
                 ? plannedTables.Where(x => DecisionKey(x) == identifier).Select(static x => x.Target).ToList()
                 : [t.Target];
-
-            var projected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var col in t.Metadata.Columns)
-            {
-                // a Deny column is never staged; a Mask column is staged by the governed read, already masked.
-                if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) == ColumnAccessLevel.Deny)
-                    continue;
-
-                if (projectionTargets.Any(target =>
-                        IsReferenced(statementColumns, col.ColumnName, target) ||
-                        (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Any(jc => GovernedSqlExecutionService.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target))) ||
-                        (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Any(fc => GovernedSqlExecutionService.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target))) ||
-                        (metadata.WindowColumnReferences != null && metadata.WindowColumnReferences.Any(wc => GovernedSqlExecutionService.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target)))))
-                {
-                    projected.Add(col.ColumnName);
-                }
-            }
-
-            if (projected.Count == 0)
-            {
-                foreach (var col in t.Metadata.Columns)
-                {
-                    if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) != ColumnAccessLevel.Deny)
-                        projected.Add(col.ColumnName);
-                }
-            }
+            var projected = StagedProjection(t, dec, projectionTargets, statementColumns, metadata);
 
             VirtualFilterTablePlan? vfPlan = null;
             virtualFilterPlans?.TryGetValue(identifier, out vfPlan);
@@ -599,6 +560,76 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The columns staged for a table: allowed columns that the statement reads through any of <paramref name="targets"/> (one target per
+    /// reference); every allowed column when none is attributed. A Deny column is never staged; a Mask column is staged already masked.
+    /// </summary>
+    private static HashSet<string> StagedProjection(
+        ResolvedSourceTable t,
+        TableAccessDecision dec,
+        IReadOnlyList<TableAccessTarget> targets,
+        StatementColumnReferences statementColumns,
+        SqlQueryMetadata metadata)
+    {
+        var projected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in t.Metadata.Columns)
+        {
+            if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) == ColumnAccessLevel.Deny)
+                continue;
+
+            if (targets.Any(target =>
+                    IsReferenced(statementColumns, col.ColumnName, target) ||
+                    (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Any(jc => GovernedSqlExecutionService.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target))) ||
+                    (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Any(fc => GovernedSqlExecutionService.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target))) ||
+                    (metadata.WindowColumnReferences != null && metadata.WindowColumnReferences.Any(wc => GovernedSqlExecutionService.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target)))))
+            {
+                projected.Add(col.ColumnName);
+            }
+        }
+
+        if (projected.Count == 0)
+        {
+            foreach (var col in t.Metadata.Columns)
+            {
+                if (dec.GetEffectiveColumnAccess(col.ColumnName, t.Metadata) != ColumnAccessLevel.Deny)
+                    projected.Add(col.ColumnName);
+            }
+        }
+
+        return projected;
+    }
+
+    /// <summary>The identities that the statement reads more than once (self-join, a second reference in a subquery).</summary>
+    private static HashSet<TableIdentifier> MultiReferenceTables(IReadOnlyList<ResolvedSourceTable> tables) =>
+        tables.GroupBy(DecisionKey).Where(static g => g.Count() > 1).Select(static g => g.Key).ToHashSet();
+
+    /// <summary>
+    /// A multiply referenced table is staged once, whole: filters, key sets and subtree pushdown are decided per reference, so none of them
+    /// may be derived from one reference and applied to the others. A table that takes request arguments for any of its references is
+    /// refused, because one staged table cannot serve references whose arguments differ.
+    /// </summary>
+    private static void RefuseArgumentsPerReference(
+        SqlStatement statement,
+        IReadOnlyList<ResolvedSourceTable> tables,
+        IReadOnlyList<TableAccessDecision> tableDecisions,
+        HashSet<TableIdentifier> multiReference,
+        FederatedParameterContract? parameters)
+    {
+        for (int i = 0; i < tables.Count; i++)
+        {
+            if (!multiReference.Contains(DecisionKey(tables[i])) || !Autheris.Domain.Model.HttpEndpointParameterRules.IsOperationTable(tables[i].Metadata.Table))
+            {
+                continue;
+            }
+
+            var extracted = HttpOperationArgumentPushdownExtractor.Extract(statement, tables[i], tableDecisions[i], tables, parameters?.ClientValues);
+            if (extracted.OperationArguments is { Count: > 0 } || extracted.NonColumnParameterReplacements is { Count: > 0 })
+            {
+                throw new WebSqlPolicyException("A table that takes request arguments cannot be referenced more than once in a federated query.");
+            }
+        }
     }
 
     private static TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException RequiredFilterMissing() => new();

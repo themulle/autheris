@@ -89,12 +89,43 @@ public sealed class CrossSourcePlannerMultiReferenceTests
         Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() => Plan(sql, Emp(required: true), Users()));
     }
 
-    [Fact]
-    public void OperationTable_ReferencedTwice_IsRefused()
+    private static TableMetadata Operations() => new()
     {
-        var shipments = Table("logistics", "shipments", DataSourceType.HttpDeclarative, false, "id", "status");
-        var sql = "SELECT a.id FROM logistics.public.shipments a JOIN hr.public.users u ON a.id = u.id JOIN logistics.public.shipments b ON a.status = b.id";
+        Identifier = new TableIdentifier("logistics", "public", "shipments"),
+        Table = new Table
+        {
+            TableName = "shipments",
+            SchemaName = "public",
+            SourceType = "Http",
+            DataSourceType = DataSourceType.HttpDeclarative,
+            SourceName = "logistics",
+            IsActive = true,
+            HttpEndpoint = new HttpEndpointDescriptor
+            {
+                BaseUrl = "https://logistics.example.com",
+                PathTemplate = "/shipments",
+                CompleteResponse = true,
+                Parameters = [new HttpEndpointParameter("status", HttpParameterLocation.Query, "string", Required: false)]
+            }
+        },
+        Columns = new[] { "id", "status" }.Select(c => new TableColumn { ColumnName = c, DataType = "varchar" }).ToList()
+    };
 
-        Should.Throw<WebSqlPolicyException>(() => Plan(sql, shipments, Users()));
+    [Fact]
+    public void OperationTable_ReferencedTwice_WithRequestArguments_IsRefused()
+    {
+        var sql = "SELECT a.id FROM logistics.public.shipments a JOIN hr.public.users u ON a.id = u.id JOIN logistics.public.shipments b ON a.id = b.id WHERE a.status = 'open'";
+
+        Should.Throw<WebSqlPolicyException>(() => Plan(sql, Operations(), Users()));
+    }
+
+    [Fact]
+    public void OperationTable_ReferencedTwice_WithoutArguments_IsStagedOnce()
+    {
+        var sql = "SELECT a.id FROM logistics.public.shipments a JOIN hr.public.users u ON a.id = u.id JOIN logistics.public.shipments b ON a.id = b.id";
+
+        var plan = Plan(sql, Operations(), Users());
+
+        plan.StagingRequests.Count(r => r.Metadata.Identifier == Operations().Identifier).ShouldBe(1);
     }
 }

@@ -114,7 +114,7 @@ public sealed class FederatedVirtualFilterEnforcementTests
             "SELECT a.id FROM crm_api.public.customers a JOIN crm_api.public.customers b ON a.id = b.id JOIN erp.public.orders o ON o.customer_id = a.id");
 
         ids.ShouldBe(["1", "3"]);
-        crm.UpstreamCalls.ShouldBe(2);   // each occurrence is staged and enforced on its own
+        crm.UpstreamCalls.ShouldBe(1);   // the table is staged once, enforced once, and both occurrences read it
     }
 
     [Fact]
