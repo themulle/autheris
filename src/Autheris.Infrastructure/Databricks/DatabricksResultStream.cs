@@ -2,16 +2,19 @@ namespace Autheris.Infrastructure.Databricks;
 
 using System.Collections.Immutable;
 using Apache.Arrow;
+using System.Runtime.ExceptionServices;
 using Apache.Arrow.Ipc;
+using Autheris.Application.Runtime.Budgets;
 
 /// <summary>
 /// The Arrow record batches of one <c>EXTERNAL_LINKS</c> statement result, fetched chunk by chunk (#2006). At most one chunk
 /// download and one record batch are open at a time; the caller disposes each batch it received before asking for the next.
 /// Chunk links are walked in strict index order through the validated chunk endpoint of the workspace client, an expired link is
 /// refreshed there once (never retried blindly), and the byte and row budgets are charged while reading. Any failure cancels the
-/// statement on Databricks, ends the stream and is rethrown without partial data or link text.
+/// statement on Databricks, ends the stream and is rethrown without partial data or link text. With a prefetch of one or more chunks
+/// (#2024) later chunks are downloaded into pooled memory while the current one is read, see <c>DatabricksResultStream.Prefetch.cs</c>.
 /// </summary>
-internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
+internal sealed partial class DatabricksResultStream : IAsyncDisposable, IDisposable
 {
     /// <summary>A link expiring within this margin is refreshed before it is requested.</summary>
     internal static readonly TimeSpan ExpirationMargin = TimeSpan.FromSeconds(30);
@@ -31,6 +34,8 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
     private long _rows;
     private Stream? _body;
     private ArrowStreamReader? _reader;
+    private readonly int _prefetch;
+    private readonly GlobalInFlightByteBudget? _inFlight;
     private bool _completed;
 
     internal DatabricksResultStream(
@@ -54,6 +59,8 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
         _maxRows = settings.MaxRows;
         _maxChunks = settings.MaxChunks;
         _pending = new Queue<DatabricksExternalLink>(firstLinks);
+        _prefetch = settings.PrefetchChunks;
+        _inFlight = settings.InFlightBudget;
         _completed = firstLinks.Count == 0;
     }
 
@@ -76,6 +83,11 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
         {
             while (!_completed)
             {
+                if (_failure is { } recorded)
+                {
+                    throw recorded;
+                }
+
                 if (_reader is null && !await OpenNextChunkAsync(linked.Token).ConfigureAwait(false))
                 {
                     _completed = true;
@@ -116,6 +128,12 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             await FailAsync().ConfigureAwait(false);
+            if (_failure is { } background)
+            {
+                // A download ahead failed first: that error is the result, not the cancellation it caused elsewhere.
+                ExceptionDispatchInfo.Capture(background).Throw();
+            }
+
             if (ex is OperationCanceledException && !ct.IsCancellationRequested)
             {
                 throw new DatabricksProviderException(DatabricksErrorCodes.Timeout, "The Databricks result exceeded the command timeout and was cancelled.");
@@ -133,12 +151,23 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
 
     public void Dispose()
     {
-        _completed = true;
-        CloseChunk();
+        if (_pump is null)
+        {
+            _completed = true;
+            CloseChunk();
+            return;
+        }
+
+        DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
     public ValueTask DisposeAsync()
     {
+        if (_pump is not null)
+        {
+            return DisposePrefetchAsync();
+        }
+
         Dispose();
         return ValueTask.CompletedTask;
     }
@@ -147,6 +176,11 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
 
     private async Task<bool> OpenNextChunkAsync(CancellationToken ct)
     {
+        if (_prefetch > 0)
+        {
+            return await OpenNextPrefetchedAsync(ct).ConfigureAwait(false);
+        }
+
         if (_pending.Count == 0)
         {
             if (_nextChunk is not { } next)
@@ -167,7 +201,18 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
         }
 
         var link = _pending.Dequeue();
-        if (link.ChunkIndex != _expectedChunk || _expectedChunk >= _maxChunks)
+        ValidateLink(link, _expectedChunk, _rows);
+        link = await RefreshIfExpiredAsync(link, ct).ConfigureAwait(false);
+        _expectedChunk++;
+        _nextChunk = _pending.Count == 0 ? link.NextChunkIndex : null;
+        _body = await _fetcher.OpenAsync(link, _allowedHosts, _bytes, ct).ConfigureAwait(false);
+        _reader = new ArrowStreamReader(_body, leaveOpen: true);
+        return true;
+    }
+
+    private void ValidateLink(DatabricksExternalLink link, int expectedChunk, long rowsBefore)
+    {
+        if (link.ChunkIndex != expectedChunk || expectedChunk >= _maxChunks)
         {
             throw Protocol("The chunk sequence is invalid.");
         }
@@ -177,17 +222,10 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
             throw Protocol("The chunk sequence is invalid.");
         }
 
-        if (link.ByteCount > _bytes.Remaining || _rows + link.RowCount > _maxRows)
+        if (link.ByteCount > _bytes.Remaining || rowsBefore + link.RowCount > _maxRows)
         {
             throw new DatabricksResultTooLargeException();
         }
-
-        link = await RefreshIfExpiredAsync(link, ct).ConfigureAwait(false);
-        _expectedChunk++;
-        _nextChunk = _pending.Count == 0 ? link.NextChunkIndex : null;
-        _body = await _fetcher.OpenAsync(link, _allowedHosts, _bytes, ct).ConfigureAwait(false);
-        _reader = new ArrowStreamReader(_body, leaveOpen: true);
-        return true;
     }
 
     private async Task<DatabricksExternalLink> RefreshIfExpiredAsync(DatabricksExternalLink link, CancellationToken ct)
@@ -217,18 +255,24 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
         _reader = null;
         _body?.Dispose();
         _body = null;
+        ReleasePrefetchSlot();
     }
 
     private async Task FailAsync()
     {
         var wasOpen = !_completed;
         _completed = true;
-        _pending.Clear();
+        if (_prefetch == 0)
+        {
+            _pending.Clear();
+        }
+
         _nextChunk = null;
         CloseChunk();
-        if (wasOpen)
+        _stop?.Cancel();
+        if (wasOpen || _failure is not null)
         {
-            await _cancelStatement().ConfigureAwait(false);
+            await CancelStatementOnce().ConfigureAwait(false);
         }
     }
 }
@@ -240,4 +284,6 @@ internal sealed record DatabricksStreamSettings(
     long MaxRows,
     int MaxChunks,
     TimeSpan Timeout,
-    TimeProvider Time);
+    TimeProvider Time,
+    int PrefetchChunks = 0,
+    GlobalInFlightByteBudget? InFlightBudget = null);

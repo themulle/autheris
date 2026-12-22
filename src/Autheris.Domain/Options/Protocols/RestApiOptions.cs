@@ -262,7 +262,7 @@ public sealed class CrossSourceOptions
     public int MaxTablesPerSubtree { get; init; } = 12;
 
     /// <summary>
-    /// Upper bound (1..16) on parallel source reads. Currently staging reads sources sequentially, which trivially satisfies the bound.
+    /// Upper bound (1..16) on source reads run concurrently by one staging request. Independent reads run in parallel up to this bound; with 1 they run one after the other.
     /// DuckDB memory and spill limits are configured with <c>Gateway:DuckDbOlap:MaxMemory</c> and <c>MaxTempDirectorySize</c>.
     /// </summary>
     public int MaxParallelSourceReads { get; init; } = 4;

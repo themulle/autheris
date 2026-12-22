@@ -410,6 +410,15 @@ public sealed class DatabricksDataSourceOptions
     [Range(1d, 1000000000d)]
     public long MaxStreamedRows { get; init; } = 10000000;
 
+    /// <summary>
+    /// Chunks of one <c>ExternalLinks</c> result downloaded ahead of the chunk being read, in parallel and in pooled memory; rows are
+    /// still delivered in strict chunk order. At most this many chunk bodies plus the one being read are held at once, charged
+    /// to the process-wide in-flight byte budget; when that budget is exhausted the result falls back to fewer chunks ahead, down
+    /// to one at a time. <c>0</c> streams one chunk at a time without buffering ahead.
+    /// </summary>
+    [Range(0, 8)]
+    public int ExternalLinkPrefetchChunks { get; init; } = 3;
+
     /// <summary>Provisioning of approved grants as Unity Catalog privileges; null when the data source is not provisioning-managed.</summary>
     public DatabricksProvisioningOptions? Provisioning { get; init; }
 }
