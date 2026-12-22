@@ -394,19 +394,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
     private async Task Case_hw85_cwxx_2()
     {
-        var realm = new IdentityRealm(
-            "realm-entra",
-            IdentityRealmKind.EntraWorkforce,
-            groupSource: RealmGroupSource.Resolver,
-            allowedClientIds: ["authorized-client-1", "authorized-client-2"]);
-
-        var registry = Substitute.For<IIdentityRealmRegistry>();
-        registry.GetDefaultRealm().Returns(realm);
-        registry.GetRealm("realm-entra").Returns(realm);
-        registry.ResolveRealmForScheme(Arg.Any<string?>(), Arg.Any<string?>()).Returns(realm);
-
-        var resolver = Substitute.For<IRoleResolver>();
-        var transformation = TestIdentityPipeline.Transformation(registry, resolver);
+        var (transformation, resolver) = RealmWithAllowedClients(out _);
 
         // Client ID not in realm allowed clients -> not authenticated
         var unlistedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(

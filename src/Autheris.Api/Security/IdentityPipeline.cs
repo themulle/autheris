@@ -224,20 +224,10 @@ public sealed class IdentityPipeline : IIdentityPipeline
             identity.AddClaim(new Claim("autheris:subject_kind", "sp", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
         }
 
-        string? degradedReason = null;
-        var clientCheck = ClientAllowlistCheck(realm, identity);
-        if (clientCheck != ClientAllowlistResult.Permitted)
+        var tokenDerived = !testAuthPrincipal && clientCert is null && !IsScimScheme(scheme) && !string.IsNullOrWhiteSpace(rawIssuer);
+        if (!AdmitsClient(realm, identity, tokenDerived, realmId, scheme, out var degradedReason))
         {
-            // A token whose client is not permitted (or names none) is not authenticated; principals that never come from a token keep the degraded state.
-            var tokenDerived = !testAuthPrincipal && clientCert is null && !IsScimScheme(scheme) && !string.IsNullOrWhiteSpace(rawIssuer);
-            if (clientCheck == ClientAllowlistResult.NotPermitted || tokenDerived)
-            {
-                ClientRejected.Add(1, new KeyValuePair<string, object?>("scheme", FixedScheme(scheme)));
-                _logger.LogWarning("Authentication rejected: the client is not permitted in realm {RealmId}.", realmId);
-                return Unauthenticated();
-            }
-
-            degradedReason = "client not in realm allowed clients";
+            return Unauthenticated();
         }
 
         // Realm admission filter: a configured admission claim must carry exactly one listed value (fail closed, value never logged).
@@ -371,6 +361,30 @@ public sealed class IdentityPipeline : IIdentityPipeline
         }
 
         return collapsed;
+    }
+
+    /// <summary>
+    /// False when the client is not in the realm allowlist, or when a token names no client: the principal is then not authenticated.
+    /// A principal that never comes from a token keeps the degraded state (<paramref name="degradedReason"/>).
+    /// </summary>
+    private bool AdmitsClient(IdentityRealm? realm, ClaimsIdentity identity, bool tokenDerived, string realmId, string scheme, out string? degradedReason)
+    {
+        degradedReason = null;
+        var check = ClientAllowlistCheck(realm, identity);
+        if (check == ClientAllowlistResult.Permitted)
+        {
+            return true;
+        }
+
+        if (check == ClientAllowlistResult.NotPermitted || tokenDerived)
+        {
+            ClientRejected.Add(1, new KeyValuePair<string, object?>("scheme", FixedScheme(scheme)));
+            _logger.LogWarning("Authentication rejected: the client is not permitted in realm {RealmId}.", realmId);
+            return false;
+        }
+
+        degradedReason = "client not in realm allowed clients";
+        return true;
     }
 
     private enum ClientAllowlistResult { Permitted, NotPermitted, MissingClient }
