@@ -23,4 +23,5 @@ public sealed record TableCacheEntryMetadata(
     IReadOnlyList<string> CachedColumns,
     string? FilterPredicate,
     TableCacheOfflinePolicy OfflinePolicy,
-    IReadOnlyList<string>? PrimaryKeyColumns = null);
+    IReadOnlyList<string>? PrimaryKeyColumns = null,
+    string? DefinitionBinding = null);

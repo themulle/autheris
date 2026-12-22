@@ -55,6 +55,31 @@ public static class ProductColumnClassifier
     }
 
     /// <summary>
+    /// Re-evaluates the lineage of columns that were never declassified: a column that now derives from a protected base column becomes
+    /// <c>PiiMasked</c>. An approved declassification stays as approved, and a class is never lowered here. Returns <paramref name="columns"/>
+    /// itself when nothing changes.
+    /// </summary>
+    public static IReadOnlyList<DataProductColumn> Escalate(IReadOnlyList<DataProductColumn> columns, Func<ColumnLineage, bool> isPii)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(isPii);
+        List<DataProductColumn>? result = null;
+        for (var i = 0; i < columns.Count; i++)
+        {
+            var column = columns[i];
+            if (column.DeclassifiedBy is not null || column.Class == ProductColumnClass.PiiMasked || !column.Lineage.Any(isPii))
+            {
+                continue;
+            }
+
+            result ??= [.. columns];
+            result[i] = column with { Class = ProductColumnClass.PiiMasked };
+        }
+
+        return result ?? columns;
+    }
+
+    /// <summary>
     /// Sets <paramref name="target"/> on <paramref name="column"/>. Lowering the protection (anything but <c>PiiMasked</c>) needs a reason;
     /// returning to <c>PiiMasked</c> needs none and clears the declassification record.
     /// </summary>

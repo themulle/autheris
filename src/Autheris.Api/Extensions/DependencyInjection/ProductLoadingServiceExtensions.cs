@@ -33,7 +33,8 @@ public static class ProductLoadingServiceExtensions
             sp.GetService<ILogger<ProductLoadService>>(),
             sp.GetService<IProductCatalogStore>(),
             sp.GetService<IProductBaseObjectCheck>(),
-            sp.GetService<ProductUsageTracker>())
+            sp.GetService<ProductUsageTracker>(),
+            sp.GetService<IProductCatalogColumns>() is { } catalogColumns ? new ProductColumnClassEscalator(catalogColumns) : null)
         {
             // a load holds a source connection: host shutdown ends it instead of waiting for its runtime limit
             ShutdownToken = sp.GetService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()?.ApplicationStopping ?? default

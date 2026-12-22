@@ -92,6 +92,13 @@ public sealed class ProductScheduleJob(
             return false;
         }
 
+        if (loader.HasResultOfOtherDefinition(product))
+        {
+            // a result of another definition is never served: the product is due whatever the last attempt was
+            loader.ForgetAttempt(product);
+            return true;
+        }
+
         if (loader.AttemptedWithin(product, interval))
         {
             return false;
