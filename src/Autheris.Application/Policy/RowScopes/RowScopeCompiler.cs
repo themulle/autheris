@@ -126,7 +126,7 @@ public sealed partial class RowScopeCompiler
 
             try
             {
-                snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
+                snapshot = await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

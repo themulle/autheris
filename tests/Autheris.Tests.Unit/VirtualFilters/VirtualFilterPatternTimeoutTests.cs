@@ -100,7 +100,7 @@ public sealed class VirtualFilterPatternTimeoutTests
     {
         outcome.IsDenied.ShouldBeTrue();
         var reason = outcome.DenyReason.ShouldNotBeNull();
-        reason.ShouldStartWith(VirtualFilterErrorCodes.BindingMisconfigured);
+        reason.ShouldStartWith(VirtualFilterErrorCodes.PatternEvaluationFailed);
 
         // The timeout path itself, not the (equally coded) missing-column deny.
         reason.ShouldContain("could not be evaluated");

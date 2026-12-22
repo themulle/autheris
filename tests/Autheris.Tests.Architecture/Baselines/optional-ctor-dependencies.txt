@@ -411,7 +411,7 @@ Autheris.Application.VirtualFilters.Federation.PushdownCandidate|1
 Autheris.Application.VirtualFilters.Federation.SqlVirtualFilterKeySetProvider|2
 Autheris.Application.VirtualFilters.Federation.VirtualFilterFederationPlanner|1
 Autheris.Application.VirtualFilters.MandatoryFilterQuery|1
-Autheris.Application.VirtualFilters.MandatoryRowFilterResolver|3
+Autheris.Application.VirtualFilters.MandatoryRowFilterResolver|2
 Autheris.Application.VirtualFilters.SqlFilterCompiler.TypedShaper|1
 Autheris.Application.VirtualFilters.StructuredFilterSqlBuilder|2
 Autheris.Application.VirtualFilters.VirtualFilterActor|3

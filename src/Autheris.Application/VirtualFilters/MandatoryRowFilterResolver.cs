@@ -1,7 +1,6 @@
 namespace Autheris.Application.VirtualFilters;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -85,6 +84,22 @@ public interface IVirtualFilterSnapshotProvider
 
     /// <summary>Forces the next <see cref="GetAsync"/> to compare the generation (after a local write).</summary>
     void Invalidate();
+}
+
+/// <summary>
+/// A snapshot source that also knows the enforceable snapshot: SQL filters whose referenced tables left the governance container recorded
+/// when they were saved are dropped (a profile that binds one denies until it is saved again).
+/// </summary>
+public interface IEnforceableVirtualFilterSnapshots
+{
+    ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(CancellationToken ct = default);
+}
+
+/// <summary>Every enforcement path reads the snapshot from here; a provider without ownership data serves the plain snapshot.</summary>
+public static class VirtualFilterSnapshotProviderExtensions
+{
+    public static ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(this IVirtualFilterSnapshotProvider provider, CancellationToken ct = default) =>
+        provider is IEnforceableVirtualFilterSnapshots enforceable ? enforceable.GetEnforceableAsync(ct) : provider.GetAsync(ct);
 }
 
 /// <summary>SQL of one applying filter for one object (dialect of the object's data source, alias <c>autheris_target</c>).</summary>
@@ -187,9 +202,6 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     private readonly Autheris.Application.State.Caching.BoundedCache<string, ObjectPattern> _patterns = new(10_000, comparer: StringComparer.Ordinal);
     private readonly ITableMetadataRepository? _catalog;
     private readonly SqlDataSourceOptions? _dataSources;
-    private readonly Autheris.Application.Governance.Ownership.IContainerOwnership? _ownership;
-    // verdict per SQL filter (true = a referenced table left its recorded container); cleared together with the memo.
-    private readonly ConcurrentDictionary<Guid, bool> _staleFilters = new();
     private long _memoGeneration = -1;
     private long _memoClearedAtTick = Environment.TickCount64;
 
@@ -212,10 +224,8 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         IVirtualFilterSnapshotProvider snapshots,
         IVirtualFilterPredicateBuilder predicates,
         ITableMetadataRepository? catalog = null,
-        Microsoft.Extensions.Options.IOptions<GatewayOptions>? options = null,
-        Autheris.Application.Governance.Ownership.IContainerOwnership? ownership = null)
+        Microsoft.Extensions.Options.IOptions<GatewayOptions>? options = null)
     {
-        _ownership = ownership;
         _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
         _predicates = predicates ?? throw new ArgumentNullException(nameof(predicates));
         _catalog = catalog;
@@ -228,7 +238,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         VirtualFilterSnapshot snapshot;
         try
         {
-            snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
+            snapshot = await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -247,7 +257,6 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         {
             Interlocked.Exchange(ref _memoClearedAtTick, nowTick);
             _memo.Clear();
-            _staleFilters.Clear();
             TargetPatternMatcher.ClearCache();
         }
 
@@ -257,76 +266,9 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             return cached;
         }
 
-        snapshot = await WithoutStaleSqlFiltersAsync(snapshot, ct).ConfigureAwait(false);
-
-
         var outcome = Resolve(snapshot, query, trace: null);
         _memo[key] = outcome;
         return outcome;
-    }
-
-    /// <summary>
-    /// A SQL filter is only enforced while every table it references is still in the governance container recorded when it was saved. A
-    /// filter whose referenced table moved (or whose owner group changed, or that recorded nothing) is dropped from the snapshot, so a
-    /// profile binding it denies (fail closed) until the filter is saved again. Without ownership data (tests) nothing is checked.
-    /// </summary>
-    private async ValueTask<VirtualFilterSnapshot> WithoutStaleSqlFiltersAsync(VirtualFilterSnapshot snapshot, CancellationToken ct)
-    {
-        if (_ownership is null)
-        {
-            return snapshot;
-        }
-
-        List<VirtualFilter>? kept = null;
-        for (var i = 0; i < snapshot.Filters.Count; i++)
-        {
-            var filter = snapshot.Filters[i];
-            var stale = filter.Sql != null && await IsStaleAsync(filter, ct).ConfigureAwait(false);
-            if (stale && kept is null)
-            {
-                kept = [.. snapshot.Filters.Take(i)];
-            }
-
-            if (!stale)
-            {
-                kept?.Add(filter);
-            }
-        }
-
-        return kept is null ? snapshot : snapshot with { Filters = kept };
-    }
-
-    private async ValueTask<bool> IsStaleAsync(VirtualFilter filter, CancellationToken ct)
-    {
-        if (_staleFilters.TryGetValue(filter.Id, out var known))
-        {
-            return known;
-        }
-
-        bool stale;
-        try
-        {
-            var recorded = filter.ReferencedContainers.ToDictionary(r => r.Table, r => r.Container, StringComparer.OrdinalIgnoreCase);
-            var referenced = SqlFilterCompiler.ReferencedTables(filter);
-            stale = referenced.Count == 0 || recorded.Count == 0;
-            foreach (var table in referenced)
-            {
-                if (stale)
-                {
-                    break;
-                }
-
-                var current = await _ownership!.GetContainerKeyForTableAsync(table, ct).ConfigureAwait(false) ?? ReferencedContainerKeys.Unassigned;
-                stale = !recorded.TryGetValue(table.ToString(), out var was) || !string.Equals(was, current, StringComparison.Ordinal);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            stale = true;   // cannot be checked: fail closed
-        }
-
-        _staleFilters[filter.Id] = stale;
-        return stale;
     }
 
     public async ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default)
@@ -346,8 +288,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     public async ValueTask<MandatoryFilterExplanation> ExplainAsync(MandatoryFilterQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
-        snapshot = await WithoutStaleSqlFiltersAsync(snapshot, ct).ConfigureAwait(false);
+        var snapshot = await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
         var trace = new List<ProfileExplanation>();
 
         var outcome = Resolve(snapshot, query, trace);
@@ -357,135 +298,31 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
     private MandatoryFilterOutcome Resolve(VirtualFilterSnapshot snapshot, MandatoryFilterQuery query, List<ProfileExplanation>? trace)
     {
         var table = query.Metadata.Identifier;
-        var profiles = snapshot.Profiles
-            .Where(p => p.Status == FilterApprovalStatus.Active &&
-                        GranteeMatcher.MatchesRestriction(p.GranteeType, p.GranteeSid, query.UserSid, query.GroupSids, query.AllUserSids))
-            .OrderBy(p => p.Name, StringComparer.Ordinal)
-            .ToList();
+        var selection = HardPolicySelector.Select(
+            snapshot,
+            query.UserSid,
+            query.GroupSids,
+            query.AllUserSids,
+            query.Metadata,
+            query.ObjectKind,
+            allowCrossSourceKeySet: false,
+            Pattern,
+            withTrace: trace != null);
+        trace?.AddRange(selection.Trace);
+        if (selection.Denial is { } denial)
+        {
+            return MandatoryFilterOutcome.Deny($"{denial.TextPrefix}: {denial.Detail}");
+        }
 
-        var filtersByName = snapshot.Filters.ToDictionary(f => f.Name, StringComparer.Ordinal);
-        var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
+        var effective = selection.Effective;
+        if (effective.Count == 0)
+        {
+            return MandatoryFilterOutcome.None;
+        }
+
         string? currentFilter = null;
         try
         {
-            var explained = new List<(VirtualFilterAccessProfile Profile, List<(VirtualFilter? Filter, FilterBinding Binding, string? Reason, IReadOnlyList<string> Missing)> Bindings)>();
-            MandatoryFilterOutcome? uncoveredDeny = null;
-            foreach (var profile in profiles)
-            {
-                if (!VirtualFilterBindingApplicability.MatchesProfileScope(profile.Scope, table, Pattern))
-                {
-                    trace?.Add(new ProfileExplanation(profile.Name, profile.Scope, InScope: false, profile.Uncovered, []));
-                    continue;
-                }
-
-                bool covered = false;
-                (VirtualFilter Filter, IReadOnlyList<string> Missing)? missingBinding = null;
-                var bindingTrace = new List<(VirtualFilter? Filter, FilterBinding Binding, string? Reason, IReadOnlyList<string> Missing)>();
-                foreach (var binding in profile.Bindings)
-                {
-                    currentFilter = binding.FilterName;
-                    if (!filtersByName.TryGetValue(binding.FilterName, out var filter))
-                    {
-                        throw new InvalidOperationException($"The profile '{profile.Name}' binds the unknown virtual filter '{binding.FilterName}'.");
-                    }
-
-                    var (applies, reason, missing) = Check(filter, binding, profile, query);
-                    bindingTrace.Add((filter, binding, reason, missing));
-                    if (applies)
-                    {
-                        covered = true;
-                        applying.Add((filter, binding, profile));
-                    }
-                    else if (missing.Count > 0)
-                    {
-                        missingBinding ??= (filter, missing);
-                    }
-                }
-
-                explained.Add((profile, bindingTrace));
-                if (!covered && uncoveredDeny == null)
-                {
-                    if (profile.Uncovered == UncoveredPolicy.Deny)
-                    {
-                        // A binding that matched the object but lacks catalog columns is a misconfiguration (ST-37), not "uncovered".
-                        uncoveredDeny = MandatoryFilterOutcome.Deny(missingBinding != null
-                            ? $"{VirtualFilterErrorCodes.BindingMisconfigured}: '{table.ToString()}' matches filter '{missingBinding.Value.Filter.Name}' in profile '{profile.Name}', but lacks required column(s): {string.Join(", ", missingBinding.Value.Missing)} (uncovered: deny, fail-closed)."
-                            : $"Virtual filters: '{table.ToString()}' is in the scope of the profile '{profile.Name}' but no filter of the profile covers it (uncovered: deny).");
-                        if (trace == null)
-                        {
-                            return uncoveredDeny;
-                        }
-                    }
-                    else if (missingBinding != null)
-                    {
-                        // SR15-13: Matching binding lacks required columns, and profile is not covered by another filter -> fail-closed (Deny)
-                        uncoveredDeny = MandatoryFilterOutcome.Deny(
-                            $"{VirtualFilterErrorCodes.BindingMisconfigured}: '{table.ToString()}' matches filter '{missingBinding.Value.Filter.Name}' in profile '{profile.Name}', but lacks required column(s): {string.Join(", ", missingBinding.Value.Missing)} (uncovered: deny, fail-closed).");
-                        if (trace == null)
-                        {
-                            return uncoveredDeny;
-                        }
-                    }
-                }
-            }
-
-            // SG-14 / SR15-12: supersedes must be decided strictly per (Profile, Binding) context.
-            // A filter may only supersede another filter in the SAME profile or when sharing identical non-null ManagedBy contexts.
-            var supersededByMap = new Dictionary<(string ProfileName, string FilterName, string? TargetPattern), string>();
-            foreach (var target in applying)
-            {
-                foreach (var candidate in applying)
-                {
-                    if (candidate.Filter.Supersedes.Contains(target.Filter.Name, StringComparer.Ordinal))
-                    {
-                        bool sameContext = string.Equals(candidate.Profile.Name, target.Profile.Name, StringComparison.Ordinal) ||
-                                           (candidate.Filter.ManagedBy != null && target.Filter.ManagedBy != null && candidate.Filter.ManagedBy == target.Filter.ManagedBy &&
-                                            candidate.Profile.ManagedBy != null && target.Profile.ManagedBy != null && candidate.Profile.ManagedBy == target.Profile.ManagedBy);
-
-                        if (sameContext)
-                        {
-                            supersededByMap.TryAdd((target.Profile.Name, target.Binding.FilterName, target.Binding.TargetPattern), candidate.Filter.Name);
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (trace != null)
-            {
-                foreach (var (profile, bindings) in explained)
-                {
-                    trace.Add(new ProfileExplanation(profile.Name, profile.Scope, InScope: true, profile.Uncovered, bindings.Select(b =>
-                    {
-                        var isSuperseded = supersededByMap.TryGetValue((profile.Name, b.Binding.FilterName, b.Binding.TargetPattern), out var by);
-                        return new BindingExplanation(
-                            b.Binding.FilterName,
-                            b.Binding.TargetPattern ?? profile.Scope,
-                            Applies: b.Reason == null && !isSuperseded,
-                            b.Reason,
-                            b.Missing,
-                            b.Reason == null && isSuperseded ? by : null);
-                    }).ToList()));
-                }
-            }
-
-            if (uncoveredDeny != null)
-            {
-                return uncoveredDeny;
-            }
-
-            if (applying.Count == 0)
-            {
-                return MandatoryFilterOutcome.None;
-            }
-
-            var effective = applying
-                .Where(a => !supersededByMap.ContainsKey((a.Profile.Name, a.Binding.FilterName, a.Binding.TargetPattern)))
-                .OrderBy(a => a.Filter.Name, StringComparer.Ordinal)
-                .ThenBy(a => a.Binding.TargetPattern, StringComparer.Ordinal)
-                .ThenBy(a => a.Profile.Name, StringComparer.Ordinal)
-                .ToList();
-
             var parts = new List<string>(effective.Count);
             var typedParts = new List<TrinoSqlEngine.Governance.PolicyPredicate>(effective.Count);
             bool typedComplete = true;
@@ -539,20 +376,6 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
         {
             return MandatoryFilterOutcome.Deny($"{VirtualFilterErrorCodes.BindingMisconfigured}: the filter '{currentFilter}' could not be evaluated for '{table.ToString()}' ({ex.Message}).");
         }
-    }
-
-    /// <summary>Whether the binding applies; otherwise the reason and the missing columns.</summary>
-    private (bool Applies, string? Reason, IReadOnlyList<string> Missing) Check(VirtualFilter filter, FilterBinding binding, VirtualFilterAccessProfile profile, MandatoryFilterQuery query)
-    {
-        var result = VirtualFilterBindingApplicability.Check(
-            filter,
-            binding,
-            profile,
-            query.Metadata,
-            query.ObjectKind,
-            allowCrossSourceKeySet: false,
-            Pattern);
-        return (result.Applies, result.Reason, result.MissingColumns);
     }
 
     private ObjectPattern Pattern(string text) => _patterns.GetOrAdd(text, PatternParser);

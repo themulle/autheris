@@ -234,61 +234,16 @@ internal static class EffectiveAccessAnalyzer
             return (Array.Empty<EffectiveHardPolicyRef>(), false);
         }
 
-        var activeProfiles = snapshot.Profiles
-            .Where(p => p.Status == FilterApprovalStatus.Active)
-            .OrderBy(p => p.Name, StringComparer.Ordinal)
+        // Advisory report: the bindings that apply, whatever the uncovered policy says.
+        var effective = HardPolicySelector.Select(
+            snapshot, subject.UserSid, subject.GroupSids, null, table, FilterObjectKinds.Relation, allowCrossSourceKeySet: true).Effective
+            .Select(static a => (a.Filter, a.Binding, a.Profile))
             .ToList();
-
-        var matchedProfiles = activeProfiles
-            .Where(p => GranteeMatcher.MatchesRestriction(p.GranteeType, p.GranteeSid, subject.UserSid, subject.GroupSids, null))
-            .ToList();
-
-        if (matchedProfiles.Count == 0)
+        if (effective.Count == 0)
         {
             return (Array.Empty<EffectiveHardPolicyRef>(), false);
         }
 
-        var filtersByName = snapshot.Filters
-            .ToDictionary(f => f.Name, StringComparer.Ordinal);
-
-        var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
-        var request = new RowScopeCompileRequest(subject.UserSid, subject.GroupSids, table, []);
-
-        foreach (var profile in matchedProfiles)
-        {
-            try
-            {
-                if (!RowScopeCompiler.MatchesScope(profile.Scope, table.Identifier))
-                {
-                    continue;
-                }
-
-                foreach (var binding in profile.Bindings)
-                {
-                    if (!filtersByName.TryGetValue(binding.FilterName, out VirtualFilter? filter) || filter is null)
-                    {
-                        continue;
-                    }
-
-                    var (applies, _) = RowScopeCompiler.CheckHardBinding(filter, binding, profile, request);
-                    if (applies)
-                    {
-                        applying.Add((filter, binding, profile));
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is GatewaySecurityException or VirtualFilterBindingException or InvalidOperationException or ArgumentException or NotSupportedException)
-            {
-                // Advisory structural inspection must not throw out of report/preview.
-            }
-        }
-
-        if (applying.Count == 0)
-        {
-            return (Array.Empty<EffectiveHardPolicyRef>(), false);
-        }
-
-        var effective = RowScopeCompiler.ApplySupersedes(applying);
         var refs = new List<EffectiveHardPolicyRef>();
         var seenRefs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (filter, _, profile) in effective
