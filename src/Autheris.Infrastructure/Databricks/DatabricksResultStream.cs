@@ -21,7 +21,7 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
     private readonly Func<int, CancellationToken, Task<IReadOnlyList<DatabricksExternalLink>>> _fetchChunk;
     private readonly Func<Task> _cancelStatement;
     private readonly TimeProvider _time;
-    private readonly CancellationTokenSource _deadline;
+    private readonly TimeSpan _readTimeout;
     private readonly DatabricksByteBudget _bytes;
     private readonly long _maxRows;
     private readonly int _maxChunks;
@@ -49,7 +49,7 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
         _fetchChunk = fetchChunk;
         _cancelStatement = cancelStatement;
         _time = settings.Time;
-        _deadline = new CancellationTokenSource(settings.Timeout, settings.Time);
+        _readTimeout = settings.Timeout;
         _bytes = new DatabricksByteBudget(settings.MaxBytes);
         _maxRows = settings.MaxRows;
         _maxChunks = settings.MaxChunks;
@@ -63,11 +63,15 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// The next non-empty record batch, or null at the end of the result. The caller owns and disposes the batch. Fails closed with
-    /// <see cref="DatabricksResultTooLargeException"/> when a budget is exceeded and with a timeout error after the command timeout.
+    /// <see cref="DatabricksResultTooLargeException"/> when a budget is exceeded and with a timeout error when one read exceeds the command timeout.
     /// </summary>
     public async Task<RecordBatch?> ReadNextBatchAsync(CancellationToken ct)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _deadline.Token);
+        // The command timeout bounds the time spent inside one read (chunk download and decoding), and starts anew with every call: the time the
+        // consumer needs between two batches is not charged to it. A stalled download still times out; the byte, row and chunk budgets and the
+        // caller's token stay in force.
+        using var readDeadline = new CancellationTokenSource(_readTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, readDeadline.Token);
         try
         {
             while (!_completed)
@@ -131,7 +135,6 @@ internal sealed class DatabricksResultStream : IAsyncDisposable, IDisposable
     {
         _completed = true;
         CloseChunk();
-        _deadline.Dispose();
     }
 
     public ValueTask DisposeAsync()
