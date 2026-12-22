@@ -110,16 +110,43 @@ ReadOnlyMemory<byte> body, ProductSyncWebhookDelivery delivery, CancellationToke
             return ProductSyncWebhookStatus.BadRequest;
         }
 
-        await audit.RecordRequiredAsync(new AuditLogEntry
+        try
         {
-            EventType = AuditEventTypes.ProductSyncWebhookReceived,
-            ActorSid = WebhookActorSid,
-            TargetTable = "products.sync",
-            Decision = "ALLOW",
-            DetailsJson = JsonSerializer.Serialize(new { delivery = delivery.DeliveryId, commit }),
-            OccurredAt = _time.GetUtcNow()
-        }, ct).ConfigureAwait(false);
+            await audit.RecordRequiredAsync(new AuditLogEntry
+            {
+                EventType = AuditEventTypes.ProductSyncWebhookReceived,
+                ActorSid = WebhookActorSid,
+                TargetTable = "products.sync",
+                Decision = "ALLOW",
+                DetailsJson = JsonSerializer.Serialize(new { delivery = delivery.DeliveryId, commit }),
+                OccurredAt = _time.GetUtcNow()
+            }, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The delivery was not processed: its replay key is released so the provider's retry is processed instead of being answered as a duplicate.
+            await ReleaseReplayBestEffortAsync(body, delivery).ConfigureAwait(false);
+            throw;
+        }
+
         return ProductSyncWebhookStatus.Accepted;
+    }
+
+    /// <summary>Releases the replay key of a verified delivery that was not processed; a failed release never hides the original failure.</summary>
+    private async Task ReleaseReplayBestEffortAsync(ReadOnlyMemory<byte> body, ProductSyncWebhookDelivery delivery)
+    {
+        try
+        {
+            await _verifier.ReleaseReplayAsync(
+                Profile,
+                body,
+                new InboundWebhookDelivery(delivery.Signature, Timestamp: delivery.Timestamp, DeliveryId: delivery.DeliveryId),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // best effort: the retry is then answered as a duplicate until the replay window ends
+        }
     }
 
     /// <summary>Parses a verified body: false when it is not a bounded JSON object; the commit id is hex only and bounded, otherwise null.</summary>
