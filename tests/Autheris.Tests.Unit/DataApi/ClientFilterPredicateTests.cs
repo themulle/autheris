@@ -8,6 +8,7 @@ using Autheris.Application.DataSources.Services;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Shouldly;
+using TrinoSqlEngine;
 using Xunit;
 
 /// <summary>A free-text filter of the metric and aggregation endpoints is exactly one plain predicate.</summary>
@@ -100,4 +101,61 @@ public sealed class ClientFilterPredicateTests
 
         sql.ShouldContain("WHERE (amount > 1 OR amount < 0)");
     }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("oracle", TargetSqlDialect.Oracle, "AMOUNT", "REGION", "amount > 5 AND region = 'EU'")]
+    [InlineData("postgresql", TargetSqlDialect.PostgreSql, "amount", "region", "Amount > 5 AND REGION = 'EU'")]
+    [InlineData("postgresql", TargetSqlDialect.PostgreSql, "Amount", "Region", "amount > 5 AND region = 'EU'")]
+    [InlineData("sqlserver", TargetSqlDialect.SqlServer, "Amount", "Region", "AMOUNT > 5 AND region = 'EU'")]
+    [InlineData("databricks", TargetSqlDialect.Databricks, "amount", "region", "AMOUNT > 5 AND Region = 'EU'")]
+    public void The_aggregate_plan_uses_the_catalog_spelling_of_each_column(
+        string sourceType, TargetSqlDialect dialect, string amount, string region, string where)
+    {
+        var template = Meta();
+        var meta = template with
+        {
+            Table = template.Table with { SourceType = sourceType },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = amount, DataType = "integer" },
+                new TableColumn { ColumnName = region, DataType = "varchar" }]
+        };
+        var decision = TableAccessDecision.Allowed(
+            Sales,
+            new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["id"] = ColumnAccessLevel.Clear, [amount] = ColumnAccessLevel.Clear, [region] = ColumnAccessLevel.Clear
+            },
+            hasUnconstrainedColumnAllow: true);
+        var clause = ClientFilterPredicate.Parse(where);
+        var intent = new TableAggregateIntent(Sales, [], [new AggregateSelection(AggregateFunction.Sum, amount, "v")], clause, null, 10);
+
+        var planned = new GovernedTableReadPlanner().PlanAggregate(intent, meta, decision).Sql;
+
+        planned.ShouldContain($"\"{amount}\" > 5");
+        planned.ShouldContain($"\"{region}\" = 'EU'");
+        // the metric and query_metrics paths hand the same clause the same resolver
+        var viaResolver = clause.GetTrinoPredicate(name => meta.GetColumn(name)?.ColumnName ?? name);
+        viaResolver.ShouldContain($"\"{amount}\"");
+        viaResolver.ShouldContain($"\"{region}\"");
+        // the dialect generator keeps a quoted identifier as written
+        RenderFor(dialect, viaResolver).ShouldContain($"{amount}");
+        Should.NotThrow(() => ClientFilterPredicate.Parse(viaResolver));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void A_column_unknown_to_the_catalog_keeps_the_spelling_it_was_sent_with()
+    {
+        var clause = ClientFilterPredicate.Parse("Missing > 5");
+
+        clause.GetTrinoPredicate(name => Meta().GetColumn(name)?.ColumnName ?? name).ShouldContain("\"Missing\"");
+    }
+
+    private static string RenderFor(TargetSqlDialect dialect, string predicate) =>
+        new Autheris.Application.Sql.Policy.PolicyPredicateRenderer().Render(
+            TrinoSqlEngine.Governance.PolicyPredicate.Create(
+                new TrinoSqlEngine.Ast.Builder.SqlAstBuilder(new TrinoSqlEngine.Ast.Builder.AstBuilderOptions())
+                    .BuildStandaloneExpression(TrinoSqlEngine.FastSqlEngine.Default.ParseExpression(predicate.AsMemory(), TrinoSqlEngine.SqlTokenSecurityOptions.Strict).Item1),
+                new Dictionary<string, TrinoSqlEngine.Governance.PolicyValue>()),
+            dialect, "t").Sql;
 }

@@ -32,10 +32,17 @@ public static class ClientFilterPredicate
         ArgumentNullException.ThrowIfNull(predicateText);
         try
         {
-            var emitted = Normalize(predicateText, out var columns);
+            var (expression, columns) = Normalize(predicateText);
+            var emitted = Emit(expression);
             var referenced = columns.Concat(additionalColumns ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var constrained = AstSecurityVisitor.ExtractSingleTableConstrainedColumns(emitted, catalogColumns ?? columns);
-            return TableFilterClause.FromTrinoText(emitted, referenced) with { ConstrainedColumns = constrained };
+            // The columns are mapped to the catalog spelling when the clause is planned (the planner passes its column resolver), so the
+            // quoted identifiers of the emitted text match the source's own spelling.
+            return TableFilterClause.FromTrinoText(emitted, referenced) with
+            {
+                ConstrainedColumns = constrained,
+                TrinoSqlFactory = resolve => Emit(new ColumnSpellingRewriter(resolve).Rewrite(expression))
+            };
         }
         catch (GatewayInvalidQueryException)
         {
@@ -61,7 +68,7 @@ public static class ClientFilterPredicate
     {
         try
         {
-            Normalize(predicateText, out _);
+            Normalize(predicateText);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -70,7 +77,7 @@ public static class ClientFilterPredicate
         }
     }
 
-    private static string Normalize(string predicateText, out IReadOnlyList<string> columns)
+    private static (Expression Expression, IReadOnlyList<string> Columns) Normalize(string predicateText)
     {
         if (string.IsNullOrWhiteSpace(predicateText))
         {
@@ -92,12 +99,33 @@ public static class ClientFilterPredicate
 
         var collector = new ColumnCollector();
         collector.Visit(expression);
-        columns = collector.Columns.ToList();
-        return Emit(expression);
+        return (expression, collector.Columns.ToList());
     }
 
     private static string Emit(Expression predicate) =>
         new PolicyPredicateRenderer().Render(PolicyPredicate.Create(predicate, new Dictionary<string, PolicyValue>()), TargetSqlDialect.Ansi, "t").Sql;
+
+    /// <summary>Replaces each column name with the spelling the resolver returns (the catalog spelling); unknown names stay as written.</summary>
+    private sealed class ColumnSpellingRewriter(Func<string, string> resolve) : SqlAstRewriter
+    {
+        public Expression Rewrite(Expression expression) => (Expression)Visit(expression);
+
+        public override SqlNode Visit(SqlNode node)
+        {
+            if (node is ColumnReference { Name.Parts: { Count: > 0 } parts } column)
+            {
+                var last = parts[^1];
+                var resolved = resolve(last.Value);
+                if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, last.Value, StringComparison.Ordinal))
+                {
+                    var renamed = new List<SqlIdentifier>(parts) { [^1] = last with { Value = resolved, IsQuoted = true } };
+                    return column with { Name = new SqlQualifiedName(renamed) };
+                }
+            }
+
+            return base.Visit(node);
+        }
+    }
 
     private sealed class ColumnCollector : SqlAstRewriter
     {
