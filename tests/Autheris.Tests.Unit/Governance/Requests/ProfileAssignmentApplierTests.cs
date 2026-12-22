@@ -36,11 +36,10 @@ public sealed class ProfileAssignmentApplierTests
     [InlineData(ApproverCapacity.Governance, true)]
     public async Task It_cannot_approve_or_self_grant_profile_assignment(ApproverCapacity capacity, bool selfGrant)
     {
-        var applier = new ProfileAssignmentApplier(
+        var applier = ApplierFor(
             NullFake.Create<IAccessProfileRepository>(),
             NullFake.Create<ITableMetadataRepository>(),
-            NullFake.Create<IGrantWriter>(),
-            Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>());
+            NullFake.Create<IGrantWriter>());
 
         var req = CreateRequest();
         using var rawTx = new DummyDbTransaction();
@@ -55,11 +54,10 @@ public sealed class ProfileAssignmentApplierTests
     [Fact]
     public async Task End_date_required()
     {
-        var applier = new ProfileAssignmentApplier(
+        var applier = ApplierFor(
             NullFake.Create<IAccessProfileRepository>(),
             NullFake.Create<ITableMetadataRepository>(),
-            NullFake.Create<IGrantWriter>(),
-            Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>());
+            NullFake.Create<IGrantWriter>());
 
         using var rawTx = new DummyDbTransaction();
         var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
@@ -106,7 +104,7 @@ public sealed class ProfileAssignmentApplierTests
             return NullFake.UseDefault;
         });
 
-        var applier = new ProfileAssignmentApplier(profiles, metadata, grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>());
+        var applier = ApplierFor(profiles, metadata, grantWriter);
         using var rawTx = new DummyDbTransaction();
         var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
             m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? rawTx : NullFake.UseDefault);
@@ -127,7 +125,7 @@ public sealed class ProfileAssignmentApplierTests
     {
         var fx = new ProfileAssignmentTests.Fixture();
         var writer = new GrantWriter(fx, fx.Signer, fx.Clock);
-        var applier = new ProfileAssignmentApplier(fx, fx, writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), assignmentStore: fx, materializer: fx.Materializer);
+        var applier = new ProfileAssignmentApplier(fx, fx.Materializer, fx);
         var decidedAt = fx.Clock.GetUtcNow();
 
         // The original assignment materializes one concrete grant and one pattern grant.
@@ -162,7 +160,7 @@ public sealed class ProfileAssignmentApplierTests
         // Issue #1044: every profile grant changes decisions for its table; a pattern grant has no table and must still be
         // signalled (an empty table key, which the store turns into a catalog version change).
         var fx = new ProfileAssignmentTests.Fixture();
-        var applier = new ProfileAssignmentApplier(fx, fx, new GrantWriter(fx, fx.Signer, fx.Clock), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), assignmentStore: fx, materializer: fx.Materializer);
+        var applier = new ProfileAssignmentApplier(fx, fx.Materializer, fx);
         var decidedAt = fx.Clock.GetUtcNow();
         var assignment = fx.SeedApprovedAssignment();
 
@@ -192,7 +190,7 @@ public sealed class ProfileAssignmentApplierTests
     public async Task Caller_made_request_cannot_extend_a_pattern_grant_through_its_context()
     {
         var fx = new ProfileAssignmentTests.Fixture();
-        var applier = new ProfileAssignmentApplier(fx, fx, new GrantWriter(fx, fx.Signer, fx.Clock), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), assignmentStore: fx, materializer: fx.Materializer);
+        var applier = new ProfileAssignmentApplier(fx, fx.Materializer, fx);
         var decidedAt = fx.Clock.GetUtcNow();
         var assignment = fx.SeedApprovedAssignment();
         await ApplyInTransactionAsync(fx, applier, new ApprovedPermission(
@@ -240,7 +238,7 @@ public sealed class ProfileAssignmentApplierTests
         var tables = new InMemoryTableMetadataRepository();
         tables.Add(meta);
 
-        var applier = new ProfileAssignmentApplier(ProfileFor(meta), tables, NullFake.Create<IGrantWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>());
+        var applier = ApplierFor(ProfileFor(meta), tables, NullFake.Create<IGrantWriter>());
         using var rawTx = new DummyDbTransaction();
         var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
             m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? rawTx : NullFake.UseDefault);
@@ -275,7 +273,7 @@ public sealed class ProfileAssignmentApplierTests
             return NullFake.UseDefault;
         });
 
-        var applier = new ProfileAssignmentApplier(ProfileFor(physical, virtualTable), tables, grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>());
+        var applier = ApplierFor(ProfileFor(physical, virtualTable), tables, grantWriter);
         using var rawTx = new DummyDbTransaction();
         var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
             m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? rawTx : NullFake.UseDefault);
@@ -284,6 +282,12 @@ public sealed class ProfileAssignmentApplierTests
 
         created.Count.ShouldBe(2);
     }
+
+    private static ProfileAssignmentApplier ApplierFor(
+        IAccessProfileRepository profiles, ITableMetadataRepository metadata, IGrantWriter grantWriter, IConsentExtrasWriter? extras = null) =>
+        new(profiles, new ProfileGrantMaterializer(
+            grantWriter, NullFake.Create<IProfileAssignmentStore>(), metadata,
+            extras ?? Autheris.Tests.Common.Fakes.InertDependency.Of<IConsentExtrasWriter>()));
 
     private static IAccessProfileRepository ProfileFor(params TableMetadata[] targets) =>
         NullFake.Create<IAccessProfileRepository>((m, _) => m.Name == nameof(IAccessProfileRepository.GetProfileAsync)

@@ -7,209 +7,167 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.ConsentRequests;
+using Autheris.Application.Catalog;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Grants.Records;
-using Autheris.Application.Policy.WriteGrants;
+using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Materializes approved access-profile items into individual signed grants (<see cref="ConsentGrantSource.AccessProfile"/>),
+/// The single component that turns an approved access profile into individual signed grants (<see cref="ConsentGrantSource.AccessProfile"/>),
 /// extends pattern approving-owner sets, and revokes all grants of an assignment atomically.
 /// </summary>
 public sealed class ProfileGrantMaterializer(
     IGrantWriter grantWriter,
     IProfileAssignmentStore store,
+    ITableMetadataRepository metadataRepository,
+    IConsentExtrasWriter extrasWriter,
     TimeProvider? timeProvider = null) : IProfileGrantMaterializer
 {
     private readonly IGrantWriter _grantWriter = grantWriter ?? throw new ArgumentNullException(nameof(grantWriter));
     private readonly IProfileAssignmentStore _store = store ?? throw new ArgumentNullException(nameof(store));
+    private readonly ITableMetadataRepository _metadata = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
+    private readonly IConsentExtrasWriter _extrasWriter = extrasWriter ?? throw new ArgumentNullException(nameof(extrasWriter));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
-    public async Task<IReadOnlyList<Consent>> MaterializeApprovedAsync(
-        DbTransaction transaction,
-        ConsentRequest req,
-        ProfileAssignmentRequestContext context,
-        IReadOnlyList<ProfileAssignmentItemRow> itemRows,
-        IReadOnlyList<TableMetadata> tenantTables,
-        Sid actorSid,
-        IReadOnlyList<Sid> externalApproverSids,
-        DateTimeOffset approvedValidTo,
-        DateTimeOffset decidedAt,
-        string? description,
-        IReadOnlyList<WriteRule>? narrowedWriteRules,
-        IReadOnlyList<int>? approvedItemNos,
-        IReadOnlyList<string>? approvedClearColumns,
+    /// <summary>
+    /// Turns an approved profile assignment into one signed grant per profile target. Every grant carries everything the profile
+    /// restricts: the row scope, the column levels of the masking mode and the write rules of its table. The grant, its ledger
+    /// record and these rules are written inside <paramref name="transaction"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<GrantRef>> MaterializeProfileAsync(
+        IGovernanceTransaction transaction,
+        ApprovedPermission approved,
+        AccessProfile profile,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(req);
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(approved);
+        ArgumentNullException.ThrowIfNull(profile);
 
-        var itemsToMaterialize = ResolveApprovedItems(req, context, itemRows, externalApproverSids, approvedItemNos);
-        if (itemsToMaterialize.Count == 0)
+        var req = approved.Request;
+        var targets = ProfileGrantDefinition.Targets(profile);
+        if (targets.Count == 0)
         {
-            return Array.Empty<Consent>();
+            throw new ConsentDecisionException("VALIDATION_ERROR", "Access profile contains no target tables or patterns.", 422);
         }
 
-        var clearFilter = BuildApprovedClearColumnFilter(context.MaskingMode, approvedClearColumns, tenantTables, context.Items);
-        var effectiveValidFrom = req.RequestedValidFrom is { } requestedFrom && requestedFrom > decidedAt
-            ? requestedFrom
-            : decidedAt;
-        var materialized = new List<Consent>(itemsToMaterialize.Count);
-
-        foreach (var (item, approvingOwners) in itemsToMaterialize)
+        var granteeSid = new Sid(req.RequestedGranteeRef);
+        var created = new List<GrantRef>(targets.Count);
+        foreach (var (itemNo, rawTarget, isPattern) in targets)
         {
-            var matchedForItem = MatchTablesForItem(item, tenantTables);
-            var representativeMeta = !item.IsPattern ? matchedForItem.FirstOrDefault() : null;
-            if (!item.IsPattern && representativeMeta is null)
+            Guid tableId = Guid.Empty;
+            TableIdentifier tableIdentifier = default;
+            string? objectPattern = null;
+            string? dataSource = null;
+            TableMetadata? matched = null;
+            if (isPattern)
             {
-                throw new ConsentDecisionException("BAD_REQUEST", $"Catalog metadata for '{item.Target}' was not found.", statusCode: 400);
+                var spec = ObjectPatternSpec.Parse(rawTarget);
+                objectPattern = spec.NormalizedPattern;
+                dataSource = spec.DataSource;
             }
-
-            var writeRules = ResolveItemWriteRules(item, narrowedWriteRules, representativeMeta);
-            var columnRules = BuildColumnRules(item, context.MaskingMode, matchedForItem, clearFilter);
-            var consentId = Guid.NewGuid();
-            foreach (var r in columnRules)
+            else
             {
-                // Preserve clean per-consent rule linkage.
-            }
-
-            columnRules = columnRules
-                .Select(r => new ConsentColumnRule
+                if (!TableIdentifier.TryParse(rawTarget, out var parsedTable))
                 {
-                    Id = r.Id == Guid.Empty ? Guid.NewGuid() : r.Id,
-                    ConsentId = consentId,
-                    TableColumnId = r.TableColumnId,
-                    ColumnName = r.ColumnName,
-                    AccessLevel = r.AccessLevel,
-                    ApplicableScopes = r.ApplicableScopes
-                })
-                .ToList();
+                    throw new ConsentDecisionException("VALIDATION_ERROR", $"Profile target table '{rawTarget}' is invalid.", 422);
+                }
 
-            var dataSource = item.IsPattern
-                ? (string.IsNullOrWhiteSpace(item.DataSource) ? ObjectPatternSpec.Parse(item.Target).DataSource : item.DataSource)
-                : representativeMeta!.Identifier.Domain;
+                matched = await _metadata.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
+                if (!CatalogTargetEligibility.IsEligibleTarget(matched))
+                {
+                    throw new ConsentDecisionException("NOT_FOUND", $"Profile target table '{rawTarget}' was not found.", 404);
+                }
 
+                tableId = matched!.Table.Id;
+                tableIdentifier = matched.Identifier;
+            }
+
+            var consentId = Guid.NewGuid();
             var consent = new Consent
             {
                 Id = consentId,
-                TableId = item.IsPattern ? Guid.Empty : representativeMeta!.Table.Id,
-                TableIdentifier = item.IsPattern ? default : representativeMeta!.Identifier,
-                ObjectPattern = item.IsPattern ? ObjectPatternSpec.Parse(item.Target).NormalizedPattern : null,
+                TableId = tableId,
+                TableIdentifier = tableIdentifier,
+                ObjectPattern = objectPattern,
                 DataSource = dataSource,
-                ColumnSetMode = item.IsPattern ? ColumnSetMode.AllNonHidden : ColumnSetMode.Explicit,
-                WorkflowMode = req.WorkflowMode,
-                ProfileItemNo = item.ItemNo,
+                ColumnSetMode = isPattern ? ColumnSetMode.AllNonHidden : ColumnSetMode.Explicit,
                 ConsentRequestId = req.Id,
+                ProfileAssignmentId = req.Id,
+                ProfileItemNo = itemNo,
                 Effect = ConsentEffect.Allow,
                 GranteeType = req.RequestedGranteeType,
-                GranteeSid = new Sid(req.RequestedGranteeRef),
-                CreatedBySid = actorSid,
-                ValidFrom = effectiveValidFrom,
-                ValidTo = approvedValidTo,
-                Description = description,
+                GranteeSid = granteeSid,
+                CreatedBySid = approved.DecidedBy,
+                ValidFrom = approved.ValidFrom,
+                ValidTo = approved.ValidTo,
                 GrantSource = ConsentGrantSource.AccessProfile,
-                ProfileAssignmentId = req.Id,
-                ColumnRules = columnRules,
-                RowScope = context.RowScope ?? [],
-                WriteRules = writeRules,
-                ApprovingOwners = approvingOwners
+                GrantKind = PermissionGrantKind.Data,
+                ApproverCapacity = approved.Capacity,
+                SelfGrant = false,
+                ColumnRules = ProfileGrantDefinition.ColumnRules(profile, rawTarget, consentId, matched),
+                RowScope = ProfileGrantDefinition.RowScope(profile),
+                WriteRules = ProfileGrantDefinition.WriteRules(profile, isPattern, tableIdentifier)
             };
-            consent.Validate();
 
-            var objectId = item.IsPattern ? consent.ObjectPattern! : consent.TableIdentifier.ToString();
+            var objectId = isPattern ? objectPattern! : tableIdentifier.ToString();
             var scopeJson = JsonSerializer.Serialize(new
             {
-                profileId = context.ProfileId,
-                itemNo = item.ItemNo,
-                target = objectId,
-                isPattern = item.IsPattern,
-                maskingMode = context.MaskingMode.ToString(),
-                columnSetMode = consent.ColumnSetMode.ToSqlString(),
-                writeRulesCount = consent.WriteRules.Count
+                grantKind = PermissionGrantKind.Data.ToSqlString(),
+                profileId = profile.ProfileId,
+                itemNo,
+                capacity = approved.Capacity.ToSqlString(),
+                target = rawTarget,
+                maskingMode = ProfileGrantDefinition.EnforcedMaskingMode(profile).ToString()
             });
             var decisionJson = JsonSerializer.Serialize(new
             {
-                Action = "ProfileAssignmentApproved",
-                RequestId = req.Id,
-                WorkflowMode = req.WorkflowMode.ToSqlString(),
-                ApprovingOwners = approvingOwners,
-                DecidedBy = actorSid.Value
+                approver = approved.DecidedBy.Value,
+                capacity = approved.Capacity.ToSqlString(),
+                profileId = profile.ProfileId
             });
 
             var input = new GrantRecordInput(
                 scopeJson,
                 req.RequesterSid.Value,
                 decisionJson,
-                decidedAt,
+                approved.DecidedAt,
                 ObjectId: objectId,
-                GranteeType: consent.GranteeType.ToString(),
-                GranteeRef: req.RequestedGranteeRef,
+                GranteeType: req.RequestedGranteeType.ToString(),
+                GranteeRef: granteeSid.Value,
                 RequestId: req.Id,
                 GrantSource: ConsentGrantSource.AccessProfile,
                 ProfileAssignmentId: req.Id,
-                ValidFrom: effectiveValidFrom,
-                ValidUntil: approvedValidTo,
+                ValidFrom: approved.ValidFrom,
+                ValidUntil: approved.ValidTo,
                 RecordType: GrantRecordType.Issued);
 
-            var record = await _grantWriter.InsertAndGrantAsync(transaction, consent, input, ct).ConfigureAwait(false);
+            var signed = await _grantWriter.InsertAndGrantAsync(transaction.Transaction, consent, input, ct).ConfigureAwait(false);
 
-            // A pattern consent has no table: the store advances the catalog version instead of a table epoch (issue #1044).
-            await _store.IncrementTableEpochInTransactionAsync(transaction, consent.TableIdentifier, ct).ConfigureAwait(false);
+            // A pattern grant has no table: the store advances the catalog version instead of a table epoch (issue #1044).
+            await _store.IncrementTableEpochInTransactionAsync(transaction.Transaction, tableIdentifier, ct).ConfigureAwait(false);
 
-            await _store.RecordAuditInTransactionAsync(transaction, new AuditLogEntry
+            if (consent.ColumnRules.Count > 0 || consent.RowScope.Count > 0 || consent.WriteRules.Count > 0)
             {
-                OccurredAt = decidedAt,
-                EventType = AuditEventTypes.ConsentGranted,
-                ActorSid = actorSid,
-                TargetTable = objectId,
-                Decision = "ALLOW",
-                TraceId = Guid.NewGuid().ToString("N"),
-                DetailsJson = JsonSerializer.Serialize(new
-                {
-                    ConsentId = consent.Id,
-                    ProfileAssignmentId = req.Id,
-                    ProfileId = context.ProfileId,
-                    ItemNo = item.ItemNo,
-                    GrantRecordSeq = record.Seq,
-                    GrantSource = ConsentGrantSource.AccessProfile.ToSqlString(),
-                    consent.ValidFrom,
-                    consent.ValidTo
-                })
-            }, ct).ConfigureAwait(false);
+                // The consent row alone holds none of these; they are written in the same transaction as the grant.
+                await _extrasWriter.PersistDataGrantExtrasAsync(transaction, consent, ct).ConfigureAwait(false);
+            }
 
-            materialized.Add(new Consent
-            {
-                Id = consent.Id,
-                TableId = consent.TableId,
-                TableIdentifier = consent.TableIdentifier,
-                ObjectPattern = consent.ObjectPattern,
-                DataSource = consent.DataSource,
-                ColumnSetMode = consent.ColumnSetMode,
-                WorkflowMode = consent.WorkflowMode,
-                ProfileItemNo = consent.ProfileItemNo,
-                ConsentRequestId = consent.ConsentRequestId,
-                Effect = consent.Effect,
-                GranteeType = consent.GranteeType,
-                GranteeSid = consent.GranteeSid,
-                CreatedBySid = consent.CreatedBySid,
-                ValidFrom = consent.ValidFrom,
-                ValidTo = consent.ValidTo,
-                Description = consent.Description,
-                GrantSource = consent.GrantSource,
-                GrantRecordSeq = record.Seq,
-                ProfileAssignmentId = consent.ProfileAssignmentId,
-                ColumnRules = consent.ColumnRules,
-                RowScope = consent.RowScope,
-                WriteRules = consent.WriteRules,
-                ApprovingOwners = consent.ApprovingOwners
-            });
+            created.Add(new GrantRef(
+                consent.Id,
+                PermissionGrantKind.Data,
+                Table: isPattern ? null : tableIdentifier,
+                ValidFrom: consent.ValidFrom,
+                ValidTo: consent.ValidTo,
+                GrantRecordSeq: signed.Seq));
         }
 
-        return materialized;
+        return created;
     }
 
     public async Task<Consent> ExtendApprovingOwnersAsync(
@@ -414,252 +372,4 @@ public sealed class ProfileGrantMaterializer(
         return revokedCount;
     }
 
-    private static List<(ProfileAssignmentSnapshotItem Item, IReadOnlyList<string> ApprovingOwners)> ResolveApprovedItems(
-        ConsentRequest req,
-        ProfileAssignmentRequestContext context,
-        IReadOnlyList<ProfileAssignmentItemRow> itemRows,
-        IReadOnlyList<Sid> externalApproverSids,
-        IReadOnlyList<int>? approvedItemNos)
-    {
-        var results = new List<(ProfileAssignmentSnapshotItem, IReadOnlyList<string>)>();
-        if (req.WorkflowMode == ConsentWorkflowMode.External)
-        {
-            HashSet<int>? allowedSet = null;
-            if (approvedItemNos != null)
-            {
-                ValidateApprovedItemNos(context, approvedItemNos);
-                allowedSet = approvedItemNos.ToHashSet();
-            }
-
-            var owners = externalApproverSids.Select(s => s.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            foreach (var item in context.Items)
-            {
-                if (allowedSet == null || allowedSet.Contains(item.ItemNo))
-                {
-                    results.Add((item, owners));
-                }
-            }
-
-            return results;
-        }
-
-        var rowsByItem = itemRows.GroupBy(r => r.ItemNo).ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var item in context.Items)
-        {
-            if (!rowsByItem.TryGetValue(item.ItemNo, out var rows) || rows.Count == 0)
-            {
-                continue;
-            }
-
-            var approvedOwners = rows
-                .Where(r => string.Equals(r.OwnerDecision, "APPROVED", StringComparison.OrdinalIgnoreCase))
-                .Select(r => r.OwnerSid)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (approvedOwners.Count == 0)
-            {
-                continue;
-            }
-
-            results.Add((item, approvedOwners));
-        }
-
-        return results;
-    }
-
-    internal static void ValidateExternalNarrowing(
-        ProfileAssignmentRequestContext context,
-        IReadOnlyList<TableMetadata> tenantTables,
-        IReadOnlyList<int>? approvedItemNos,
-        IReadOnlyList<string>? approvedClearColumns)
-    {
-        if (approvedItemNos != null) ValidateApprovedItemNos(context, approvedItemNos);
-        BuildApprovedClearColumnFilter(context.MaskingMode, approvedClearColumns, tenantTables, context.Items);
-    }
-
-    private static void ValidateApprovedItemNos(ProfileAssignmentRequestContext context, IReadOnlyList<int> approvedItemNos)
-    {
-        if (approvedItemNos.Count == 0)
-        {
-            throw new ConsentDecisionException("VALIDATION_ERROR", "At least one profile item must be approved.", statusCode: 400);
-        }
-
-        var validSet = context.Items.Select(i => i.ItemNo).ToHashSet();
-        foreach (var no in approvedItemNos)
-        {
-            if (!validSet.Contains(no))
-            {
-                throw new ConsentDecisionException(
-                    ConsentDecisionErrorCodes.DecisionExceedsRequest,
-                    $"Approved item index {no} is outside the requested profile items.",
-                    statusCode: 422);
-            }
-        }
-    }
-
-    private static HashSet<string>? BuildApprovedClearColumnFilter(
-        MaskingPolicyMode maskingMode,
-        IReadOnlyList<string>? approvedClearColumns,
-        IReadOnlyList<TableMetadata> tenantTables,
-        IReadOnlyList<ProfileAssignmentSnapshotItem> items)
-    {
-        if (approvedClearColumns == null)
-        {
-            return null;
-        }
-
-        var filter = new HashSet<string>(approvedClearColumns, StringComparer.OrdinalIgnoreCase);
-        if (maskingMode != MaskingPolicyMode.Unmasked)
-        {
-            var matched = items.SelectMany(i => MatchTablesForItem(i, tenantTables)).ToList();
-            var forbidden = filter.FirstOrDefault(c =>
-                matched.Any(t => t.Columns.Any(mc =>
-                    string.Equals(mc.ColumnName, c, StringComparison.OrdinalIgnoreCase) &&
-                    ClassificationMetadata.IsColumnSensitive(t, mc))));
-            if (forbidden is not null)
-            {
-                throw new ConsentDecisionException(
-                    ConsentDecisionErrorCodes.DecisionExceedsRequest,
-                    $"Sensitive column '{forbidden}' cannot be cleared under masking mode '{maskingMode}'.",
-                    statusCode: 422);
-            }
-        }
-
-        return filter;
-    }
-
-    private static IReadOnlyList<WriteRule> ResolveItemWriteRules(
-        ProfileAssignmentSnapshotItem item,
-        IReadOnlyList<WriteRule>? narrowedWriteRules,
-        TableMetadata? meta)
-    {
-        if (narrowedWriteRules == null)
-        {
-            return item.WriteRules ?? [];
-        }
-
-        if (item.WriteRules.Count == 0)
-        {
-            if (narrowedWriteRules.Count > 0)
-            {
-                throw new ConsentDecisionException(
-                    ConsentDecisionErrorCodes.DecisionExceedsRequest,
-                    "Decision write rules exceed the requested profile item write rules.",
-                    statusCode: 422);
-            }
-
-            return [];
-        }
-
-        try
-        {
-            return WriteRuleWorkflowHelper.NarrowWriteRules(
-                item.WriteRules,
-                narrowedWriteRules,
-                isWriteOnlyRequest: false,
-                meta,
-                meta?.Identifier ?? default);
-        }
-        catch (ConsentRequestException ex)
-        {
-            throw new ConsentDecisionException(ConsentDecisionErrorCodes.DecisionExceedsRequest, ex.Message, statusCode: 422);
-        }
-    }
-
-    private static List<ConsentColumnRule> BuildColumnRules(
-        ProfileAssignmentSnapshotItem item,
-        MaskingPolicyMode maskingMode,
-        IReadOnlyList<TableMetadata> matchedTables,
-        HashSet<string>? clearFilter)
-    {
-        var rules = new List<ConsentColumnRule>();
-        if (item.IsPattern)
-        {
-            // Pattern items use ColumnSetMode.AllNonHidden for non-sensitive columns; explicit rules are added only
-            // for currently known sensitive/PII columns when Unmasked (and allowed by clearFilter), so newly added PII stays masked.
-            if (maskingMode != MaskingPolicyMode.Unmasked)
-            {
-                return rules;
-            }
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var col in matchedTables.SelectMany(t => t.Columns.Select(c => (Table: t, Col: c))))
-            {
-                if (col.Col.DiscoveryHidden || !ClassificationMetadata.IsColumnSensitive(col.Table, col.Col) || !seen.Add(col.Col.ColumnName))
-                {
-                    continue;
-                }
-
-                if (clearFilter != null && !clearFilter.Contains(col.Col.ColumnName))
-                {
-                    continue;
-                }
-
-                rules.Add(new ConsentColumnRule
-                {
-                    Id = Guid.NewGuid(),
-                    TableColumnId = col.Col.Id,
-                    ColumnName = col.Col.ColumnName,
-                    AccessLevel = ColumnAccessLevel.Clear
-                });
-            }
-
-            return rules;
-        }
-
-        var meta = matchedTables[0];
-        foreach (var col in meta.Columns)
-        {
-            if (col.DiscoveryHidden)
-            {
-                continue;
-            }
-
-            bool classified = ClassificationMetadata.IsColumnSensitive(meta, col);
-            ColumnAccessLevel level;
-            if (maskingMode == MaskingPolicyMode.Unmasked)
-            {
-                level = clearFilter == null || clearFilter.Contains(col.ColumnName)
-                    ? ColumnAccessLevel.Clear
-                    : ColumnAccessLevel.Mask;
-            }
-            else if (classified)
-            {
-                level = ColumnAccessLevel.Mask;
-            }
-            else
-            {
-                level = clearFilter == null || clearFilter.Contains(col.ColumnName)
-                    ? ColumnAccessLevel.Clear
-                    : ColumnAccessLevel.Mask;
-            }
-
-            rules.Add(new ConsentColumnRule
-            {
-                Id = Guid.NewGuid(),
-                TableColumnId = col.Id,
-                ColumnName = col.ColumnName,
-                AccessLevel = level
-            });
-        }
-
-        return rules;
-    }
-
-    internal static IReadOnlyList<TableMetadata> MatchTablesForItem(
-        ProfileAssignmentSnapshotItem item,
-        IReadOnlyList<TableMetadata> tenantTables)
-    {
-        if (item.IsPattern && ObjectPatternSpec.TryParse(item.Target, out var spec, out _))
-        {
-            return tenantTables.Where(t => spec!.Matches(t.Identifier)).ToList();
-        }
-
-        if (TableIdentifier.TryParse(item.Target, out var exact))
-        {
-            return tenantTables.Where(t => t.Identifier == exact).ToList();
-        }
-
-        return tenantTables.Where(t => AccessProfile.MatchesPattern(item.Target, t.Identifier)).ToList();
-    }
 }

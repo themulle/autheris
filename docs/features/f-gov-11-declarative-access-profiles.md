@@ -105,6 +105,7 @@ Rejection codes (`AccessProfileAssignmentRejectedException.Code`): `INDIVIDUAL_G
 - For every governed table access the gateway loads the effective profiles of the caller (through `AccessProfileCache`) and applies the first profile whose target patterns match the table.
 - An effective `Unmasked` profile bypasses column masking for that table without granting administrative privileges; `Strict` applies the strictest masking; `Default` keeps the standard masking rules (`GEO_JITTER`, `PARTIAL_MASK`, `HASH`, `REDACT`).
 - An optional `row_filter_predicate` of the profile is added to the row filters.
+- A profile assignment that is approved through the consent request workflow is turned into one grant per profile target by a single component. Each grant carries the profile's row scope and the write rules of its table, and the column levels of the masking mode: `Default` adds none, `Unmasked` writes `Clear` for every visible column of an explicit table, and `Strict` writes `Deny` for its sensitive columns. A pattern target covers tables that do not exist yet, so a pattern in a profile with a non-default masking mode is refused with `422` when the request is approved. The grant, its ledger record and these rules are written in the decision transaction.
 
 ### Caching
 
