@@ -85,7 +85,10 @@ public static class KeyBatcher
     }
 
     /// <summary>
-    /// Partitions keys into batches of at most <paramref name="batchSize"/>.
+    /// Partitions keys into batches of at most <paramref name="batchSize"/>. Text keys that a case- or trailing-space-insensitive source
+    /// could treat as equal (<c>'a'</c>, <c>'A'</c>, <c>'a '</c>) always share a batch: split across batches, such a source would return
+    /// the rows of both spellings once per batch. A group larger than <paramref name="batchSize"/> forms one oversized batch, which the
+    /// caller must refuse (see <see cref="ExceedsBatchSize"/>).
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<object>> CreateBatches(
         IReadOnlyList<object> keys,
@@ -97,6 +100,29 @@ public static class KeyBatcher
         if (keys.Count == 0)
         {
             return Array.Empty<IReadOnlyList<object>>();
+        }
+
+        if (TryGroupByTolerantEquality(keys) is { } groups)
+        {
+            var grouped = new List<IReadOnlyList<object>>();
+            var current = new List<object>();
+            foreach (var group in groups)
+            {
+                if (current.Count > 0 && current.Count + group.Count > batchSize)
+                {
+                    grouped.Add(current);
+                    current = new List<object>();
+                }
+
+                current.AddRange(group);
+            }
+
+            if (current.Count > 0)
+            {
+                grouped.Add(current);
+            }
+
+            return grouped;
         }
 
         var batches = new List<IReadOnlyList<object>>((keys.Count + batchSize - 1) / batchSize);
@@ -112,6 +138,41 @@ public static class KeyBatcher
         }
 
         return batches;
+    }
+
+    /// <summary>True when a batch holds more keys than <paramref name="batchSize"/> (an inseparable group of tolerant-equal keys).</summary>
+    public static bool ExceedsBatchSize(IReadOnlyList<IReadOnlyList<object>> batches, int batchSize) =>
+        batches.Any(b => b.Count > batchSize);
+
+    /// <summary>The keys grouped by their tolerant text form, in first-seen order; null when no two keys collide (the plain split applies).</summary>
+    private static List<List<object>>? TryGroupByTolerantEquality(IReadOnlyList<object> keys)
+    {
+        var groups = new List<List<object>>(keys.Count);
+        var byText = new Dictionary<string, List<object>>(StringComparer.Ordinal);
+        bool collided = false;
+        foreach (var key in keys)
+        {
+            if (key is string text)
+            {
+                var tolerant = text.TrimEnd().ToUpperInvariant();
+                if (byText.TryGetValue(tolerant, out var existing))
+                {
+                    existing.Add(key);
+                    collided = true;
+                    continue;
+                }
+
+                var group = new List<object> { key };
+                byText[tolerant] = group;
+                groups.Add(group);
+            }
+            else
+            {
+                groups.Add([key]);
+            }
+        }
+
+        return collided ? groups : null;
     }
 
     private static bool TryGetColumnValue(IReadOnlyDictionary<string, object?> row, string columnName, out object? value)
