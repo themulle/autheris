@@ -213,6 +213,7 @@ public static class AuditPolicyTable
         [AuditEventTypes.DataContractChanged] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.MetadataProposalDecided] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ContractResultsRecorded] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.ContractExported] = AuditFailurePolicy.FailClosed,
     };
 
     public static IReadOnlyDictionary<string, AuditFailurePolicy> All => Table;

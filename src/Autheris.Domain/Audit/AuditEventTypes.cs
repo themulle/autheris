@@ -289,4 +289,7 @@ public static class AuditEventTypes
 
     // Assertion results reported for data contracts (Issue #1971)
     public const string ContractResultsRecorded = "CONTRACT_RESULTS_RECORDED";
+
+    // A data contract exported as an ODCS document for a caller (Issue #1971)
+    public const string ContractExported = "CONTRACT_EXPORTED";
 }
