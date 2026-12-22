@@ -229,6 +229,14 @@ public static class SubtreeCompiler
         !Autheris.Application.Sql.SqlDialectMapper.TryToTargetDialect(table.Metadata.Dialect, out var dialect)
         || dialect is TargetSqlDialect.Ansi or TargetSqlDialect.PostgreSql or TargetSqlDialect.DuckDb;
 
+    /// <summary>
+    /// The one decision whether a table may be part of a pushed-down subtree: its dialect is pushed down, it is read once by the statement
+    /// (<paramref name="multiReference"/> holds the tables read more than once) and every column is Clear for its own decision. Execution
+    /// and query analysis both use it.
+    /// </summary>
+    internal static bool IsPushdownCandidate(ResolvedSourceTable table, TableAccessDecision? decision, ISet<TableIdentifier> multiReference) =>
+        !multiReference.Contains(table.Metadata.Identifier) && IsPushdownDialect(table) && IsPushdownEligible(table, decision);
+
     private static (List<string> Projected, HashSet<string> Masked) CollectMaskingHeritage(
         SourceSubtree subtree, Dictionary<TableIdentifier, TableAccessDecision> memberDecisions)
     {

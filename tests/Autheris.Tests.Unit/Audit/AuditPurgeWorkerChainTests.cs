@@ -54,14 +54,14 @@ public sealed class AuditPurgeWorkerChainTests : IDisposable
         ? new FileAuditChainAnchorStore(Path.Combine(_dir, "anchor.json"))
         : new InMemoryAuditChainAnchorStore();
 
-    private AuditRetentionPurgeWorker CreateWorker(ChainRepository repo, IAuditChainAnchorStore store)
+    private AuditRetentionPurgeWorker CreateWorker(ChainRepository repo, IAuditChainAnchorStore store, IAuditWriter? writer = null)
     {
         var services = new ServiceCollection().AddSingleton(repo.Substitute).BuildServiceProvider();
         return new AuditRetentionPurgeWorker(
             services.GetRequiredService<IServiceScopeFactory>(),
             NullFake.Create<IDistributedClusterStateProvider>(),
             NullFake.Create<IOptionsMonitor<AuditRetentionOptions>>(),
-            NullFake.Create<IAuditWriter>(),
+            writer ?? NullFake.Create<IAuditWriter>(),
             store,
             NullLogger<AuditRetentionPurgeWorker>.Instance,
             new FixedKeyProvider(_key),
@@ -129,6 +129,37 @@ public sealed class AuditPurgeWorkerChainTests : IDisposable
 
         repo.Rows.Select(r => r.Seq).ShouldBe([7L, 8, 9, 10]);
         (await repo.Verify()).ShouldBeTrue(string.Join("; ", repo.Violations));
+    }
+
+    [Theory]
+    [MemberData(nameof(Stores))]
+    public async Task A_resumed_purge_writes_its_retention_purge_entry(string kind)
+    {
+        var store = CreateStore(kind);
+        var repo = new ChainRepository(_key, store, rowCount: 10, oldRows: 6) { FailAfterBatches = 1 };
+        var entries = new List<AuditLogEntry>();
+        var writer = NullFake.Create<IAuditWriter>((method, args) =>
+        {
+            if (method.Name == nameof(IAuditWriter.RecordRequiredAsync) && args![0] is AuditLogEntry entry)
+            {
+                entries.Add(entry);
+                return Task.CompletedTask;
+            }
+
+            return NullFake.UseDefault;
+        });
+        var worker = CreateWorker(repo, store, writer);
+        await Should.ThrowAsync<IOException>(() => worker.ExecutePurgeCycleAsync(PurgeOptions(), CancellationToken.None));
+        entries.ShouldBeEmpty();
+
+        repo.FailAfterBatches = -1;
+        await worker.ExecutePurgeCycleAsync(PurgeOptions(), CancellationToken.None);
+
+        repo.Rows.Select(r => r.Seq).ShouldBe([7L, 8, 9, 10]);
+        var entry = entries.ShouldHaveSingleItem();
+        entry.EventType.ShouldBe(AuditEventTypes.AuditRetentionPurge);
+        entry.DetailsJson.ShouldContain("\"resumed\":true");
+        entry.DetailsJson.ShouldContain("\"purgedCount\":");
     }
 
     [Theory]

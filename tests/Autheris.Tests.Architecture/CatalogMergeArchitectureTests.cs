@@ -31,9 +31,17 @@ public sealed class CatalogMergeArchitectureTests
             .Select(f => f.RelativePath.Replace("src/", string.Empty, StringComparison.Ordinal))
             .Where(path => !AllowedCallers.Contains(path, StringComparer.Ordinal))
             .ToList();
+        offenders.AddRange(ModuleProductionFiles()
+            .Where(path => MergeCall.IsMatch(RepositoryScan.ReadText(path)))
+            .Where(path => !AllowedCallers.Contains(path, StringComparer.Ordinal)));
 
         offenders.ShouldBeEmpty("Do not merge with the stored state before an upsert: set TableMetadata.WriteIntent and let the upsert merge inside its transaction.");
     }
+
+    /// <summary>The C# files of the modules (not their test projects): a module writes tables through the same upsert.</summary>
+    private static IEnumerable<string> ModuleProductionFiles() =>
+        RepositoryScan.EnumerateFiles("modules", "*.cs")
+            .Where(path => !path.Split('/')[1].EndsWith(".Tests", StringComparison.Ordinal));
 
     [Fact]
     public void TheUpsertRunsTheMergeInsideItsTransaction()

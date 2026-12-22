@@ -203,7 +203,17 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
 
         stopwatch.Stop();
 
-        // Write Tier A fail-closed audit entry with strict Zero-Payload rule (AC-161-07, AC-161-08)
+        await RecordPurgeAsync(totalPurged, firstSurvivingSeq, maxEligibleSeq, thresholdUtc, stopwatch.ElapsedMilliseconds, resumed: false).ConfigureAwait(false);
+
+        _logger.LogInformation(
+            "Audit retention purge completed: {PurgedCount} rows purged in {DurationMs}ms (first surviving seq {FirstSeq}).",
+            totalPurged, stopwatch.ElapsedMilliseconds, firstSurvivingSeq);
+    }
+
+    /// <summary>Writes the Tier A fail-closed audit entry of a purge with the strict zero-payload rule (AC-161-07, AC-161-08).</summary>
+    private async Task RecordPurgeAsync(
+        long purgedCount, long firstSurvivingSeq, long lastPurgedSeq, DateTimeOffset thresholdUtc, long durationMs, bool resumed)
+    {
         var auditEntry = new AuditLogEntry
         {
             EventType = AuditEventTypes.AuditRetentionPurge,
@@ -212,11 +222,12 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
             ActorSid = new Sid("S-1-5-18"),
             DetailsJson = JsonSerializer.Serialize(new
             {
-                purgedCount = totalPurged,
+                purgedCount,
                 firstSurvivingSequence = firstSurvivingSeq,
-                lastPurgedSequence = maxEligibleSeq,
+                lastPurgedSequence = lastPurgedSeq,
                 thresholdUtc = thresholdUtc.ToString("O"),
-                durationMs = stopwatch.ElapsedMilliseconds
+                durationMs,
+                resumed
             })
         };
 
@@ -229,10 +240,6 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
             _logger.LogError(ex, "Failed to record Tier A self-audit entry for audit retention purge.");
             throw;
         }
-
-        _logger.LogInformation(
-            "Audit retention purge completed: {PurgedCount} rows purged in {DurationMs}ms (first surviving seq {FirstSeq}).",
-            totalPurged, stopwatch.ElapsedMilliseconds, firstSurvivingSeq);
     }
 
     /// <summary>
@@ -255,12 +262,15 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
         }
 
         var batchSize = options.BatchSize <= 0 ? 5000 : options.BatchSize;
+        var stopwatch = Stopwatch.StartNew();
         var resumed = await DeletePrefixAsync(repo, signed.FirstSurvivingSequence - 1, batchSize, options.InterBatchDelay, long.MaxValue, ct).ConfigureAwait(false);
         if (resumed > 0)
         {
             _logger.LogWarning(
                 "Resumed an interrupted audit retention purge: {PurgedCount} rows below the signed checkpoint (first surviving seq {FirstSeq}) were deleted.",
                 resumed, signed.FirstSurvivingSequence);
+            await RecordPurgeAsync(
+                resumed, signed.FirstSurvivingSequence, signed.FirstSurvivingSequence - 1, signed.PurgedThroughUtc, stopwatch.ElapsedMilliseconds, resumed: true).ConfigureAwait(false);
         }
     }
 

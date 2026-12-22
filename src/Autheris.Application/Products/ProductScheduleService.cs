@@ -38,6 +38,9 @@ public sealed class ProductScheduleJob(
     TimeProvider? timeProvider = null) : IClusterScheduledJob
 {
     private const int PageSize = 100;
+
+    /// <summary>How soon a product without a usable result is loaded again after a failed attempt (never longer than its interval).</summary>
+    internal static readonly TimeSpan FailureBackoff = TimeSpan.FromMinutes(5);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public async Task ExecuteAsync(ClusterJobContext context, CancellationToken ct)
@@ -84,7 +87,11 @@ public sealed class ProductScheduleJob(
         }
     }
 
-    /// <summary>Due when there is no result yet, or the last load is at least one interval old; a recent attempt (even a failed one) is not repeated.</summary>
+    /// <summary>
+    /// Due when the product has no result of its current definition and column classes (never loaded, loaded under another definition, or
+    /// evicted) unless a load of this definition was attempted within <see cref="FailureBackoff"/>; otherwise due when the last load is at
+    /// least one interval old. A recent attempt of this definition (even a failed one) is not repeated sooner.
+    /// </summary>
     internal bool IsDue(DataProduct product)
     {
         if (product.Load is not { Mode: LoadMode.Schedule, Interval: { } interval })
@@ -92,18 +99,11 @@ public sealed class ProductScheduleJob(
             return false;
         }
 
-        if (loader.HasResultOfOtherDefinition(product))
+        if (loader.LoadedAt(product) is not { } at)
         {
-            // a result of another definition is never served: the product is due whatever the last attempt was
-            loader.ForgetAttempt(product);
-            return true;
+            return !loader.AttemptedWithin(product, interval < FailureBackoff ? interval : FailureBackoff);
         }
 
-        if (loader.AttemptedWithin(product, interval))
-        {
-            return false;
-        }
-
-        return loader.LoadedAt(product) is not { } at || _time.GetUtcNow() - at >= interval;
+        return !loader.AttemptedWithin(product, interval) && _time.GetUtcNow() - at >= interval;
     }
 }
