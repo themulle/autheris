@@ -108,7 +108,9 @@ public sealed class DbtSyncCatalogRegistrationPostgreSqlTests : IClassFixture<Po
         {
             // the administrator's activation is a lifecycle decision on the dataset settings, not a plain catalog write
             var settings = scope.ServiceProvider.GetRequiredService<IDatasetSettingsRepository>();
-            await settings.ApplyDatasetSettingsAsync(new DatasetSettingsWrite(id, new Sid("S-1-5-21-ADMIN-SID"), State: "active"));
+            var change = await settings.ApplyDatasetSettingsAsync(new DatasetSettingsWrite(id, new Sid("S-1-5-21-ADMIN-SID"), State: "active") { IncludeInactive = true });
+            change.ShouldNotBeNull();
+            change.Changed.ShouldBeTrue();
         }
 
         var apply = await client.PostAsync("/api/v1/governance/consent-manifests/apply", new StringContent(consents, Encoding.UTF8, "application/json"));
