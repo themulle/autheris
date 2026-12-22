@@ -2,6 +2,7 @@ namespace Autheris.Application.Products;
 
 using System;
 using System.Linq;
+using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Model;
 
 /// <summary>Projects a product onto the catalog object the decision point decides: <c>products.t_&lt;domainhash&gt;.&lt;schema&gt;__&lt;name&gt;</c>.</summary>
@@ -24,6 +25,7 @@ public static class ProductCatalogProjector
         var identifier = ProductSource.ObjectOf(product.Schema, product.Name);
         var isProcedure = product.Kind == DataProductKind.Procedure;
         var isSemanticModel = product.Kind == DataProductKind.SemanticModel;
+        var isActive = ProductFreshness.IsExposable(product, loadedAt, now);
         var table = new Table
         {
             Id = product.Id,
@@ -32,8 +34,8 @@ public static class ProductCatalogProjector
             TableName = identifier.TableName,
             DisplayName = product.Name,
             Description = product.Description ?? (isProcedure ? procedure?.Description ?? procedure?.Summary : null),
-            SourceMeta = product.SourceMeta,
-            IsActive = ProductFreshness.IsExposable(product, loadedAt, now),
+            SourceMeta = isActive ? product.SourceMeta : WithDeactivationOrigin(product.SourceMeta),
+            IsActive = isActive,
             SamplesDisabled = isProcedure || isSemanticModel,
             ObjectKind = product.Kind switch
             {
@@ -61,10 +63,22 @@ public static class ProductCatalogProjector
         {
             Table = table,
             Identifier = identifier,
+            // The write keeps the governance state of the object (lifecycle state, required filters, mask overrides) and lifts only a
+            // deactivation that product freshness wrote itself.
+            WriteIntent = new CatalogWriteIntent { ActivationOrigin = CatalogActivationOrigins.ProductFreshness },
             Columns = columns.Select(static x => x.Column).ToList(),
             ColumnClassifications = ClassificationMetadata.AssignPii(
                 columns.Where(static x => x.Class != ProductColumnClass.NonPii).Select(static x => x.Column), Autheris.Domain.Model.ClassificationSource.Product)
         };
+    }
+
+    private static System.Collections.Generic.IReadOnlyDictionary<string, string> WithDeactivationOrigin(System.Collections.Generic.IReadOnlyDictionary<string, string>? meta)
+    {
+        var copy = meta is not null
+            ? new System.Collections.Generic.Dictionary<string, string>(meta, StringComparer.OrdinalIgnoreCase)
+            : new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        copy[CatalogActivationOrigins.MetaKey] = CatalogActivationOrigins.ProductFreshness;
+        return copy;
     }
 
     private static System.Collections.Generic.List<(TableColumn Column, ProductColumnClass Class)> ProjectProcedureOutputs(

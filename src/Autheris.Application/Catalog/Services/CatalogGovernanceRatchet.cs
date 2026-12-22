@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using Autheris.Application.Governance.Services;
 using Autheris.Domain.Model;
 
 /// <summary>
@@ -32,9 +33,17 @@ public static class CatalogGovernanceRatchet
             return incoming;
         }
 
+        var intent = incoming.WriteIntent ?? CatalogWriteIntent.Preserve;
         var inTable = incoming.Table;
         var exTable = existing.Table;
+        if (intent.Mode == CatalogWriteMode.Replace)
+        {
+            suppressedRelaxations = Array.Empty<string>();
+            return ReplaceKeepingDeniedLifecycle(incoming, existing, intent);
+        }
+
         var tableId = exTable.Id != Guid.Empty ? exTable.Id : inTable.Id;
+        var isActive = ResolveActive(exTable, inTable, intent.ActivationOrigin);
 
         int? mergedMinGroupSize = exTable.MinGroupSize.HasValue && inTable.MinGroupSize.HasValue
             ? Math.Max(exTable.MinGroupSize.Value, inTable.MinGroupSize.Value)
@@ -55,10 +64,10 @@ public static class CatalogGovernanceRatchet
             Description = inTable.Description ?? exTable.Description,
             LongDescription = inTable.LongDescription ?? exTable.LongDescription,
             SourceDescription = inTable.SourceDescription ?? exTable.SourceDescription,
-            SourceMeta = MergeSourceMeta(exTable.SourceMeta, inTable.SourceMeta),
+            SourceMeta = FinalSourceMeta(MergeSourceMeta(exTable.SourceMeta, inTable.SourceMeta), exTable.SourceMeta, isActive),
             Texts = inTable.Texts is { IsEmpty: false } ? inTable.Texts : exTable.Texts,
             DocumentationSource = inTable.DocumentationSource ?? exTable.DocumentationSource,
-            IsActive = exTable.IsActive && inTable.IsActive,
+            IsActive = isActive,
             DataSourceType = exTable.DataSourceType,
             EnforcementMode = exTable.EnforcementMode != Autheris.Domain.Options.EnforcementMode.AutherisEnforced ? exTable.EnforcementMode : inTable.EnforcementMode,
             PhysicalDatabaseName = !string.IsNullOrWhiteSpace(exTable.PhysicalDatabaseName) ? exTable.PhysicalDatabaseName : inTable.PhysicalDatabaseName,
@@ -88,55 +97,30 @@ public static class CatalogGovernanceRatchet
             MetricViewCountMeasure = !string.IsNullOrWhiteSpace(inTable.MetricViewCountMeasure) ? inTable.MetricViewCountMeasure : exTable.MetricViewCountMeasure
         };
 
-        var existingColumns = new Dictionary<string, TableColumn>(StringComparer.OrdinalIgnoreCase);
-        foreach (var col in existing.Columns)
+        if (intent.IncomingOwnsRouting)
         {
-            existingColumns.TryAdd(col.ColumnName, col);
+            table = table with
+            {
+                SourceType = !string.IsNullOrWhiteSpace(inTable.SourceType) ? inTable.SourceType : table.SourceType,
+                DocumentationSource = inTable.DocumentationSource ?? table.DocumentationSource,
+                PluginName = inTable.PluginName ?? table.PluginName,
+                HttpEndpoint = OwnedHttpEndpoint(exTable, inTable),
+                Tags = inTable.Tags
+            };
         }
 
-        var mergedColumns = new List<TableColumn>(Math.Max(incoming.Columns.Count, existing.Columns.Count));
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var col in incoming.Columns)
-        {
-            if (!seen.Add(col.ColumnName))
-            {
-                continue;
-            }
-
-            existingColumns.TryGetValue(col.ColumnName, out var exCol);
-
-            // TableColumn is a class (no `with`), so every property is listed; persisted values that the
-            // catalog does not deliver (display name, localized texts, ...) are kept.
-            mergedColumns.Add(new TableColumn
-            {
-                Id = exCol?.Id ?? col.Id,
-                TableId = tableId,
-                ColumnName = col.ColumnName,
-                DisplayName = !string.IsNullOrWhiteSpace(col.DisplayName) ? col.DisplayName : exCol?.DisplayName,
-                DataType = string.IsNullOrWhiteSpace(col.DataType) && exCol != null ? exCol.DataType : col.DataType,
-                Description = col.Description ?? exCol?.Description,
-                LongDescription = col.LongDescription ?? exCol?.LongDescription,
-                Texts = col.Texts is { IsEmpty: false } ? col.Texts : (exCol?.Texts ?? LocalizedTexts.Empty),
-                DocumentationSource = col.DocumentationSource ?? exCol?.DocumentationSource,
-                Meta = col.Meta is { Count: > 0 } ? col.Meta : (exCol?.Meta ?? col.Meta),
-                DiscoveryHidden = (exCol?.DiscoveryHidden == true) || col.DiscoveryHidden,
-                Role = col.Role ?? exCol?.Role
-            });
-        }
-
-        foreach (var exCol in existing.Columns)
-        {
-            if (seen.Add(exCol.ColumnName))
-            {
-                // Column vanished from the catalog snapshot: keep it (and its protection) unchanged.
-                mergedColumns.Add(exCol);
-            }
-        }
+        // A replace-columns write (a definition) removes the columns it omits together with their protection; the writer is responsible for
+        // having refused or acknowledged that. Every other write keeps a vanished column and its protection unchanged.
+        var dropVanished = incoming.ReplaceColumns;
+        var mergedColumns = MergeColumns(incoming, existing, tableId, dropVanished);
 
         var mergedRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase);
         foreach (var (colName, rule) in existing.ColumnMaskingRules)
         {
-            mergedRules[colName] = rule;
+            if (!dropVanished || incoming.Columns.Any(c => string.Equals(c.ColumnName, colName, StringComparison.OrdinalIgnoreCase)))
+            {
+                mergedRules[colName] = rule;
+            }
         }
 
         foreach (var (colName, rule) in incoming.ColumnMaskingRules)
@@ -166,6 +150,8 @@ public static class CatalogGovernanceRatchet
             Indexes = replace ? incoming.Indexes : existing.Indexes,
             CatalogView = existing.CatalogView,
             ReplaceKeyDefinition = replace,
+            ReplaceColumns = incoming.ReplaceColumns,
+            WriteIntent = intent,
             EstimatedRowCount = incoming.EstimatedRowCount ?? existing.EstimatedRowCount,
             ExpectedRows = incoming.ExpectedRows ?? existing.ExpectedRows,
             IngestedAt = incoming.IngestedAt ?? existing.IngestedAt,
@@ -520,25 +506,163 @@ public static class CatalogGovernanceRatchet
         _ => 1
     };
 
-    private static IReadOnlyDictionary<string, string>? MergeSourceMeta(
-        IReadOnlyDictionary<string, string>? existing,
-        IReadOnlyDictionary<string, string>? incoming)
+    /// <summary>
+    /// The columns of the result: every incoming column with the stored fields it does not deliver (display name, localized texts, role, meta,
+    /// collation), followed by the stored columns the incoming snapshot omits unless <paramref name="dropVanished"/>.
+    /// </summary>
+    private static List<TableColumn> MergeColumns(TableMetadata incoming, TableMetadata existing, Guid tableId, bool dropVanished)
     {
-        var baseMeta = incoming is { Count: > 0 } ? incoming : existing;
-        const string lifecycleKey = Autheris.Application.Governance.Services.AccessPlanningService.LifecycleStateSourceMetaKey;
-        if (existing is not null &&
-            existing.TryGetValue(lifecycleKey, out var persistedState) &&
-            !string.IsNullOrWhiteSpace(persistedState) &&
-            (baseMeta is null || !baseMeta.ContainsKey(lifecycleKey)))
+        var existingColumns = new Dictionary<string, TableColumn>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in existing.Columns)
         {
-            var merged = baseMeta is not null
-                ? new Dictionary<string, string>(baseMeta, StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            merged[lifecycleKey] = persistedState;
-            return merged;
+            existingColumns.TryAdd(col.ColumnName, col);
         }
 
-        return baseMeta;
+        var mergedColumns = new List<TableColumn>(Math.Max(incoming.Columns.Count, existing.Columns.Count));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in incoming.Columns)
+        {
+            if (!seen.Add(col.ColumnName))
+            {
+                continue;
+            }
+
+            existingColumns.TryGetValue(col.ColumnName, out var exCol);
+
+            // TableColumn is a class (no `with`), so every property is listed; persisted values that the
+            // catalog does not deliver (display name, localized texts, ...) are kept.
+            mergedColumns.Add(new TableColumn
+            {
+                Id = exCol?.Id ?? col.Id,
+                TableId = tableId,
+                ColumnName = col.ColumnName,
+                DisplayName = !string.IsNullOrWhiteSpace(col.DisplayName) ? col.DisplayName : exCol?.DisplayName,
+                DataType = string.IsNullOrWhiteSpace(col.DataType) && exCol != null ? exCol.DataType : col.DataType,
+                Collation = col.Collation ?? exCol?.Collation,
+                LengthSemantics = col.LengthSemantics ?? exCol?.LengthSemantics,
+                Description = col.Description ?? exCol?.Description,
+                LongDescription = col.LongDescription ?? exCol?.LongDescription,
+                Texts = col.Texts is { IsEmpty: false } ? col.Texts : (exCol?.Texts ?? LocalizedTexts.Empty),
+                DocumentationSource = col.DocumentationSource ?? exCol?.DocumentationSource,
+                Meta = col.Meta is { Count: > 0 } ? col.Meta : (exCol?.Meta ?? col.Meta),
+                DiscoveryHidden = (exCol?.DiscoveryHidden == true) || col.DiscoveryHidden,
+                Role = col.Role ?? exCol?.Role
+            });
+        }
+
+        foreach (var exCol in existing.Columns)
+        {
+            if (seen.Add(exCol.ColumnName) && !dropVanished)
+            {
+                mergedColumns.Add(exCol);
+            }
+        }
+
+        return mergedColumns;
+    }
+
+    /// <summary>
+    /// Whether the table is active after a write. A deactivation is always applied. A stored deactivation is lifted only when the writer
+    /// is the origin that wrote it (the <c>deactivated_by</c> marker); a stored lifecycle state that denies access always wins. A product
+    /// row stored inactive without any marker and without a lifecycle state predates the origin marker and counts as a freshness deactivation.
+    /// </summary>
+    internal static bool ResolveActive(Table stored, Table incoming, string? origin)
+    {
+        if (!incoming.IsActive)
+        {
+            return false;
+        }
+
+        if (stored.IsActive)
+        {
+            return true;
+        }
+
+        if (DatasetLifecycle.HasDenyingState(stored))
+        {
+            return false;
+        }
+
+        if (stored.SourceMeta is not null &&
+            stored.SourceMeta.TryGetValue(CatalogActivationOrigins.MetaKey, out var by) &&
+            !string.IsNullOrWhiteSpace(by))
+        {
+            return origin is not null && string.Equals(by, origin, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var hasLifecycleState = stored.SourceMeta is not null &&
+            stored.SourceMeta.TryGetValue(DatasetLifecycle.StateSourceMetaKey, out var state) &&
+            !string.IsNullOrWhiteSpace(state);
+        return !hasLifecycleState && string.Equals(origin, CatalogActivationOrigins.ProductFreshness, StringComparison.Ordinal);
+    }
+
+    /// <summary>Replace mode: the given state is written as it is; only the activation rules and the stored lifecycle marker still apply.</summary>
+    private static TableMetadata ReplaceKeepingDeniedLifecycle(TableMetadata incoming, TableMetadata existing, CatalogWriteIntent intent)
+    {
+        var isActive = ResolveActive(existing.Table, incoming.Table, intent.ActivationOrigin);
+        var meta = FinalSourceMeta(incoming.Table.SourceMeta, existing.Table.SourceMeta, isActive);
+        return incoming with { Table = incoming.Table with { IsActive = isActive, SourceMeta = meta } };
+    }
+
+    /// <summary>
+    /// The source marker after a write: the stored lifecycle state survives a write that does not carry one, a deactivation keeps its origin,
+    /// and an active table carries no deactivation origin.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string>? FinalSourceMeta(
+        IReadOnlyDictionary<string, string>? meta,
+        IReadOnlyDictionary<string, string>? stored,
+        bool isActive)
+    {
+        Dictionary<string, string>? result = null;
+        void Carry(string key)
+        {
+            if (stored is not null &&
+                stored.TryGetValue(key, out var value) &&
+                !string.IsNullOrWhiteSpace(value) &&
+                (meta is null || !meta.ContainsKey(key)))
+            {
+                result ??= meta is not null
+                    ? new Dictionary<string, string>(meta, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                result[key] = value;
+            }
+        }
+
+        Carry(DatasetLifecycle.StateSourceMetaKey);
+        if (!isActive)
+        {
+            Carry(CatalogActivationOrigins.MetaKey);
+        }
+        else if (meta is not null && meta.ContainsKey(CatalogActivationOrigins.MetaKey))
+        {
+            result ??= new Dictionary<string, string>(meta, StringComparer.OrdinalIgnoreCase);
+            result.Remove(CatalogActivationOrigins.MetaKey);
+        }
+
+        if (result is not null)
+        {
+            return result.Count > 0 ? result : null;
+        }
+
+        return meta;
+    }
+
+    private static IReadOnlyDictionary<string, string>? MergeSourceMeta(
+        IReadOnlyDictionary<string, string>? existing,
+        IReadOnlyDictionary<string, string>? incoming) =>
+        incoming is { Count: > 0 } ? incoming : existing;
+
+    /// <summary>The routing of a table whose caller owns it: the endpoint as declared, keeping the persisted endpoint id.</summary>
+    private static HttpEndpointDescriptor? OwnedHttpEndpoint(Table stored, Table incoming)
+    {
+        if (stored.DataSourceType == DataSourceType.Sql || incoming.HttpEndpoint is null)
+        {
+            return MergeHttpEndpoint(stored, incoming);
+        }
+
+        return stored.HttpEndpoint is { Id: var id } && id != Guid.Empty
+            ? Autheris.Application.Catalog.Sync.HttpApiSyncTableSettings.WithId(incoming.HttpEndpoint, id)
+            : incoming.HttpEndpoint;
     }
 
     private static HttpEndpointDescriptor? MergeHttpEndpoint(Table exTable, Table inTable)

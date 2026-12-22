@@ -147,7 +147,11 @@ tables:
   auditing. `dryRun` on a `table` or `view` definition is refused with `400`.
 - The data source must pass the data-source allowlist; no SQL connection is needed.
 - A dataset of another kind answers `400`; a Git-managed plugin table answers `409` (change it in the repository).
-- A replacement keeps the governance ratchet; the declared columns replace the stored ones.
+- A replacement keeps the governance ratchet, merged with the stored state inside the write transaction; the declared columns replace the
+  stored ones. Display names, localized texts, roles and custom meta of a column that stays are kept.
+- A definition (this kind and `table`/`view`) that would remove a column carrying a classification (global or local scope) or a mask
+  override answers `409` and lists the columns. Setting `acknowledgeProtectionRemoval: true` allows the removal; the audit entry then lists
+  the removed protections (`removedProtections`).
 - `plugin.settings` follows section 3.4; values are JSON scalars (numbers and booleans are stored as their JSON text, `null` as empty).
   `plugin.secrets` is refused with `400`: plugin secrets are declared through Git sync only, so an API caller can never bind the
   operator-mounted credentials of a source.

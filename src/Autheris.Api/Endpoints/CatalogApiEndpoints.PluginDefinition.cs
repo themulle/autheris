@@ -93,6 +93,13 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.Conflict(ApiErrorCodes.Conflict, "The dataset is managed by Git sync; change its declaration in the repository.", httpContext);
         }
 
+        var removedProtections = await CatalogDefinitionProtection.FindRemovedAsync(
+            existing, definition!.Columns.Select(static c => c.ColumnName), httpContext, ct).ConfigureAwait(false);
+        if (removedProtections.Count > 0 && !request.AcknowledgeProtectionRemoval)
+        {
+            return ApiProblems.Conflict(ApiErrorCodes.Conflict, CatalogDefinitionProtection.RefusalMessage(removedProtections), httpContext);
+        }
+
         var metadata = BuildPluginTable(tableId, definition!, existing);
         if (!dryRun)
         {
@@ -113,7 +120,8 @@ public static partial class CatalogApiEndpoints
                     columns = metadata.Columns.Count,
                     arguments = definition.CallContract.Parameters.Count,
                     settings = definition.CallContract.PluginSettings?.Count ?? 0,
-                    primaryKey = definition.PrimaryKey
+                    primaryKey = definition.PrimaryKey,
+                    removedProtections
                 })
             }, CancellationToken.None).ConfigureAwait(false);
         }
@@ -151,7 +159,7 @@ public static partial class CatalogApiEndpoints
         };
     }
 
-    /// <summary>The persisted plugin table: a new row, or the existing one merged through the governance ratchet with the declared routing.</summary>
+    /// <summary>The declared plugin table; the upsert keeps the stored governance state of an existing table.</summary>
     private static TableMetadata BuildPluginTable(TableIdentifier tableId, PluginTableDefinitionResult definition, TableMetadata? existing)
     {
         var tableGuid = existing?.Table.Id ?? Guid.NewGuid();
@@ -174,25 +182,12 @@ public static partial class CatalogApiEndpoints
             ColumnClassifications = ClassificationMetadata.AssignPii(definition.SensitiveColumns, ClassificationSource.Ingestion),
             PrimaryKeyColumns = definition.PrimaryKey,
             ReplaceKeyDefinition = true,
-            ReplaceColumns = true
+            ReplaceColumns = true,
+            // The definition owns the plugin routing; the stored governance state is merged in by the upsert.
+            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
         };
 
-        if (existing is null)
-        {
-            return incoming;
-        }
-
-        var merged = CatalogGovernanceRatchet.Merge(incoming, existing);
-        var declared = new HashSet<string>(definition.Columns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
-        var endpoint = existing.Table.HttpEndpoint is { Id: var endpointId } && endpointId != Guid.Empty
-            ? PluginTableDefinition.WithId(definition.CallContract, endpointId)
-            : definition.CallContract;
-        return merged with
-        {
-            Table = merged.Table with { PluginName = definition.CallContract.Name, HttpEndpoint = endpoint, IsActive = existing.Table.IsActive },
-            Columns = merged.Columns.Where(c => declared.Contains(c.ColumnName)).ToList(),
-            ReplaceColumns = true
-        };
+        return incoming;
     }
 }
 
