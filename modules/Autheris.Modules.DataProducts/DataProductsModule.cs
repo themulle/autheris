@@ -36,6 +36,7 @@ public sealed class DataProductsModule : IAutherisModule
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // No routes yet: import, export and result intake are added with their own work packages.
+        var group = endpoints.MapGroup(RouteGroupPrefix);
+        Endpoints.ContractResultEndpoints.Map(group);
     }
 }
