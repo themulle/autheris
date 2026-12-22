@@ -37,7 +37,8 @@ public sealed class ProductLoadService(
     ILogger<ProductLoadService>? logger = null,
     IProductCatalogStore? catalogStore = null,
     IProductBaseObjectCheck? baseObjects = null,
-    ProductUsageTracker? usage = null) : IProductRefreshTimes
+    ProductUsageTracker? usage = null,
+    ProductColumnClassEscalator? escalator = null) : IProductRefreshTimes
 {
     private static readonly TimeSpan LeaseSlack = TimeSpan.FromSeconds(60);
     private readonly ConcurrentDictionary<TableIdentifier, Lazy<Task<ProductResult>>> _inFlight = new();
@@ -53,7 +54,35 @@ public sealed class ProductLoadService(
 
     /// <summary>The load time of the current stage-1 result, or null when the product has none.</summary>
     public DateTimeOffset? LoadedAt(DataProduct product) =>
-        catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null ? meta.LastRefreshedAt : null;
+        catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null && ProductResultBinding.Matches(product, meta.DefinitionBinding)
+            ? meta.LastRefreshedAt
+            : null;
+
+    /// <summary>True when the cached result was loaded under another definition than <paramref name="product"/> has now (or under none).</summary>
+    internal bool HasResultOfOtherDefinition(DataProduct product) =>
+        catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null && !ProductResultBinding.Matches(product, meta.DefinitionBinding);
+
+    /// <summary>Forgets the last load attempt, so the schedule treats the product as due at once.</summary>
+    internal void ForgetAttempt(DataProduct product) => _lastAttempt.TryRemove(ProductSource.CacheKey(product.Schema, product.Name), out _);
+
+    /// <summary>Removes a cached result that was loaded under another definition (or none): it is never served, not even as a stale fallback.</summary>
+    private async Task DropMismatchedAsync(DataProduct product, TableIdentifier key)
+    {
+        if (!catalog.TryGet(key, out var meta) || meta is null || ProductResultBinding.Matches(product, meta.DefinitionBinding))
+        {
+            return;
+        }
+
+        catalog.Remove(key);
+        try
+        {
+            await store.EvictAsync(key, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning("Evicting the result of an earlier definition of data product {Product} failed ({ExceptionType}).", $"{product.Schema}.{product.Name}", ex.GetType().Name);
+        }
+    }
 
     /// <summary>
     /// The limits of a load: the product limit lowered to the global cap (a zero means no limit on that side). A product without a runtime
@@ -120,6 +149,8 @@ public sealed class ProductLoadService(
                 throw new ProductLoadException(ProductErrorCodes.BaseObjectInactive);
             }
 
+            current = await EscalateColumnClassesAsync(current, timeout.Token).ConfigureAwait(false);
+            await DropMismatchedAsync(current, key).ConfigureAwait(false);
             var result = await StageAsync(current, key, limits, started, timeout.Token).ConfigureAwait(false);
             await SetStatusAsync(current, DataProductStatus.Active, ct).ConfigureAwait(false);
             var rowsLoaded = catalog.TryGet(key, out var m) ? m?.RowCount : null;
@@ -138,11 +169,40 @@ public sealed class ProductLoadService(
             logger?.LogWarning("Data product load failed with {Code} ({ExceptionType}).", code, ex.GetType().Name);
             // the previous result stays; a product without one is invalid until a load succeeds
             await SetStatusAsync(
-                current, code != ProductErrorCodes.BaseObjectInactive && catalog.TryGet(key, out _) ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
+                current, code != ProductErrorCodes.BaseObjectInactive && LoadedAt(current) is not null ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
             usage?.RecordLoad(current.Id, false, 0, 0);
             await audit.RecordBestEffortAsync(Entry(AuditEventTypes.ProductLoadFailed, current, new { code }, started), ct).ConfigureAwait(false);
             throw ex as ProductLoadException ?? new ProductLoadException(code);
         }
+    }
+
+    /// <summary>
+    /// Every load takes the current classifications of the base columns (global and local) into account: a column of the product that now
+    /// derives from a protected base column is stored as <c>PiiMasked</c> before the result is loaded.
+    /// </summary>
+    private async Task<DataProduct> EscalateColumnClassesAsync(DataProduct current, CancellationToken ct)
+    {
+        if (escalator is null || current.Columns.Count == 0)
+        {
+            return current;
+        }
+
+        var escalated = await escalator.EscalateAsync(current.Columns, ct).ConfigureAwait(false);
+        if (ReferenceEquals(escalated, current.Columns))
+        {
+            return current;
+        }
+
+        var updated = current with { Columns = escalated, UpdatedAt = _time.GetUtcNow(), Version = current.Version + 1 };
+        var outcome = await products.ReplaceProductAsync(updated, current.Version, null, ct).ConfigureAwait(false);
+        if (outcome.Status != ProductWriteStatus.Replaced)
+        {
+            throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
+        }
+
+        var stored = outcome.Product ?? updated;
+        await ReprojectAsync(stored, ct).ConfigureAwait(false);
+        return stored;
     }
 
     private async Task<ProductResult> StageAsync(DataProduct product, TableIdentifier key, ProductLimits limits, DateTimeOffset started, CancellationToken ct)
@@ -168,7 +228,11 @@ public sealed class ProductLoadService(
             _ => (DateTimeOffset?)null
         };
         var meta = await store.SwapActiveGenerationAsync(key, epoch, shadow, counter.Rows, counter.Bytes, expires, ct).ConfigureAwait(false);
-        catalog.Upsert(meta with { CachedColumns = query.Columns, IsHealthy = true, LastError = null, LastRefreshedAt = started, ExpiresAt = expires });
+        catalog.Upsert(meta with
+        {
+            CachedColumns = query.Columns, IsHealthy = true, LastError = null, LastRefreshedAt = started, ExpiresAt = expires,
+            DefinitionBinding = ProductResultBinding.Of(product)
+        });
         return new ProductResult(key, started, false);
     }
 
@@ -209,6 +273,7 @@ public sealed class ProductLoadService(
             _tracked[key] = (product.Schema, product.Name);
         }
 
+        await DropMismatchedAsync(product, key).ConfigureAwait(false);
         var state = StateOf(product, key, out var loadedAt);
         if (state == ProductFreshnessState.Fresh)
         {
@@ -316,6 +381,11 @@ public sealed class ProductLoadService(
             return null;
         }
 
+        if (!ProductResultBinding.Matches(product, meta.DefinitionBinding))
+        {
+            return null;
+        }
+
         var at = meta.LastRefreshedAt;
 
         var current = await products.GetProductAsync(product.Schema, product.Name, CancellationToken.None).ConfigureAwait(false);
@@ -341,7 +411,7 @@ public sealed class ProductLoadService(
 
     private ProductFreshnessState StateOf(DataProduct product, TableIdentifier key, out DateTimeOffset? loadedAt)
     {
-        loadedAt = catalog.TryGet(key, out var meta) && meta is not null ? meta.LastRefreshedAt : null;
+        loadedAt = LoadedAt(product);
         return ProductFreshness.Evaluate(product, loadedAt, _time.GetUtcNow());
     }
 

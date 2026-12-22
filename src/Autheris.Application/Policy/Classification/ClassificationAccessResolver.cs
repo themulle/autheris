@@ -580,7 +580,6 @@ public sealed partial class ClassificationAccessResolver
         ColumnPolicyRowPrefetch? prefetch,
         CancellationToken ct)
     {
-        var result = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase);
         var persistedByColumn = _repository is null
             ? null
             : await LoadPerTableAsync(
@@ -589,26 +588,8 @@ public sealed partial class ClassificationAccessResolver
                 static (p, id) => p.ClassificationsOf(id),
                 (ids, token) => _repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, token),
                 ct).ConfigureAwait(false);
-        foreach (var col in metadata.Columns)
-        {
-            var merged = new List<ColumnClassification>();
-            if (metadata.ColumnClassifications.TryGetValue(col.ColumnName, out var metaList))
-            {
-                merged.AddRange(metaList);
-            }
-
-            if (persistedByColumn is not null && col.Id != Guid.Empty && persistedByColumn.TryGetValue(col.Id.ToString(), out var persisted))
-            {
-                merged.AddRange(persisted);
-            }
-
-            if (merged.Count > 0)
-            {
-                result[col.ColumnName] = merged;
-            }
-        }
-
-        return result;
+        return EffectiveColumnClassifications.Merge(metadata, persistedByColumn).ToDictionary(
+            static kv => kv.Key, static kv => kv.Value, StringComparer.OrdinalIgnoreCase);
     }
 
     private async ValueTask<Dictionary<string, IReadOnlyList<ColumnMaskOverride>>> LoadEffectiveColumnOverridesAsync(
