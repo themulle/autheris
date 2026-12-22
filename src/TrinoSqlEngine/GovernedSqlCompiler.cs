@@ -327,8 +327,9 @@ internal sealed class GovernedSqlCompiler
         var generator = SqlDialectGeneratorFactory.GetGenerator(request.TargetDialect, request.SqlServerVersion);
         var parameterSource = new ParameterSource(typed.PolicyValues, ClientNoValues);
         var measurements = new EmitMeasurements();
+        long emittedLengthCap = 4L * _engine.MaxQueryLength;
         var compiled = (generator is SqlDialectGeneratorBase capabilityAware
-                ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth, measurements: measurements)
+                ? capabilityAware.Generate(secured, parameterSource, caps, token, timeZoneCallsValidated: timeZoneCallsValidated, maxRecursionDepth: request.MaxRecursionDepth, measurements: measurements, maxEmittedLength: emittedLengthCap)
                 : generator.Generate(secured, parameterSource, token))
             with
             {
@@ -361,7 +362,7 @@ internal sealed class GovernedSqlCompiler
 
         // Enforce an absolute emitted length ceiling proportional to the engine query cap so dialect function wrappers cannot amplify unboundedly.
         // It bounds the whole text, the catalog projections included, so referencing a wide table many times stays bounded.
-        long hardCap = 4L * _engine.MaxQueryLength;
+        long hardCap = emittedLengthCap;
         if (compiled.Sql.Length > hardCap)
         {
             throw new SqlLimitExceededException(SqlLimitKind.EmittedSqlLength, request.TargetDialect, compiled.Sql.Length, hardCap);

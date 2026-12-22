@@ -42,35 +42,65 @@ public abstract partial class SqlDialectGeneratorBase
     /// <summary>Maximum number of times one argument is emitted: n + 1 for the pure CASE form, 2 for the guard form.</summary>
     private int GreatestLeastMultiplicity(int argumentCount) => GreatestLeastAsPureCase ? argumentCount + 1 : 2;
 
-    /// <summary>Emission factor of a call: its own multiplicity times the largest factor of calls nested in its arguments.</summary>
-    private int GreatestLeastExpansion(FunctionCallExpression fn)
-    {
-        int nested = 1;
-        foreach (Expression argument in fn.Arguments)
-        {
-            nested = Math.Max(nested, NestedGreatestLeastExpansion(argument));
-        }
+    /// <summary>
+    /// Number of times a dialect emits the input of a JSON value/exists call (the malformed-JSON guard repeats it). One for dialects that
+    /// emit the input once.
+    /// </summary>
+    protected virtual int JsonInputMultiplicity => 1;
 
-        long total = (long)GreatestLeastMultiplicity(fn.Arguments.Count) * nested;
-        return total > MaxGreatestLeastExpansion ? MaxGreatestLeastExpansion + 1 : (int)total;
-    }
-
-    private int NestedGreatestLeastExpansion(SqlNode node)
+    /// <summary>
+    /// Emission factor of a subtree: how many times its most repeated operand is written. Operands that a construct repeats multiply along
+    /// nesting, so the factor is bounded before any text is emitted. Saturates at <c>MaxGreatestLeastExpansion + 1</c>.
+    /// </summary>
+    private int OperandRepetitionFactor(SqlNode node)
     {
         ExecutionStackGuard.Ensure();
         if (node is FunctionCallExpression call && IsGreatestLeast(call, out _))
         {
-            return GreatestLeastExpansion(call);
+            int nested = 1;
+            foreach (Expression argument in call.Arguments)
+            {
+                nested = Math.Max(nested, OperandRepetitionFactor(argument));
+            }
+
+            return Saturate((long)GreatestLeastMultiplicity(call.Arguments.Count) * nested);
         }
+
+        Expression? repeatedInput = node switch
+        {
+            JsonValueExpression value when JsonInputMultiplicity > 1 => value.Input,
+            JsonExistsExpression exists when JsonInputMultiplicity > 1 => exists.Input,
+            _ => null,
+        };
 
         int max = 1;
         foreach (SqlNode child in node.EnumerateChildren())
         {
-            max = Math.Max(max, NestedGreatestLeastExpansion(child));
+            int factor = OperandRepetitionFactor(child);
+            if (ReferenceEquals(child, repeatedInput))
+            {
+                factor = Saturate((long)JsonInputMultiplicity * factor);
+            }
+
+            max = Math.Max(max, factor);
         }
 
-        return max;
+        return repeatedInput is not null ? Math.Max(max, JsonInputMultiplicity) : max;
     }
+
+    private static int Saturate(long total) => total > MaxGreatestLeastExpansion ? MaxGreatestLeastExpansion + 1 : (int)total;
+
+    /// <summary>Rejects, before anything is emitted, a repeating construct whose nested repetition exceeds the bound.</summary>
+    private void EnsureRepetitionBound(SqlNode node, string construct)
+    {
+        if (OperandRepetitionFactor(node) > MaxGreatestLeastExpansion)
+        {
+            throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, construct + " nesting depth");
+        }
+    }
+
+    /// <summary>Called by a dialect before it emits a JSON value/exists call with a repeated input.</summary>
+    protected void EnsureJsonRepetitionBound(Expression json) => EnsureRepetitionBound(json, "json function");
 
     private static bool ContainsSubqueryOrVolatile(SqlNode node)
     {
@@ -107,10 +137,7 @@ public abstract partial class SqlDialectGeneratorBase
             throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "greatest/least argument count");
         }
 
-        if (GreatestLeastExpansion(fn) > MaxGreatestLeastExpansion)
-        {
-            throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "greatest/least nesting depth");
-        }
+        EnsureRepetitionBound(fn, "greatest/least");
 
         if (GreatestLeastAsPureCase)
         {

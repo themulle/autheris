@@ -37,6 +37,9 @@ public sealed class SqlEmitterContext
 
     public TargetSqlDialect Dialect { get; init; }
     public int MaxParameterBudget { get; init; }
+
+    /// <summary>Emission stops with a governed limit error once the emitted text crosses this length; unbounded by default (legacy string overloads).</summary>
+    internal long MaxEmittedLength { get; init; } = long.MaxValue;
     public int ParameterCount { get; set; }
     public bool InPredicateContext { get; set; }
 

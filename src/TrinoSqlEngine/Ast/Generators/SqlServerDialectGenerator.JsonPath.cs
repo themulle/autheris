@@ -6,6 +6,9 @@ using TrinoSqlEngine.Ast.Nodes;
 /// <summary>#1966: SQL Server emission of the governed JSON_VALUE/JSON_EXISTS subset.</summary>
 public sealed partial class SqlServerDialectGenerator
 {
+    /// <summary>The ISJSON guard repeats the input of a JSON value/exists call.</summary>
+    protected override int JsonInputMultiplicity => 2;
+
     /// <summary>JSON_PATH_EXISTS exists from SQL Server 2022, the same version gate as the native IS DISTINCT FROM.</summary>
     private bool EmitsJsonPathExists => _nativeIsDistinctFrom;
 
@@ -33,6 +36,7 @@ public sealed partial class SqlServerDialectGenerator
     /// </summary>
     private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
     {
+        EnsureJsonRepetitionBound(json);
         if (json.ReturningType is not null) builder.Append("TRY_CAST(");
         AppendIsJsonCase(ref builder, json.Input, context);
         builder.Append("JSON_VALUE(");
@@ -56,6 +60,8 @@ public sealed partial class SqlServerDialectGenerator
         {
             throw UnsupportedConstruct("JSON_EXISTS before SQL Server 2022", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonExists);
         }
+
+        EnsureJsonRepetitionBound(json);
 
         builder.Append('(');
         AppendIsJsonCase(ref builder, json.Input, context);

@@ -19,6 +19,11 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     {
         ExecutionStackGuard.Ensure();
         context.Tick();
+        if (builder.Length > context.MaxEmittedLength)
+        {
+            throw new SqlLimitExceededException(SqlLimitKind.EmittedSqlLength, TargetDialect, builder.Length, context.MaxEmittedLength);
+        }
+
         switch (expression)
         {
             case MaskExpression mask:

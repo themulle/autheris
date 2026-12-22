@@ -43,14 +43,14 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     /// Generates with the capabilities the compiler resolved for the request (the bind limit comes from them, not from a second lookup in
     /// the default table), so the capability provider of the compiler governs the whole pipeline.
     /// </summary>
-    internal CompiledSql Generate(SqlStatement statement, ParameterSource values, DialectCapabilities capabilities, CancellationToken cancellationToken, bool timeZoneCallsValidated = false, int maxRecursionDepth = CompileLimits.DefaultMaxRecursionDepth, EmitMeasurements? measurements = null)
+    internal CompiledSql Generate(SqlStatement statement, ParameterSource values, DialectCapabilities capabilities, CancellationToken cancellationToken, bool timeZoneCallsValidated = false, int maxRecursionDepth = CompileLimits.DefaultMaxRecursionDepth, EmitMeasurements? measurements = null, long maxEmittedLength = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(statement);
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(capabilities);
 
         cancellationToken.ThrowIfCancellationRequested();
-        var context = new SqlEmitterContext(TargetDialect, capabilities, values, cancellationToken) { TimeZoneCallsValidated = timeZoneCallsValidated, MaxRecursionDepth = maxRecursionDepth };
+        var context = new SqlEmitterContext(TargetDialect, capabilities, values, cancellationToken) { TimeZoneCallsValidated = timeZoneCallsValidated, MaxRecursionDepth = maxRecursionDepth, MaxEmittedLength = maxEmittedLength };
         Span<char> initialBuffer = stackalloc char[512];
         var builder = new ValueStringBuilder(initialBuffer);
         string sql;
