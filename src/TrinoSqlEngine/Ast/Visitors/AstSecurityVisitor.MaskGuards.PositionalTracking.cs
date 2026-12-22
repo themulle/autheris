@@ -64,6 +64,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
     }
 
+    private readonly Dictionary<OutputShapeKey, OutputMaskShape> _outputShapeMemo = new(OutputShapeKey.Comparer);
+
     private OutputMaskShape ComputeOutputMaskShape(
         SelectStatement query,
         IReadOnlyList<SqlIdentifier>? columnAliases = null,
@@ -71,6 +73,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         IReadOnlyList<(string TableName, string? Alias)>? availableTables = null,
         IReadOnlyList<(string SourceName, string? Alias, HashSet<string> MaskedColumns)>? availableDerived = null)
     {
+        TickVisit();
+        var key = availableTables == null && availableDerived == null ? OutputShapeKey.Of(query, columnAliases, isCte, _cteOutputShapes.Peek(), _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Tables : null) : default;
+        if (key.Query != null && _outputShapeMemo.TryGetValue(key, out var memo)) return memo;
         bool pushedWith = false;
         if (query.With != null)
         {
@@ -106,8 +111,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
 
         try
         {
-            var bodyShape = ComputeBodyOutputMaskShape(query.Body, availableTables, availableDerived);
-            return ApplyColumnAliases(bodyShape, columnAliases, isCte);
+            var shaped = ApplyColumnAliases(ComputeBodyOutputMaskShape(query.Body, availableTables, availableDerived), columnAliases, isCte);
+            return key.Query != null ? _outputShapeMemo[key] = shaped : shaped;
         }
         finally
         {
@@ -335,6 +340,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         ref bool hasUnknownWidthMasked)
     {
         if (from == null) return;
+        TickVisit();
         switch (from)
         {
             case JoinedTableSource joined:
@@ -350,7 +356,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                         string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(named.Name.Parts[0]);
                         if (_cteOutputShapes.Peek().TryGetValue(cteKey, out var cteShape))
                         {
-                            builder.AddRange(cteShape.Columns);
+                            builder.AddRangeBounded(cteShape.Columns, _options.TargetDialect ?? _typed.Capabilities.Dialect);
                             hasUnknownWidth |= cteShape.HasUnknownWidth;
                             hasUnknownWidthMasked |= cteShape.HasUnknownWidthMasked;
                         }
@@ -368,6 +374,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                         var cols = ColumnsOf(named.Name.NormalizedName);
                         if (cols is { Count: > 0 })
                         {
+                            OutputShapeKey.EnsureWidth((long)builder.Count + cols.Count, _options.TargetDialect ?? _typed.Capabilities.Dialect);
                             for (int i = 0; i < cols.Count; i++)
                             {
                                 string col = cols[i];
@@ -392,7 +399,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 {
                     matchedAny = true;
                     var subShape = ComputeOutputMaskShape(subquery.Subquery, subquery.ColumnAliases, isCte: false);
-                    builder.AddRange(subShape.Columns);
+                    builder.AddRangeBounded(subShape.Columns, _options.TargetDialect ?? _typed.Capabilities.Dialect);
                     hasUnknownWidth |= subShape.HasUnknownWidth;
                     hasUnknownWidthMasked |= subShape.HasUnknownWidthMasked;
                 }
@@ -407,7 +414,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     var outerTables = CombineTables(localTables, availableTables);
                     var outerDerived = CombineDerived(localDerived, availableDerived);
                     var latShape = ComputeOutputMaskShape(lateral.Subquery, lateral.ColumnAliases, isCte: false, outerTables, outerDerived);
-                    builder.AddRange(latShape.Columns);
+                    builder.AddRangeBounded(latShape.Columns, _options.TargetDialect ?? _typed.Capabilities.Dialect);
                     hasUnknownWidth |= latShape.HasUnknownWidth;
                     hasUnknownWidthMasked |= latShape.HasUnknownWidthMasked;
                 }
