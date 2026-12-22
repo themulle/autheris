@@ -43,6 +43,9 @@ public class ConsentAccessLevelFailClosedTests
             IsAllowed = true,
             RestrictionLayout = CachedConsentEnvelope.CurrentRestrictionLayout,
             RestrictionFingerprint = Autheris.Domain.Security.RestrictedScopePolicy.Default.Fingerprint,
+            ReasonsJson = "[]",
+            GrantsJson = "[]",
+            ExplicitRestrictionsJson = ExplicitRestrictions.None.ToJson(),
             ColumnAccess = new Dictionary<string, int>
             {
                 ["salary"] = invalidInt,

@@ -489,11 +489,7 @@ public sealed class DiscoveryArtifactProvenanceServingTests
             TableAccessDecision.Denied(req.Object.Identifier, "Catalog only") with
             {
                 DenialKind = TableAccessDenialKind.Policy,
-                Reasons =
-                [
-                    new DecisionReason(DecisionStep.ExplicitDeny, "COLUMN_DENY", "Consent", null, "ssn"),
-                    new DecisionReason(DecisionStep.ExplicitDeny, "COLUMN_MASK", "Consent", null, "email")
-                ]
+                ExplicitRestrictions = ExplicitRestrictions.Create(["ssn"], ["email"], [])
             });
 
         var (artifacts, _, _, store, table) = CreateHarness(pdp);

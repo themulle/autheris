@@ -159,23 +159,27 @@ public sealed partial class TableAccessPolicy
         if (hasGrantRowScopes)
         {
             var scoped = await ApplyCompiledConsentRowScopesAsync(decision, query, activeConsents, contributingAllows, _rowScopeCompiler, _callerAttributes, ct).ConfigureAwait(false);
-            return PreserveDenyRecipeIfPresent(scoped, decision.ConsentFilterRecipe);
+            return PreserveDenyRecipeIfPresent(scoped, decision);
         }
 
         if (hasMultiSignatureLegacy)
         {
             var compiler = _rowScopeCompiler ?? new Autheris.Application.Policy.RowScopes.RowScopeCompiler(rowPolicyFactory: _rowPolicyFactory, individualGrantLimits: _grantLimits);
             var scoped = await ApplyCompiledConsentRowScopesAsync(decision, query, activeConsents, contributingAllows, compiler, _callerAttributes, ct).ConfigureAwait(false);
-            return PreserveDenyRecipeIfPresent(scoped, decision.ConsentFilterRecipe);
+            return PreserveDenyRecipeIfPresent(scoped, decision);
         }
 
         return await WithTypedConsentPolicyAsync(decision, query, ct).ConfigureAwait(false);
     }
 
-    private static TableAccessDecision PreserveDenyRecipeIfPresent(TableAccessDecision decision, ConsentRowFilterRecipe? originalRecipe) =>
-        decision.ConsentFilterRecipe is null && originalRecipe?.Deny is { Count: > 0 } denyFilters
+    private static TableAccessDecision PreserveDenyRecipeIfPresent(TableAccessDecision decision, TableAccessDecision original)
+    {
+        // The explicit restrictions of the consent stage survive the row scope compilation, also when that stage denies.
+        decision = decision with { ExplicitRestrictions = original.ExplicitRestrictions };
+        return decision.ConsentFilterRecipe is null && original.ConsentFilterRecipe?.Deny is { Count: > 0 } denyFilters
             ? decision with { ConsentFilterRecipe = new ConsentRowFilterRecipe([], denyFilters) }
             : decision;
+    }
 
     /// <summary>
     /// MISC-06: tags a consent-stage denial with its kind from the consents themselves (never from reason text). Only "no ALLOW consent at
