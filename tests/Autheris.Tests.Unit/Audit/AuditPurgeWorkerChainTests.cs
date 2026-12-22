@@ -132,6 +132,24 @@ public sealed class AuditPurgeWorkerChainTests : IDisposable
     }
 
     [Theory]
+    [MemberData(nameof(Stores))]
+    public async Task A_cycle_that_ended_before_the_checkpoint_row_was_stored_is_finished_by_the_next_one(string kind)
+    {
+        var store = CreateStore(kind);
+        var repo = new ChainRepository(_key, store, rowCount: 10, oldRows: 6) { FailNextCheckpointRow = true };
+        var worker = CreateWorker(repo, store);
+        await Should.ThrowAsync<IOException>(() => worker.ExecutePurgeCycleAsync(PurgeOptions(), CancellationToken.None));
+        repo.Persisted.ShouldBeEmpty();
+        store.LoadPurgeCheckpoint().ShouldNotBeNull();
+
+        await worker.ExecutePurgeCycleAsync(PurgeOptions(), CancellationToken.None);
+
+        repo.Persisted.ShouldHaveSingleItem().FirstSurvivingSequence.ShouldBe(7);
+        repo.Rows.Select(r => r.Seq).ShouldBe([7L, 8, 9, 10]);
+        (await repo.Verify()).ShouldBeTrue(string.Join("; ", repo.Violations));
+    }
+
+    [Theory]
     [InlineData("below-hash")]
     [InlineData("below-gap")]
     [InlineData("above-hash")]
@@ -173,6 +191,7 @@ public sealed class AuditPurgeWorkerChainTests : IDisposable
         public List<Row> Rows { get; } = [];
         public List<AuditPurgeCheckpoint> Persisted { get; } = [];
         public int FailAfterBatches { get; set; } = -1;
+        public bool FailNextCheckpointRow { get; set; }
         public int Batches { get; private set; }
         public Func<Task>? AfterBatch { get; set; }
         public IAuditLogRepository Substitute { get; }
@@ -204,12 +223,24 @@ public sealed class AuditPurgeWorkerChainTests : IDisposable
 
         private Task SaveCheckpoint(AuditPurgeCheckpoint checkpoint)
         {
-            Persisted.Add(AuditSqlCore.AnchorPurgeCheckpoint(_store, checkpoint));
+            var anchored = AuditSqlCore.AnchorPurgeCheckpoint(_store, checkpoint);
+            if (FailNextCheckpointRow)
+            {
+                FailNextCheckpointRow = false;
+                return Task.FromException(new IOException("simulated database outage"));
+            }
+
+            Persisted.Add(anchored);
             return Task.CompletedTask;
         }
 
         private async Task<int> ExecuteBatchAsync(long maxSequence, int batchSize)
         {
+            if (Persisted.Count == 0)
+            {
+                throw new InvalidOperationException("audit purge refused: no purge checkpoint"); // like the database routine
+            }
+
             if (FailAfterBatches >= 0 && Batches >= FailAfterBatches)
             {
                 throw new IOException("simulated interruption");

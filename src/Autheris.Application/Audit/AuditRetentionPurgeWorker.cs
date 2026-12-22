@@ -241,10 +241,17 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
     /// </summary>
     private async Task ResumeInterruptedPurgeAsync(IAuditLogRepository repo, byte[] hmacKey, AuditRetentionOptions options, CancellationToken ct)
     {
-        var signed = _anchorStore.LoadPurgeCheckpoint() ?? await repo.GetLatestPurgeCheckpointAsync(ct).ConfigureAwait(false);
+        var persisted = await repo.GetLatestPurgeCheckpointAsync(ct).ConfigureAwait(false);
+        var signed = _anchorStore.LoadPurgeCheckpoint() ?? persisted;
         if (signed == null || signed.FirstSurvivingSequence <= 1 || !AuditChainEngine.VerifyPurgeCheckpointSignature(hmacKey, signed))
         {
             return;
+        }
+
+        if (persisted == null || persisted.FirstSurvivingSequence < signed.FirstSurvivingSequence)
+        {
+            // The earlier cycle ended between the external save and the database row; the database deletes nothing without that row.
+            await repo.SavePurgeCheckpointAsync(signed, ct).ConfigureAwait(false);
         }
 
         var batchSize = options.BatchSize <= 0 ? 5000 : options.BatchSize;
