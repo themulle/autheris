@@ -91,7 +91,11 @@ public sealed partial class TableAccessPolicy
         var baselineSatisfied = !effectiveTableClass.IsStricterThan(callerBaseline);
 
         var consentDecision = await ResolveConsentAsync(query, ct).ConfigureAwait(false);
-        if (!consentDecision.IsAllowed && consentDecision.DenialKind == TableAccessDenialKind.ConsentDeny)
+        // A denial that is final, that carries no kind (never trust a denied decision without one), or whose explicit DENY could not be
+        // evaluated is returned as is; only a missing grant lets the baseline apply.
+        if (!consentDecision.IsAllowed
+            && (consentDecision.DenialKind is TableAccessDenialKind.ConsentDeny or TableAccessDenialKind.None
+                || consentDecision.ExplicitRestrictions.DenyNotEvaluable))
         {
             return consentDecision;
         }
@@ -115,7 +119,7 @@ public sealed partial class TableAccessPolicy
 
         if (baselineSatisfied)
         {
-            var columnAccess = ExtractExplicitColumnConstraints(consentDecision);
+            var columnAccess = consentDecision.ExplicitRestrictions.ToColumnAccess();
             var (denyRowFilterSql, denyOnlyRecipe) = BuildBaselineDenyRowFilter(consentDecision, query.Metadata);
             var baselineDecision = TableAccessDecision.Allowed(
                 table,
@@ -124,6 +128,7 @@ public sealed partial class TableAccessPolicy
                 hasUnconstrainedColumnAllow: true) with
             {
                 ConsentFilterRecipe = denyOnlyRecipe,
+                ExplicitRestrictions = consentDecision.ExplicitRestrictions,
                 PolicyEpoch = consentDecision.PolicyEpoch,
                 CatalogEpoch = consentDecision.CatalogEpoch,
                 Grants = consentDecision.IsAllowed ? consentDecision.Grants : [],
@@ -214,52 +219,12 @@ public sealed partial class TableAccessPolicy
             IsTransientFailure = true
         };
 
-    private static Dictionary<string, ColumnAccessLevel> ExtractExplicitColumnConstraints(TableAccessDecision consentDecision)
-    {
-        var result = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
-        foreach (var reason in consentDecision.Reasons)
-        {
-            if (reason.Step != DecisionStep.ExplicitDeny || string.IsNullOrWhiteSpace(reason.Column))
-            {
-                continue;
-            }
-
-            if (string.Equals(reason.Code, "COLUMN_DENY", StringComparison.Ordinal))
-            {
-                result[reason.Column] = ColumnAccessLevel.Deny;
-            }
-            else if (string.Equals(reason.Code, "COLUMN_MASK", StringComparison.Ordinal) &&
-                     (!result.TryGetValue(reason.Column, out var existing) || existing != ColumnAccessLevel.Deny))
-            {
-                result[reason.Column] = ColumnAccessLevel.Mask;
-            }
-        }
-
-        if (!consentDecision.IsAllowed && consentDecision.Grants.Count == 0)
-        {
-            foreach (var (column, level) in consentDecision.ColumnAccess)
-            {
-                if (level == ColumnAccessLevel.Deny)
-                {
-                    result[column] = ColumnAccessLevel.Deny;
-                }
-                else if (level == ColumnAccessLevel.Mask &&
-                         (!result.TryGetValue(column, out var existing) || existing != ColumnAccessLevel.Deny))
-                {
-                    result[column] = ColumnAccessLevel.Mask;
-                }
-            }
-        }
-
-        return result;
-    }
-
     private static (string? RowFilterSql, ConsentRowFilterRecipe? Recipe) BuildBaselineDenyRowFilter(
         TableAccessDecision consentDecision,
         TableMetadata metadata)
     {
         if (metadata.IsDelegatedSource ||
-            consentDecision.ConsentFilterRecipe?.Deny is not { Count: > 0 } denyFilterGroups)
+            consentDecision.ExplicitRestrictions.DenyRowFilters is not { Count: > 0 } denyFilterGroups)
         {
             return (null, null);
         }
