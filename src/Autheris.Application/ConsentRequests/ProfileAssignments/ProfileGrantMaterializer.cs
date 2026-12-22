@@ -36,8 +36,8 @@ public sealed class ProfileGrantMaterializer(
 
     /// <summary>
     /// Turns an approved profile assignment into one signed grant per profile target. Every grant carries everything the profile
-    /// restricts: the row scope, the column levels of the masking mode and the write rules of its table. The grant, its ledger
-    /// record and these rules are written inside <paramref name="transaction"/>.
+    /// restricts: the row scope and the write rules of its table. The grant, its ledger record and these rules are written inside
+    /// <paramref name="transaction"/>. A profile with a masking mode other than Default is refused (422).
     /// </summary>
     public async Task<IReadOnlyList<GrantRef>> MaterializeProfileAsync(
         IGovernanceTransaction transaction,
@@ -56,6 +56,7 @@ public sealed class ProfileGrantMaterializer(
             throw new ConsentDecisionException("VALIDATION_ERROR", "Access profile contains no target tables or patterns.", 422);
         }
 
+        ProfileGrantDefinition.EnsureGrantable(profile);
         var granteeSid = new Sid(req.RequestedGranteeRef);
         var created = new List<GrantRef>(targets.Count);
         foreach (var (itemNo, rawTarget, isPattern) in targets)
@@ -64,7 +65,6 @@ public sealed class ProfileGrantMaterializer(
             TableIdentifier tableIdentifier = default;
             string? objectPattern = null;
             string? dataSource = null;
-            TableMetadata? matched = null;
             if (isPattern)
             {
                 var spec = ObjectPatternSpec.Parse(rawTarget);
@@ -78,7 +78,7 @@ public sealed class ProfileGrantMaterializer(
                     throw new ConsentDecisionException("VALIDATION_ERROR", $"Profile target table '{rawTarget}' is invalid.", 422);
                 }
 
-                matched = await _metadata.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
+                var matched = await _metadata.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
                 if (!CatalogTargetEligibility.IsEligibleTarget(matched))
                 {
                     throw new ConsentDecisionException("NOT_FOUND", $"Profile target table '{rawTarget}' was not found.", 404);
@@ -88,10 +88,9 @@ public sealed class ProfileGrantMaterializer(
                 tableIdentifier = matched.Identifier;
             }
 
-            var consentId = Guid.NewGuid();
             var consent = new Consent
             {
-                Id = consentId,
+                Id = Guid.NewGuid(),
                 TableId = tableId,
                 TableIdentifier = tableIdentifier,
                 ObjectPattern = objectPattern,
@@ -110,7 +109,6 @@ public sealed class ProfileGrantMaterializer(
                 GrantKind = PermissionGrantKind.Data,
                 ApproverCapacity = approved.Capacity,
                 SelfGrant = false,
-                ColumnRules = ProfileGrantDefinition.ColumnRules(profile, rawTarget, consentId, matched),
                 RowScope = ProfileGrantDefinition.RowScope(profile),
                 WriteRules = ProfileGrantDefinition.WriteRules(profile, isPattern, tableIdentifier)
             };
@@ -122,8 +120,7 @@ public sealed class ProfileGrantMaterializer(
                 profileId = profile.ProfileId,
                 itemNo,
                 capacity = approved.Capacity.ToSqlString(),
-                target = rawTarget,
-                maskingMode = ProfileGrantDefinition.EnforcedMaskingMode(profile).ToString()
+                target = rawTarget
             });
             var decisionJson = JsonSerializer.Serialize(new
             {
@@ -152,7 +149,7 @@ public sealed class ProfileGrantMaterializer(
             // A pattern grant has no table: the store advances the catalog version instead of a table epoch (issue #1044).
             await _store.IncrementTableEpochInTransactionAsync(transaction.Transaction, tableIdentifier, ct).ConfigureAwait(false);
 
-            if (consent.ColumnRules.Count > 0 || consent.RowScope.Count > 0 || consent.WriteRules.Count > 0)
+            if (consent.RowScope.Count > 0 || consent.WriteRules.Count > 0)
             {
                 // The consent row alone holds none of these; they are written in the same transaction as the grant.
                 await _extrasWriter.PersistDataGrantExtrasAsync(transaction, consent, ct).ConfigureAwait(false);

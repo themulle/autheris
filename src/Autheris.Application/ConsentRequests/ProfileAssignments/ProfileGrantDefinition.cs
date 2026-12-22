@@ -8,8 +8,7 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// What an access profile grants, in one place: the targets, the row scope, the write rules per table and the column levels of the
-/// masking mode. A profile assignment approved through the request engine is turned into grants from this definition, and it reads the
+/// What an access profile grants, in one place: the targets, the row scope and the write rules per table. A profile assignment approved through the request engine is turned into grants from this definition, and it reads the
 /// same <see cref="AccessProfile"/> members (and the same enforced masking mode) as the read-time profile enforcement.
 /// </summary>
 public static class ProfileGrantDefinition
@@ -50,48 +49,19 @@ public static class ProfileGrantDefinition
             : [];
 
     /// <summary>
-    /// The column levels that carry the masking mode of the profile on a grant. <see cref="MaskingPolicyMode.Default"/> needs none (the
-    /// catalog masking applies). <see cref="MaskingPolicyMode.Unmasked"/> and <see cref="MaskingPolicyMode.Strict"/> are written per column
-    /// of an exact table (Clear, or Deny for the sensitive columns of Strict). A pattern target covers tables that do not exist yet, so a
-    /// non-default mode cannot be expressed for it and the assignment is refused.
+    /// Refuses a profile whose masking mode a grant cannot carry. Strict and Unmasked are evaluated at read time against the current
+    /// classifications, with their own duration limits and the rules for secret tables; column levels frozen at approval would not follow a
+    /// later classification. Such a profile is assigned directly, and clear-text access is requested as an unmask grant.
     /// </summary>
-    public static IReadOnlyList<ConsentColumnRule> ColumnRules(AccessProfile profile, string target, Guid consentId, TableMetadata? table)
+    public static void EnsureGrantable(AccessProfile profile)
     {
         var mode = EnforcedMaskingMode(profile);
-        if (mode == MaskingPolicyMode.Default)
-        {
-            return [];
-        }
-
-        if (table is null)
+        if (mode != MaskingPolicyMode.Default)
         {
             throw new ConsentDecisionException(
                 "VALIDATION_ERROR",
-                $"Profile target '{target}' is a pattern; the masking mode '{mode}' of the profile can only be granted for explicit tables.",
+                $"The masking mode '{mode}' of the profile cannot be granted through a request. Assign the profile directly, or request an unmask grant for clear-text access.",
                 422);
         }
-
-        var rules = new List<ConsentColumnRule>(table.Columns.Count);
-        foreach (var column in table.Columns)
-        {
-            if (column.DiscoveryHidden)
-            {
-                continue;
-            }
-
-            var level = mode == MaskingPolicyMode.Strict && ClassificationMetadata.IsColumnSensitive(table, column)
-                ? ColumnAccessLevel.Deny
-                : ColumnAccessLevel.Clear;
-            rules.Add(new ConsentColumnRule
-            {
-                Id = Guid.NewGuid(),
-                ConsentId = consentId,
-                TableColumnId = column.Id,
-                ColumnName = column.ColumnName,
-                AccessLevel = level
-            });
-        }
-
-        return rules;
     }
 }

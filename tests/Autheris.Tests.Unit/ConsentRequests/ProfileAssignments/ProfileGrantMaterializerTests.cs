@@ -93,41 +93,18 @@ public sealed class ProfileGrantMaterializerTests
         fx.Inserted.Single().ColumnRules.ShouldBeEmpty();
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task MaterializeProfileAsync_strict_masking_denies_the_sensitive_columns_of_an_explicit_table()
-    {
-        var fx = new MaterializerFixture();
-
-        await fx.MaterializeAsync(fx.Profile(MaskingPolicyMode.Strict));
-
-        var rules = fx.PersistedExtras.ShouldHaveSingleItem().ColumnRules.ToDictionary(r => r.ColumnName, r => r.AccessLevel);
-        rules["ssn"].ShouldBe(ColumnAccessLevel.Deny);
-        rules["id"].ShouldBe(ColumnAccessLevel.Clear);
-        rules.ContainsKey("hidden_col").ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task MaterializeProfileAsync_unmasked_clears_the_columns_of_an_explicit_table()
-    {
-        var fx = new MaterializerFixture();
-
-        await fx.MaterializeAsync(fx.Profile(MaskingPolicyMode.Unmasked));
-
-        fx.PersistedExtras.ShouldHaveSingleItem().ColumnRules.ShouldAllBe(r => r.AccessLevel == ColumnAccessLevel.Clear);
-    }
-
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData(MaskingPolicyMode.Strict)]
-    [InlineData(MaskingPolicyMode.Unmasked)]
-    [InlineData((MaskingPolicyMode)7)]
-    public async Task MaterializeProfileAsync_refuses_a_non_default_masking_mode_on_a_pattern_target(MaskingPolicyMode mode)
+    [InlineData(MaskingPolicyMode.Strict, "sales.dbo.orders")]
+    [InlineData(MaskingPolicyMode.Strict, "sales.dbo.*")]
+    [InlineData(MaskingPolicyMode.Unmasked, "sales.dbo.orders")]
+    [InlineData(MaskingPolicyMode.Unmasked, "sales.dbo.*")]
+    [InlineData((MaskingPolicyMode)7, "sales.dbo.orders")]
+    public async Task MaterializeProfileAsync_refuses_a_masking_mode_a_grant_cannot_carry(MaskingPolicyMode mode, string target)
     {
         var fx = new MaterializerFixture();
 
-        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => fx.MaterializeAsync(fx.Profile(mode, target: "sales.dbo.*")));
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => fx.MaterializeAsync(fx.Profile(mode, target: target)));
 
         ex.StatusCode.ShouldBe(422);
         fx.Inserted.ShouldBeEmpty();
