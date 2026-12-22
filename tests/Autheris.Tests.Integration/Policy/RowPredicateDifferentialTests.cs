@@ -22,7 +22,8 @@ using Xunit;
 /// the text every SQL channel binds) and the in-memory backend (<see cref="PolicyPredicateRowEvaluator"/>, used by change detection,
 /// cross-source relation rows, streaming and non-SQL sources). This differential test evaluates both on the same rows for every policy shape
 /// the policy sources produce, on an in-process DuckDB. The in-memory backend must never keep a row the SQL backend excludes, must agree
-/// exactly whenever it reports the shape as enforceable, and the shapes it refuses are pinned so its coverage cannot shrink unnoticed.
+/// exactly whenever it reports the shape as enforceable except for the pinned rows whose text comparison depends on the collation, and the
+/// shapes it refuses are pinned so its coverage cannot shrink unnoticed.
 /// It lives here because it opens a database (in-process, no container); unit tests open none.
 /// </summary>
 [Trait("Category", "Security")]
@@ -73,6 +74,22 @@ public sealed class RowPredicateDifferentialTests
         "string_vs_number",
     };
 
+    /// <summary>
+    /// Rows that DuckDB (binary collation) returns and the in-memory backend withholds: the comparison differs only in case or trailing space,
+    /// so a source with another collation excludes them (INF-09). Pinned per shape; every other row must agree exactly.
+    /// </summary>
+    private static readonly Dictionary<string, long[]> CollationDependentRows = new(StringComparer.Ordinal)
+    {
+        ["ne_string"] = [2L, 5L],
+        ["not_in_list"] = [2L, 5L],
+        ["is_distinct_from"] = [2L, 5L],
+        ["consent_neq"] = [2L, 5L],
+        ["consent_allow_and_deny"] = [2L, 5L],
+        ["not_and_or"] = [2L, 5L],
+        ["not_like_literal"] = [2L],
+        ["ge_string_unicode"] = [2L],
+    };
+
     public static IEnumerable<object[]> Shapes() => ShapeFactories().Select(s => new object[] { s.Key });
 
     [Theory]
@@ -99,7 +116,10 @@ public sealed class RowPredicateDifferentialTests
         }
 
         PinnedUnsupported.ShouldNotContain(shape, $"shape '{shape}' is enforceable now: remove it from the pinned set");
-        Ids(kept).ShouldBe(RunSql(predicate), ignoreOrder: true, $"shape '{shape}': SQL and in-memory backends disagree");
+        var sqlIds = RunSql(predicate);
+        var withheld = CollationDependentRows.GetValueOrDefault(shape, []);
+        withheld.ShouldBeSubsetOf(sqlIds, $"shape '{shape}': a pinned collation-dependent row is not returned by the SQL backend");
+        Ids(kept).ShouldBe(sqlIds.Except(withheld), ignoreOrder: true, $"shape '{shape}': SQL and in-memory backends disagree");
     }
 
     [Fact]
