@@ -406,6 +406,8 @@ WHERE c.grant_source = 'ACCESS_PROFILE' AND c.is_revoked = 0 AND c.valid_to > CU
   AND NOT EXISTS (SELECT 1 FROM CONSENT_ROW_SCOPES s WHERE s.consent_id = c.id);
 ```
 
+Also check the active `ACCESS_PROFILE` grants of profiles whose `maskingMode` is `Strict` or `Unmasked` (`GET /api/v1/governance/access-profiles`): such a grant applies the catalog masking only.
+
 Revoke the listed grants and request the profile again, or assign the profile directly. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
