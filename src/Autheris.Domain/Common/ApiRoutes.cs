@@ -39,6 +39,9 @@ public static class ApiRoutes
     /// <summary>dbt integration module routes.</summary>
     public const string DbtIntegration = V1 + "/integrations/dbt";
 
+    /// <summary>Data products module routes (ODCS data contracts and ODPS data products).</summary>
+    public const string DataProducts = V1 + "/integrations/data-products";
+
     /// <summary>OpenLineage module routes.</summary>
     public const string Lineage = V1 + "/lineage";
 

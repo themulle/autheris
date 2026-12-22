@@ -91,6 +91,7 @@ public static class GatewaySections
     public const string Webhooks = "Gateway:Webhooks";
     public const string Events = "Gateway:Events";
     public const string Lineage = "Gateway:Lineage";
+    public const string DataProducts = "Gateway:DataProducts";
 
     // Tenancy & Federation
     public const string SchemaContracts = "Gateway:SchemaContracts";

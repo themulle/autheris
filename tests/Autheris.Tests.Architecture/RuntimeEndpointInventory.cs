@@ -87,6 +87,7 @@ internal sealed class RuntimeEndpointInventory : IDisposable
         new Autheris.Modules.Dbt.DbtModule().MapEndpoints(new ModuleEndpointRegistrar(app, "dbt"));
         new EventsModule().MapEndpoints(new ModuleEndpointRegistrar(app, "events"));
         new Autheris.Modules.Lineage.LineageModule().MapEndpoints(new ModuleEndpointRegistrar(app, "lineage"));
+        new Autheris.Modules.DataProducts.DataProductsModule().MapEndpoints(new ModuleEndpointRegistrar(app, "dataproducts"));
 
 
         // The host is never started, so wire the mapped data sources into the shared endpoint source the way UseEndpoints
