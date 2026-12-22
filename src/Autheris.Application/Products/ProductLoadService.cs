@@ -44,13 +44,18 @@ public sealed class ProductLoadService(
     private readonly ConcurrentDictionary<TableIdentifier, Lazy<Task<ProductResult>>> _inFlight = new();
     private readonly ConcurrentDictionary<TableIdentifier, DateTimeOffset> _lastAccess = new();
     private readonly ConcurrentDictionary<TableIdentifier, (string Schema, string Name)> _tracked = new();
-    private readonly ConcurrentDictionary<TableIdentifier, DateTimeOffset> _lastAttempt = new();
+    private readonly ConcurrentDictionary<TableIdentifier, (DateTimeOffset At, string Binding)> _lastAttempt = new();
     private readonly ConcurrentDictionary<TableIdentifier, bool> _deactivated = new();
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
-    /// <summary>True when a load of the product was started within <paramref name="span"/> (successful or not): the schedule worker never retries faster than the interval.</summary>
+    /// <summary>
+    /// True when a load of this definition (and these column classes) was started within <paramref name="span"/> (successful or not): the
+    /// schedule worker never retries faster than that. An attempt of an earlier definition does not count.
+    /// </summary>
     public bool AttemptedWithin(DataProduct product, TimeSpan span) =>
-        _lastAttempt.TryGetValue(ProductSource.CacheKey(product.Schema, product.Name), out var at) && _time.GetUtcNow() - at < span;
+        _lastAttempt.TryGetValue(ProductSource.CacheKey(product.Schema, product.Name), out var attempt)
+        && ProductResultBinding.Matches(product, attempt.Binding)
+        && _time.GetUtcNow() - attempt.At < span;
 
     /// <summary>The load time of the current stage-1 result, or null when the product has none.</summary>
     public DateTimeOffset? LoadedAt(DataProduct product) =>
@@ -58,17 +63,17 @@ public sealed class ProductLoadService(
             ? meta.LastRefreshedAt
             : null;
 
-    /// <summary>True when the cached result was loaded under another definition than <paramref name="product"/> has now (or under none).</summary>
-    internal bool HasResultOfOtherDefinition(DataProduct product) =>
-        catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null && !ProductResultBinding.Matches(product, meta.DefinitionBinding);
-
-    /// <summary>Forgets the last load attempt, so the schedule treats the product as due at once.</summary>
-    internal void ForgetAttempt(DataProduct product) => _lastAttempt.TryRemove(ProductSource.CacheKey(product.Schema, product.Name), out _);
-
     /// <summary>Removes a cached result that was loaded under another definition (or none): it is never served, not even as a stale fallback.</summary>
-    private async Task DropMismatchedAsync(DataProduct product, TableIdentifier key)
+    private async Task DropMismatchedAsync(DataProduct product, TableIdentifier key, bool recheck = false, CancellationToken ct = default)
     {
         if (!catalog.TryGet(key, out var meta) || meta is null || ProductResultBinding.Matches(product, meta.DefinitionBinding))
+        {
+            return;
+        }
+
+        // a reader may hold a product row from before a change that a load has already served: it never evicts the newer result
+        if (recheck && await products.GetProductAsync(product.Schema, product.Name, ct).ConfigureAwait(false) is { } fresh
+            && ProductResultBinding.Matches(fresh, meta.DefinitionBinding))
         {
             return;
         }
@@ -138,7 +143,7 @@ public sealed class ProductLoadService(
         await using var lease = held;
 
         var started = _time.GetUtcNow();
-        _lastAttempt[key] = started;
+        _lastAttempt[key] = (started, ProductResultBinding.Of(current));
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -150,6 +155,7 @@ public sealed class ProductLoadService(
             }
 
             current = await EscalateColumnClassesAsync(current, timeout.Token).ConfigureAwait(false);
+            _lastAttempt[key] = (started, ProductResultBinding.Of(current));
             await DropMismatchedAsync(current, key).ConfigureAwait(false);
             var result = await StageAsync(current, key, limits, started, timeout.Token).ConfigureAwait(false);
             await SetStatusAsync(current, DataProductStatus.Active, ct).ConfigureAwait(false);
@@ -273,7 +279,7 @@ public sealed class ProductLoadService(
             _tracked[key] = (product.Schema, product.Name);
         }
 
-        await DropMismatchedAsync(product, key).ConfigureAwait(false);
+        await DropMismatchedAsync(product, key, recheck: true, ct: ct).ConfigureAwait(false);
         var state = StateOf(product, key, out var loadedAt);
         if (state == ProductFreshnessState.Fresh)
         {
