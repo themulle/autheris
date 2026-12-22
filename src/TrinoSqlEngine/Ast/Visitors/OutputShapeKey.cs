@@ -59,3 +59,26 @@ internal static class OutputShapeBuilderExtensions
         builder.AddRange(items);
     }
 }
+
+/// <summary>
+/// Writes to the CTE scope of the mask analysis. The shape memo identifies the scope by reference, so every change (also between the
+/// rounds of a recursive CTE) continues with a new scope object and never meets a shape computed before the change.
+/// </summary>
+internal static class CteScopeWrites
+{
+    /// <summary>Records the output shape of a CTE in a new scope object.</summary>
+    public static void PutRenewed<TShape>(this Stack<Dictionary<string, TShape>> shapes, string cteKey, TShape shape)
+    {
+        var current = shapes.Pop();
+        shapes.Push(new Dictionary<string, TShape>(current, current.Comparer) { [cteKey] = shape });
+    }
+
+    /// <summary>Records the masked columns of a CTE and renews the scope object of <paramref name="shapes"/>.</summary>
+    public static void PutAndRenew<TShape>(
+        this Stack<Dictionary<string, HashSet<string>>> maskedColumns, string cteKey, HashSet<string> columns, Stack<Dictionary<string, TShape>> shapes)
+    {
+        maskedColumns.Peek()[cteKey] = columns;
+        var current = shapes.Pop();
+        shapes.Push(new Dictionary<string, TShape>(current, current.Comparer));
+    }
+}
