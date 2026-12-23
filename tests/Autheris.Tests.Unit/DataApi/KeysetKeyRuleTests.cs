@@ -42,7 +42,20 @@ public sealed class KeysetKeyRuleTests
         var unknown = Table([Column("ref", "varchar")], new TableIndexDefinition("ux", ["ref"], IsUnique: true));
 
         BulkStreamKey.TryResolve(nullable).ShouldBeNull();
-        BulkStreamKey.TryResolve(unknown).ShouldBeNull();
+        BulkStreamKey.TryResolve(unknown).ShouldNotBeNull("catalog import does not record nullability, so undeclared keeps working");
+        KeysetKeyRule.EligibleUniqueIndexes(unknown).ShouldBeEmpty("a channel that cannot check requires a declared non-nullable column");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void EncodeCursor_NullKeyValue_NamesTheColumnsAndTheRemedy()
+    {
+        var encoder = new KeysetCursorEncoder(SigningKey);
+
+        var ex = Should.Throw<KeysetStreamingUnavailableException>(() => encoder.EncodeCursor(new Dictionary<string, object?> { ["k"] = null }, Context));
+
+        ex.Message.ShouldContain("k");
+        ex.Message.ShouldContain("not nullable");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.Api;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -30,6 +31,28 @@ public sealed class WebSqlValueWriterTests
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    [Fact]
+    public void Write_Arrays_AreJsonArraysWithTheSameValueRules()
+    {
+        Render(new[] { 1, 2 }, "de-DE").ShouldBe("[1,2]");
+        Render(new List<object?> { new DateOnly(2026, 3, 4), null, new[] { "a" } }, "de-DE").ShouldBe("[\"2026-03-04\",null,[\"a\"]]");
+    }
+
+    [Fact]
+    public void Write_ArrayNesting_IsDepthLimited()
+    {
+        object nested = 1;
+        for (var i = 0; i < 20; i++)
+        {
+            nested = new[] { nested };
+        }
+
+        var rendered = Render(nested, "en-US");
+
+        rendered.ShouldContain("null");
+        rendered.Length.ShouldBeLessThan(40);
     }
 
     [Fact]

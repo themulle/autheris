@@ -20,7 +20,7 @@ public sealed record BulkStreamKey(IReadOnlyList<string> Columns, IReadOnlyList<
             return new BulkStreamKey(metadata.PrimaryKeyColumns, KeyDirections.Canonical(metadata.PrimaryKeyDirections) ?? Array.Empty<KeyColumnDirection>());
         }
 
-        var unique = KeysetKeyRule.EligibleUniqueIndexes(metadata).FirstOrDefault();
+        var unique = KeysetKeyRule.EligibleUniqueIndexes(metadata, allowUndeclared: true).FirstOrDefault();
         return unique is null
             ? null
             : new BulkStreamKey(unique.Columns, KeyDirections.Canonical(unique.Directions) ?? Array.Empty<KeyColumnDirection>());

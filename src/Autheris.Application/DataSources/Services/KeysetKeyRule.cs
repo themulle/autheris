@@ -8,8 +8,10 @@ using TrinoSqlEngine;
 
 /// <summary>
 /// The one rule that decides which key keyset paging may seek on. A declared primary key always qualifies; without one, a unique index
-/// qualifies only when every column exists, is not discovery-hidden and is declared non-nullable (a seek never matches a NULL key, and
-/// metadata without a nullability entry counts as nullable). Eligible indexes are ordered by fewest columns, then declared order.
+/// qualifies only when every column exists, is not discovery-hidden and is not declared nullable (a seek never matches a NULL key). Cursor
+/// channels accept a column whose nullability is undeclared (catalog import does not record it) and refuse a NULL key value when one is read;
+/// a channel that cannot check (<c>allowUndeclared</c> false, the WebSQL planner) requires a declared non-nullable column.
+/// Eligible indexes are ordered by fewest columns, then declared order.
 /// </summary>
 public static class KeysetKeyRule
 {
@@ -28,14 +30,18 @@ public static class KeysetKeyRule
             || string.Equals(trimmed, "no", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>True only when the metadata declares the column nullable.</summary>
+    public static bool IsExplicitlyNullable(TableColumn column) =>
+        column.Meta is not null && TryGetMetaValue(column.Meta, "nullable", out var raw) && IsDeclaredNullable(column) && !string.IsNullOrWhiteSpace(raw);
+
     /// <summary>The unique indexes of <paramref name="table"/> that keyset paging may seek on, best first.</summary>
-    public static IReadOnlyList<TableIndexDefinition> EligibleUniqueIndexes(TableMetadata table)
+    public static IReadOnlyList<TableIndexDefinition> EligibleUniqueIndexes(TableMetadata table, bool allowUndeclared = false)
     {
         ArgumentNullException.ThrowIfNull(table);
         return table.Indexes
             .Where(static i => i is { IsUnique: true, Columns.Count: >= 1 and <= KeysetLimits.MaxKeyColumns })
             .Where(i => i.Columns.All(key => table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, key, StringComparison.OrdinalIgnoreCase)) is { DiscoveryHidden: false } column
-                && !IsDeclaredNullable(column)))
+                && (allowUndeclared ? !IsExplicitlyNullable(column) : !IsDeclaredNullable(column))))
             .OrderBy(static i => i.Columns.Count)
             .ToList();
     }

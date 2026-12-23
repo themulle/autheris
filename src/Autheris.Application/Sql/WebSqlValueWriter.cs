@@ -15,7 +15,12 @@ public static class WebSqlValueWriter
     private const string DateFormat = "yyyy-MM-dd";
     private const string TimeFormat = "HH:mm:ss.FFFFFFF";
 
-    public static void Write(Utf8JsonWriter writer, object? val)
+    /// <summary>The deepest nesting of array values written as JSON arrays; a deeper value is written as null.</summary>
+    private const int MaxArrayDepth = 8;
+
+    public static void Write(Utf8JsonWriter writer, object? val) => Write(writer, val, 0);
+
+    private static void Write(Utf8JsonWriter writer, object? val, int depth)
     {
         if (val is null or DBNull)
         {
@@ -104,6 +109,22 @@ public static class WebSqlValueWriter
                 break;
             case string str:
                 writer.WriteStringValue(str);
+                break;
+            case System.Collections.IEnumerable items when val is not System.Collections.IDictionary:
+                if (depth >= MaxArrayDepth)
+                {
+                    writer.WriteNullValue();
+                    break;
+                }
+
+                // A database array column (for example a PostgreSQL int[]) is a JSON array of its elements under the same value rules.
+                writer.WriteStartArray();
+                foreach (var item in items)
+                {
+                    Write(writer, item, depth + 1);
+                }
+
+                writer.WriteEndArray();
                 break;
             case IFormattable formattable:
                 writer.WriteStringValue(formattable.ToString(null, CultureInfo.InvariantCulture));

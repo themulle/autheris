@@ -737,7 +737,7 @@ public sealed class TableStreamEndpointsTests
         var line = (await new StreamReader(context.Response.Body, Encoding.UTF8).ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries)[0];
         using var doc = JsonDocument.Parse(line);
         doc.RootElement.GetProperty("day").GetString().ShouldBe("2026-03-04");
-        doc.RootElement.GetProperty("tags").ValueKind.ShouldBe(JsonValueKind.Null);
+        doc.RootElement.GetProperty("tags").GetRawText().ShouldBe("[1,2]");
         doc.RootElement.GetProperty("ratio").GetString().ShouldBe("NaN");
     }
 
