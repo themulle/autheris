@@ -16,7 +16,8 @@ internal sealed record ResolvedProductOrigin(
     IReadOnlyList<string>? ReferencedTables,
     DataProduct? Product,
     (string Domain, string Schema) FacetBucket,
-    ProcedureDefinition? Definition = null);
+    ProcedureDefinition? Definition = null,
+    IReadOnlySet<TableIdentifier>? VisibleSourceTables = null);
 
 /// <summary>
 /// Resolves physical origin metadata and facet buckets for procedure and view data products while

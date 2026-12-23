@@ -236,6 +236,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
     public async Task VisibleProcedureProduct_DeniedHiddenOrRestrictedOutputs_DoNotLeakMetadata()
     {
         const string yaml = """
@@ -296,6 +297,8 @@ public sealed class ExternalCatalogProductOriginSecurityTests
                     : c).ToList()
         };
         harness.Tables.Tables.Add(projected);
+        var employees = DiscoveryTestBuilder.MakeTable("hr", "employees");
+        harness.Tables.Tables.Add(employees);
 
         harness.Pdp.Decide = _ => TableAccessDecision.Allowed(
             projected.Identifier,
@@ -336,6 +339,13 @@ public sealed class ExternalCatalogProductOriginSecurityTests
         var adminSingle = await reader.GetObjectAsync(appAdmin, projected.Identifier.ToString());
         adminSingle.IsSuccess.ShouldBeTrue();
         adminSingle.Value!.Outputs!.Select(static o => o.Name).ShouldContain("internal_flag");
+
+        // The origin of an output names only a base table the caller can discover.
+        harness.Tables.Tables.Remove(employees);
+        var withoutBase = await reader.GetObjectAsync(DelegatedUser(), projected.Identifier.ToString());
+        withoutBase.IsSuccess.ShouldBeTrue();
+        withoutBase.Value!.Outputs!.Select(static o => o.Name).ShouldBe(["emp_id", "ssn"]);
+        withoutBase.Value.Outputs!.ShouldAllBe(static o => o.Source == null);
     }
 
     private sealed record OriginRig(
