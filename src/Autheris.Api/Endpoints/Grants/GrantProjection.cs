@@ -87,7 +87,7 @@ internal static class GrantProjection
 
         var item = new GrantListItem(
             c.Id,
-            c.TableIdentifier.ToString(),
+            c.IsPatternGrant ? c.ObjectPattern! : c.TableIdentifier.ToString(),
             c.GrantKind.ToWire(),
             c.Effect.ToWire(),
             new GranteeRefDto(c.GranteeType.ToWire(), c.GranteeSid?.Value),

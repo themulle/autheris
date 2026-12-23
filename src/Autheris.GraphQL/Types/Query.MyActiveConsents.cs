@@ -179,7 +179,7 @@ public sealed partial class Query
     private static ConsentDto ToMyConsentDto(Consent c, DateTimeOffset now, int descriptionMax, IIndividualGrantLimits limits) => new()
     {
         Id = c.Id,
-        TableIdentifier = c.TableIdentifier.ToString(),
+        TableIdentifier = c.IsPatternGrant ? c.ObjectPattern! : c.TableIdentifier.ToString(),
         Effect = c.Effect.ToString(),
         GranteeType = c.GranteeType.ToString(),
         GranteeSid = c.GranteeSid?.Value,

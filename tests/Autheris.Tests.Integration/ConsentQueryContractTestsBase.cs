@@ -435,4 +435,27 @@ Table: seed.Table, GranteeType: GranteeType.Group, IncludeInactive: false, PageS
             GrantKind: PermissionGrantKind.Data));
         remaining.Items.ShouldAllBe(c => !targets.Contains(c.Id));
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ConsentPage_ListsPatternGrantsOnlyWhenAsked()
+    {
+        if (!Available) return;
+        var seed = await SeedAsync();
+        var pattern = await Repo.CreateConsentAsync(new Consent
+        {
+            TableId = Guid.Empty, ObjectPattern = $"{seed.Table.Domain}.{seed.Table.Schema}.*", DataSource = seed.Table.Domain,
+            ColumnSetMode = ColumnSetMode.AllNonHidden, WorkflowMode = ConsentWorkflowMode.External,
+            GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-PATTERN-READER"), Effect = ConsentEffect.Allow,
+            ValidFrom = seed.Now.AddDays(-1), ValidTo = seed.Now.AddDays(10)
+        });
+        var query = new Autheris.Application.Governance.Paging.ConsentPageQuery(Grantee: "S-1-5-21-PATTERN-READER", PageSize: 50);
+
+        (await Repo.GetConsentPageAsync(query)).Items.ShouldBeEmpty();
+
+        var listed = (await Repo.GetConsentPageAsync(query with { IncludePatternGrants = true })).Items.ShouldHaveSingleItem();
+        listed.Id.ShouldBe(pattern.Id);
+        listed.IsPatternGrant.ShouldBeTrue();
+        listed.ObjectPattern.ShouldBe(pattern.ObjectPattern);
+    }
 }

@@ -219,7 +219,9 @@ internal static class ConsentWorkflowSql
         int renewalCount = 0,
         Sid? revokedBySid = null,
         DateTimeOffset? revokedAt = null,
-        string? revokeReason = null) =>
+        string? revokeReason = null,
+        string? objectPattern = null,
+        string? dataSource = null) =>
         new()
         {
             Id = id,
@@ -235,6 +237,8 @@ internal static class ConsentWorkflowSql
             RevokedBySid = revokedBySid,
             RevokedAt = revokedAt,
             RevokeReason = revokeReason,
+            ObjectPattern = objectPattern,
+            DataSource = dataSource,
             RenewalCount = renewalCount,
             GrantSource = ReadGrantSource(reader, workflowStartOrdinal),
             GrantRecordSeq = ReadInt64OrZero(reader, workflowStartOrdinal + 1),

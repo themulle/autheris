@@ -123,11 +123,11 @@ public partial class GovernanceRepository
             : "SELECT status FROM CONSENT_REQUESTS WHERE id = @id FOR UPDATE";
 
     private string SelectSystemRevokeTargetSql =>
-        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.consent_request_id = @reqId AND c.is_revoked = 0", null);
+        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to, c.object_pattern, c.data_source", "CONSENTS c", "LEFT JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.consent_request_id = @reqId AND c.is_revoked = 0", "c");
 
     // A sync owner owns the consents of its grant source that carry no request id (the same rule as SystemConsentOwner.Owns).
     private string SelectSyncRevokeTargetSql =>
-        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to", "CONSENTS c", "JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.grant_source = @source AND c.consent_request_id IS NULL AND c.is_revoked = 0", null);
+        BuildLockRowsQuery("t.source_name, t.schema_name, t.table_name, c.table_id, c.effect, c.grantee_type, c.grantee_sid, c.grant_source, c.profile_assignment_id, c.valid_from, c.valid_to, c.object_pattern, c.data_source", "CONSENTS c", "LEFT JOIN TABLES t ON c.table_id = t.id WHERE c.id = @id AND c.grant_source = @source AND c.consent_request_id IS NULL AND c.is_revoked = 0", "c");
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
         IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
@@ -465,6 +465,7 @@ public partial class GovernanceRepository
                 return false;
             }
 
+            var scopeLabel = targetConsent.IsPatternGrant ? targetConsent.ObjectPattern! : tableId.Value.ToString();
             var revokeInput = BuildConsentGrantInput(
                 targetConsent,
                 revokedBySid.Value,
@@ -477,7 +478,7 @@ public partial class GovernanceRepository
             {
                 EventType = AuditEventTypes.ConsentRevoked,
                 ActorSid = revokedBySid,
-                TargetTable = tableId.Value.ToString(),
+                TargetTable = scopeLabel,
                 Decision = "REVOKED",
                 TraceId = Guid.NewGuid().ToString("N"),
                 DetailsJson = JsonSerializer.Serialize(new
@@ -487,7 +488,7 @@ public partial class GovernanceRepository
                     Reason = reason,
                     ConsentRequestId = owner.ConsentRequestId,
                     GrantSource = owner.SyncSource?.ToSqlString(),
-                    Scope = tableId.Value.ToString(),
+                    Scope = scopeLabel,
                     RevokedAt = now
                 })
             };
