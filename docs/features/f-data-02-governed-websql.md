@@ -256,7 +256,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.5 Refusals
 
-- Masked columns come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`).
+- Masked columns come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`). The option `maskedAggregates` (4.5.14) returns such an aggregate as `NULL` instead.
 - Only functions the gateway permits for the data source's dialect are accepted; any other function is refused (403 `SQL_POLICY_VIOLATION`).
 - Comments (`--` and `/* */`) are accepted and never sent to the data source; a nested block comment is a syntax error. Optimizer hints are not passed on.
 
@@ -411,6 +411,42 @@ POST /api/v1/sql
 - The request is audited as a WebSQL request with the detail `dry_run`.
 
 ---
+
+### 4.5.14 Masked aggregates as NULL (`maskedAggregates`)
+
+By default a statement that aggregates a masked column is refused (403 `AGGREGATION_ON_MASKED_COLUMN`). With `"maskedAggregates": "null"` the select item is returned as a typed `NULL` instead, so a caller who may not see the values can still check the shape of a result: columns, types, groups and row count.
+
+```json
+{
+  "sql": "SELECT region, order_month, SUM(net_amount) AS amount, COUNT(*) AS n FROM demo.main.orders GROUP BY region, order_month ORDER BY region, order_month",
+  "maskedAggregates": "null"
+}
+```
+
+```json
+{
+  "columns": [
+    { "name": "region", "type": "varchar", "nullable": true, "masked": false },
+    { "name": "order_month", "type": "integer", "nullable": true, "masked": false },
+    { "name": "amount", "type": "decimal(38,2)", "nullable": true, "masked": true },
+    { "name": "n", "type": "bigint", "nullable": true, "masked": false }
+  ],
+  "rows": [ { "region": "North", "order_month": 1, "amount": null, "n": 17 } ],
+  "rowCount": 1,
+  "truncated": false
+}
+```
+
+- **Value.** The value is the string `"null"`. Leaving the option out or sending the JSON literal `null` keeps the default; any other value is refused (400 `BAD_REQUEST`). MCP `query_sql` and `analyze_query` take the same option (another value is `INVALID_PARAMS`).
+- **What is replaced.** The whole item, when an aggregate or window function in it reads a masked column in its arguments: `SUM(m)`, `COALESCE(SUM(m), 0)`, `SUM(m) / NULLIF(SUM(b), 0)`, `SUM(m) OVER (PARTITION BY region)`. The aggregate is not sent to the source. Without `GROUP BY` the statement still returns exactly one row. A column that is masked only for some rows is `NULL` for all rows, never a partial aggregate.
+- **What stays refused.** A masked column in `WHERE`, `JOIN`, `GROUP BY`, `HAVING`, `ORDER BY`, `FILTER (WHERE ...)` or `OVER (PARTITION BY / ORDER BY ...)`, also through an alias, an ordinal, a CTE or a subquery; `GROUP BY ALL`; items inside a `WITH RECURSIVE` definition; metric views; an item whose alias is used in a part of the block that stays.
+- **Type.** A direct aggregate of a column has the type the source reports, arithmetic the right family. When the type cannot be derived the refusal carries the `hint` "Wrap the item in CAST(... AS type) or leave it out."
+- **Names.** An item without an alias is named `_col{position}`; use an alias. In a join, qualify every column and give every item its own alias: a clear column that has the same name as a masked column of another joined table is treated as masked, so its aggregate is `NULL` too.
+- **Values computed from the item.** An outer query sees `NULL`: `COALESCE(a, 0)` over such a column of a CTE returns 0. Every such column is reported with `masked: true`. `DISTINCT` and `UNION`, `INTERSECT` and `EXCEPT` work on the masked output, so they can return fewer rows than for a caller who sees the column.
+- **Errors inside the item.** The source never sees a replaced item, so an error in it (for example an ungrouped clear column) appears only for a caller who sees the column.
+- **Paging and dry run.** Send the option again with every `next` request; without it the token is refused (400 `SQL_PAGING_TOKEN_INVALID`). `dryRun`, `analyze_query` and `POST /api/v1/governance/queries/analyze` (`queries[].maskedAggregates`) judge the statement with the option.
+- **Not supported.** Together with `CALL`, `materialize`, a query on a materialized result or Parquet output: 400 `BAD_REQUEST`, because these outputs lose the `masked` flag. Data modification, cross-source and semantic statements: 422 `SQL_CONSTRUCT_NOT_SUPPORTED` with `construct: "maskedAggregates"`. The other surfaces (Trino protocol, Arrow, async jobs, saved endpoints, OLAP) do not have the option.
+- **Audit and approvals.** The `WEBSQL_QUERY` record and the denied record carry `maskedAggregates: "null"`. A step-up approval covers the statement with exactly this option.
 
 ## 5. Configuration Example
 

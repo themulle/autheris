@@ -449,6 +449,7 @@ Reference for operators and API clients moving from a release with the legacy to
 - A recursive CTE is accepted only with `Gateway:WebSql:AllowRecursiveCte` (default `false`), read-only and single-source; the bound is the per-dialect rule of section 9.
 - HMAC-masked columns are rejected in predicates and joins.
 - A masked column cannot be an aggregate argument (including `FILTER` and the ordered-aggregate `ORDER BY`) or a grouping expression in any SELECT (`AGGREGATION_ON_MASKED_COLUMN`); a bare whole-row reference (`SELECT t FROM t`, `to_json(t)`) to a table with masked columns is rejected in a SELECT list, enforced by the visitor and again by the coverage verifier.
+- With `CompileRequest.MaskedAggregates = Null` a projection item whose aggregate or window arguments read a masked column is replaced as a whole by a typed `NULL` (`MaskedAggregateNullExpression`) after every guard has judged the original block; every other use stays refused. The type comes from a closed list (`MaskedAggregateTypeDeriver`), and an item without a derivable type is refused with a hint. The coverage verifier accepts the node only as an aliased projection item of a read and proves on the final tree, independent of the visitor, that no aggregate or window call reads a masked column (`MaskedAggregateCoverage`). The mode is part of the compile cache key and invalid together with a DML permission.
 
 **Public API (embedders and extensions)**
 
