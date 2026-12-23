@@ -399,7 +399,7 @@ public sealed partial class GovernedTreeQueryService
         return JsonDocument.Parse(stream);
     }
 
-    private static void ValidateHttpRootQuery(TreeQueryNode root, TableMetadata metadata, TableAccessDecision decision)
+    internal static void ValidateHttpRootQuery(TreeQueryNode root, TableMetadata metadata, TableAccessDecision decision)
     {
         var effectiveLimit = root.ExecutionLimit ?? root.Limit;
         if (effectiveLimit < 0 || effectiveLimit > TreeSqlCompiler.MaxLimit)

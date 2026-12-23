@@ -424,12 +424,27 @@ public sealed partial class SemanticMetricQueryService
             .Select(colName => new ConsentColumnRule { ColumnName = colName, AccessLevel = ColumnAccessLevel.Clear })
             .ToList();
 
+        projected.AddRange(ProjectSourceGrantsOntoMetricView(sourceConsents, mvTable, clearColumnRules));
+
+        return projected;
+    }
+
+    /// <summary>
+    /// Projects the allow grants of the source tables onto the metric view. Grants stay alternatives: each filtered grant becomes one grant of
+    /// its own, and when any source grant has no row filter the view grant has none either (all rows), as in the SQL engine.
+    /// </summary>
+    internal static List<Consent> ProjectSourceGrantsOntoMetricView(
+        IReadOnlyList<Consent> sourceConsents,
+        TableMetadata mvTable,
+        IReadOnlyList<ConsentColumnRule> clearColumnRules)
+    {
+        var projectedGrants = new List<Consent>();
         var projectedRowFilters = sourceConsents
             .Where(c => c.RowFilters is { Count: > 0 })
             .SelectMany(c => c.RowFilters)
             .ToList();
 
-        projected.Add(new Consent
+        projectedGrants.Add(new Consent
         {
             Id = sourceConsents[0].Id,
             TableId = mvTable.Table.Id,
@@ -441,11 +456,11 @@ public sealed partial class SemanticMetricQueryService
             ValidFrom = sourceConsents[0].ValidFrom,
             ValidTo = sourceConsents[0].ValidTo,
             IsRevoked = false,
-            ColumnRules = clearColumnRules,
+            ColumnRules = clearColumnRules.ToList(),
             RowFilters = projectedRowFilters
         });
 
-        return projected;
+        return projectedGrants;
     }
 
     private static List<string> ComputeProjectedClearColumnsForMetricView(

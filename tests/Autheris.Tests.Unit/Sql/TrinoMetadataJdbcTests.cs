@@ -114,6 +114,14 @@ public sealed class TrinoMetadataJdbcTests
     [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME LIKE 'a' ESCAPE 'ab'")]
     [InlineData("SELECT * FROM information_schema.tables JOIN sales.dbo.orders ON 1 = 1")]
     [InlineData("SELECT * FROM information_schema.tables WHERE table_name IN (SELECT 1)")]
+    [InlineData("SELECT count(*) FROM information_schema.tables")]
+    [InlineData("SELECT table_name AS n FROM information_schema.tables")]
+    [InlineData("SELECT * FROM information_schema.tables WHERE table_name = 'a' OR table_name = 'b'")]
+    [InlineData("SELECT * FROM information_schema.tables WHERE table_name <> 'a'")]
+    [InlineData("SELECT * FROM information_schema.tables WHERE table_name LIKE 'a%'")]
+    [InlineData("SELECT * FROM information_schema.tables WHERE table_name = 'a' AND table_name = 'b'")]
+    [InlineData("SELECT * FROM information_schema.tables LIMIT 1")]
+    [InlineData("SELECT * FROM information_schema.columns ORDER BY column_name")]
     [InlineData("SELECT * FROM \"system\".\"jdbc\".\"tables\"")]
     [InlineData("SELECT * FROM \"SyStem\".\"JDBC\".\"tables\"")]
     [InlineData("SELECT * FROM \"information_schema\".\"tables\"")]
@@ -444,6 +452,19 @@ public sealed class TrinoMetadataJdbcTests
         Column(jdbcColumns!, "ORDINAL_POSITION").ShouldBe(["1", "2"]);
         Column(infoColumns!, "column_name").ShouldBe(["id", "email"]);
         Column(infoColumns!, "ordinal_position").ShouldBe(["1", "2"]);
+    }
+
+    [Fact]
+    public async Task InformationSchema_ReturnsOnlyTheSelectedColumnsInTheirOrder_AndAppliesEveryEquality()
+    {
+        var rig = new Rig([Orders], [Obj(Orders)]);
+
+        var selected = await rig.RunAsync("SELECT table_name, table_schema FROM information_schema.tables WHERE table_name = 'orders' AND table_schema = 'dbo'");
+        var none = await rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE table_name = 'orders' AND table_schema = 'other'");
+
+        selected!.Columns.ShouldBe(["table_name", "table_schema"]);
+        Column(selected, "table_name").ShouldBe(["orders"]);
+        none!.Rows.ShouldBeEmpty();
     }
 
     [Fact]
