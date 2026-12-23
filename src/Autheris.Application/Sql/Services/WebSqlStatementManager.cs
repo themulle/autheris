@@ -190,7 +190,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             }
 
             var binding = WebSqlStatementBinding.For(user);
-            var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, sessionToken, binding);
+            var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, binding, sessionToken);
 
             var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag, binding);
             CommitSession(reservationKey, session);
@@ -377,8 +377,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         CancelFlag cancelFlag,
         DateTimeOffset createdAt,
         Stopwatch sw,
-        CancellationToken sessionToken,
-        WebSqlStatementBinding binding) =>
+        WebSqlStatementBinding binding,
+        CancellationToken sessionToken) =>
         Task.Run(async () =>
         {
             // the body always starts (no token on Task.Run), so the reservation is settled on every path: success, failure and a
