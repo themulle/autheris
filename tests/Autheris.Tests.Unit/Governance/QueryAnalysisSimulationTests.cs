@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.Governance;
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
@@ -56,6 +57,19 @@ public sealed class QueryAnalysisSimulationTests
                 Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
         return (new QueryAnalysisService(metadataRepo, consentRepo), consentRepo);
+    }
+
+    [Fact]
+    public async Task TooManyQueryItems_AreRefusedBeforeAnyEvaluation()
+    {
+        var service = Substitute.For<IQueryAnalysisService>();
+        var items = Enumerable.Range(0, QueryAnalysisService.MaxItemsPerRequest + 1).Select(_ => Queries[0]).ToList();
+        var http = new DefaultHttpContext { User = Principal("consumer-1", "Consumer") };
+
+        var result = await QueryAnalysisAndProfilingEndpoints.HandleAnalyzeQueriesAsync(new AnalyzeQueriesHttpRequest(items), http, service, CancellationToken.None);
+
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        await service.DidNotReceiveWithAnyArgs().AnalyzeQueriesAsync(default!, default!, default, default);
     }
 
     [Fact]

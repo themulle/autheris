@@ -175,7 +175,8 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         TableIdentifier table,
         int timeWindowDays = 30,
         CallerSecurityContext? callerContext = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible = null)
     {
         var sw = Stopwatch.StartNew();
         using var activity = GatewayDiagnostics.Source.StartActivity("Lineage.GetTableConsumers");
@@ -190,6 +191,22 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
             if (!canViewEmail)
             {
                 canViewEmail = await _ownershipRepo.IsAuthorizedApproverForTableAsync(table, callerContext.UserSid, ct).ConfigureAwait(false);
+            }
+        }
+
+        // Callers who administer or own the table see the whole downstream graph. Everyone else sees only datasets they can discover:
+        // an id alone discloses a hidden dataset, so the visible set is the one the lineage reader serves, and the walk never passes through a hidden node.
+        HashSet<string>? visibleDownstream = null;
+        if (!canViewEmail)
+        {
+            visibleDownstream = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (isDatasetVisible is not null)
+            {
+                var view = await DatasetLineageReader.ReadAsync(_graphStore, isDatasetVisible, rootTableId, LineageReadLimits.For(LineageReadLimits.MaxDepth), ct).ConfigureAwait(false);
+                if (view is not null)
+                {
+                    visibleDownstream.UnionWith(view.DownstreamNodes);
+                }
             }
         }
 
@@ -209,6 +226,11 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
 
             foreach (var downstreamId in node.DownstreamNodeIds)
             {
+                if (visibleDownstream is not null && !visibleDownstream.Contains(downstreamId))
+                {
+                    continue;
+                }
+
                 if (visited.Add(downstreamId))
                 {
                     var childNode = _graphStore.GetNode(downstreamId);

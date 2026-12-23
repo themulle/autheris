@@ -680,7 +680,8 @@ public sealed partial class Query
         [Service] IConsentRepository? consentRepository = null,
         [Service] IContainerOwnership? ownershipRepository = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        [Service] Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? visibilityService = null)
     {
         var callerContext = GetCallerSecurityContext(httpContextAccessor, "Authentication is required for consumer analyses.", resolverContext);
 
@@ -724,6 +725,10 @@ public sealed partial class Query
             }
         }
 
-        return await lineageService.GetTableConsumersAsync(tableId, timeWindowDays, callerContext, ct);
+        Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible = visibilityService is null
+            ? null
+            : async (id, token) => await visibilityService.FindVisibleAsync(
+                new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), id, token).ConfigureAwait(false) is not null;
+        return await lineageService.GetTableConsumersAsync(tableId, timeWindowDays, callerContext, ct, isDatasetVisible);
     }
 }

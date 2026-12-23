@@ -110,8 +110,8 @@ public class TableDownstreamConsumersAndGdprTests
         var table = new TableIdentifier("hr", "dbo", "employees");
         var rootId = table.ToString();
 
-        var empNode = new LineageNode(rootId, "employees", LineageNodeType.Table, ["dash_headcount"], "HR Team", "hr@corp.local");
-        var dashNode = new LineageNode("dash_headcount", "Headcount Dashboard", LineageNodeType.Dashboard, [], "HR Analytics", "hr-analytics@corp.local");
+        var empNode = new LineageNode(rootId, "employees", LineageNodeType.Table, ["hr.dbo.headcount"], "HR Team", "hr@corp.local");
+        var dashNode = new LineageNode("hr.dbo.headcount", "headcount", LineageNodeType.Table, [], "HR Analytics", "hr-analytics@corp.local");
 
         _graphStore.UpdateGraph([empNode, dashNode]);
 
@@ -132,11 +132,38 @@ public class TableDownstreamConsumersAndGdprTests
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, nonAdmin.UserSid, Arg.Any<CancellationToken>())
             .Returns(false);
 
-        var report = await _sut.GetTableConsumersAsync(table, timeWindowDays: 30, callerContext: nonAdmin);
+        var report = await _sut.GetTableConsumersAsync(table, timeWindowDays: 30, callerContext: nonAdmin, isDatasetVisible: (_, _) => Task.FromResult(true));
 
         var dash = report.DownstreamConsumers.ShouldHaveSingleItem();
         dash.OwnerTeam.ShouldBe("HR Analytics");
         dash.OwnerEmail.ShouldBeNull(); // Masked!
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetTableConsumersAsync_CallerIsNonAdmin_SeesOnlyVisibleDownstreamDatasets()
+    {
+        var table = new TableIdentifier("sales", "dbo", "orders");
+        var rootId = table.ToString();
+        var root = new LineageNode(rootId, "orders", LineageNodeType.Table, ["sales.dbo.invoices", "hr.secret.bonus_calc"], "Sales", null);
+        var visible = new LineageNode("sales.dbo.invoices", "invoices", LineageNodeType.Table, [], "Sales", null);
+        var hidden = new LineageNode("hr.secret.bonus_calc", "bonus_calc", LineageNodeType.Table, ["hr.secret.payroll"], "HR", null);
+        var behindHidden = new LineageNode("hr.secret.payroll", "payroll", LineageNodeType.Table, [], "HR", null);
+        _graphStore.UpdateGraph([root, visible, hidden, behindHidden]);
+        _auditRepo.QueryAuditLogsAsync(targetTable: rootId, actorSid: null, since: Arg.Any<DateTimeOffset>(), limit: Arg.Any<int>(), ct: Arg.Any<CancellationToken>())
+            .Returns(new List<AuditLogEntry>());
+        var nonAdmin = new CallerSecurityContext(new Sid("S-1-5-21-REGULAR-USER"), [], ["Analyst"], IsGovernanceAdmin: false);
+        _ownershipRepo.IsAuthorizedApproverForTableAsync(table, nonAdmin.UserSid, Arg.Any<CancellationToken>()).Returns(false);
+
+        var report = await _sut.GetTableConsumersAsync(
+            table, 30, nonAdmin, isDatasetVisible: (id, _) => Task.FromResult(id.ToString() is "sales.dbo.orders" or "sales.dbo.invoices"));
+
+        report.DownstreamConsumers.Select(d => d.Id).ShouldBe(["sales.dbo.invoices"]);
+        report.TotalDownstreamCount.ShouldBe(1);
+        report.RecommendedMitigations.ShouldAllBe(m => !m.Contains("bonus_calc") && !m.Contains("payroll"));
+
+        var withoutPredicate = await _sut.GetTableConsumersAsync(table, 30, nonAdmin);
+        withoutPredicate.DownstreamConsumers.ShouldBeEmpty();
     }
 
     [Fact]
