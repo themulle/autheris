@@ -254,6 +254,7 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         IReadOnlyDictionary<string, object?>? gatewayParameters = null,
         bool structuredViewRead = false,
         bool plannedTableRead = false,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse,
         CancellationToken ct = default)
     {
         var run = new CachePipelineRun();
@@ -269,6 +270,7 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         {
             GatewayParameters = gatewayParameters,
             StructuredViewRead = structuredViewRead,
+            MaskedAggregates = maskedAggregates,
             ResultCache = participate ? new WebSqlResultCacheRequest(mode, format, outcome => run.Outcomes.Add(outcome), maxAgeSeconds, store) : null,
         };
         await Service.ExecuteGovernedQueryAsync(

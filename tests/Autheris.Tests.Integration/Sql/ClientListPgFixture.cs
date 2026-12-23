@@ -69,6 +69,9 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
 
     public const string WriterRole = "WebSqlWriter";
 
+    /// <summary>A caller whose token carries this scope sees the <c>maskedColumns</c> of the fixture masked; every other caller sees them clear.</summary>
+    public const string RestrictedScope = "Agent.Read";
+
     private readonly PostgreSqlTestDatabase _db;
     private readonly List<AuditLogEntry> _entries;
 
@@ -91,7 +94,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         int? maxLists = null,
         PgListCapturingLogger<GovernedSqlExecutionService>? logger = null,
         string[]? requiredFilterColumns = null,
-        string? rowPolicy = RowPolicyA)
+        string? rowPolicy = RowPolicyA,
+        string[]? maskedColumns = null)
     {
         var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable)
@@ -181,7 +185,7 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         var tableRepo = new SingleTableRepo(orders);
         var consentRepo = new SingleConsentRepo([writeConsent]);
         var rowPolicyFactory = new RowPolicyFactory(new PolicyPredicateRenderer());
-        var consentResolution = new RowPolicyConsentResolution(rowPolicy, rowPolicyFactory);
+        var consentResolution = new RowPolicyConsentResolution(rowPolicy, rowPolicyFactory, maskedColumns ?? []);
         var auditRepo = new RecordingAuditRepo();
         var catalog = new OrdersCatalogProvider(orders, requiredFilterColumns is null ? default : [.. requiredFilterColumns]);
         var policyFactory = new GovernancePolicyFactory(catalog, tableRepo, options);
@@ -230,9 +234,10 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         return new ClientListPgFixture(db, service, auditRepo.Entries);
     }
 
-    public static ClaimsPrincipal User(bool writer = true) =>
+    public static ClaimsPrincipal User(bool writer = true, bool restricted = false) =>
         new(new ClaimsIdentity(
             [
+                .. restricted ? [new Claim("scp", RestrictedScope)] : Array.Empty<Claim>(),
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LIST-USER"),
                 new Claim(ClaimTypes.Role, writer ? WriterRole : "Reader"),
                 new Claim("scp", "Sql.Write"),
@@ -299,14 +304,17 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
     /// Allows every column; a non-null <paramref name="tenantValue"/> restricts the rows with the typed consent row filter
     /// <c>tenant_id = tenantValue</c> (the compiler admits typed row policies only).
     /// </summary>
-    private sealed class RowPolicyConsentResolution(string? tenantValue, RowPolicyFactory factory) : IConsentResolutionService
+    private sealed class RowPolicyConsentResolution(string? tenantValue, RowPolicyFactory factory, string[] maskedColumns) : IConsentResolutionService
     {
         public TableAccessDecision ResolveAccess(
             Sid userSid, IReadOnlySet<Sid> subjectGroupSids, IReadOnlySet<string> userRoles, TableIdentifier table,
             IReadOnlyList<Consent> activeConsents, DatabaseDialect dialect = DatabaseDialect.SqlServer,
             IReadOnlySet<Sid>? allUserSids = null, IReadOnlySet<string>? callerScopes = null)
         {
-            var allowed = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+            var levels = callerScopes?.Contains(RestrictedScope) == true
+                ? maskedColumns.ToDictionary(c => c, _ => ColumnAccessLevel.Mask, StringComparer.OrdinalIgnoreCase)
+                : [];
+            var allowed = TableAccessDecision.Allowed(table, levels, null, hasUnconstrainedColumnAllow: true);
             if (tenantValue is null)
             {
                 return allowed;

@@ -54,6 +54,9 @@ public static class SqlConstructCatalog
     /// <summary>#1966: a <c>JSON_EXISTS</c> outside the supported subset (path syntax, clauses, dialect). Policies never contain it.</summary>
     public const string JsonExists = "JSON_EXISTS";
 
+    /// <summary>#2022: the request option <c>maskedAggregates</c> on a path that cannot honour it. It is not part of the statement text.</summary>
+    public const string MaskedAggregates = "maskedAggregates";
+
     private static readonly string[] NoAnchor = [];
 
     /// <summary>Label to the upper-case keyword sequence that locates it in the client text; empty when the construct has no keyword.</summary>
@@ -92,6 +95,7 @@ public static class SqlConstructCatalog
         [JsonArray] = [JsonArray],
         [JsonValue] = [JsonValue],
         [JsonExists] = [JsonExists],
+        [MaskedAggregates] = NoAnchor,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="label"/> is exactly one of the catalogued labels.</summary>

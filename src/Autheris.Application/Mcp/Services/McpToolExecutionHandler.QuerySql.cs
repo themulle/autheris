@@ -49,15 +49,11 @@ public sealed partial class McpToolExecutionHandler
             dataSource = dataSourceProp.GetString();
         }
 
-        if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql))
+        bool isCall = Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql);
+        if (!TryReadMaskedAggregates(root, isCall, out var maskedAggregates, out var optionError)) return CreateMcpError(tool.Name, InvalidParamsCode, optionError);
+        if (isCall)
         {
-            return await ExecuteQuerySqlProcedureCallAsync(
-                tool,
-                root,
-                sql,
-                sessionContext,
-                userPrincipal,
-                ct).ConfigureAwait(false);
+            return await ExecuteQuerySqlProcedureCallAsync(tool, root, sql, sessionContext, userPrincipal, ct).ConfigureAwait(false);
         }
 
         var webSqlOptions = _gatewayOptions?.WebSql ?? new WebSqlOptions();
@@ -162,6 +158,11 @@ public sealed partial class McpToolExecutionHandler
             }
         }
 
+        // Every statement of this call (count, page, unpaged fallback) starts from this request, so all of them carry the same options.
+        var baseRequest = new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)
+        {
+            MaskedAggregates = maskedAggregates
+        };
         GovernedSqlQueryRequest WithView(GovernedSqlQueryRequest request) => viewPlan is null ? request : viewPlan.Apply(request);
 
         // The executed page size: never above Mcp:MaxResultRows, the WebSQL maximum or the scope clamp, and never above what was asked.
@@ -175,7 +176,7 @@ public sealed partial class McpToolExecutionHandler
         {
             // The count is its own governed statement over the same fixed statement and filter (never the page window).
             long? totalCount = null;
-            if (viewPlan?.ApplyCount(new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)) is { } countRequest)
+            if (viewPlan?.ApplyCount(baseRequest) is { } countRequest)
             {
                 var countResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(countRequest, userPrincipal, ct).ConfigureAwait(false);
                 totalCount = countResult.Rows.Count == 1 && countResult.Rows[0].Count == 1
@@ -184,16 +185,11 @@ public sealed partial class McpToolExecutionHandler
             }
 
             GovernedSqlResult sqlResult;
-            var pagedRequest = WithView(new GovernedSqlQueryRequest(
-                sql,
-                Parameters: parameters,
-                DataSourceName: dataSource,
-                RowLimit: boundedRowLimit,
-                Transport: SqlTransports.Mcp,
-                // A token request without page.size lets the executor take size and offset from the verified token, as POST /api/v1/sql does.
-                Page: next is not null && requestedSize is null ? null : new SqlPageWindow(0, executedSize, 1),
-                NextToken: next)
+            var pagedRequest = WithView(baseRequest with
             {
+                // A token request without page.size lets the executor take size and offset from the verified token, as POST /api/v1/sql does.
+                Page = next is not null && requestedSize is null ? null : new SqlPageWindow(0, executedSize, 1),
+                NextToken = next,
                 OnDatasetFacts = onFacts,
             });
             var fallbackTruncated = false;
@@ -204,10 +200,7 @@ public sealed partial class McpToolExecutionHandler
             catch (SqlPagingUnsupportedException) when (!paging)
             {
                 sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(
-                    WithView(new GovernedSqlQueryRequest(sql, Parameters: parameters, DataSourceName: dataSource, RowLimit: boundedRowLimit, Transport: SqlTransports.Mcp)
-                    {
-                        OnDatasetFacts = onFacts,
-                    }),
+                    WithView(baseRequest with { OnDatasetFacts = onFacts }),
                     userPrincipal,
                     ct).ConfigureAwait(false);
                 fallbackTruncated = sqlResult.Truncated && cap < maxAllowedRows;
@@ -266,6 +259,14 @@ public sealed partial class McpToolExecutionHandler
         {
             return McpToolError.Serialize(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied, string.Empty);
         }
+    }
+
+    /// <summary>Reads <c>maskedAggregates</c>; a wrong value and the combination with CALL are invalid parameters, as on <c>POST /api/v1/sql</c>.</summary>
+    private static bool TryReadMaskedAggregates(JsonElement root, bool isCall, out TrinoSqlEngine.MaskedAggregateMode mode, out string error)
+    {
+        bool valid = Autheris.Application.Sql.MaskedAggregatesOption.TryRead(root, out mode);
+        error = valid ? Autheris.Application.Sql.MaskedAggregatesOption.CombinationMessage : Autheris.Application.Sql.MaskedAggregatesOption.InvalidMessage;
+        return valid && !(isCall && mode != TrinoSqlEngine.MaskedAggregateMode.Refuse);
     }
 
     private async Task<string> ExecuteQuerySqlProcedureCallAsync(

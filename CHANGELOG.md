@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Databricks data sources with `ResultDisposition = ExternalLinks` download result chunks ahead in parallel while rows are still
   delivered in order (#2024). `ExternalLinkPrefetchChunks` (0 to 8, default 3) sets the number of chunks ahead; `0` restores one chunk
   at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
+- Option `maskedAggregates: "null"` on `POST /api/v1/sql`, MCP `query_sql` and `analyze_query`, and the query analysis: a select item that
+  aggregates a masked column returns a typed `NULL` with `masked: true` instead of refusing the statement (#2022). The default is
+  unchanged; filters, joins, grouping and ordering on masked columns stay refused.
 - Helm chart values `gateway.authentication.entraId.allowedClientIds` and `gateway.authentication.adfs.allowedClientIds` (the gateway does
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
@@ -176,6 +179,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Keyset paging seeks only on keys that cannot be NULL; Oracle `NUMBER` keys and timestamp keys without a zone page correctly.
 - Generated SQL keeps the grouping of nested joins and of null tests over negated predicates. SQL Server and Oracle keep NULL for
   projected comparisons.
+- `COUNT_BIG` is treated as an aggregate like `COUNT` (#2022).
 - SQL Server averages of integer columns keep their fraction, and row caps work with `DISTINCT` and set operations.
 - Oracle `DATE` values with a time of day are sent as timestamps. SQL Server time values pass the CDC payload.
 - `information_schema` queries of BI tools evaluate aliases, filters, `ORDER BY` and `LIMIT`; aggregates, functions and joins are refused.

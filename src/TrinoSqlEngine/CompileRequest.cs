@@ -143,6 +143,12 @@ public sealed record CompileRequest
     /// </summary>
     public KeysetCandidate? Keyset { get; init; }
 
+    /// <summary>
+    /// What happens to a projection item that aggregates a masked column. The default refuses the statement;
+    /// <see cref="MaskedAggregateMode.Null"/> is valid only for a read-only request. Part of the cache key like every public property.
+    /// </summary>
+    public MaskedAggregateMode MaskedAggregates { get; init; } = MaskedAggregateMode.Refuse;
+
     internal long? PageOffset { get; init; }
 
     /// <summary>A server-issued keyset continuation (requires <see cref="Keyset"/>, never together with a page offset).</summary>
@@ -203,6 +209,17 @@ public static class CompileLimits
         {
             // a version on another dialect is a wiring bug; it must not alter output or fragment the cache keys of that dialect.
             throw new SqlCompileConfigurationException("A SQL Server version is valid only for the SQL Server dialect.");
+        }
+
+        if (!Enum.IsDefined(request.MaskedAggregates))
+        {
+            throw new SqlCompileConfigurationException("The governed SQL compiler requires a known masked aggregate mode.");
+        }
+
+        if (request.MaskedAggregates != MaskedAggregateMode.Refuse && (request.Statements != StatementPermissions.ReadOnly || request.Policy?.Write is not null))
+        {
+            // a written value could not carry the masked flag of its column.
+            throw new SqlCompileConfigurationException("Masked aggregates can be returned as NULL only by a read-only request.");
         }
 
         var timeout = request.CompileTimeout > MaxCompileTimeout ? MaxCompileTimeout : request.CompileTimeout;

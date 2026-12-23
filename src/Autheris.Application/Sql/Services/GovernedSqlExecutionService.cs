@@ -231,16 +231,26 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         }
     }
 
+    public Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        string? dataSourceName,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default) =>
+        ValidateWithHintsAsync(rawSql, user, dataSourceName, TrinoSqlEngine.MaskedAggregateMode.Refuse, readOnlyRequired, ct);
+
     public async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
         string rawSql,
         ClaimsPrincipal user,
         string? dataSourceName,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
         bool readOnlyRequired = false,
         CancellationToken ct = default)
     {
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
             _semanticWebSql?.Value is { } semantic)
         {
+            MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);
             await semantic.ValidateAsync(rawSql, user, ct).ConfigureAwait(false);
             return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
         }
@@ -253,6 +263,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
                 dataSourceName,
                 SqlTransports.WebSql,
                 readOnlyRequired,
+                maskedAggregates,
                 ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)
@@ -265,6 +276,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
                 parameters: null,
                 transport: SqlTransports.WebSql,
                 readOnlyRequired: readOnlyRequired,
+                maskedAggregates,
                 ct).ConfigureAwait(false);
             return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
         }

@@ -109,6 +109,11 @@ public static class QueryAnalysisAndProfilingEndpoints
             return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", pageError, httpContext);
         }
 
+        if (ValidateMaskedAggregates(request.Queries) is { } maskedAggregatesError)
+        {
+            return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", maskedAggregatesError, httpContext);
+        }
+
         // A target subject or target roles make the request a simulation, whatever subject id is sent (the caller's own SID included):
         // the roles are asserted by the client, so the simulation privilege is required before any synthetic identity is built.
         var hasTargetSubject = !string.IsNullOrWhiteSpace(request.TargetSubjectId);
@@ -185,6 +190,22 @@ public static class QueryAnalysisAndProfilingEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, "FORBIDDEN");
             return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FORBIDDEN", "Access denied by governance policy.", httpContext);
         }
+    }
+
+    /// <summary>The fixed error text of an invalid <c>maskedAggregates</c> option on an analysis item, or null. Never echoes input.</summary>
+    private static string? ValidateMaskedAggregates(IReadOnlyList<QueryAnalysisItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (item?.MaskedAggregates is null) continue;
+            if (!Autheris.Application.Sql.MaskedAggregatesOption.TryParse(item.MaskedAggregates, out _)) return Autheris.Application.Sql.MaskedAggregatesOption.InvalidMessage;
+            if (string.IsNullOrWhiteSpace(item.SqlQuery) || !string.IsNullOrWhiteSpace(item.GraphQlQuery) || item.SqlEndpoint is not null || item.StoredProcedure is not null)
+            {
+                return "The 'maskedAggregates' option is only supported on SQL query items.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The fixed error text of an invalid page request on an analysis item, or null. Never echoes input.</summary>

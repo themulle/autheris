@@ -12,7 +12,9 @@ internal static class GovernedQueryAuditFields
         string redactedOriginalSql,
         string originalSqlHash,
         string? dataSource,
-        object? virtualFilters) => new()
+        object? virtualFilters)
+    {
+        var fields = new Dictionary<string, object?>
         {
             ["originalSql"] = redactedOriginalSql,
             ["originalSqlHash"] = originalSqlHash,
@@ -22,4 +24,11 @@ internal static class GovernedQueryAuditFields
             // the statement's tables are attributed by the table entries of the executor or of the calling channel
             [StatementTableFacts.AuditMarker] = true
         };
+        if (request.MaskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Null)
+        {
+            fields[MaskedAggregatesOption.PropertyName] = MaskedAggregatesOption.NullValue;
+        }
+
+        return fields;
+    }
 }

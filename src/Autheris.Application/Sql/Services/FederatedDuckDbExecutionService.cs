@@ -469,7 +469,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
-                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, stepUpPayload: request.StepUpPayload, enforceStepUp: true).ConfigureAwait(false)
+                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, stepUpPayload: request.StepUpPayload, enforceStepUp: true, maskedAggregates: request.MaskedAggregates).ConfigureAwait(false)
                 : await AuthorizeDefinerTablesAsync(definer, routing.Tables, metadata, timeoutCts.Token).ConfigureAwait(false);
 
             // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
@@ -693,7 +693,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         ClaimsPrincipal user,
         CancellationToken ct,
         Func<string>? stepUpPayload = null,
-        bool enforceStepUp = true)
+        bool enforceStepUp = true,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse)
     {
         // One read-authorization stage with the rewriter: the identity rule here, every table rule (Virtual Filters included) in the PDP.
         if (!_readAuthorizer.TryResolveSubject(user, out var userSid))
@@ -756,6 +757,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             decisions[decisionKey] = decision;
         }
 
+        // Only a caller who may read every table learns that the option is not supported here; no approval is asked for a refused statement.
+        MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);
         await EnforceFederatedStepUpAsync(enforceStepUp, user, userSid, tables, decisions, stepUpPayload, ct).ConfigureAwait(false);
 
         return (decisions, userSid);

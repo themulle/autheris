@@ -88,7 +88,8 @@ public static class HitLStepUpOperationPayload
     /// <summary>
     /// The payload of one SQL statement: the text, the client parameters and the gateway-generated parameters (sorted by name, values
     /// type-tagged), the data source, the transport and the output kind. A job also states the row limit it runs with
-    /// (<paramref name="rowLimit"/>), so an approval does not cover the same statement under another limit.
+    /// (<paramref name="rowLimit"/>), so an approval does not cover the same statement under another limit. A statement that returns masked
+    /// aggregates as NULL (<paramref name="maskedAggregatesAsNull"/>) states it; the payload of every other statement is unchanged.
     /// </summary>
     public static string ForSql(
         string sql,
@@ -97,7 +98,8 @@ public static class HitLStepUpOperationPayload
         string? dataSource,
         string? transport,
         string? outputKind,
-        long? rowLimit = null)
+        long? rowLimit = null,
+        bool maskedAggregatesAsNull = false)
     {
         ArgumentNullException.ThrowIfNull(sql);
         var sb = new StringBuilder(sql.Length + 128);
@@ -116,6 +118,11 @@ public static class HitLStepUpOperationPayload
         if (rowLimit is { } rows)
         {
             sb.Append("|rows=").Append(rows.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (maskedAggregatesAsNull)
+        {
+            sb.Append("|ma=null");
         }
 
         return sb.ToString();

@@ -27,7 +27,7 @@ using Autheris.Application.Sql.Internal;
 
 public sealed partial class GovernedSqlRewriter
 {
-    private static bool ValidateDmlStatementAndTransport(SqlQueryMetadata metadata, DmlAuditContext? dmlContext, string? transport)
+    private static bool ValidateDmlStatementAndTransport(SqlQueryMetadata metadata, DmlAuditContext? dmlContext, string? transport, MaskedAggregateMode maskedAggregates)
     {
         if (metadata.IsMerge)
         {
@@ -53,6 +53,11 @@ public sealed partial class GovernedSqlRewriter
                 .Select(t => t.FullName)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+
+        if (isDml)
+        {
+            MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);   // a written value could not carry the masked flag
         }
 
         if (isDml && !DmlTransports.IsAllowed(transport))

@@ -52,19 +52,17 @@ public sealed partial class QueryAnalysisService
         string? compileDataSource,
         bool runCompileParity,
         StatementCost sqlCost,
-        CancellationToken ct)
+        CancellationToken ct,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse)
     {
         SqlCompileParityOutcome? compileOutcome = null;
         if (runCompileParity && _compileCheck is not null)
         {
             // The verdict of execution first: one dry run of the governed compile for the effective principal (or the resolved
             // dry-run principal when simulating a target). Anything it cannot classify is thrown (the analysis fails), never reported as valid.
-            compileOutcome = await _compileCheck.CheckWithHintsAsync(
-                sql,
-                compilePrincipal,
-                compileDataSource,
-                readOnlyRequired: scopeContext.IsReadOnly,
-                ct).ConfigureAwait(false);
+            compileOutcome = maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Refuse
+                ? await _compileCheck.CheckWithHintsAsync(sql, compilePrincipal, compileDataSource, scopeContext.IsReadOnly, ct).ConfigureAwait(false)
+                : await _compileCheck.CheckWithHintsAsync(sql, compilePrincipal, compileDataSource, scopeContext.IsReadOnly, maskedAggregates, ct).ConfigureAwait(false);
             if (compileOutcome.Failure is { } compileFailure && !TableLevelCompileCodes.Contains(compileFailure.Code))
             {
                 var rejected = new SingleQueryAnalysisOutcome();
@@ -86,6 +84,13 @@ public sealed partial class QueryAnalysisService
             adHocStatement: runCompileParity,
             sqlCost: compileOutcome is { Failure: null, IndexHints.Count: > 0 } ? sqlCost with { IndexHints = compileOutcome.IndexHints } : sqlCost,
             ct).ConfigureAwait(false);
+
+        if (maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Null && compileOutcome is { Failure: null })
+        {
+            // The caller asked for the shape and the execution accepts the statement: a masked output column needs no clear access then. The
+            // output columns still say which ones are masked.
+            outcome.MissingConsents.RemoveAll(static c => c.Column is not null);
+        }
 
         if (compileOutcome?.Failure is { } failure)
         {
