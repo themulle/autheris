@@ -118,6 +118,49 @@ public sealed class ReviewedCatalogTextsTests
         ReviewedCatalogTexts.Origins(merged.Columns[0].Meta).ShouldBeEmpty();
     }
 
+    public static TheoryData<string> Sources => ["dbt", "git", "import"];
+
+    private static CatalogWriteIntent IntentOf(string source) => source switch
+    {
+        "dbt" => Dbt,
+        "git" => Autheris.Application.Catalog.Sync.HttpApiSyncService.GitSyncIntent,
+        _ => CatalogWriteIntent.Preserve
+    };
+
+    [Theory]
+    [MemberData(nameof(Sources))]
+    public void Every_source_is_treated_alike_and_its_different_text_becomes_visible(string source)
+    {
+        var stored = Approve(
+            Stored(),
+            new ReviewedTextEdit(null, ReviewedText.Description, "Old text", "Approved", "p1"),
+            new ReviewedTextEdit("a", ReviewedText.Description, null, "Approved column", "p2"));
+
+        var write = DbtWrite(stored, "title", "source text") with { WriteIntent = IntentOf(source), ReplaceColumns = source == "git" };
+        var merged = CatalogGovernanceRatchet.Merge(write, stored);
+
+        (merged.Table.Description, merged.Columns[0].Description, merged.Columns[1].Description).ShouldBe(("Approved", "Approved column", "dbt"));
+        ReviewedCatalogTexts.Approval(merged, null, ReviewedText.Description).ShouldBe(("p1", "source text"));
+        ReviewedCatalogTexts.Approval(merged, "A", ReviewedText.Description).ShouldBe(("p2", "dbt"));
+
+        // A write that only carries the state forward keeps the record, and the next write of the source with the approved text settles it.
+        var carried = CatalogGovernanceRatchet.Merge(merged with { WriteIntent = CatalogWriteIntent.Preserve }, merged);
+        ReviewedCatalogTexts.Approval(carried, null, ReviewedText.Description).ShouldBe(("p1", "source text"));
+        var settled = CatalogGovernanceRatchet.Merge(DbtWrite(stored, "title", "Approved") with { WriteIntent = IntentOf(source) }, carried);
+        ReviewedCatalogTexts.Approval(settled, null, ReviewedText.Description).ShouldBe(("p1", null));
+    }
+
+    [Fact]
+    public void An_approval_settles_the_text_a_source_brought()
+    {
+        var stored = Approve(Stored(), new ReviewedTextEdit(null, ReviewedText.Description, "Old text", "Approved", "p1"));
+        var merged = CatalogGovernanceRatchet.Merge(DbtWrite(stored, "title", "source text"), stored);
+
+        var next = Approve(merged, new ReviewedTextEdit(null, ReviewedText.Description, "Approved", "Source text, revised", "p2"));
+
+        ReviewedCatalogTexts.Approval(next, null, ReviewedText.Description).ShouldBe(("p2", null));
+    }
+
     [Fact]
     public void A_later_approval_replaces_an_approved_text()
     {
@@ -139,7 +182,7 @@ public sealed class ReviewedCatalogTextsTests
         {
             Columns = [new TableColumn { ColumnName = "a", DataType = "int", Description = "By hand" }, new TableColumn { ColumnName = "b", DataType = "int", Description = "Approved" }],
             ReplaceColumns = true,
-            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
+            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true, IsDirectEdit = true }
         };
 
         var merged = CatalogGovernanceRatchet.Merge(definition, stored);

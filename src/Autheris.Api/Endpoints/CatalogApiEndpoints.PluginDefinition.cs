@@ -184,7 +184,7 @@ public static partial class CatalogApiEndpoints
             ReplaceKeyDefinition = true,
             ReplaceColumns = true,
             // The definition owns the plugin routing; the stored governance state is merged in by the upsert.
-            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
+            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true, IsDirectEdit = true }
         };
 
         return incoming;

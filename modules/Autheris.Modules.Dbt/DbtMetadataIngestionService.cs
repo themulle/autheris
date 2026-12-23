@@ -721,8 +721,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     var targetKind = caller.IsGatewayAdministrator ? resolvedKind : existingMeta.Table.ObjectKind;
                     var forceDisplayName = caller.UpdateDisplayNames;
                     var manifestTitle = DbtCatalogTitles.ReadDisplayName(model.Meta);
-                    var syncedDisplayName = forceDisplayName ? manifestTitle ?? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model, manifestTitle);
-                    if ((forceDisplayName || !string.IsNullOrWhiteSpace(existingMeta.Table.DisplayName)) &&
+                    var syncedDisplayName = DbtCatalogTitles.TitleBesideApproved(existingMeta.Table, manifestTitle) ?? (forceDisplayName ? manifestTitle ?? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model, manifestTitle));
+                    if (DbtCatalogTitles.TitleBesideApproved(existingMeta.Table, manifestTitle) is null && (forceDisplayName || !string.IsNullOrWhiteSpace(existingMeta.Table.DisplayName)) &&
                         !string.Equals(syncedDisplayName, existingMeta.Table.DisplayName, StringComparison.Ordinal))
                     {
                         RecordRenamed(creation, existingMeta.Identifier, existingMeta.Table.DisplayName, syncedDisplayName);
