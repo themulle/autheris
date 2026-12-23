@@ -724,10 +724,8 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             var sql = rewrite.Compiled.Sql;
 
             var filtered = BackingRows.AsEnumerable();
-            // the row filter reaches the statement as a literal or as a bound gateway parameter
-            if (sql.Contains("= 'EU'", StringComparison.OrdinalIgnoreCase) ||
-                (request.GatewayParameters?.Values.Any(v => Equals(v, "EU")) ?? false) ||
-                (request.Parameters?.Values.Any(v => Equals(v, "EU")) ?? false))
+            // the compiled statement carries the row filter as a parameter of policy origin; nothing else may filter the rows here
+            if (rewrite.Compiled.Parameters.Any(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy && Equals(p.Value, "EU")))
             {
                 filtered = filtered.Where(r => r.Region == "EU");
             }
