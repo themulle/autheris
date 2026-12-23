@@ -189,9 +189,10 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                     completedAt: null).ConfigureAwait(false);
             }
 
+            var binding = await WebSqlStatementBinding.CaptureAsync(_scopeFactory, user, ct).ConfigureAwait(false);
             var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, sessionToken);
 
-            var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag);
+            var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag, binding);
             CommitSession(reservationKey, session);
             committed = true;
 
@@ -251,6 +252,15 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             await RecheckTransportAsync(session, owner, ingress, ct).ConfigureAwait(false) is { } deniedAfterWait)
         {
             return deniedAfterWait;
+        }
+
+        // rows are served only while the governance epoch and the caller's privileges are those the statement was authorized under
+        if (status.State == "FINISHED" && !await session.Binding.HoldsAsync(_scopeFactory, user, ct).ConfigureAwait(false))
+        {
+            return new StatementExecutionStatus(
+                statementId, "FAILED", null, null, session.Stopwatch.ElapsedMilliseconds,
+                Failure: new SqlFailure(SqlFailureKind.PolicyDenied, "The result is no longer available because access rules or the caller's privileges changed since the statement ran.", "STATEMENT_RESULT_FORBIDDEN"),
+                CreatedAt: session.CreatedAt);
         }
 
         return status;
@@ -894,8 +904,10 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         Task<PreparedStatementResult> executionTask,
         DataSourceTransportFlags ingress,
         SourceHolder sources,
-        CancelFlag cancelFlag)
+        CancelFlag cancelFlag,
+        WebSqlStatementBinding binding)
     {
+        public WebSqlStatementBinding Binding { get; } = binding;
         public SourceHolder Sources { get; } = sources;
         public string StatementId { get; } = statementId;
         public string UserSid { get; } = userSid;
