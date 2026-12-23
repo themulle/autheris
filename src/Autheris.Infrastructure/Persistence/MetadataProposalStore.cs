@@ -148,7 +148,15 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        return await FindAsync(conn, id, ct).ConfigureAwait(false);
+        try
+        {
+            await SetLockTimeoutAsync(conn, null, ct).ConfigureAwait(false);
+            return await FindAsync(conn, id, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsLockTimeout(ex))
+        {
+            throw new MetadataProposalBusyException(ex);
+        }
     }
 
     public async Task<IReadOnlyList<MetadataProposal>> FindManyAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
@@ -157,6 +165,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         ArgumentOutOfRangeException.ThrowIfGreaterThan(ids.Count, MetadataProposalLimits.ChunkSize);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.FindManyPg, MetadataProposalSetSql.FindManySs));
+        cmd.CommandTimeout = MetadataProposalSetSql.CommandTimeoutSeconds;
         cmd.AddBound("@ids", MetadataProposalSetSql.Json(ids), DbType.String);
         return await ReadAllAsync(cmd, MetadataProposalSetSql.Read, ct).ConfigureAwait(false);
     }
@@ -282,11 +291,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using (var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
-            await using (var timeout = conn.CreateGovernanceCommand(tx, _dialect.SelectSql(MetadataProposalSetSql.LockTimeoutPg, MetadataProposalSetSql.LockTimeoutSs)))
-            {
-                await timeout.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
+            await SetLockTimeoutAsync(conn, tx, ct).ConfigureAwait(false);
             await using var cmd = conn.CreateGovernanceCommand(tx, expectedStateHash is null ? DecideSql : DecideBoundSql);
             MetadataProposalSetSql.BindDecision(cmd, status, decidedBy, decidedAt, reason);
             cmd.AddBound("@id", id);
@@ -349,6 +354,12 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         }
 
         return MetadataTransitionOutcome.StateChanged;
+    }
+
+    private async Task SetLockTimeoutAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(tx, _dialect.SelectSql(MetadataProposalSetSql.LockTimeoutPg, MetadataProposalSetSql.LockTimeoutSs));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     internal static bool IsLockTimeout(Exception ex) => ex is DbException { SqlState: "55P03" } || ex is Microsoft.Data.SqlClient.SqlException { Number: 1222 };

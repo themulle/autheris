@@ -77,7 +77,9 @@ A proposal that is already pending with the same value is not stored again.
 
 ### List
 
-The filters `table` (`source.schema.table`), `sourceDocument` (the `id` of the contract), `runId`, `kind` and `status` can be combined. `status` is `PENDING` (default), `APPROVED`, `REJECTED` or `EXPIRED`. `kind` is a plan field; `assertion` stands for all assertions. The list uses `limit` and `cursor`. A page can hold fewer rows than `limit` before the end, so follow `nextCursor` until it is `null`. It has no total count.
+With `status=APPROVED`, `inForce` says whether the catalog still holds the text this proposal set, and `sourceText` is a different text that a synchronization brought since. `sourceDiffers=true` lists only entries with such a text.
+
+The filters `table` (`source.schema.table`), `sourceDocument` (the `id` of the contract), `runId`, `kind` and `status` can be combined. `status` is `PENDING` (default), `APPROVED`, `REJECTED` or `EXPIRED`. `kind` is a plan field; `assertion` stands for all assertions. The list uses `limit` and `cursor`. A page can hold fewer rows than `limit` before the end, so follow `nextCursor` until it is `null`. It has no total count. On SQL Server a proposal that is being decided at that moment can be missing from a page.
 
 An entry holds the value the proposal was based on, the proposed value, who submitted and decided it, and the repository and commit of the import. `status=APPROVED` with a `table` shows where an approved text came from.
 
@@ -96,6 +98,7 @@ An entry holds the value the proposal was based on, the proposed value, who subm
 | `SELF_DECISION` | The caller submitted the proposal |
 | `TARGET_NOT_AVAILABLE` | The table, column or contract is not available |
 | `NOT_APPLICABLE` | A rule of the direct edit refuses the value |
+| `ALREADY_IN_FORCE` | A rejection, but the catalog already holds the proposed value. Approve the proposal, or change the value in the catalog first. |
 | `BUSY` | Another decision of the same proposal is running |
 
 A proposal is never stored as approved without its catalog change. When a change was written and the approval could not be stored, the proposal stays pending; approving it again completes it, as long as the catalog still holds exactly the proposed value.
@@ -111,7 +114,7 @@ A proposal is never stored as approved without its catalog change. When a change
 - An approval covers names, descriptions, search terms, granularity and relationships. Changes of a control or a contract are approved one by one; `needSingleApproval` counts them. A rejection covers every kind.
 - Proposals the caller submitted are left out and counted in `ownProposals`.
 - The set is worked through in parts of up to 1,000 proposals. The texts of a part and their approvals are stored together or not at all.
-- `complete` is `false` when a proposal could not be decided. `conflictCounts` counts these per reason, `conflicts` lists the first 100. They stay pending.
+- `complete` is `false` when a proposal could not be decided. `conflictCounts` counts these per reason, `conflicts` lists the first 100. They stay pending. A rejection leaves out proposals whose value is in force and reports them as `ALREADY_IN_FORCE`.
 - `503 METADATA_PROPOSALS_INTERRUPTED` means that the run stopped early. `decided` says how many decisions are stored. A new preview covers the rest.
 - One filter may match up to 250,000 proposals.
 
@@ -119,7 +122,9 @@ Every table with a decision has an audit entry `METADATA_PROPOSAL_DECIDED` with 
 
 ### Approved texts and other sources
 
-An approved name, description, list of search terms or granularity stays when a later dbt synchronization brings another value or none. Texts nobody approved follow dbt as before. An import with a changed text creates a new proposal, and its approval replaces the earlier one. A column description in a table definition that a person writes replaces an approved one.
+An approved name, description, list of search terms or granularity stays whatever a synchronization brings: dbt, the HTTP API sync, OpenAPI imports and catalog imports follow the same rule. A different text of a source is not lost, the review shows it as `sourceText`. An empty value changes nothing. Texts nobody approved follow their source as before.
+
+Only a person replaces an approved text: by approving a proposal of a later import, or with a column description in a table definition sent to the catalog API. The description then no longer counts as approved.
 
 The granularity is stored with the table. The search and the dataset description do not show it.
 

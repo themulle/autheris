@@ -30,6 +30,17 @@ internal sealed class FakeProposalWrites : IMetadataProposalSetWriter, IMetadata
         return Task.FromResult(outcome);
     }
 
+    /// <summary>The ids whose proposed value the catalog holds.</summary>
+    public HashSet<string> InForce { get; } = [];
+
+    public Dictionary<string, MetadataTextState> TextStates { get; } = [];
+
+    public Task<IReadOnlySet<string>> FindInForceAsync(IReadOnlyCollection<MetadataProposal> proposals, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlySet<string>>(proposals.Select(p => p.Id).Where(InForce.Contains).ToHashSet());
+
+    public Task<IReadOnlyDictionary<string, MetadataTextState>> ReadTextStatesAsync(IReadOnlyCollection<MetadataProposal> proposals, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, MetadataTextState>>(TextStates);
+
     public Task<IReadOnlyList<MetadataProposalConflict>> ApproveTextsAsync(IReadOnlyList<MetadataProposal> proposals, MetadataDecision decision, CancellationToken ct = default) =>
         DecideAsync(proposals, decision, MetadataProposalStatus.Approved);
 

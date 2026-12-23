@@ -124,7 +124,7 @@ public sealed partial class MetadataProposalDecisionService
                     var proposals = await _store.FindManyAsync(part, ct).ConfigureAwait(false);
                     run.Add(proposals.Count, approve
                         ? await _setWriter.ApproveTextsAsync(proposals, decision, ct).ConfigureAwait(false)
-                        : await _setWriter.RejectAsync(proposals, decision, ct).ConfigureAwait(false));
+                        : await RejectAsync(proposals, decision, ct).ConfigureAwait(false));
                 }
 
                 foreach (var part in others.Chunk(MetadataProposalLimits.ChunkSize))
@@ -153,6 +153,14 @@ public sealed partial class MetadataProposalDecisionService
             Conflicts = run.Conflicts,
             Failure = failure
         };
+    }
+
+    /// <summary>Rejects the proposals whose value is not in force; the others stay pending and are reported.</summary>
+    private async Task<IReadOnlyList<MetadataProposalConflict>> RejectAsync(IReadOnlyList<MetadataProposal> proposals, MetadataDecision decision, CancellationToken ct)
+    {
+        var inForce = await _applier.FindInForceAsync(proposals, ct).ConfigureAwait(false);
+        var conflicts = await _setWriter.RejectAsync([.. proposals.Where(p => !inForce.Contains(p.Id))], decision, ct).ConfigureAwait(false);
+        return [.. conflicts, .. inForce.Select(id => new MetadataProposalConflict(id, MetadataDecisionStatus.AlreadyInForce))];
     }
 
     /// <summary>

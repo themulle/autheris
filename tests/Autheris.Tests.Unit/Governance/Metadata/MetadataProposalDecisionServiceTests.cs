@@ -166,6 +166,20 @@ public sealed class MetadataProposalDecisionServiceTests
     }
 
     [Fact]
+    public async Task A_proposal_whose_value_is_in_force_cannot_be_rejected()
+    {
+        var writes = new FakeProposalWrites { InForce = { "p1" } };
+        var (store, audit, _, service) = Create(writes: writes);
+        await store.AddAsync(Proposal());
+
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, "no")).Status.ShouldBe(MetadataDecisionStatus.AlreadyInForce);
+
+        (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+        audit.Entries.ShouldBeEmpty();
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+    }
+
+    [Fact]
     public async Task A_read_only_token_never_decides()
     {
         var (store, _, _, service) = Create();

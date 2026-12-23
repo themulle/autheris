@@ -54,12 +54,17 @@ internal static class MetadataProposalSetSql
     internal const string DecidePg = "UPDATE metadata_proposals p" + DecideSet + " FROM jsonb_array_elements_text(CAST(@ids AS jsonb)) AS s(id)" + DecideWhere + " AND p.id = s.id RETURNING p.id";
     internal const string DecideSs = "UPDATE p" + DecideSet + " OUTPUT inserted.id" + FromIdsSs + DecideWhere;
 
+    // A decision keeps its rows locked while the change it stands for is written. PostgreSQL readers never wait for that; on SQL Server a list skips the
+    // rows that are being decided at that moment instead of waiting for them.
+    private const string FromPg = " FROM metadata_proposals";
+    private const string FromSs = " FROM metadata_proposals WITH (READPAST)";
+
     private const string Matches =
-        " FROM metadata_proposals WHERE ((status = @status AND (@status <> 'PENDING' OR expires_at > @now)) OR (@status = 'EXPIRED' AND status = 'PENDING' AND expires_at <= @now))" +
+        " WHERE ((status = @status AND (@status <> 'PENDING' OR expires_at > @now)) OR (@status = 'EXPIRED' AND status = 'PENDING' AND expires_at <= @now))" +
         " AND (@run IS NULL OR run_id = @run) AND (@kind IS NULL OR change_kind = @kind OR (@kind = 'assertion' AND change_kind LIKE 'assertion.%')) AND (@allTables = 1 OR qualified_name IN ";
 
-    private const string MatchesPg = Matches + "(SELECT jsonb_array_elements_text(CAST(@tables AS jsonb))))";
-    private const string MatchesSs = Matches + "(SELECT t.name FROM OPENJSON(@tables) WITH (name NVARCHAR(512) '$') AS t))";
+    private const string MatchesPg = FromPg + Matches + "(SELECT jsonb_array_elements_text(CAST(@tables AS jsonb))))";
+    private const string MatchesSs = FromSs + Matches + "(SELECT t.name FROM OPENJSON(@tables) WITH (name NVARCHAR(512) '$') AS t))";
     private const string After = " AND (@afterTable IS NULL OR qualified_name > @afterTable OR (qualified_name = @afterTable AND id > @afterId)) ORDER BY qualified_name, id";
 
     internal const string PagePg = "SELECT " + Columns + MatchesPg + After + " LIMIT @limit";
