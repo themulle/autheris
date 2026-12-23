@@ -86,9 +86,11 @@ public sealed class ResourceGroupPersistentConnectionSecurityTests
         var wsGet = new DefaultHttpContext();
         wsGet.Request.Method = HttpMethods.Get;
         wsGet.Features.Set<IHttpUpgradeFeature>(new FakeHttpUpgradeFeature(isUpgradable: true));
+        wsGet.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(UpgradeAcceptingMetadata.Instance), "graphql"));
         ResourceGroupMiddleware.IsPersistentConnectionRequest(wsGet).ShouldBeTrue();
 
         var http2Connect = new DefaultHttpContext();
+        http2Connect.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(UpgradeAcceptingMetadata.Instance), "graphql"));
         http2Connect.Request.Method = HttpMethods.Connect;
         http2Connect.Features.Set<IHttpExtendedConnectFeature>(new FakeExtendedConnectFeature(isExtendedConnect: true));
         ResourceGroupMiddleware.IsPersistentConnectionRequest(http2Connect).ShouldBeTrue();
@@ -119,6 +121,19 @@ public sealed class ResourceGroupPersistentConnectionSecurityTests
             new EndpointMetadataCollection(new PersistentConnectionMetadata(HttpMethods.Get)),
             "sse"));
         ResourceGroupMiddleware.IsPersistentConnectionRequest(explicitPersistent).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ClassifyRequest_UpgradeRequestToAnEndpointThatDoesNotAcceptUpgrades_UsesTierLease()
+    {
+        var dataGet = new DefaultHttpContext();
+        dataGet.Request.Method = HttpMethods.Get;
+        dataGet.Request.Path = "/api/v1/data/sales/orders";
+        dataGet.Request.Headers.Connection = "Upgrade";
+        dataGet.Features.Set<IHttpUpgradeFeature>(new FakeHttpUpgradeFeature(isUpgradable: true));
+        dataGet.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(), "data"));
+
+        ResourceGroupMiddleware.IsPersistentConnectionRequest(dataGet).ShouldBeFalse();
     }
 
     [Fact]
