@@ -27,6 +27,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Policy;
 using Autheris.Application.Common.Serialization;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Usage;
 using Autheris.Domain.Audit;
@@ -354,7 +355,9 @@ public static class TableStreamEndpoints
             Sql: planned.Sql,
             Parameters: planned.Parameters,
             Transport: SqlTransports.Rest,
-            PlannedTableRead: true)
+            PlannedTableRead: true,
+            // the planner reads one probe row beyond the slice; the executor's default cap must not swallow it
+            RowLimit: new SqlRowLimit(sliceLimit + 1L, sliceLimit + 1L))
         {
             OnSourceStats = stats => sourceStats = stats,
             // the stream records its own usage fact (rows, cost and source statistics of the whole stream)
@@ -380,7 +383,7 @@ public static class TableStreamEndpoints
                 var microBatch = new List<IReadOnlyDictionary<string, object?>>(256);
                 Dictionary<string, object?>? lastRowPk = null;
 
-                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, token) =>
+                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, resultInfo, token) =>
                 {
                     int colCount = reader.FieldCount;
                     string[] colNames = new string[colCount];
@@ -389,7 +392,7 @@ public static class TableStreamEndpoints
                     var maskedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var c in colNames)
                     {
-                        if (decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+                        if (!resultInfo.InDbColumnMaskingExecuted && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
                         {
                             maskedCols.Add(c);
                         }
@@ -477,6 +480,8 @@ public static class TableStreamEndpoints
                             }
                         }
 
+                        hasMore |= reader is IRowLimitProbe { HasMoreRows: true };
+
                         if (microBatch.Count > 0)
                         {
                             arrowWriter = await WriteArrowBatchAsync(arrowService, arrowSchema, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
@@ -509,7 +514,7 @@ public static class TableStreamEndpoints
 
                 Dictionary<string, object?>? lastRowPk = null;
 
-                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, token) =>
+                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, resultInfo, token) =>
                 {
                     int colCount = reader.FieldCount;
                     string[] colNames = new string[colCount];
@@ -518,7 +523,7 @@ public static class TableStreamEndpoints
                     var maskedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var c in colNames)
                     {
-                        if (decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+                        if (!resultInfo.InDbColumnMaskingExecuted && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
                         {
                             maskedCols.Add(c);
                         }
@@ -578,7 +583,7 @@ public static class TableStreamEndpoints
                             }
 
                             jsonWriter.WritePropertyName(name);
-                            WriteJsonValue(jsonWriter, val);
+                            WebSqlValueWriter.Write(jsonWriter, val);
                         }
                         jsonWriter.WriteEndObject();
                         await jsonWriter.FlushAsync(token).ConfigureAwait(false);
@@ -616,6 +621,7 @@ public static class TableStreamEndpoints
                         }
                     }
 
+                    hasMore |= reader is IRowLimitProbe { HasMoreRows: true };
                     await bodyWriter.FlushAsync(token).ConfigureAwait(false);
                 }, scopedCt).ConfigureAwait(false);
 
@@ -744,58 +750,6 @@ public static class TableStreamEndpoints
         catch
         {
             // Ignore in environments where trailers are unsupported
-        }
-    }
-
-    private static void WriteJsonValue(Utf8JsonWriter writer, object? val)
-    {
-        if (val is null or DBNull)
-        {
-            writer.WriteNullValue();
-            return;
-        }
-
-        switch (val)
-        {
-            case bool b:
-                writer.WriteBooleanValue(b);
-                break;
-            case byte by:
-                writer.WriteNumberValue(by);
-                break;
-            case short s:
-                writer.WriteNumberValue(s);
-                break;
-            case int i:
-                writer.WriteNumberValue(i);
-                break;
-            case long l:
-                writer.WriteNumberValue(l);
-                break;
-            case float f:
-                writer.WriteNumberValue(f);
-                break;
-            case double d:
-                writer.WriteNumberValue(d);
-                break;
-            case decimal dec:
-                writer.WriteNumberValue(dec);
-                break;
-            case DateTime dt:
-                writer.WriteStringValue(dt.ToString("o", CultureInfo.InvariantCulture));
-                break;
-            case DateTimeOffset dto:
-                writer.WriteStringValue(dto.ToString("o", CultureInfo.InvariantCulture));
-                break;
-            case Guid g:
-                writer.WriteStringValue(g.ToString());
-                break;
-            case byte[] bytes:
-                writer.WriteBase64StringValue(bytes);
-                break;
-            default:
-                writer.WriteStringValue(val.ToString());
-                break;
         }
     }
 

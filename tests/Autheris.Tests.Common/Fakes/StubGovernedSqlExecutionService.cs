@@ -16,6 +16,9 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
     public Func<GovernedSqlQueryRequest, ClaimsPrincipal, CancellationToken, Task<GovernedSqlResult>>? OnBuffered { get; init; }
     public Func<string, ClaimsPrincipal, CancellationToken, Task>? OnValidate { get; init; }
 
+    /// <summary>Whether streamed results report that the database already applied the column masks.</summary>
+    public bool InDbColumnMaskingExecuted { get; init; } = true;
+
     public static readonly StubGovernedSqlExecutionService Empty = new();
 
     private readonly List<GovernedSqlQueryRequest> _requests = [];
@@ -36,7 +39,7 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
         return ExecuteGovernedQueryAsync(
             request,
             user,
-            (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token),
+            (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty, InDbColumnMaskingExecuted), token),
             ct);
     }
 

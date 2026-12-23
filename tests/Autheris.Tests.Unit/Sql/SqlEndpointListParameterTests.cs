@@ -306,6 +306,23 @@ public sealed class SqlEndpointListParameterTests
         (await new StreamReader(context.Response.Body).ReadToEndAsync()).ShouldContain("SQL_LIST_PARAM_POSITION");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Rest_Post_BodyWithoutContentLength_IsStillRead()
+    {
+        var (context, execution, _) = RouteContext("");
+        context.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"region\":\"EU\"}"));
+        context.Request.ContentLength = null;
+        IReadOnlyDictionary<string, object?>? seen = null;
+        execution.ExecuteEndpointAsync(Arg.Any<string>(), Arg.Do<IReadOnlyDictionary<string, object?>?>(inputs => seen = inputs), Arg.Any<ClaimsPrincipal>(), Arg.Any<SqlEndpointInvocation>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<GovernedSqlResult>(new ClientListException("SQL_LIST_PARAM_POSITION")));
+
+        await SqlEndpointRoutes.HandlePostEndpoint("customers", context, execution, Options.Create(new GatewayOptions()), NullLoggerFactory.Instance);
+
+        seen.ShouldNotBeNull();
+        seen.ShouldContainKey("region");
+    }
+
     // AC-128-7
     [Fact]
     public void Listing_ShowsArrayWithElementTypeAndMaximum()

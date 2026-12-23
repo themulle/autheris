@@ -43,6 +43,15 @@ public static class WebSqlValueWriter
             case long l:
                 writer.WriteNumberValue(l);
                 break;
+            case ushort us:
+                writer.WriteNumberValue(us);
+                break;
+            case uint ui:
+                writer.WriteNumberValue(ui);
+                break;
+            case ulong ul:
+                writer.WriteNumberValue(ul);
+                break;
             case float f:
                 if (float.IsFinite(f))
                 {

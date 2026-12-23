@@ -32,6 +32,15 @@ public sealed class WebSqlValueWriterTests
         }
     }
 
+    [Fact]
+    public void Write_UnsignedIntegers_AreNumbers()
+    {
+        Render((ushort)7, "en-US").ShouldBe("7");
+        Render(7u, "en-US").ShouldBe("7");
+        Render(ulong.MaxValue, "en-US").ShouldBe("18446744073709551615");
+        Render((sbyte)-3, "en-US").ShouldBe("-3");
+    }
+
     [Theory]
     [InlineData("de-DE")]
     [InlineData("tr-TR")]

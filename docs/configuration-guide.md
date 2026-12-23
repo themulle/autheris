@@ -973,7 +973,7 @@ All SQL transports run through the same WebSQL pipeline. Without their own value
 
 OData has its own entry that does not fall back to `WebSql`: `RowLimits:OData:DefaultMaxRows` (page size without `$top`, default 100) and `RowLimits:OData:MaxAllowedRows` (ceiling of `$top`, default 1000; 0 or less keeps 1000).
 
-Results that reach the limit are reported as truncated: a `truncated` body flag and `X-Autheris-Truncated: true` on WebSQL (synchronous and asynchronous statements), procedures, SQL endpoints, REST data, OLAP and async jobs (status and download); for Parquet additionally `X-Export-Truncated`; OData sends the header only and keeps the standard payload. Trino reports the `AUTHERIS_ROW_LIMIT` warning, GraphQL `extensions.pagination.isTruncated`, MCP tools `truncated` with `rowCap`.
+Results that reach the limit are reported as truncated: a `truncated` body flag and `X-Autheris-Truncated: true` on WebSQL (synchronous and asynchronous statements), procedures, SQL endpoints, REST data, OLAP, Arrow export and async jobs (status and download); for Parquet additionally `X-Export-Truncated`; OData sends the header only and keeps the standard payload. Trino reports the `AUTHERIS_ROW_LIMIT` warning, GraphQL `extensions.pagination.isTruncated`, MCP tools `truncated` with `rowCap`.
 
 ```json
 "RowLimits": {

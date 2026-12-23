@@ -164,6 +164,7 @@ public static class ArrowExportEndpoints
             var baseRowLimit = ArrowExportRowLimit(gatewayOptions);
 
             bool clientSql = !string.IsNullOrWhiteSpace(sql);
+            bool truncated = false;
             var exported = await scopeGuard.RunAsync(httpContext.User, apiKey, clientIp, async (lease, scopedCt) =>
             {
                 var rowLimit = lease.ClampRowLimit(baseRowLimit);
@@ -175,6 +176,7 @@ public static class ArrowExportEndpoints
                 {
                     // A table-only export is a gateway-built single-table read: outside the cost bucket by policy.
                     var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
+                    truncated = tableResult.Truncated;
                     return await arrowService.ExportToBytesAsync(tableResult.Rows, scopedCt).ConfigureAwait(false);
                 }
 
@@ -190,6 +192,7 @@ public static class ArrowExportEndpoints
                 {
                     var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
                     rows = queryResult.RowCount;
+                    truncated = queryResult.Truncated;
                     var bytes = await arrowService.ExportToBytesAsync(queryResult.Rows, scopedCt).ConfigureAwait(false);
                     failed = false;
                     return bytes;
@@ -201,6 +204,11 @@ public static class ArrowExportEndpoints
                         services?.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ArrowExport")).ConfigureAwait(false);
                 }
             }, ct).ConfigureAwait(false);
+
+            if (truncated)
+            {
+                httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
+            }
 
             var sanitizedName = !string.IsNullOrWhiteSpace(table)
                 ? System.Text.RegularExpressions.Regex.Replace(table, @"[^a-zA-Z0-9_\-]", "_")
