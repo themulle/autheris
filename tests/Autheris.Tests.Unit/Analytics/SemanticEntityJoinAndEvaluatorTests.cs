@@ -320,6 +320,45 @@ public sealed class SemanticEntityJoinAndEvaluatorTests
         fakeSql.CapturedSqls.Any(s => s.Contains("JOIN \"sqlsrv\".\"dbo\".\"customers\"")).ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SqlEngineBackend_JoinedGroups_BelowMinimumAreSuppressedWithAComplementaryGroup()
+    {
+        var ordersTable = new TableMetadata
+        {
+            Identifier = new TableIdentifier("sqlsrv", "dbo", "orders"),
+            Table = new Table { SchemaName = "dbo", TableName = "orders", IsActive = true, ObjectKind = DiscoveryObjectKind.Table },
+            Columns = [new TableColumn { ColumnName = "order_id", DataType = "int" }, new TableColumn { ColumnName = "customer_id", DataType = "int" }, new TableColumn { ColumnName = "amount", DataType = "decimal(18,2)" }]
+        };
+        var customersTable = new TableMetadata
+        {
+            Identifier = new TableIdentifier("sqlsrv", "dbo", "customers"),
+            Table = new Table { SchemaName = "dbo", TableName = "customers", IsActive = true, ObjectKind = DiscoveryObjectKind.Table },
+            Columns = [new TableColumn { ColumnName = "customer_id", DataType = "int" }, new TableColumn { ColumnName = "region", DataType = "varchar" }]
+        };
+        var fakeSql = new RecordingSqlExecutionService(sql => new GovernedSqlResult(sql, ["region", "revenue", "__autheris_group_count"],
+        [
+            new Dictionary<string, object?> { ["region"] = "EU", ["revenue"] = 1000m, ["__autheris_group_count"] = 10L },
+            new Dictionary<string, object?> { ["region"] = "US", ["revenue"] = 700m, ["__autheris_group_count"] = 7L },
+            new Dictionary<string, object?> { ["region"] = "APAC", ["revenue"] = 5m, ["__autheris_group_count"] = 1L }
+        ], 3, 1));
+        var backend = new SqlEngineSemanticBackend(new NoOpAggregationService(), fakeSql, null);
+        var totalRevenue = new DbtMetric("total_revenue", "simple", "Total revenue", null, null, null, ["region"], ["revenue"], new Dictionary<string, string>());
+        var catalog = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase) { [totalRevenue.Name] = totalRevenue };
+        var joinPlan = SemanticEntityJoinPlanner.BuildPlan([totalRevenue], [OrdersModel, CustomersModel], catalog, groupByDimensions: ["region"]);
+        var plan = new SemanticQueryPlan(
+            joinPlan.AnchorModel, joinPlan.InvolvedModels,
+            new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase) { ["orders"] = ordersTable, ["customers"] = customersTable },
+            joinPlan.Joins, [totalRevenue], joinPlan.AllDependencyMetrics, joinPlan.RequiredMeasures, joinPlan.DimensionToModel,
+            ["region"], null, null, null, null, 5, null,
+            new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase), false, "2.0");
+
+        var result = await backend.ExecuteAsync(AuthenticatedUser, plan);
+
+        result.Groups.Select(g => g.GroupKey["region"]).ShouldBe(["EU"]);
+        result.Metadata.Suppressed.ShouldBeTrue();
+    }
+
     private sealed class RecordingSqlExecutionService(Func<string, GovernedSqlResult> responder) : IGovernedSqlExecutionService
     {
         public List<string> CapturedSqls { get; } = [];
