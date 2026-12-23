@@ -43,23 +43,4 @@ internal static class HttpApiSyncSourceOwnership
             }
         }
     }
-
-    /// <summary>The store keeps a table that still has grants or protections: a table created by a failed commit must not stay active.</summary>
-    internal static async System.Threading.Tasks.Task DeactivateKeptTableAsync(
-        Autheris.Application.Common.Interfaces.ITableMetadataRepository repository, TableMetadata table, System.Threading.CancellationToken ct)
-    {
-        var meta = table.Table.SourceMeta is not null
-            ? new Dictionary<string, string>(table.Table.SourceMeta, StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        meta[HttpApiSyncService.DeactivatedByMetaKey] = HttpApiSyncService.DeactivatedBySyncValue;
-        try
-        {
-            await repository.UpsertTableMetadataAsync(
-                table with { Table = table.Table with { IsActive = false, SourceMeta = meta }, WriteIntent = HttpApiSyncService.GitSyncIntent }, ct).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Reported through the failed count of the compensation either way.
-        }
-    }
 }
