@@ -179,7 +179,7 @@ public sealed partial class DiscoveryService
         var sourceOnlyCandidates = new List<TableMetadata>();
         foreach (var hit in hits)
         {
-            if (!candidateById.TryGetValue(hit.TableIdentifier, out var meta))
+            if (!candidateById.TryGetValue(hit.TableIdentifier, out var meta) || MatchedFormerTermsOnly(hit, meta, searchText))
             {
                 continue;
             }

@@ -18,16 +18,22 @@ public enum Bm25Field
     SearchTerms = 5,
     ColumnNames = 6,
     ColumnDescriptions = 7,
+
+    /// <summary>
+    /// Labels of the glossary terms bound to columns, weighted like column names. They score only their own table: they are part of no corpus
+    /// statistic, so a term on a column a caller cannot see never moves another table.
+    /// </summary>
+    ColumnTerms = 8,
 }
 
 /// <summary>Internal field weights of the catalog search ranking (values of the removed <c>FieldWeights</c> option).</summary>
 public static class CatalogSearchFieldWeights
 {
     /// <summary>Number of scored fields; the memory per document is bounded by this constant.</summary>
-    public const int FieldCount = 8;
+    public const int FieldCount = 9;
 
     /// <summary>Default weights in <see cref="Bm25Field"/> order.</summary>
-    public static IReadOnlyList<double> Default { get; } = [10.0, 8.0, 5.0, 3.0, 2.0, 8.0, 2.0, 1.0];
+    public static IReadOnlyList<double> Default { get; } = [10.0, 8.0, 5.0, 3.0, 2.0, 8.0, 2.0, 1.0, 2.0];
 }
 
 /// <summary>One table as per-field texts for <see cref="Bm25SearchIndex"/>.</summary>
@@ -40,7 +46,8 @@ public sealed record Bm25Document(
     string LongDescription = "",
     string ColumnNames = "",
     string ColumnDescriptions = "",
-    string SearchTerms = "")
+    string SearchTerms = "",
+    string ColumnTerms = "")
 {
     internal string TextOf(int field) => (Bm25Field)field switch
     {
@@ -52,6 +59,7 @@ public sealed record Bm25Document(
         Bm25Field.SearchTerms => SearchTerms,
         Bm25Field.ColumnNames => ColumnNames,
         Bm25Field.ColumnDescriptions => ColumnDescriptions,
+        Bm25Field.ColumnTerms => ColumnTerms,
         _ => string.Empty,
     };
 }
@@ -70,6 +78,9 @@ public sealed partial class Bm25SearchIndex
     private const double K1 = 1.5;
     private const double B = 0.75;
     private const int FirstColumnField = (int)Bm25Field.ColumnNames;
+
+    /// <summary>The fields with corpus statistics end here; <see cref="Bm25Field.ColumnTerms"/> has none.</summary>
+    private const int StatisticFields = (int)Bm25Field.ColumnTerms;
     private const int SearchTermsField = (int)Bm25Field.SearchTerms;
 
     /// <summary>Query tokens shorter than this match whole words only.</summary>
@@ -622,7 +633,7 @@ public sealed partial class Bm25SearchIndex
             documentNumber++;
 
             // Fields the caller cannot see are not scored, so they must not feed any statistic either.
-            int fieldLimit = isColumnRestricted != null && isColumnRestricted(doc.TableId) ? FirstColumnField : CatalogSearchFieldWeights.FieldCount;
+            int fieldLimit = isColumnRestricted != null && isColumnRestricted(doc.TableId) ? FirstColumnField : StatisticFields;
             for (int f = 0; f < fieldLimit; f++)
             {
                 totals[f] += doc.FieldLengths[f];
@@ -735,7 +746,16 @@ public sealed partial class Bm25SearchIndex
         string query,
         int topK = 25,
         Func<TableIdentifier, bool>? isAllowed = null,
-        Func<TableIdentifier, bool>? isColumnRestricted = null)
+        Func<TableIdentifier, bool>? isColumnRestricted = null) =>
+        SearchRanked(query, topK, isAllowed, isColumnRestricted).ConvertAll(static h => (h.TableId, h.Score, h.MatchedTerms));
+
+    /// <summary><see cref="Search"/> with the rank of every hit. The rank counts the tables that score higher without their column terms, so a term
+    /// bound to a column of one table never changes the rank of another one.</summary>
+    internal List<(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms, int Rank)> SearchRanked(
+        string query,
+        int topK,
+        Func<TableIdentifier, bool>? isAllowed,
+        Func<TableIdentifier, bool>? isColumnRestricted)
     {
         var queryTerms = SmartSchemaTokenizer.Tokenize(query, expandAbbreviations: false, _vocabularyRules);
         if (queryTerms.Length == 0 || _activeDocCount == 0) return [];
@@ -777,10 +797,9 @@ public sealed partial class Bm25SearchIndex
             (fullStats, tableLevelStats, avgFieldLength) = BuildVisibleStats(visible, queryTerms, isColumnRestricted, GetVocabulary());
         }
 
-        if (!Array.Exists(avgFieldLength, static a => a > 0.0)) return [];
-
         var fullPlan = BuildPlan(queryTerms, fullStats, fullStats.Vocabulary);
-        if (!Array.Exists(fullPlan, static e => e.Idf.HasValue || e.Expansions.Count > 0))
+        var columnTerms = PlanColumnTerms(fullPlan, fullStats);
+        if (columnTerms is null && !Array.Exists(fullPlan, static e => e.Idf.HasValue || e.Expansions.Count > 0))
         {
             return [];
         }
@@ -791,7 +810,7 @@ public sealed partial class Bm25SearchIndex
         var matchedScratch = new string[fullPlan.Length];
         for (int i = 0; i < visible.Count; i++)
         {
-            ScoreDocument(visible[i], i, fullPlan, tableLevelPlan, avgFieldLength, _weights, isColumnRestricted, matchedScratch, hits);
+            ScoreDocument(visible[i], i, fullPlan, tableLevelPlan, columnTerms, avgFieldLength, _weights, isColumnRestricted, matchedScratch, hits);
         }
 
         // Highest score first; equal scores keep the document order (the order a stable sort by descending score gives).
@@ -801,24 +820,28 @@ public sealed partial class Bm25SearchIndex
             return byScore != 0 ? byScore : a.Ordinal.CompareTo(b.Ordinal);
         });
 
-        int take = Math.Min(Math.Max(topK, 0), hits.Count);
-        var results = new List<(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms)>(take);
-        for (int i = 0; i < take; i++)
+        var baseOrder = columnTerms is null ? null : BaseOrder(hits);
+        var results = new List<(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms, int Rank)>(Math.Min(Math.Max(topK, 0), hits.Count));
+        for (int i = 0; i < hits.Count; i++)
         {
             var hit = hits[i];
-            results.Add((hit.TableId, hit.Score, hit.MatchedTerms));
+            int rank = baseOrder is null ? i : RankOf(baseOrder, hit);
+            if (rank >= topK) break;
+            results.Add((hit.TableId, hit.Score, hit.MatchedTerms, rank));
         }
 
         return results;
     }
 
-    private readonly record struct ScoredDocument(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms, int Ordinal);
+    /// <param name="BaseScore">The score without the column terms of the table.</param>
+    private readonly record struct ScoredDocument(TableIdentifier TableId, double Score, IReadOnlyList<string> MatchedTerms, int Ordinal, double BaseScore);
 
     private static void ScoreDocument(
         IndexedDocument doc,
         int ordinal,
         QueryTermPlan[] fullPlan,
         QueryTermPlan[] tableLevelPlan,
+        ColumnTermPlan? columnTerms,
         double[] avgFieldLength,
         double[] weights,
         Func<TableIdentifier, bool>? isColumnRestricted,
@@ -826,21 +849,42 @@ public sealed partial class Bm25SearchIndex
         List<ScoredDocument> hits)
     {
         bool restricted = isColumnRestricted != null && isColumnRestricted(doc.TableId);
-        int fieldLimit = restricted ? FirstColumnField : CatalogSearchFieldWeights.FieldCount;
+        int fieldLimit = restricted ? FirstColumnField : StatisticFields;
+        if (restricted || columnTerms?.Touches(doc) != true) columnTerms = null;
         var plan = restricted ? tableLevelPlan : fullPlan;
 
+        double baseScore = columnTerms is null ? 0.0 : Score(doc, plan, null, avgFieldLength, weights, fieldLimit, matchedScratch).Score;
+        var (score, matchedCount) = Score(doc, plan, columnTerms, avgFieldLength, weights, fieldLimit, matchedScratch);
+        if (double.IsFinite(score) && score > 0.001)
+        {
+            hits.Add(new ScoredDocument(doc.TableId, score, matchedScratch.AsSpan(0, matchedCount).ToArray(), ordinal, columnTerms is null ? score : baseScore));
+        }
+    }
+
+    private static (double Score, int MatchedCount) Score(
+        IndexedDocument doc,
+        QueryTermPlan[] plan,
+        ColumnTermPlan? columnTerms,
+        double[] avgFieldLength,
+        double[] weights,
+        int fieldLimit,
+        string[] matchedScratch)
+    {
         double score = 0.0;
         int matchedCount = 0;
 
-        foreach (var entry in plan)
+        for (int q = 0; q < plan.Length; q++)
         {
+            var entry = plan[q];
+
             // BM25F: weighted, per-field length-normalized pseudo term frequency
             double pseudoTf = entry.Idf is not null
                 ? PseudoTf(doc, entry.TermId, avgFieldLength, weights, fieldLimit)
                 : 0.0;
+            if (columnTerms is not null) pseudoTf += weights[StatisticFields] * doc.TermFrequency(StatisticFields, entry.TermId);
             if (pseudoTf > 0.0)
             {
-                score += Saturate(entry.Idf!.Value, pseudoTf);
+                score += Saturate(entry.Idf ?? columnTerms!.NewWordIdf, pseudoTf);
                 matchedScratch[matchedCount++] = entry.Term;
                 continue;
             }
@@ -861,6 +905,7 @@ public sealed partial class Bm25SearchIndex
                 }
             }
 
+            columnTerms?.BestPartial(doc, q, weights[StatisticFields], ref bestPartial, ref bestToken);
             if (bestToken is not null)
             {
                 score += bestPartial;
@@ -868,10 +913,7 @@ public sealed partial class Bm25SearchIndex
             }
         }
 
-        if (double.IsFinite(score) && score > 0.001)
-        {
-            hits.Add(new ScoredDocument(doc.TableId, score, matchedScratch.AsSpan(0, matchedCount).ToArray(), ordinal));
-        }
+        return (score, matchedCount);
     }
 
     /// <summary>Tokenizes documents into the compact layout; its buffers are reused across the documents of one build.</summary>
@@ -940,7 +982,7 @@ public sealed partial class Bm25SearchIndex
         var seenAll = new HashSet<int>();
         var seenTableLevel = new HashSet<int>();
 
-        for (int f = 0; f < CatalogSearchFieldWeights.FieldCount; f++)
+        for (int f = 0; f < StatisticFields; f++)
         {
             totalFieldLengths[f] += delta * (long)doc.FieldLengths[f];
 

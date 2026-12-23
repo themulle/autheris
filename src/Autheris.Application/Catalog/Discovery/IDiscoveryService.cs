@@ -37,7 +37,11 @@ public sealed record DiscoverySearchOptions(
     string? Mode = null,
     string? Language = null,
     DiscoverySurface Surface = DiscoverySurface.Rest,
-    DiscoveryAccessState? Access = null);
+    DiscoveryAccessState? Access = null)
+{
+    /// <summary>One result per logical table, with the other copies the caller may discover listed on it. For callers that show the copies.</summary>
+    public bool GroupCopies { get; init; }
+}
 
 public sealed record DiscoveryPage(
     IReadOnlyList<DiscoveryObject> Items,

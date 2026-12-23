@@ -43,6 +43,11 @@ public static class GatewayCatalogServiceExtensions
             new DbCatalogVersionProvider(
                 sp.GetRequiredService<IGovernanceRepository>(),
                 sp.GetService<IEventBus>()));
+        services.TryAddSingleton(sp => new Autheris.Application.Catalog.Glossary.GlossaryProvider(
+            sp.GetRequiredService<Autheris.Application.Catalog.Glossary.IGlossaryStore>(),
+            sp.GetRequiredService<IEventBus>(),
+            sp.GetRequiredService<ILogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
         services.TryAddSingleton<ICatalogSnapshotProvider, CatalogSnapshotProvider>();
         services.TryAddSingleton<ICatalogDirtyFlag, CatalogDirtyFlag>();
         services.TryAddSingleton<ICatalogVersionFlusher>(sp => (ICatalogVersionFlusher)sp.GetRequiredService<ITableMetadataRepository>());

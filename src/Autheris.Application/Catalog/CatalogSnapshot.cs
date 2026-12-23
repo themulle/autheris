@@ -118,6 +118,12 @@ public sealed class CatalogSnapshot
             degradedEntityCount);
     }
 
+    /// <summary>The same snapshot over <paramref name="tables"/>: the same tables in the same order, with information attached in memory.</summary>
+    internal CatalogSnapshot WithTables(IReadOnlyList<TableMetadata> tables) => ReferenceEquals(tables, Tables)
+        ? this
+        : new CatalogSnapshot(
+            Version, CapturedAt, ToImmutable(tables), OrdinalByKey, OrdinalById, OrdinalByIdentifier, ToImmutable(Relations), RelationsByParentTableId, RelationsByChildTableId, DegradedEntityCount);
+
     public static CatalogSnapshot Empty(CatalogVersion? version = null) =>
         Create(version ?? new CatalogVersion(1, 1), ImmutableArray<TableMetadata>.Empty, ImmutableArray<TableRelation>.Empty);
 

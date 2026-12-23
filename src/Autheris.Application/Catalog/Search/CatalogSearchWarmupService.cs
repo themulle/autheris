@@ -45,6 +45,7 @@ public sealed class CatalogSearchWarmupService : BackgroundService
     private IDisposable? _visibilityEventSubscription;
     private CatalogVersion? _lastIndexedVersion;
     private long _lastLoadedCombinedVersion;
+    private long _indexedGlossary;
     private DateTimeOffset _lastFullRebuildUtc = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastRebuildStartedUtc;
     private DateTimeOffset? _lastSuccessUtc;
@@ -175,7 +176,8 @@ public sealed class CatalogSearchWarmupService : BackgroundService
                 try
                 {
                     var currentVersion = await _versionProvider.GetCatalogVersionAsync(stoppingToken).ConfigureAwait(false);
-                    if (_lastIndexedVersion.HasValue && currentVersion == _lastIndexedVersion.Value)
+                    if (_lastIndexedVersion.HasValue && currentVersion == _lastIndexedVersion.Value &&
+                        (await GetGlossaryAsync(stoppingToken).ConfigureAwait(false)).Generation == _indexedGlossary)
                     {
                         continue;
                     }
@@ -266,10 +268,12 @@ public sealed class CatalogSearchWarmupService : BackgroundService
                 }
             }
 
+            // Another glossary changes the documents of tables that did not change themselves, so it needs a full rebuild.
+            var glossary = await GetGlossaryAsync(ct).ConfigureAwait(false);
             var updatedViaDelta = false;
-            if (CanAttemptDelta(targetVersion, attemptUtc, forceFullRebuild))
+            if (glossary.Generation == _indexedGlossary && CanAttemptDelta(targetVersion, attemptUtc, forceFullRebuild))
             {
-                updatedViaDelta = await TryApplyDeltaUpdateAsync(targetVersion!.Value, ct).ConfigureAwait(false);
+                updatedViaDelta = await TryApplyDeltaUpdateAsync(targetVersion!.Value, glossary, ct).ConfigureAwait(false);
             }
 
             if (!updatedViaDelta)
@@ -292,8 +296,9 @@ public sealed class CatalogSearchWarmupService : BackgroundService
 
                 tables ??= await CatalogTablePageReader.ReadAllAsync(
                     _metadataRepository, new CatalogTableQuery(IncludeInactive: false), ct: ct).ConfigureAwait(false);
-                await _searchEngine.RebuildIndexAsync(tables, ct).ConfigureAwait(false);
+                await _searchEngine.RebuildIndexAsync(glossary.Attach(tables), ct).ConfigureAwait(false);
                 _lastFullRebuildUtc = _timeProvider.GetUtcNow();
+                _indexedGlossary = glossary.Generation;
                 _logger.LogInformation("Catalog search index rebuild completed successfully ({Count} tables).", tables.Count);
             }
 
@@ -336,6 +341,9 @@ public sealed class CatalogSearchWarmupService : BackgroundService
         }
     }
 
+    private ValueTask<Glossary.CatalogGlossary> GetGlossaryAsync(CancellationToken ct) =>
+        _snapshotProvider?.GetGlossaryAsync(ct) ?? ValueTask.FromResult(Glossary.CatalogGlossary.Empty);
+
     private bool CanAttemptDelta(CatalogVersion? targetVersion, DateTimeOffset attemptUtc, bool forceFullRebuild)
     {
         if (forceFullRebuild || !targetVersion.HasValue || !_lastIndexedVersion.HasValue || _lastLoadedCombinedVersion <= 0)
@@ -367,7 +375,7 @@ public sealed class CatalogSearchWarmupService : BackgroundService
                (combined - _lastLoadedCombinedVersion) <= MaxDeltaVersionSpan;
     }
 
-    private async Task<bool> TryApplyDeltaUpdateAsync(CatalogVersion targetVersion, CancellationToken ct)
+    private async Task<bool> TryApplyDeltaUpdateAsync(CatalogVersion targetVersion, Glossary.CatalogGlossary glossary, CancellationToken ct)
     {
         try
         {
@@ -404,7 +412,7 @@ public sealed class CatalogSearchWarmupService : BackgroundService
 
                 var updatedIds = updatedTables.Select(static t => t.Identifier).ToHashSet();
                 var removedIds = changed.Where(id => !updatedIds.Contains(id)).ToArray();
-                await _searchEngine.ApplyDeltaAsync(updatedTables, removedIds, ct).ConfigureAwait(false);
+                await _searchEngine.ApplyDeltaAsync(glossary.Attach(updatedTables), removedIds, ct).ConfigureAwait(false);
             }
 
             _logger.LogInformation(

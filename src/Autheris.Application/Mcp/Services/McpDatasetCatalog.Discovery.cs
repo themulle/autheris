@@ -340,11 +340,11 @@ public sealed partial class McpDatasetCatalog
         var delegates = ownerLabels.Count > 1 ? ownerLabels.Skip(1).ToList() : null;
 
         var isProcedure = obj.Kind == DiscoveryObjectKind.Procedure;
-        var procedureParameters = isProcedure ? MapProcedureParameters(obj.Parameters) : null;
-        var procedureOutputs = isProcedure ? MapProcedureOutputs(obj.Outputs) : null;
-        var procedureAccess = isProcedure && !brief ? ProcedureAccessPaths(obj) : null;
+        var procedureParameters = isProcedure ? McpDescribedOperations.MapProcedureParameters(obj.Parameters) : null;
+        var procedureOutputs = isProcedure ? McpDescribedOperations.MapProcedureOutputs(obj.Outputs) : null;
+        var procedureAccess = isProcedure && !brief ? McpDescribedOperations.ProcedureAccessPaths(obj) : null;
         var isSemanticModel = obj.Kind == DiscoveryObjectKind.SemanticModel;
-        var operationArguments = MapOperationArguments(obj.OperationArguments);
+        var operationArguments = McpDescribedOperations.MapOperationArguments(obj.OperationArguments);
 
         if (obj.Columns.Count == 0)
         {
@@ -380,6 +380,7 @@ public sealed partial class McpDatasetCatalog
                 SourceDescription = obj.SourceDescription,
                 Outputs = procedureOutputs,
                 Semantic = obj.Semantic,
+                Glossary = DatasetGlossary(obj, brief, negotiatedLanguage),
                 OperationArguments = operationArguments
             };
             LogDescribeTiming(brief, examplesMs: 0, graphQlMs: 0, totalStart, relationCount: 0, exampleCount: 0);
@@ -406,16 +407,6 @@ public sealed partial class McpDatasetCatalog
                 }
 
                 graphQlColumns.TryGetValue(c.Name, out var field);
-                var colProfile = !obj.HiddenTextColumns.Contains(c.Name) && c.Statistics != null
-                    ? new ColumnValueProfile(
-                        MinValue: c.Statistics.MinValue,
-                        MaxValue: c.Statistics.MaxValue,
-                        EmptyShare: c.Statistics.NullRatio ?? 0.0,
-                        TypicalLength: c.Statistics.MaxLength,
-                        ApproximateDistinctCount: c.Statistics.ApproxDistinctCount,
-                        AllowedValues: c.Statistics.TopValues)
-                    : null;
-
                 return new McpDatasetColumn(
                     c.Name,
                     c.DataType,
@@ -424,7 +415,7 @@ public sealed partial class McpDatasetCatalog
                     PrimaryKey: primaryKeys.Contains(c.Name),
                     GraphQlField: field?.Field,
                     GraphQlType: field?.GraphQlType,
-                    ValueProfile: colProfile,
+                    ValueProfile: ValueProfileOf(obj, c),
                     Access: access,
                     DisplayName: obj.HiddenTextColumns.Contains(c.Name) ? null : DiscoveryTextSanitizer.SanitizeText(c.DisplayName, DiscoveryTextSanitizer.MaxDisplayNameRunes),
                     Classifications: c.Classifications, ClearRequestable: c.ClearRequestable,
@@ -505,6 +496,7 @@ public sealed partial class McpDatasetCatalog
             SourceVersion = SourceVersionOf(sourceTable, options?.Value),
             Outputs = procedureOutputs,
             Semantic = obj.Semantic,
+            Glossary = DatasetGlossary(obj, brief, negotiatedLanguage),
             Warnings = obj.Warnings,
             OperationArguments = operationArguments
         };
@@ -512,6 +504,17 @@ public sealed partial class McpDatasetCatalog
         LogDescribeTiming(brief, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);
         return narrowing is null ? fullResult : McpDescribeNarrowing.Apply(fullResult, narrowing);
     }
+
+    private static ColumnValueProfile? ValueProfileOf(DiscoveryObject obj, DiscoveryColumn c) => c.Statistics is { } stats && !obj.HiddenTextColumns.Contains(c.Name)
+        ? new ColumnValueProfile(
+            MinValue: stats.MinValue, MaxValue: stats.MaxValue, EmptyShare: stats.NullRatio ?? 0.0, TypicalLength: stats.MaxLength,
+            ApproximateDistinctCount: stats.ApproxDistinctCount, AllowedValues: stats.TopValues)
+        : null;
+
+    /// <summary>The terms, granularity and copies of the full description, with the texts in the negotiated language.</summary>
+    private static DiscoveryGlossary? DatasetGlossary(DiscoveryObject obj, bool brief, string? language) => brief || obj.Glossary is not { } glossary
+        ? null
+        : glossary with { Terms = [.. glossary.Terms.Select(t => Autheris.Application.Catalog.Glossary.GlossaryView.Localize(t, language))] };
 
     private async Task<TableMetadata?> TryReadSourceTableAsync(TableIdentifier id, CancellationToken ct)
     {
@@ -524,40 +527,6 @@ public sealed partial class McpDatasetCatalog
             // The dialect is optional information: a failed read leaves it out and never fails the description.
             return null;
         }
-    }
-
-    private static IReadOnlyList<McpProcedureParameterInfo> MapProcedureParameters(IReadOnlyList<DiscoveryProcedureParameter>? parameters) =>
-        parameters is { Count: > 0 }
-            ? parameters.Select(static p => new McpProcedureParameterInfo(p.Name, p.Type, p.Type, p.Required, p.Description)).ToList()
-            : [];
-
-    private static IReadOnlyList<McpOperationArgumentInfo>? MapOperationArguments(IReadOnlyList<DiscoveryOperationArgument>? args) =>
-        args is { Count: > 0 }
-            ? args.Select(static a => new McpOperationArgumentInfo(a.Name, a.Location, a.Type, a.Format, a.Required, a.Description)).ToList()
-            : null;
-
-    internal static IReadOnlyList<McpOperationArgumentInfo>? MapHttpOperationArguments(TableMetadata table) =>
-        MapOperationArguments(Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.BuildOperationArguments(table));
-
-    private static IReadOnlyList<McpProcedureOutputInfo> MapProcedureOutputs(IReadOnlyList<DiscoveryProcedureOutput>? outputs) =>
-        outputs is { Count: > 0 }
-            ? outputs.Select(static o => new McpProcedureOutputInfo(o.Name, o.Type)).ToList()
-            : [];
-
-    private static IReadOnlyList<McpAccessPath> ProcedureAccessPaths(DiscoveryObject obj)
-    {
-        var procName = Autheris.Application.Products.ProductSource.IsProductSource(obj.Domain)
-            && obj.Name.IndexOf(Autheris.Application.Products.ProductSource.Separator, StringComparison.Ordinal) is >= 0 and var at
-            ? obj.Name[(at + Autheris.Application.Products.ProductSource.Separator.Length)..]
-            : obj.Name;
-        return
-        [
-            new McpAccessPath(
-                "MCP call_procedure",
-                "MCP",
-                "call_procedure",
-                $"Invoke procedure '{procName}' via call_procedure (not SQL).")
-        ];
     }
 
     private static string MapDiscoveryAccessStatus(DiscoveryAccessState state) => CatalogAccessStatus.Of(state);

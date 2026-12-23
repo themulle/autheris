@@ -23,6 +23,8 @@ public sealed class ModuleContractPortGuardTests
         typeof(Autheris.Application.Governance.ProductLifecycle.IProductLifecycleStore),
         typeof(Autheris.Application.Governance.ProductLifecycle.IProductLoadRunStore),
         typeof(Autheris.Application.Governance.ProductLifecycle.IProductRefreshQueue),
+        typeof(Autheris.Application.Catalog.Glossary.IGlossaryStore),
+        typeof(Autheris.Application.Catalog.Glossary.GlossaryProvider),
     };
 
     [Theory]

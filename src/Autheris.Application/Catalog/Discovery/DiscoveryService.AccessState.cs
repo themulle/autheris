@@ -515,7 +515,7 @@ public sealed partial class DiscoveryService
                 }
             }
 
-            results[targetIdx] = mapped;
+            results[targetIdx] = mapped = Glossary.GlossaryView.Apply(mapped, table, language);
             lock (_memoLock)
             {
                 _objectMemo[new ObjectMemoKey(scopeKey, DiscoveryObjectKind.Table, table.Identifier, langKey)] = mapped;

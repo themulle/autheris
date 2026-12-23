@@ -13,7 +13,13 @@ public enum ReviewedText
     DisplayName,
     Description,
     SearchTerms,
-    Granularity
+    Granularity,
+
+    /// <summary>The glossary terms of a table or column: a JSON array of term ids.</summary>
+    Terms,
+    LogicalTable,
+    TableRole,
+    MainTable
 }
 
 /// <summary>
@@ -49,6 +55,22 @@ public static class ReviewedCatalogTexts
 
     private const string ColumnTermsKey = "autheris." + CatalogSearchTerms.MetaKey;
 
+    /// <summary>The glossary bindings of a table: fields without a place of their own, kept under a reserved meta key.</summary>
+    private static readonly ReviewedText[] Bindings = [ReviewedText.Terms, ReviewedText.LogicalTable, ReviewedText.TableRole, ReviewedText.MainTable];
+
+    /// <summary>The stored glossary binding, or null when none was approved: a value another source wrote under the reserved key does not count.</summary>
+    public static string? ApprovedBinding(IReadOnlyDictionary<string, string>? meta, ReviewedText field) =>
+        Get(meta, BindingKey(field)) is { Length: > 0 } value && Origins(meta).ContainsKey(field) ? value : null;
+
+    private static string BindingKey(ReviewedText field) => field switch
+    {
+        ReviewedText.Terms => "autheris.terms",
+        ReviewedText.LogicalTable => "autheris.logical_table",
+        ReviewedText.TableRole => "autheris.table_role",
+        ReviewedText.MainTable => "autheris.main_table",
+        _ => throw new ArgumentOutOfRangeException(nameof(field)),
+    };
+
     public static string? GranularityOf(Table table)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -64,7 +86,8 @@ public static class ReviewedCatalogTexts
             ReviewedText.DisplayName => table.DisplayName,
             ReviewedText.Description => table.Description,
             ReviewedText.SearchTerms => CatalogSearchTerms.Serialize(CatalogSearchTerms.OfTable(table)),
-            _ => Get(table.SourceMeta, GranularityKey),
+            ReviewedText.Granularity => Get(table.SourceMeta, GranularityKey),
+            _ => ApprovedBinding(table.SourceMeta, field),
         });
     }
 
@@ -77,6 +100,7 @@ public static class ReviewedCatalogTexts
             ReviewedText.DisplayName => column.DisplayName,
             ReviewedText.Description => column.Description,
             ReviewedText.SearchTerms => CatalogSearchTerms.Serialize(CatalogSearchTerms.OfColumn(column)),
+            ReviewedText.Terms => ApprovedBinding(column.Meta, field),
             _ => null,
         });
     }
@@ -137,7 +161,8 @@ public static class ReviewedCatalogTexts
                 ReviewedText.DisplayName => table with { DisplayName = edit.Value, SourceMeta = meta },
                 ReviewedText.Description => table with { Description = edit.Value, SourceMeta = meta },
                 ReviewedText.SearchTerms => table with { SourceMeta = With(meta, CatalogSearchTerms.TableMetaKey, edit.Value) },
-                _ => table with { SourceMeta = With(meta, GranularityKey, edit.Value) },
+                ReviewedText.Granularity => table with { SourceMeta = With(meta, GranularityKey, edit.Value) },
+                _ => table with { SourceMeta = With(meta, BindingKey(edit.Field), edit.Value) },
             };
         }
 
@@ -153,7 +178,8 @@ public static class ReviewedCatalogTexts
                     ReviewedText.DisplayName => Copy(column, edit.Value, column.Description, meta),
                     ReviewedText.Description => Copy(column, column.DisplayName, edit.Value, meta),
                     ReviewedText.SearchTerms => Copy(column, column.DisplayName, column.Description, With(meta, ColumnTermsKey, edit.Value)),
-                    _ => throw new InvalidOperationException("A column has no granularity."),
+                    ReviewedText.Terms => Copy(column, column.DisplayName, column.Description, With(meta, BindingKey(edit.Field), edit.Value)),
+                    _ => throw new InvalidOperationException("This text belongs to a table, not to a column."),
                 };
             }
 
@@ -175,6 +201,11 @@ public static class ReviewedCatalogTexts
         var meta = With(merged.SourceMeta, MarkerKey, stored.SourceMeta![MarkerKey]);
         CopyWhen(approved.ContainsKey(ReviewedText.SearchTerms), stored.SourceMeta, meta, CatalogSearchTerms.TableMetaKey);
         CopyWhen(approved.ContainsKey(ReviewedText.Granularity), stored.SourceMeta, meta, GranularityKey);
+        foreach (var field in Bindings)
+        {
+            CopyWhen(approved.ContainsKey(field), stored.SourceMeta, meta, BindingKey(field));
+        }
+
         return merged with
         {
             DisplayName = approved.ContainsKey(ReviewedText.DisplayName) ? stored.DisplayName : merged.DisplayName,
@@ -211,6 +242,7 @@ public static class ReviewedCatalogTexts
 
             var meta = With(column.Meta, MarkerKey, Serialize(approved));
             CopyWhen(approved.ContainsKey(ReviewedText.SearchTerms), source.Meta, meta, ColumnTermsKey);
+            CopyWhen(approved.ContainsKey(ReviewedText.Terms), source.Meta, meta, BindingKey(ReviewedText.Terms));
             merged[i] = Copy(
                 column,
                 approved.ContainsKey(ReviewedText.DisplayName) ? source.DisplayName : column.DisplayName,

@@ -77,6 +77,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
     public bool IsIndexReady => Volatile.Read(ref _currentSnapshot) != null;
     public int IndexedTableCount => Volatile.Read(ref _currentSnapshot)?.MetadataMap.Count ?? 0;
     public bool ContainsTable(TableIdentifier id) => Volatile.Read(ref _currentSnapshot)?.MetadataMap.ContainsKey(id) == true;
+    public TableGlossary? GlossaryOf(TableIdentifier id) => Volatile.Read(ref _currentSnapshot)?.MetadataMap.GetValueOrDefault(id)?.Glossary;
     public DateTimeOffset? LastIndexedAt => Volatile.Read(ref _currentSnapshot)?.CreatedAt;
     public int CachedDocumentEmbeddingCount => _documentEmbeddingCache.Count;
 
@@ -741,7 +742,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
 
         // 1. BM25 execution with pre-filtering
         var bm25Hits = (effectiveMode == "keyword" || effectiveMode == "hybrid")
-            ? snapshot.Bm25Index.Search(query.QueryText, topK, isAllowed: isAllowed, isColumnRestricted: isColumnRestricted)
+            ? snapshot.Bm25Index.SearchRanked(query.QueryText, topK, isAllowed, isColumnRestricted)
             : [];
 
         // 2. Vector execution with pre-filtering
@@ -777,10 +778,9 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
         // 3. Reciprocal Rank Fusion (RRF)
         var scoreMap = new Dictionary<TableIdentifier, (double Score, double? Bm25, double? Vec, List<string> Terms)>();
 
-        for (int rank = 0; rank < bm25Hits.Count; rank++)
+        foreach (var hit in bm25Hits)
         {
-            var hit = bm25Hits[rank];
-            double rrf = 1.0 / (rrfK + rank + 1);
+            double rrf = 1.0 / (rrfK + hit.Rank + 1);
 
             if (!scoreMap.TryGetValue(hit.TableId, out var cur))
                 cur = (0, hit.Score, null, new List<string>(hit.MatchedTerms));
