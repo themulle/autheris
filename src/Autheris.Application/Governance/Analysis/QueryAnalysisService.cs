@@ -495,7 +495,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     tableLookup,
                     compileDataSource: item.DataSource, runCompileParity: true,
                     sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: true, item.PageSize, item.PageOffset),
-                    ct).ConfigureAwait(false);
+                    ct, item.MaskedAggregateMode).ConfigureAwait(false);
 
                 MergeOutcome(
                     sqlOutcome,

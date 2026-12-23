@@ -263,7 +263,7 @@ internal sealed class GovernedSqlCompiler
         Pass("inject");
         var typedLiterals = (SqlStatement)new LiteralColumnTypeAnnotator(policy.Catalog) { CancellationToken = token }.Visit(simplified);
         typedLiterals = (SqlStatement)new IntegralOperandClassifier(policy.Catalog) { CancellationToken = token }.Visit(typedLiterals);
-        var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed)
+        var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed, request.MaskedAggregates)
         {
             KeysetKeyColumns = keyset.RequiredColumns,
             // #1681: a read projects only the catalog columns it can reach; null (full projection) when that cannot be determined.
@@ -316,7 +316,7 @@ internal sealed class GovernedSqlCompiler
         Pass("verify");
         var applied = CompilerHooks.IsDisabled(SecurityControl.CoverageVerifier)
             ? System.Collections.Immutable.ImmutableArray<SecurityPredicateId>.Empty
-            : typed.CreateVerifier(request.TargetDialect, preExecutionRowCheck: visitor.PreExecutionRowCheck).Verify(secured, token);
+            : typed.CreateVerifier(request.TargetDialect, preExecutionRowCheck: visitor.PreExecutionRowCheck, maskedAggregates: request.MaskedAggregates).Verify(secured, token);
 
         // 8. dialect capabilities
         Pass("capabilities");

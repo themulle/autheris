@@ -52,12 +52,11 @@ public sealed partial class McpToolExecutionHandler
             targetScope = targetScopeProp.GetString();
         }
 
+        if (!TryReadMaskedAggregates(root, isCall: false, out var maskedAggregates, out var optionError)) return CreateMcpError(tool.Name, InvalidParamsCode, optionError);
+
         if (_queryAnalysisService is null)
         {
-            return CreateMcpError(
-                tool.Name,
-                McpErrorCodes.NotAvailable,
-                McpErrorCodes.FixedMessage(McpErrorCodes.NotAvailable));
+            return CreateMcpError(tool.Name, McpErrorCodes.NotAvailable, McpErrorCodes.FixedMessage(McpErrorCodes.NotAvailable));
         }
 
         QueryAnalysisResult result;
@@ -65,7 +64,7 @@ public sealed partial class McpToolExecutionHandler
         {
             var items = new List<QueryAnalysisItem>
             {
-                QueryAnalysisItem.FromSql(sql, dataSource: dataSource, name: McpDatasetTools.AnalyzeQuery)
+                QueryAnalysisItem.FromSql(sql, dataSource: dataSource, name: McpDatasetTools.AnalyzeQuery, maskedAggregates: maskedAggregates)
             };
             result = await _queryAnalysisService
                 .AnalyzeQueriesAsync(items, userPrincipal, targetPrincipal: null, targetScope: targetScope, ct)

@@ -30,6 +30,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     {
         bool isRootRead = _subqueryDepth == 0;
         _subqueryDepth++;
+        using var maskedAggregates = _maskedAggregates?.EnterStatement(node);
 
         WithClause? with = null;
         if (node.With != null)
@@ -47,6 +48,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             var ctes = new List<CommonTableExpression>();
             foreach (var cte in node.With.Ctes)
             {
+                using var definition = _maskedAggregates?.EnterCteDefinition(node.With.IsRecursive);
                 string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(cte.Name);
                 EnsureCteNameIsUnambiguous(cteKey);
                 HashSet<string> cteMaskedCols;
@@ -84,6 +86,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     if (!node.With.IsRecursive) _definingNonRecursiveCtes.RemoveAt(_definingNonRecursiveCtes.Count - 1);
                 }
                 _cteScopeStack.Peek().Add(cteKey);
+                _maskedAggregates?.DefineCte(cteKey, cte, node.With.IsRecursive);
                 if (cteMaskedCols.Count > 0)
                     _cteMaskedColumns.PutAndRenew(cteKey, cteMaskedCols, _cteOutputShapes);
                 _cteOutputShapes.PutRenewed(cteKey, cteShape);
@@ -149,22 +152,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         if (isRootRead && _options.EnforcedMaxRows > 0 && !_rootLimitHandled)
         {
             _rootLimitHandled = true;
-            if (_options.BindPageOffset)
-            {
-                pagination = new PaginationClause(
-                    Offset: new PageOffsetParameterExpression(),
-                    Limit: new LiteralExpression(_options.EnforcedMaxRows, LiteralType.Integer));
-            }
-            else if (pagination != null)
-            {
-                var clampedLimit = ClampLimit(pagination.Limit, _options.EnforcedMaxRows);
-                // M-22: WITH TIES can return more rows than the limit, so it is downgraded to ONLY under an enforced cap.
-                pagination = pagination with { Limit = clampedLimit, WithTies = false };
-            }
-            else
-            {
-                pagination = new PaginationClause(null, new LiteralExpression(_options.EnforcedMaxRows, LiteralType.Integer));
-            }
+            pagination = RootPagination.Enforce(pagination, _options);
         }
 
         if (isRootRead)
@@ -254,6 +242,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         // after the mask guards, so a masked or unknown column keeps its own answer and no type is disclosed.
         EnsureAggregateTypesValid(node);
 
+        // Every guard has judged the original block; from here on an accepted masked aggregate item exists only as its typed NULL.
+        node = _maskedAggregates?.Apply(node) ?? node;
+
         bool pushedEnclosing = _specTables.Count > 0 || _specDerived.Count > 0;
         if (pushedEnclosing)
         {
@@ -292,18 +283,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 _enclosingScopes.Pop();
             }
         }
-    }
-
-    private static Expression ClampLimit(Expression? existingLimit, long maxRows)
-    {
-        if (existingLimit is LiteralExpression lit && lit.Value != null)
-        {
-            if (long.TryParse(lit.Value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long existingVal))
-            {
-                if (existingVal <= maxRows) return existingLimit;
-            }
-        }
-        return new LiteralExpression(maxRows, LiteralType.Integer);
     }
 
     private ImmutableArray<bool> ComputeRootOutputColumnMasks(QueryBody? body)
