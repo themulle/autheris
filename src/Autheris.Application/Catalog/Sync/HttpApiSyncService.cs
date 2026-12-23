@@ -226,6 +226,11 @@ public sealed partial class HttpApiSyncService(
                     compensationFailed: compensation.FailedCount).ConfigureAwait(false);
             }
 
+            if (compensation.FailedCount > 0)
+            {
+                throw new HttpApiSyncPartialApplyException(compensation, ex);
+            }
+
             throw;
         }
     }
@@ -383,6 +388,11 @@ public sealed partial class HttpApiSyncService(
             {
                 existingById[t.Identifier] = t;
             }
+        }
+
+        foreach (var (sourceName, (entry, _)) in declaredEntriesBySource)
+        {
+            ValidateSourceOwnership(entry, sourceName, desiredList, existingById.Values, normalizedRepo);
         }
 
         var persistedByScope = CollectPersistedCommitByScope(existingById.Values);
@@ -790,6 +800,15 @@ public sealed partial class HttpApiSyncService(
             {
                 if (!usedTableOverrides.Contains(key))
                 {
+                    if (entry.Tables[key].Governance is not null)
+                    {
+                        // Declared protection must never be dropped by a misspelled or renamed table key.
+                        throw new HttpApiSyncRejectedException(
+                            HttpApiSyncReasons.FieldInvalid,
+                            entry.MetadataFileIndex,
+                            $"tables.{key} in source '{entry.SourceName}' declares governance but does not match a resolved table.");
+                    }
+
                     warnings.Add($"Table configuration 'tables.{key}' in source '{entry.SourceName}' did not match any resolved OpenAPI table.");
                 }
             }

@@ -42,7 +42,11 @@ public sealed partial class HttpApiSyncGovernanceTests
             return Task.FromResult(stored);
         }
 
-        public Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(Items.Remove(table));
+        /// <summary>Like the store, a table that still carries protections or grants is kept.</summary>
+        public bool RefuseDeletes { get; set; }
+
+        public Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult(!RefuseDeletes && Items.Remove(table));
 
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(
             TableIdentifier table,
