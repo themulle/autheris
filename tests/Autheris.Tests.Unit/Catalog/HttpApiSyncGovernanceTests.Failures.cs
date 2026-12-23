@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Catalog;
 
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Sync;
@@ -24,6 +25,45 @@ public sealed partial class HttpApiSyncGovernanceTests
         partial.Compensation.FailedCount.ShouldBe(1);
         partial.Compensation.CommittedItems.Single().Name.ShouldBe("customer");
         h.Tables.Items[CustomerId].Table.IsActive.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Apply_FailureAfterTheConsentWasWritten_RevokesTheConsentAndReturnsTheTableToTheUnassignedContainer()
+    {
+        var h = Create();
+        var plan = await h.Service.PlanAsync(Request(GovernedTable));
+        h.Audit.FailGovernanceApplied = true;
+
+        await Should.ThrowAsync<InvalidOperationException>(() => h.Service.ApplyAsync(Request(GovernedTable, planHash: plan.PlanHash)));
+
+        h.Consent.Created.ShouldNotBeEmpty();
+        h.Consent.Revoked.ShouldBe(h.Consent.Created);
+        h.Owners.Assigned.ShouldContain((Guid.Empty, CustomerId.ToString()));
+        h.Tables.Items.ContainsKey(CustomerId).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Plan_AllowConsentOnTableCreatedInAContainerWithSecretDefault_IsRejectedBeforeAnyWrite()
+    {
+        var h = Create(containerClass: ProtectionClass.Secret);
+
+        var rejected = await Rejected(() => h.Service.PlanAsync(Request("""
+            tables:
+              customer:
+                owner: S-1-5-21-1000-CRM-OWNERS
+                consent:
+                  - granteeType: group
+                    granteeRef: S-1-5-21-1000-ANALYSTS
+                    effect: Allow
+                    validUntil: 2027-06-30T00:00:00Z
+                    description: Monthly churn analysis by the CRM analytics team
+            """)));
+
+        rejected.Reason.ShouldBe(HttpApiSyncReasons.ConsentRejected);
+        h.Tables.Items.ShouldBeEmpty();
+        h.Consent.Applied.ShouldBeEmpty();
     }
 
     [Fact]

@@ -149,14 +149,17 @@ public sealed class HttpApiSyncApplyOutcome
 {
     internal HttpApiSyncApplyOutcome(
         HttpApiSyncResult result,
-        IReadOnlyList<HttpApiSyncRollbackItem> rollbackItems)
+        IReadOnlyList<HttpApiSyncRollbackItem> rollbackItems,
+        HttpApiSyncGovernancePlan? governance = null)
     {
         Result = result;
         RollbackItems = rollbackItems;
+        Governance = governance;
     }
 
     public HttpApiSyncResult Result { get; }
     internal IReadOnlyList<HttpApiSyncRollbackItem> RollbackItems { get; }
+    internal HttpApiSyncGovernancePlan? Governance { get; }
 }
 
 /// <summary>Thrown when a HTTP/REST API Git sync commit is rejected before any mutation.</summary>

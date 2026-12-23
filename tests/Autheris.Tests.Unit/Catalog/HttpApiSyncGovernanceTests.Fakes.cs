@@ -155,7 +155,18 @@ public sealed partial class HttpApiSyncGovernanceTests
             }
 
             Applied.Add(plan.Manifest);
-            return Task.FromResult(new DeclarativeApplyResult(plan.Diff.Count, plan.Diff.Count, 0, 0, false, []));
+            var ids = plan.Diff.Select(static _ => Guid.NewGuid()).ToList();
+            Created.AddRange(ids);
+            return Task.FromResult(new DeclarativeApplyResult(plan.Diff.Count, plan.Diff.Count, 0, 0, false, [], CreatedConsentIds: ids));
+        }
+
+        public List<Guid> Created { get; } = [];
+        public List<Guid> Revoked { get; } = [];
+
+        public Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, ClaimsPrincipal caller, CancellationToken ct = default)
+        {
+            Revoked.AddRange(consentIds);
+            return Task.FromResult(0);
         }
     }
 
@@ -176,7 +187,13 @@ public sealed partial class HttpApiSyncGovernanceTests
 
         public Task RecordAsync(AuditLogEntry entry, CancellationToken ct = default) => Add(entry);
 
-        public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default) => Add(entry);
+        /// <summary>Makes the governance audit entry of the apply fail, after the owner assignment and the consents were written.</summary>
+        public bool FailGovernanceApplied { get; set; }
+
+        public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default) =>
+            FailGovernanceApplied && entry.EventType == AuditEventTypes.HttpApiSyncGovernanceApplied
+                ? throw new InvalidOperationException("audit unavailable")
+                : Add(entry);
 
         public Task RecordBestEffortAsync(AuditLogEntry entry, CancellationToken ct = default) => Add(entry);
 

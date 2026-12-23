@@ -470,6 +470,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return new MutationGate(NotFoundResult(), null, actorSid);
         }
 
+        if (!isAdmin && !isOwner && _catalogVisibility is not null &&
+            await _catalogVisibility.FindVisibleAsync(new CatalogCaller(principal, CatalogChannel.Rest), table.Identifier, ct).ConfigureAwait(false) is null)
+        {
+            // A closed container answers like an unknown dataset, also to a caller who holds the uploader role.
+            return new MutationGate(NotFoundResult(), null, actorSid);
+        }
+
         var hasUploaderRole = isAdmin || isOwner ||
             _roleEvaluator.HasRole(principal, GatewayRole.CatalogArtifactUploader);
 

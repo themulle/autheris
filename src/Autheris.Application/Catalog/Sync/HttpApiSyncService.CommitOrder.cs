@@ -25,7 +25,9 @@ public sealed partial class HttpApiSyncService
         ArgumentNullException.ThrowIfNull(appliedOutcome);
         ArgumentNullException.ThrowIfNull(request);
 
+        var governanceFailed = await HttpApiSyncGovernanceStage.UndoAsync(_governance, request, appliedOutcome.Governance).ConfigureAwait(false);
         var compensation = await CompensateRollbackItemsAsync(appliedOutcome.RollbackItems, ct).ConfigureAwait(false);
+        compensation = compensation with { FailedCount = compensation.FailedCount + governanceFailed };
         await TryAuditApplyFailureAsync(
             request,
             phase: "mixed_rollback",

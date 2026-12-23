@@ -209,13 +209,15 @@ public sealed partial class HttpApiSyncService(
             var rollbackItems = appliedWorks
                 .Select(static w => new HttpApiSyncRollbackItem(w.Item, w.EffectivePayload!.Identifier, w.PreviousState))
                 .ToList();
-            return new HttpApiSyncApplyOutcome(result, rollbackItems);
+            return new HttpApiSyncApplyOutcome(result, rollbackItems, outcome.Governance);
         }
         catch (Exception ex)
         {
+            var governanceFailed = await HttpApiSyncGovernanceStage.UndoAsync(_governance, request, outcome.Governance).ConfigureAwait(false);
             var compensation = appliedWorks.Count > 0
                 ? await CompensateWorkItemsAsync(appliedWorks, CancellationToken.None).ConfigureAwait(false)
                 : new HttpApiSyncCompensationOutcome(0, [], []);
+            compensation = compensation with { FailedCount = compensation.FailedCount + governanceFailed };
 
             if (ex is not OperationCanceledException)
             {
