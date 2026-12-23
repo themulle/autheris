@@ -258,13 +258,16 @@ public sealed partial class AsyncQueryJobManager
             ? TableIdentifierNormalizer.DefaultSchema
             : configuredSchema;
         var parts = rawName.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return parts.Length switch
+        var parsed = parts.Length switch
         {
             3 => new TableIdentifier(UnquotePart(parts[0]), UnquotePart(parts[1]), UnquotePart(parts[2])),
             2 => new TableIdentifier(defaultDomain, UnquotePart(parts[0]), UnquotePart(parts[1])),
             1 => new TableIdentifier(defaultDomain, defaultSchema, UnquotePart(parts[0])),
             _ => throw new InvalidOperationException($"Unsupported table identifier '{rawName}'.")
         };
+
+        // Execution names a short product (products.<schema>.<name>) by its catalog identity; so does the re-authorization.
+        return Autheris.Application.Catalog.CatalogObjectNames.Expand(parsed);
     }
 
     private static string UnquotePart(string part)

@@ -127,6 +127,45 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task AsyncQueryJobManager_ParseTargetTable_ReauthorizesAShortProductNameByItsCatalogIdentity()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"autheris-1097-product-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var productId = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier("products", "sales", "orders"));
+            productId.ShouldNotBe(new TableIdentifier("products", "sales", "orders"));
+            var tables = new InMemoryTableMetadataRepository(new TableMetadata
+            {
+                Identifier = productId,
+                Table = new Table { Id = Guid.NewGuid(), SourceName = productId.Domain, SchemaName = productId.Schema, TableName = productId.TableName, IsActive = true },
+                Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
+            });
+            var gatewayOptions = new GatewayOptions
+            {
+                WebSql = new WebSqlOptions { DefaultDataSourceName = "postgres" },
+                AsyncJobs = new AsyncJobOptions { ScratchDirectory = tempDir }
+            };
+            var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(gatewayOptions));
+            var user = CompletePrincipal(AliceSid.Value);
+            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM products.sales.orders", Format: "json"), user);
+            var path = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]");
+            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = path });
+            var pdp = new DelegatingPdp((_, _, _) =>
+                TableAccessDecision.Allowed(productId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+
+            await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables);
+
+            stream.ShouldNotBeNull();
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task AsyncQueryJobManager_ParseTargetTable_DoesNotFallbackToDboWhenOnlyDboTableExists()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"autheris-1097-nodbo-{Guid.NewGuid():N}");

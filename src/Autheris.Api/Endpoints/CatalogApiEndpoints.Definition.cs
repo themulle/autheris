@@ -179,6 +179,7 @@ public static partial class CatalogApiEndpoints
             {
                 Table = existing.Table with { SourceType = resolvedSourceType },
                 Columns = columns,
+                ColumnClassifications = SensitiveClassifications(request.Columns, columns, existing.ColumnClassifications),
                 PrimaryKeyColumns = pkCols,
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
@@ -216,6 +217,7 @@ public static partial class CatalogApiEndpoints
                     DataSourceType = DataSourceType.Sql
                 },
                 Columns = columns,
+                ColumnClassifications = SensitiveClassifications(request.Columns, columns),
                 PrimaryKeyColumns = pkCols,
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
@@ -265,6 +267,29 @@ public static partial class CatalogApiEndpoints
     }
 
     /// <summary>Checks the declared columns (name, uniqueness, native type) and answers the first problem, or null with the set of names.</summary>
+    /// <summary>The PII classification of the columns the definition flags as sensitive, as the plugin definition assigns it.</summary>
+    private static IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> SensitiveClassifications(
+        IReadOnlyList<CatalogDatasetDefinitionColumn> declared,
+        IReadOnlyList<TableColumn> columns,
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>? stored = null)
+    {
+        var flagged = new HashSet<string>(declared.Where(c => c.Sensitive).Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
+        var assigned = ClassificationMetadata.AssignPii(columns.Where(c => flagged.Contains(c.ColumnName)), ClassificationSource.Ingestion);
+        if (stored is not { Count: > 0 })
+        {
+            return assigned;
+        }
+
+        // Stored classifications of other columns, and of a flagged column, stay as governance set them.
+        var merged = new Dictionary<string, IReadOnlyList<ColumnClassification>>(stored, StringComparer.OrdinalIgnoreCase);
+        foreach (var (column, classifications) in assigned)
+        {
+            merged.TryAdd(column, classifications);
+        }
+
+        return merged;
+    }
+
     private static IResult? ValidateDefinitionColumns(
         IReadOnlyList<CatalogDatasetDefinitionColumn> columns, HttpContext httpContext, out HashSet<string> colNames)
     {
