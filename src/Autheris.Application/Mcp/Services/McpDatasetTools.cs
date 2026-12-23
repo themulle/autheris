@@ -351,7 +351,8 @@ public static class McpDatasetTools
               "properties": {
                 "sql": { "type": "string", "description": "Read-only SQL SELECT query to check statically." },
                 "dataSource": { "type": "string", "description": "Optional data source name; default is the gateway's default source." },
-                "targetScope": { "type": "string", "description": "Optional allowlisted read-only target scope under which to check access for the same verified person." }
+                "targetScope": { "type": "string", "description": "Optional allowlisted read-only target scope under which to check access for the same verified person." },
+                "maskedAggregates": { "type": ["string", "null"], "enum": ["null", null], "description": "Optional. The option you will send with query_sql, so the verdict is the same." }
               }
             }
             """,
@@ -384,6 +385,7 @@ public static class McpDatasetTools
                     "totalCount": { "type": "boolean" }
                   }
                 },
+                "maskedAggregates": { "type": ["string", "null"], "enum": ["null", null], "description": "Optional. The string \"null\" returns a select item that aggregates a masked column as a typed NULL (masked: true) instead of refusing the statement with AGGREGATION_ON_MASKED_COLUMN. Filters, joins, grouping and ordering on masked columns stay refused. Send it again with 'next'. Not with CALL." },
                 "datasetFacts": { "type": "boolean", "description": "Optional. true adds datasetFacts: per table the statement reads (only tables you can see) the dataset, its tags and rowFilterApplied (a row filter defined by the data owner or by consent applies to you; it does not mean all rows are returned, and virtual and mandatory filters are not reported), and truncated (the result was cut by a governed limit)." },
                 "parameters": {
                   "type": ["object", "null"],

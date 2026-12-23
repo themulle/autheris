@@ -49,7 +49,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- **HTTP:** `POST /api/v1/sql` with a JSON body `{ \"sql\", \"parameters\", \"dataSource\", \"view\", \"page\", \"next\", \"resultCache\" }` (`resultCache` accepts `{ \"maxAgeSeconds\"?: <int >= 0>, \"store\"?: <bool> }`, `\"default\"`, or deprecated `\"bypass\"` alias for `{ \"maxAgeSeconds\": 0 }`), or the statement alone as `text/plain` or `application/sql`. The OpenAPI document is `GET /api/v1/sql/openapi.json`.");
         if (Tool(switches, McpDatasetTools.QuerySql))
         {
-            sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes the same fields as the HTTP body (`sql`, `parameters`, `dataSource`, `page.size`, `next`; no `resultCache`) and returns the same body. While a `next` is returned, call it again with that `next` and the same statement and parameters.");
+            sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes the same fields as the HTTP body (`sql`, `parameters`, `dataSource`, `page.size`, `next`, `maskedAggregates`; no `resultCache`) and returns the same body. While a `next` is returned, call it again with that `next` and the same statement and parameters.");
         }
 
         if (Tool(switches, McpDatasetTools.AnalyzeQuery))
@@ -161,9 +161,16 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("### What Is Refused");
         sb.AppendLine("- **Masked columns** come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`).");
+        AppendMaskedAggregatesOption(sb);
         AppendSqlFunctionRule(sb);
         sb.AppendLine("- **Comments:** single-line `--` and non-nested `/* */` comments are accepted on WebSQL and stripped before execution (never sent to the data source; optimizer hints are not passed on). Nested block comments — and any comment on surfaces where comments are disallowed — are refused (400 `SQL_COMMENT_NOT_PERMITTED`).");
         sb.AppendLine();
+    }
+
+    private static void AppendMaskedAggregatesOption(StringBuilder sb)
+    {
+        sb.AppendLine("- **Shape without values (`maskedAggregates`):** `\"maskedAggregates\": \"null\"` (the string, not JSON `null`) returns a select item that aggregates a masked column as a typed `NULL` with `masked: true` instead of refusing the statement: the same columns, types, groups and row count as for a caller who sees the column. The whole item is `NULL`, also `COALESCE(SUM(x), 0)`. Use it to check the shape of a report that later runs under a scope with clear columns.");
+        sb.AppendLine("- **Still refused with the option:** a masked column in `WHERE`, `JOIN`, `GROUP BY`, `HAVING`, `ORDER BY`, `FILTER` or `OVER (...)`, also through an alias, a CTE or a subquery. A `hint` asks for `CAST(... AS type)` when the type of an item cannot be derived. In a join, qualify every column and give every item its own alias: a clear column that shares its name with a masked column of another table is returned as `NULL` too. An error inside a replaced item (for example a missing `GROUP BY` column) shows only for a caller who sees the column. Send the option again with `next`; it works for `SELECT` on one SQL source, not with `CALL`, `materialize`, Parquet, cross-source or semantic statements.");
     }
 
     private static void AppendSqlTimeStamps(StringBuilder sb)

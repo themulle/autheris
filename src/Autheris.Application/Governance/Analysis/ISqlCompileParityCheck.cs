@@ -24,6 +24,18 @@ public interface ISqlCompileParityCheck
         var failure = await CheckAsync(sql, principal, dataSourceName, ct).ConfigureAwait(false);
         return new SqlCompileParityOutcome(failure, Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>());
     }
+
+    /// <summary>The check with the request option <c>maskedAggregates</c>. An implementation that does not know the option fails closed.</summary>
+    Task<SqlCompileParityOutcome> CheckWithHintsAsync(
+        string sql,
+        ClaimsPrincipal principal,
+        string? dataSourceName,
+        bool readOnlyRequired,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
+        CancellationToken ct) =>
+        maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Refuse
+            ? CheckWithHintsAsync(sql, principal, dataSourceName, readOnlyRequired, ct)
+            : throw new NotSupportedException("This compile check cannot judge a statement with maskedAggregates.");
 }
 
 /// <summary>Result of a governed dry-run compile check: either a parity refusal or the execution index hints when valid.</summary>

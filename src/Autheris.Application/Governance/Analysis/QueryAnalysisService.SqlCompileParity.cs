@@ -52,19 +52,17 @@ public sealed partial class QueryAnalysisService
         string? compileDataSource,
         bool runCompileParity,
         StatementCost sqlCost,
-        CancellationToken ct)
+        CancellationToken ct,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse)
     {
         SqlCompileParityOutcome? compileOutcome = null;
         if (runCompileParity && _compileCheck is not null)
         {
             // The verdict of execution first: one dry run of the governed compile for the effective principal (or the resolved
             // dry-run principal when simulating a target). Anything it cannot classify is thrown (the analysis fails), never reported as valid.
-            compileOutcome = await _compileCheck.CheckWithHintsAsync(
-                sql,
-                compilePrincipal,
-                compileDataSource,
-                readOnlyRequired: scopeContext.IsReadOnly,
-                ct).ConfigureAwait(false);
+            compileOutcome = maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Refuse
+                ? await _compileCheck.CheckWithHintsAsync(sql, compilePrincipal, compileDataSource, scopeContext.IsReadOnly, ct).ConfigureAwait(false)
+                : await _compileCheck.CheckWithHintsAsync(sql, compilePrincipal, compileDataSource, scopeContext.IsReadOnly, maskedAggregates, ct).ConfigureAwait(false);
             if (compileOutcome.Failure is { } compileFailure && !TableLevelCompileCodes.Contains(compileFailure.Code))
             {
                 var rejected = new SingleQueryAnalysisOutcome();
