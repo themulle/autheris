@@ -13,7 +13,7 @@ using TrinoSqlEngine.Governance;
 /// integral (integer literals, casts to integral types, catalog columns declared with an integral SQL type,
 /// and arithmetic compositions thereof). Unknown or non-integral types leave <c>IsIntegralDivision</c> false.
 /// </summary>
-internal sealed class IntegralOperandClassifier(ITableCatalog catalog) : ColumnScopeTracker(catalog)
+internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool widenIntegralAverages = false) : ColumnScopeTracker(catalog)
 {
     private static readonly Regex IntegralTypeRegex = new(
         @"\A(?:tinyint|smallint|int|integer|bigint|int2|int4|int8)(?:\s*\(\s*\d{1,5}\s*\))?\z|\A(?:number|decimal|numeric)\s*\(\s*\d{1,5}\s*(?:,\s*0+\s*)?\)\z",
@@ -48,6 +48,25 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog) : ColumnS
         {
             PopBlock();
         }
+    }
+
+    /// <summary>
+    /// SQL Server averages an integral operand as an integer (the average of 1 and 2 is 1); Trino returns a fraction. With
+    /// <c>widenIntegralAverages</c> the operand of such an <c>avg</c> is cast to floating point.
+    /// </summary>
+    public override SqlNode VisitFunctionCallExpression(FunctionCallExpression node)
+    {
+        var visited = (FunctionCallExpression)base.VisitFunctionCallExpression(node);
+        if (widenIntegralAverages
+            && visited.Name.Parts.Count == 1
+            && string.Equals(visited.Name.Parts[0].Value, "avg", StringComparison.OrdinalIgnoreCase)
+            && visited.Arguments.Count == 1
+            && IsIntegral(visited.Arguments[0]))
+        {
+            return visited with { Arguments = [new CastExpression(visited.Arguments[0], "double")] };
+        }
+
+        return visited;
     }
 
     public override SqlNode VisitBinaryExpression(BinaryExpression node)
@@ -130,11 +149,18 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog) : ColumnS
                     return ResolveColumn(expr) is { } resolved && IsIntegralTypeName(resolved.DataType);
                 case BinaryExpression b when b.Operator == BinaryOperator.Divide:
                     return b.IsIntegralDivision;
+                case FunctionCallExpression call:
+                    return IsIntegralFunction(call);
                 default:
                     return false;
             }
         }
     }
+
+    /// <summary>Functions whose result is an integer in Trino whatever their operand: counts and string lengths.</summary>
+    private static bool IsIntegralFunction(FunctionCallExpression call) =>
+        call.Name.Parts.Count == 1
+        && call.Name.Parts[0].Value.ToLowerInvariant() is "count" or "length" or "char_length" or "character_length" or "cardinality";
 
     internal static bool IsIntegralTypeName(string? dataType) =>
         !string.IsNullOrWhiteSpace(dataType) && IntegralTypeRegex.IsMatch(dataType.Trim());

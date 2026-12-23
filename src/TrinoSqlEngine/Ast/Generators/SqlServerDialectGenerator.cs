@@ -722,18 +722,34 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         if (context.InProjectionContext && IsPredicateExpression(expression))
         {
             builder.Append("CASE WHEN ");
-            bool prevProj = context.InProjectionContext;
-            bool prevPred = context.InPredicateContext;
-            context.InProjectionContext = false;
-            context.InPredicateContext = true;
-            GenerateJsonOrBase(expression, ref builder, context);
-            context.InProjectionContext = prevProj;
-            context.InPredicateContext = prevPred;
-            AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
+            GenerateProjectedPredicateOnce(expression, ref builder, context);
+            if (ProjectedPredicateCanBeNull(expression))
+            {
+                // An unknown predicate stays NULL, as in the source dialect: 1 when true, 0 when NOT true, NULL otherwise.
+                AppendStructural(ref builder, context, " THEN 1 WHEN NOT (");
+                GenerateProjectedPredicateOnce(expression, ref builder, context);
+                AppendStructural(ref builder, context, ") THEN 0 END");
+            }
+            else
+            {
+                AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
+            }
+
             return;
         }
 
         GenerateJsonOrBase(expression, ref builder, context);
+    }
+
+    private void GenerateProjectedPredicateOnce(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        bool prevProj = context.InProjectionContext;
+        bool prevPred = context.InPredicateContext;
+        context.InProjectionContext = false;
+        context.InPredicateContext = true;
+        GenerateJsonOrBase(expression, ref builder, context);
+        context.InProjectionContext = prevProj;
+        context.InPredicateContext = prevPred;
     }
 
     private static bool IsPredicateExpression(Expression expr) => expr switch
@@ -833,6 +849,22 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
+    protected override void GenerateSelect(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        // Without ORDER BY, T-SQL accepts the constant order of a row cap only when the rows are not made distinct or combined.
+        bool previous = context.PaginationOrdersByOutputPosition;
+        context.PaginationOrdersByOutputPosition = statement.OrderBy is null
+            && statement.Body is SetOperationQuery or QuerySpecification { Distinct: true };
+        try
+        {
+            base.GenerateSelect(statement, ref builder, context);
+        }
+        finally
+        {
+            context.PaginationOrdersByOutputPosition = previous;
+        }
+    }
+
     protected override void GeneratePagination(PaginationClause pagination, OrderByClause? orderBy, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         if (pagination.WithTies && orderBy == null)
@@ -842,7 +874,16 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 
         if (orderBy == null)
         {
-            builder.Append("ORDER BY (SELECT NULL) ");
+            if (context.PaginationOrdersByOutputPosition)
+            {
+                builder.Append("ORDER BY ");
+                AppendInlineInteger(ref builder, 1, context);
+                builder.Append(' ');
+            }
+            else
+            {
+                builder.Append("ORDER BY (SELECT NULL) ");
+            }
         }
 
         builder.Append("OFFSET ");

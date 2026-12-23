@@ -603,18 +603,34 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
         if (context.InProjectionContext && IsPredicateExpression(expression))
         {
             builder.Append("CASE WHEN ");
-            bool prevProj = context.InProjectionContext;
-            bool prevPred = context.InPredicateContext;
-            context.InProjectionContext = false;
-            context.InPredicateContext = true;
-            GenerateJsonOrBase(expression, ref builder, context);
-            context.InProjectionContext = prevProj;
-            context.InPredicateContext = prevPred;
-            AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
+            GenerateProjectedPredicateOnce(expression, ref builder, context);
+            if (ProjectedPredicateCanBeNull(expression))
+            {
+                // An unknown predicate stays NULL, as in the source dialect: 1 when true, 0 when NOT true, NULL otherwise.
+                AppendStructural(ref builder, context, " THEN 1 WHEN NOT (");
+                GenerateProjectedPredicateOnce(expression, ref builder, context);
+                AppendStructural(ref builder, context, ") THEN 0 END");
+            }
+            else
+            {
+                AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
+            }
+
             return;
         }
 
         GenerateJsonOrBase(expression, ref builder, context);
+    }
+
+    private void GenerateProjectedPredicateOnce(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        bool prevProj = context.InProjectionContext;
+        bool prevPred = context.InPredicateContext;
+        context.InProjectionContext = false;
+        context.InPredicateContext = true;
+        GenerateJsonOrBase(expression, ref builder, context);
+        context.InProjectionContext = prevProj;
+        context.InPredicateContext = prevPred;
     }
 
     /// <summary>#1966: the JSON functions have their own form on this dialect; everything else is the base emission.</summary>

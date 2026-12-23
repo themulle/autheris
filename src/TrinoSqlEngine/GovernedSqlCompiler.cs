@@ -262,7 +262,7 @@ internal sealed class GovernedSqlCompiler
         // 6. typed security injection; user literals first learn the catalog type of the column they are compared with (16 item 2)
         Pass("inject");
         var typedLiterals = (SqlStatement)new LiteralColumnTypeAnnotator(policy.Catalog) { CancellationToken = token }.Visit(simplified);
-        typedLiterals = (SqlStatement)new IntegralOperandClassifier(policy.Catalog) { CancellationToken = token }.Visit(typedLiterals);
+        typedLiterals = (SqlStatement)new IntegralOperandClassifier(policy.Catalog, request.TargetDialect == TargetSqlDialect.SqlServer) { CancellationToken = token }.Visit(typedLiterals);
         var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed)
         {
             KeysetKeyColumns = keyset.RequiredColumns,
