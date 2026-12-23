@@ -2,6 +2,8 @@ namespace Autheris.Tests.Unit.Data;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Autheris.Application.Services;
 using Autheris.Application.DataSources.Relations;
 using Autheris.Domain.Common;
 using Shouldly;
@@ -45,5 +47,14 @@ public sealed class CrossSourceHttpKeyGroupingTests
         var row = new Dictionary<string, object?> { ["customer_id"] = "43" };
 
         CrossSourceRelationResolver.VerifyAndEnrichMappedHttpKeys(row, Mapped, new CompositeKey(42)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void IntegerKeysBeyondInt64_StayDistinctWhenReadFromJson()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""[{"id":18446744073709551615},{"id":18446744073709551614}]""");
+        var rows = doc.RootElement.EnumerateArray().Select(DeclarativeHttpDataSourceExecutor.FlattenJsonObject).ToList();
+
+        new CompositeKey(rows[0]["id"]).ShouldNotBe(new CompositeKey(rows[1]["id"]));
     }
 }

@@ -1,7 +1,6 @@
 namespace Autheris.Application.DataSources.Relations;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -83,9 +82,10 @@ public sealed partial class CrossSourceRelationResolver
             {
                 var maxConcurrency = Math.Max(1, descriptor.MaxConcurrentRequests);
                 using var throttle = new SemaphoreSlim(maxConcurrency, maxConcurrency);
-                var collected = new ConcurrentBag<IReadOnlyDictionary<string, object?>>();
+                // one slot per requested key, so the rows keep the order in which the keys and the API delivered them
+                var collected = new List<IReadOnlyDictionary<string, object?>>?[distinctKeys.Count];
 
-                var tasks = distinctKeys.Select(async key =>
+                var tasks = distinctKeys.Select(async (key, keyIndex) =>
                 {
                     await throttle.WaitAsync(ct).ConfigureAwait(false);
                     try
@@ -117,14 +117,17 @@ public sealed partial class CrossSourceRelationResolver
                             requestHeaders: null,
                             ct).ConfigureAwait(false);
 
+                        var keyRows = new List<IReadOnlyDictionary<string, object?>>();
                         foreach (var row in rows)
                         {
                             var verified = VerifyAndEnrichMappedHttpKeys(row, mappedJoinIndices, key);
                             if (verified != null)
                             {
-                                collected.Add(verified);
+                                keyRows.Add(verified);
                             }
                         }
+
+                        collected[keyIndex] = keyRows;
                     }
                     finally
                     {
@@ -134,7 +137,7 @@ public sealed partial class CrossSourceRelationResolver
 
                 await Task.WhenAll(tasks).ConfigureAwait(false);
                 batchesExecuted = distinctKeys.Count;
-                rawRows = collected.ToList();
+                rawRows = collected.Where(r => r is not null).SelectMany(r => r!).ToList();
             }
 
             foreach (var rawRow in rawRows)

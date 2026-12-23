@@ -446,6 +446,37 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
     }
 
     [Fact]
+    public async Task GraphQlCrossSourceRelation_KeepsTheRowOrderOfTheApi()
+    {
+        var rel = new TableRelation
+        {
+            RelationName = "tasks",
+            ParentTableIdentifier = JobsSqlId,
+            ChildTableIdentifier = TasksHttpId,
+            Cardinality = RelationCardinality.OneToMany,
+            JoinKeysParent = ["id"],
+            JoinKeysChild = ["jobId"],
+            AllowCrossDataSource = true
+        };
+
+        var (executor, _) = BuildGraphQlPipeline(
+            [CreateJobsSqlTable(), CreateTasksHttpTable(includeJobIdColumn: true)],
+            [rel],
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":"t1","title":"a","jobId":"j1"},{"id":"t2","title":"b","jobId":"j1"},{"id":"t3","title":"c","jobId":"j1"}]""", Encoding.UTF8, "application/json")
+            },
+            sqlJsonPayload: """[{"id":"j1","name":"Nightly Build"}]""",
+            crossSourceEnabled: true);
+
+        var json = (await executor.ExecuteAsync("query { jobs_dbo_jobs { id tasks(status: \"open\") { id } } }")).ToJson();
+
+        json.ShouldNotContain("\"errors\"");
+        json.IndexOf("\"t1\"", StringComparison.Ordinal).ShouldBeLessThan(json.IndexOf("\"t2\"", StringComparison.Ordinal));
+        json.IndexOf("\"t2\"", StringComparison.Ordinal).ShouldBeLessThan(json.IndexOf("\"t3\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task LegacyTableQuery_ForwardsOperationArguments_IntoTablePageRequest()
     {
         var stubExec = new StubGatewayExecutionService();

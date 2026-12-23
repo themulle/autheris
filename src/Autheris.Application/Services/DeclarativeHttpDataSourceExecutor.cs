@@ -894,7 +894,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return results;
     }
 
-    private static IReadOnlyDictionary<string, object?> FlattenJsonObject(JsonElement obj)
+    internal static IReadOnlyDictionary<string, object?> FlattenJsonObject(JsonElement obj)
     {
         var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
@@ -906,6 +906,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return dict;
     }
 
+    private static bool IsIntegerText(string raw) => raw.AsSpan().IndexOfAny('.', 'e', 'E') < 0;
+
     private static object? ConvertJsonElement(JsonElement elem)
     {
         return elem.ValueKind switch
@@ -914,7 +916,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.String => elem.GetString(),
-            JsonValueKind.Number => elem.TryGetInt64(out var l) ? l : elem.GetDouble(),
+            JsonValueKind.Number => elem.TryGetInt64(out var l) ? l
+                : IsIntegerText(elem.GetRawText()) && elem.TryGetDecimal(out var big) ? big // an integer beyond Int64 keeps every digit
+                : elem.GetDouble(),
             _ => elem.GetRawText()
         };
     }
