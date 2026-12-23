@@ -45,29 +45,6 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
         }
     }
 
-    /// <summary>Hides the purge checkpoint from the next load, as a scan does that starts before a purge has published it.</summary>
-    private sealed class LateCheckpointStore(FileAuditChainAnchorStore inner) : IAuditChainAnchorStore
-    {
-        public bool HideNextCheckpointLoad { get; set; }
-
-        public AuditChainAnchor? Load() => inner.Load();
-
-        public void Save(AuditChainAnchor anchor) => inner.Save(anchor);
-
-        public AuditPurgeCheckpoint? LoadPurgeCheckpoint()
-        {
-            if (HideNextCheckpointLoad)
-            {
-                HideNextCheckpointLoad = false;
-                return null;
-            }
-
-            return inner.LoadPurgeCheckpoint();
-        }
-
-        public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint) => inner.SavePurgeCheckpoint(checkpoint);
-    }
-
     private (PostgreSqlGovernanceRepository Repo, FileAuditChainAnchorStore Store) CreateRepository(Func<FileAuditChainAnchorStore, IAuditChainAnchorStore>? wrap = null)
     {
         var options = Options.Create(new GatewayOptions
@@ -323,5 +300,28 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
             verified.ShouldBeFalse("Tampered purge checkpoint signature must fail chain verification.");
             repo.IsAuditPipelineFaulted.ShouldBeTrue();
         }
+    }
+
+    /// <summary>Hides the purge checkpoint from the next load, as a scan does that starts before a purge has published it.</summary>
+    private sealed class LateCheckpointStore(FileAuditChainAnchorStore inner) : IAuditChainAnchorStore
+    {
+        public bool HideNextCheckpointLoad { get; set; }
+
+        public AuditChainAnchor? Load() => inner.Load();
+
+        public void Save(AuditChainAnchor anchor) => inner.Save(anchor);
+
+        public AuditPurgeCheckpoint? LoadPurgeCheckpoint()
+        {
+            if (HideNextCheckpointLoad)
+            {
+                HideNextCheckpointLoad = false;
+                return null;
+            }
+
+            return inner.LoadPurgeCheckpoint();
+        }
+
+        public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint) => inner.SavePurgeCheckpoint(checkpoint);
     }
 }

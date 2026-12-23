@@ -1,6 +1,5 @@
 namespace Autheris.Infrastructure.Persistence;
 
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -665,22 +664,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
     public async Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        if (_auditChainViolation != null)
-        {
-            return false;
-        }
-
-        // A retention purge publishes its checkpoint and then deletes in batches. A scan that started before the checkpoint was visible,
-        // or that a delete batch overtook, can report a gap the checkpoint explains. A first failure is therefore not latched: the
-        // checkpoint and the rows are read again and the chain is scanned once more; only a failure that repeats is a violation.
-        string? firstFailure = null;
-        if (await VerifyAuditHashChainOnceAsync(reason => firstFailure ??= reason, ct).ConfigureAwait(false))
-        {
-            return true;
-        }
-
-        _logger?.LogWarning("The audit chain scan reported a failure and is repeated once before it is treated as a violation: {Reason}", firstFailure);
-        return await VerifyAuditHashChainOnceAsync(FlagAuditChainViolation, ct).ConfigureAwait(false);
+        return _auditChainViolation == null && await AuditChainScanRetry.RunAsync(flag => VerifyAuditHashChainOnceAsync(flag, ct), FlagAuditChainViolation, _logger).ConfigureAwait(false);
     }
 
     private async Task<bool> VerifyAuditHashChainOnceAsync(Action<string> flagViolation, CancellationToken ct)
