@@ -5,9 +5,9 @@ using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
 
-namespace Autheris.Application.Governance.Requests;
+namespace Autheris.Tests.Common.Fakes;
 
-/// <summary>The non-transactional fallback of creating a request together with its follow-up writes.</summary>
+/// <summary>Creates a request together with its follow-up writes for in-memory repositories, which have no transaction.</summary>
 public static class ConsentRequestCreation
 {
     /// <summary>Creates the request, runs the follow-up without a transaction and removes the request again when the follow-up fails.</summary>

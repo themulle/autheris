@@ -227,6 +227,10 @@ public sealed class Issue1436BundleAndDatasetStateTests
         public int CreateCalls { get; private set; }
         public int DeleteCalls { get; private set; }
 
+        public Task<ConsentRequest> CreateConsentRequestAsync(
+            ConsentRequest request, System.Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
+            Autheris.Tests.Common.Fakes.ConsentRequestCreation.CreateThenFollowUpAsync(this, request, inTransaction, ct);
+
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default)
         {
             CreateCalls++;

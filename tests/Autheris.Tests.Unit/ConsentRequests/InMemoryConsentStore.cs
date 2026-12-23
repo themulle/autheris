@@ -167,6 +167,10 @@ internal sealed class InMemoryConsentStore(
         return Task.FromResult(new ConsentRequestPage(filtered, null));
     }
 
+    public Task<ConsentRequest> CreateConsentRequestAsync(
+        ConsentRequest request, System.Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
+        Autheris.Tests.Common.Fakes.ConsentRequestCreation.CreateThenFollowUpAsync(this, request, inTransaction, ct);
+
     public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default)
     {
         var stored = new ConsentRequest

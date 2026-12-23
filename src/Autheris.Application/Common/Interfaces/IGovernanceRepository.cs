@@ -529,10 +529,9 @@ public interface IConsentApprovalRepository
 
     /// <summary>
     /// Creates the request and runs <paramref name="inTransaction"/> in the same database transaction (the transaction is <see langword="null"/>
-    /// for a provider without one), so the request event and audit entry commit with the request. The default removes the request when the follow-up fails.
+    /// for a provider without one), so the request event and audit entry commit with the request. When the follow-up fails, no request remains.
     /// </summary>
-    Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
-        Autheris.Application.Governance.Requests.ConsentRequestCreation.CreateThenFollowUpAsync(this, request, inTransaction, ct);
+    Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default);
     Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
