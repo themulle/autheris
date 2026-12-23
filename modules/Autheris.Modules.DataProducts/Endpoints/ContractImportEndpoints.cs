@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
@@ -87,7 +88,7 @@ internal static partial class ContractImportEndpoints
         }
 
         var security = requestContext.GetSecurityContext(context);
-        if (!security.HasRole(GatewayRole.DataProductSync) || context.User.GetUserSid() is not { } sid || (!dryRun && context.User.IsReadOnly()))
+        if (!ControlPlanePrivileges.DataProductRolesOf(security).IsProductSync || context.User.GetUserSid() is not { } sid || (!dryRun && context.User.IsReadOnly()))
         {
             return requestContext.Forbidden(context);
         }

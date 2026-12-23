@@ -26,17 +26,6 @@ public sealed class ContractPlanApplierTests
         false,
         ["tenant_id"]);
 
-    private sealed class State(FakeContractStore store) : IContractPlanState
-    {
-        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames.Contains("orders") ? new Dictionary<string, TableLookup> { ["orders"] = new(Orders, false) } : []);
-
-        public async Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct) =>
-            (await store.LoadAllAsync(ct)).Contracts.Where(c => tableKeys.Contains(c.TableKey)).ToDictionary(c => c.TableKey);
-
-        public Task<IReadOnlyList<TableRelation>> ListRelationsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<TableRelation>>([]);
-    }
-
     private static string Document(string contractBody = "", string objectBody = "", string status = "active") => $$"""
         apiVersion: v3.2.0
         kind: DataContract
@@ -256,5 +245,16 @@ public sealed class ContractPlanApplierTests
         a.Length.ShouldBe(MetadataProposal.MaxChangeKindLength);
         a.ShouldNotBe(b);
         ContractPlanApplier.ChangeKind("contract.enforcement").ShouldBe("contract.enforcement");
+    }
+
+    private sealed class State(FakeContractStore store) : IContractPlanState
+    {
+        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames.Contains("orders") ? new Dictionary<string, TableLookup> { ["orders"] = new(Orders, false) } : []);
+
+        public async Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct) =>
+            (await store.LoadAllAsync(ct)).Contracts.Where(c => tableKeys.Contains(c.TableKey)).ToDictionary(c => c.TableKey);
+
+        public Task<IReadOnlyList<TableRelation>> ListRelationsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<TableRelation>>([]);
     }
 }
