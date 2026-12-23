@@ -512,10 +512,8 @@ internal static class ConsentSqlCore
         await using var reader = await getCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return (null, null);
 
-        // A pattern grant has no table row: it is identified by its object pattern and data source instead.
         var tableId = reader.IsDBNull(0) ? default : new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
         var tableGuid = reader.FieldCount > 3 && !reader.IsDBNull(3) ? Guid.Parse(reader.GetString(3)) : Guid.Empty;
-        var objectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 11);
         var effect = reader.FieldCount > 4 && !reader.IsDBNull(4) ? PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(4)) : ConsentEffect.Allow;
         var granteeType = reader.FieldCount > 5 && !reader.IsDBNull(5) ? PersistedVocabularies.GranteeType.FromStored(reader.GetString(5)) : GranteeType.User;
         var granteeSidStr = ConsentWorkflowSql.ReadOptionalString(reader, 6);
@@ -536,7 +534,7 @@ internal static class ConsentSqlCore
             ValidTo = validTo,
             GrantSource = grantSource,
             ProfileAssignmentId = profileAssignmentId,
-            ObjectPattern = objectPattern,
+            ObjectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 11),
             DataSource = ConsentWorkflowSql.ReadOptionalString(reader, 12)
         };
         return (tableId, consent);

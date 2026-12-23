@@ -304,15 +304,13 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
 
     public async Task FlushAuditChannelAsync(CancellationToken ct = default)
     {
-        // Entries already taken out of the channel are persisted (or dead-lettered) whatever happens to the caller's request: a
-        // cancelled or failing read must not drop the records of other callers. The token only stops taking further entries.
+        // Entries taken out of the channel are persisted or dead-lettered whatever happens to the caller; the token only stops taking more.
         var batch = new List<AuditLogEntry>();
         while (!ct.IsCancellationRequested && _auditChannel.Reader.TryRead(out var entry))
         {
             batch.Add(entry);
             if (batch.Count >= 250) await PersistOrDeadLetterAsync(batch, "ReadFlushFailure").ConfigureAwait(false);
         }
-
         await PersistOrDeadLetterAsync(batch, "ReadFlushFailure").ConfigureAwait(false);
     }
 

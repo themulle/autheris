@@ -181,26 +181,6 @@ public sealed partial class PermissionRequestEngine
         }
     }
 
-    /// <summary>Refuses an approval whose validity runs longer than the maximum duration of the request's workflow route.</summary>
-    private async Task EnsureWithinRouteMaximumDurationAsync(
-        ConsentRequest req, DateTimeOffset validFrom, DateTimeOffset validTo, CancellationToken ct)
-    {
-        if (_workflowRouter is null || validTo == default || validTo >= DateTimeOffset.MaxValue.AddDays(-1))
-        {
-            return;
-        }
-
-        var resolution = await _workflowRouter.ResolveForTableAsync(req.TableIdentifier, ct).ConfigureAwait(false);
-        if (resolution.MaxDurationDays > 0 && resolution.MaxDurationDays < int.MaxValue &&
-            validTo > validFrom.AddDays(resolution.MaxDurationDays))
-        {
-            throw new ConsentDecisionException(
-                ConsentDecisionErrorCodes.ValidityExceedsMaximum,
-                $"The validity exceeds the maximum of {resolution.MaxDurationDays} days of the workflow route.",
-                422);
-        }
-    }
-
     private async Task<PermissionDecisionRecord> EvaluateDecisionInTransactionAsync(
         PermissionDecisionCommand command,
         ConsentRequest req,
@@ -278,7 +258,6 @@ public sealed partial class PermissionRequestEngine
 
         var candidateValidTo = command.ValidTo?.ToUniversalTime() ?? req.RequestedValidTo.ToUniversalTime();
         var nextStepNumber = req.ApprovalSteps.Count == 0 ? 1 : req.ApprovalSteps.Max(st => st.StepNumber) + 1;
-
         if (!command.Approve)
         {
             // First decision wins for rejections: one rejection ends the request, also while a second approval is outstanding (#1121).
@@ -305,8 +284,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException(GrantErrorCodes.EndDateRequired, "A finite UTC end date (validTo) is required.", 422);
         }
 
-        await EnsureWithinRouteMaximumDurationAsync(req, effectiveValidFrom, candidateValidTo, ct).ConfigureAwait(false);
-
+        await _workflowRouter.EnsureWithinMaximumDurationAsync(req.TableIdentifier, effectiveValidFrom, candidateValidTo, ct).ConfigureAwait(false);
         if (selfGrant)
         {
             var selfRecord = await EvaluateSelfGrantRulesAsync(command.Decider, req, candidateValidTo, ct).ConfigureAwait(false);

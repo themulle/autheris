@@ -12,22 +12,6 @@ namespace Autheris.Tests.Unit.Audit;
 
 public sealed class AuthFailureAggregatorFlushServiceTests
 {
-    private sealed class CountingAggregator : IAuthFailureAggregator
-    {
-        public int Flushes;
-
-        public Task RecordFailureAsync(string sourceIp, string reasonCode, string? principal = null, CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task RecordRateLimitAsync(string sourceIp, string? sid = null, CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task RecordForbiddenAsync(AuditLogEntry entry, string path, CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task FlushAsync(CancellationToken ct = default)
-        {
-            Interlocked.Increment(ref Flushes);
-            return Task.CompletedTask;
-        }
-    }
 
     [Fact]
     [Trait("Category", "Security")]
@@ -58,5 +42,22 @@ public sealed class AuthFailureAggregatorFlushServiceTests
         }
 
         condition().ShouldBeTrue();
+    }
+
+    private sealed class CountingAggregator : IAuthFailureAggregator
+    {
+        public int Flushes;
+
+        public Task RecordFailureAsync(string sourceIp, string reasonCode, string? principal = null, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task RecordRateLimitAsync(string sourceIp, string? sid = null, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task RecordForbiddenAsync(AuditLogEntry entry, string path, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task FlushAsync(CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Flushes);
+            return Task.CompletedTask;
+        }
     }
 }

@@ -68,11 +68,6 @@ public sealed class GrantWriterCallSiteTests
         store.InsertedConsentIds.ShouldBe([consent.Id]);
     }
 
-    private sealed class RefusingGuard : Autheris.Application.Identity.Attributes.IConsentMaterializationGuard
-    {
-        public ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) =>
-            throw new Autheris.Application.Identity.Attributes.ConsentOnAttributeSourceException();
-    }
 
     [Fact]
     [Trait("Category", "Security")]
@@ -390,5 +385,11 @@ public sealed class GrantWriterCallSiteTests
         protected override DbParameter GetParameter(string parameterName) => _items[IndexOf(parameterName)];
         protected override void SetParameter(int index, DbParameter value) => _items[index] = value;
         protected override void SetParameter(string parameterName, DbParameter value) { var i = IndexOf(parameterName); if (i >= 0) _items[i] = value; }
+    }
+
+    private sealed class RefusingGuard : Autheris.Application.Identity.Attributes.IConsentMaterializationGuard
+    {
+        public ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) =>
+            throw new Autheris.Application.Identity.Attributes.ConsentOnAttributeSourceException();
     }
 }

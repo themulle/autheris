@@ -25,11 +25,7 @@ public partial class GovernanceRepository
 
         var size = query.EffectivePageSize;
         var where = new StringBuilder("1 = 1");
-        if (!query.IncludePatternGrants)
-        {
-            where.Append(" AND c.table_id IS NOT NULL");
-        }
-
+        if (!query.IncludePatternGrants) where.Append(" AND c.table_id IS NOT NULL");
         if (query.Table is not null)
         {
             where.Append(" AND LOWER(t.source_name) = LOWER(@domain) AND LOWER(t.schema_name) = LOWER(@schema) AND LOWER(t.table_name) = LOWER(@table)");
@@ -165,24 +161,7 @@ public partial class GovernanceRepository
                         break;
                     }
 
-                    // A pattern grant has no table row: it is listed by its object pattern and data source.
-                    var consent = ConsentWorkflowSql.BuildConsent(
-                        Guid.Parse(reader.GetString(0)),
-                        reader.IsDBNull(1) ? Guid.Empty : Guid.Parse(reader.GetString(1)),
-                        reader.IsDBNull(10) ? default : new TableIdentifier(reader.GetString(10), reader.GetString(11), reader.GetString(12)),
-                        reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                        PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
-                        PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
-                        reader.IsDBNull(5) ? (Sid?)null : new Sid(reader.GetString(5)),
-                        UtcTimestamp.Read(reader, 6),
-                        UtcTimestamp.Read(reader, 7),
-                        reader.GetInt32(8) == 1,
-                        reader,
-                        13,
-                        renewalCount: reader.GetInt32(9), revokeReason: reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetString(21) : null,
-                        objectPattern: ConsentWorkflowSql.ReadOptionalString(reader, 22),
-                        dataSource: ConsentWorkflowSql.ReadOptionalString(reader, 23));
-                    consents.Add(consent);
+                    consents.Add(ConsentWorkflowSql.BuildPageConsent(reader));
                 }
             }
         }

@@ -203,6 +203,26 @@ internal static class ConsentWorkflowSql
         return UtcTimestamp.FromScalar(reader.GetValue(ordinal));
     }
 
+    /// <summary>One row of the consent page select; a pattern grant has no table row and is identified by its object pattern and data source.</summary>
+    public static Consent BuildPageConsent(DbDataReader reader) =>
+        BuildConsent(
+            Guid.Parse(reader.GetString(0)),
+            reader.IsDBNull(1) ? Guid.Empty : Guid.Parse(reader.GetString(1)),
+            reader.IsDBNull(10) ? default : new TableIdentifier(reader.GetString(10), reader.GetString(11), reader.GetString(12)),
+            reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
+            PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
+            PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
+            reader.IsDBNull(5) ? (Sid?)null : new Sid(reader.GetString(5)),
+            UtcTimestamp.Read(reader, 6),
+            UtcTimestamp.Read(reader, 7),
+            reader.GetInt32(8) == 1,
+            reader,
+            13,
+            renewalCount: reader.GetInt32(9),
+            revokeReason: reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetString(21) : null,
+            objectPattern: ReadOptionalString(reader, 22),
+            dataSource: ReadOptionalString(reader, 23));
+
     public static Consent BuildConsent(
         Guid id,
         Guid tableId,

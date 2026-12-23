@@ -20,11 +20,21 @@ public sealed class AuthFailureAggregatorTests
 {
     private readonly IAuditLogRepository _auditRepo = Substitute.For<IAuditLogRepository>();
     private readonly List<AuditLogEntry> _recorded = [];
+    private volatile bool _failWrites;
 
     public AuthFailureAggregatorTests()
     {
-        _auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => { lock (_recorded) { _recorded.Add(e); } }), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        _auditRepo.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (_failWrites)
+                {
+                    return Task.FromException(new InvalidOperationException("store unavailable"));
+                }
+
+                lock (_recorded) { _recorded.Add(call.Arg<AuditLogEntry>()); }
+                return Task.CompletedTask;
+            });
     }
 
     [Fact]
@@ -92,13 +102,11 @@ public sealed class AuthFailureAggregatorTests
         }
 
         _recorded.Count.ShouldBe(1);
-        _auditRepo.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("store unavailable")));
+        _failWrites = true;
         await aggregator.FlushAsync();
         _recorded.Count.ShouldBe(1);
 
-        _auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => { lock (_recorded) { _recorded.Add(e); } }), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        _failWrites = false;
         await aggregator.FlushAsync();
 
         _recorded.Count.ShouldBe(2);
@@ -115,12 +123,10 @@ public sealed class AuthFailureAggregatorTests
             await aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin");
         }
 
-        _auditRepo.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("store unavailable")));
+        _failWrites = true;
         await aggregator.FlushAsync();
 
-        _auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => { lock (_recorded) { _recorded.Add(e); } }), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        _failWrites = false;
         await aggregator.FlushAsync();
 
         _recorded.ShouldContain(e => e.DetailsJson.Contains("\"totalDenialsInWindow\":4"));
