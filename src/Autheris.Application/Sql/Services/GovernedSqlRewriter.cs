@@ -203,6 +203,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         string? dataSourceName,
         string transport,
         bool readOnlyRequired = false,
+        MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse,
         CancellationToken ct = default)
     {
         var rewrite = await RewriteCoreAsync(
@@ -213,7 +214,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             ct,
             readOnlyRequired: readOnlyRequired,
             transport: transport,
-            enforceStepUp: false).ConfigureAwait(false);
+            enforceStepUp: false,
+            maskedAggregates: maskedAggregates).ConfigureAwait(false);
         return rewrite.IndexHints ?? Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
     }
 
@@ -301,7 +303,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         int? plannedMinGroupSize = null,
         bool plannedMetricViewRowReadEquivalent = false,
         bool enforceStepUp = true,
-        Func<string>? stepUpPayload = null)
+        Func<string>? stepUpPayload = null, MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -355,7 +357,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 GovernedSqlErrorCodes.StatementNotPermitted);
         }
 
-        bool isDml = ValidateDmlStatementAndTransport(metadata, dmlContext, transport);
+        bool isDml = ValidateDmlStatementAndTransport(metadata, dmlContext, transport, maskedAggregates);
 
         if (metadata.StatementType != SqlStatementType.Select && (!isDml || !_options.Value.IsWebSqlDmlAllowed))
         {
@@ -899,7 +901,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         var policy = await policyFactory.CreateAsync(input, ct).ConfigureAwait(false);
         var request = CreateCompileRequest(policy, decidedTargets, targetSqlDialect, webSqlOptions, isDml, enforcedMaxRows, allowedFunctions, clientLists, clientNulls, gatewayLikePatternParameters, bindPageOffset, pageOffsetVal, maxOffset, keyset, keysetSeek,
-            _dataSourceResolver.ResolveConnectionOptions(effectiveDataSourceName)?.SqlServerVersion);
+            _dataSourceResolver.ResolveConnectionOptions(effectiveDataSourceName)?.SqlServerVersion, maskedAggregates);
 
         // -------------------------------------------------------------
         // Stage 5: Compile (Security invariant 2). Engine exceptions propagate unwrapped: SqlCompilerErrorMapper maps them to

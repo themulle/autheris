@@ -49,4 +49,21 @@ public interface IFederatedQueryExecutionService
         dataSourceName is null && (parameters is null || parameters.Count == 0)
             ? ValidateAsync(rawSql, user, ct)
             : throw new NotSupportedException("This federated SQL execution service cannot validate a statement for a named data source or parameters.");
+
+    /// <summary>
+    /// The dry run with the request option <c>maskedAggregates</c>. The federated path does not support the option and refuses it once every
+    /// table is authorized; an implementation that does not know it fails closed.
+    /// </summary>
+    Task ValidateAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        string? dataSourceName,
+        System.Collections.Generic.IReadOnlyDictionary<string, object?>? parameters,
+        string? transport,
+        bool readOnlyRequired,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
+        CancellationToken ct = default) =>
+        maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Refuse
+            ? ValidateAsync(rawSql, user, dataSourceName, parameters, transport, readOnlyRequired, ct)
+            : throw new NotSupportedException("This federated SQL execution service cannot validate a statement with maskedAggregates.");
 }

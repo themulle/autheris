@@ -357,7 +357,7 @@ public sealed partial class GovernedSqlExecutor
                 hasNextToken: request.NextToken != null,
                 plannedTableDecisions: request.PlannedTableDecisions,
                 plannedMinGroupSize: request.PlannedMinGroupSize,
-                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
+                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent, maskedAggregates: request.MaskedAggregates).ConfigureAwait(false);
             if (request.Page != null && rewrite.Compiled.StatementClass != SqlStatementClass.Select)
             {
                 throw new SqlPagingUnsupportedException();   // the compiled statement confirms the Stage-1 decision
@@ -396,15 +396,7 @@ public sealed partial class GovernedSqlExecutor
                         _ => reason
                     })
                     .WithField("error", reason);
-                // never parsed again on the deny path: the estimate exists only when Stage 1 of this request produced an analysis
-                if (dmlContext.Analysis is { } stage1)
-                {
-                    deniedDetails.WithField("estimatedCost", CalculateEstimatedCost(request, stage1, page: null));
-                }
-                if (dmlContext.HasRecursiveCte)
-                {
-                    deniedDetails.WithField("recursiveCte", true);   // 09
-                }
+                AddDeniedRequestFields(deniedDetails, request, dmlContext);
 
                 var detailsJson = deniedDetails.Build();
 

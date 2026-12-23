@@ -29,6 +29,7 @@ public static class CompileRequestFactory
     /// <param name="isDml">The statement is DML: the DML statement classes are permitted (the dialect capability entry still decides).</param>
     /// <param name="translateDateFunctions">governed WebSQL only; date_trunc, date_add, now and the date part functions become dialect-neutral date nodes (the caller widens<paramref name="allowedFunctions"/> with <c>SqlFunctionAllowlists.WithDateTranslation</c>).</param>
     /// <param name="sqlServerVersion">The configured SQL Server version of the source (2017, 2019 or 2022); unset is 2017. Ignored for other dialects.</param>
+    /// <param name="maskedAggregates">What happens to a select item that aggregates a masked column; the default refuses the statement.</param>
     /// <exception cref="SecurityException">The row policies of <paramref name="policy"/> were assembled for another dialect.</exception>
     /// <exception cref="SqlCompileConfigurationException">The policy carries DML guards other than <see cref="DmlGuardOptions.Strict"/>.</exception>
     public static CompileRequest Create(
@@ -48,7 +49,8 @@ public static class CompileRequestFactory
         TrinoSqlEngine.Ast.Emit.ClientNullShapes? clientNulls = null,
         TrinoSqlEngine.KeysetCandidate? keyset = null,
         TrinoSqlEngine.KeysetSeek? keysetSeek = null,
-        string? sqlServerVersion = null)
+        string? sqlServerVersion = null,
+        MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(options);
@@ -92,6 +94,7 @@ public static class CompileRequestFactory
             MaxAllowedOffset = maxOffset,
             Keyset = keyset,
             KeysetSeek = keysetSeek,
+            MaskedAggregates = maskedAggregates,
             GatewayLikePatternParameters = gatewayLikePatternParameters ?? FrozenSet<string>.Empty,
             SqlServerVersion = dialect == TargetSqlDialect.SqlServer ? ToSqlServerVersion(sqlServerVersion) : SqlServerVersion.Sql2017
         };
