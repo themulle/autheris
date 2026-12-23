@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.Catalog.Discovery;
 
 using System.Collections.Frozen;
+using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using Autheris.Application.Catalog;
@@ -625,7 +626,10 @@ public sealed class CatalogAccessViewHeapEstimateTests
     [InlineData(true)]
     public void EstimateBytes_DoesNotUnderestimateUnsharedCandidateIdentifiers(bool populateAllowed)
     {
-        const int rounds = 5;
+        // Foreign allocations (the test host, other threads) can only add to a measured round, so the retained size of one entry is the
+        // low end of the samples. The second smallest value is the reference: robust against one noisy round, and an estimate that is
+        // too small still fails because every sample is at least the true retained size.
+        const int rounds = 9;
         const int copies = 16;
         const int count = 2_000;
         var stamp = new AccessViewStamp(1, new CatalogVersion(1, 1), 0, 1);
@@ -635,29 +639,38 @@ public sealed class CatalogAccessViewHeapEstimateTests
         var retained = new long[rounds];
         var estimated = new long[rounds];
         var entries = new AccessViewEntry[copies];
-        for (var r = 0; r < rounds; r++)
+        var latencyMode = GCSettings.LatencyMode;
+        GCSettings.LatencyMode = GCLatencyMode.Batch;
+        try
         {
-            CleanCollect();
-            var before = GC.GetTotalMemory(forceFullCollection: true);
-            for (var i = 0; i < copies; i++)
+            for (var r = 0; r < rounds; r++)
             {
-                entries[i] = BuildUnsharedEntry(count, stamp, (r * copies) + i, populateAllowed);
-            }
+                CleanCollect();
+                var before = GC.GetTotalMemory(forceFullCollection: true);
+                for (var i = 0; i < copies; i++)
+                {
+                    entries[i] = BuildUnsharedEntry(count, stamp, (r * copies) + i, populateAllowed);
+                }
 
-            CleanCollect();
-            var after = GC.GetTotalMemory(forceFullCollection: true);
-            retained[r] = (after - before) / copies;
-            estimated[r] = entries[0].EstimateBytes();
-            GC.KeepAlive(entries);
-            Array.Clear(entries);
+                CleanCollect();
+                var after = GC.GetTotalMemory(forceFullCollection: true);
+                retained[r] = (after - before) / copies;
+                estimated[r] = entries[0].EstimateBytes();
+                GC.KeepAlive(entries);
+                Array.Clear(entries);
+            }
+        }
+        finally
+        {
+            GCSettings.LatencyMode = latencyMode;
         }
 
         estimated.Distinct().Count().ShouldBe(1);
         var estimate = estimated[0];
-        var median = retained.OrderBy(static v => v).ElementAt(rounds / 2);
-        var message = $"populateAllowed={populateAllowed} estimate={estimate} median={median} samples=[{string.Join(",", retained)}]";
-        estimate.ShouldBeGreaterThanOrEqualTo((long)(median * 0.95), message);
-        estimate.ShouldBeLessThanOrEqualTo((long)(median * 1.35), message);
+        var reference = retained.OrderBy(static v => v).ElementAt(1);
+        var message = $"populateAllowed={populateAllowed} estimate={estimate} reference={reference} samples=[{string.Join(",", retained)}]";
+        estimate.ShouldBeGreaterThanOrEqualTo((long)(reference * 0.95), message);
+        estimate.ShouldBeLessThanOrEqualTo((long)(reference * 1.35), message);
     }
 
     private static void CleanCollect()
