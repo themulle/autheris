@@ -32,6 +32,19 @@ public sealed class CatalogUnknownObjectKindLoadTests
     }
 
     [Fact]
+    public async Task LoadActiveTableRows_ReportsTheKeyOfEveryRawRow_IncludingASkippedOne()
+    {
+        var repo = new GovernanceRepository(new PostgreSqlGovernanceDialect("Host=unused"), logger: new ListCapturingLogger<GovernanceRepository>());
+        using var cmd = new StubCommand(() => ThreeRows());
+
+        var (tables, rawKeys) = await repo.LoadActiveTableRowsAsync(cmd, CancellationToken.None);
+
+        tables.Count.ShouldBe(2);
+        rawKeys.Count.ShouldBe(3);
+        rawKeys.Select(k => k!.Value.TableName).ShouldContain("t2");
+    }
+
+    [Fact]
     public async Task GetTableMetadata_UnknownKindRow_ReturnsNull_AndDoesNotCache()
     {
         var logger = new ListCapturingLogger<GovernanceRepository>();

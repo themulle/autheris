@@ -62,12 +62,33 @@ public partial class GovernanceRepository
 
     internal async Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(
         DbCommand cmd,
+        CancellationToken ct) =>
+        (await LoadActiveTableRowsAsync(cmd, ct).ConfigureAwait(false)).Tables;
+
+    /// <summary>
+    /// Reads the table rows and also reports how many raw rows were read and the key of each, so a caller that pages can tell that more
+    /// rows follow even when a row was skipped as invalid.
+    /// </summary>
+    internal async Task<(List<(Guid Id, TableIdentifier Identifier, Table Table)> Tables, List<TableIdentifier?> RawKeys)> LoadActiveTableRowsAsync(
+        DbCommand cmd,
         CancellationToken ct)
     {
         var activeTables = new List<(Guid Id, TableIdentifier Identifier, Table Table)>();
+        var rawKeys = new List<TableIdentifier?>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
+            TableIdentifier? rawKey = null;
+            try
+            {
+                rawKey = new TableIdentifier(reader.GetString(reader.GetOrdinal("source_name")), reader.GetString(reader.GetOrdinal("schema_name")), reader.GetString(reader.GetOrdinal("table_name")));
+            }
+            catch (Exception ex) when (ex is InvalidCastException or ArgumentException or IndexOutOfRangeException)
+            {
+                // The row is judged by the hydrator below; without a readable key it cannot end a page.
+            }
+
+            rawKeys.Add(rawKey);
             try
             {
                 var tableEntity = CatalogRowHydrator.ReadTableEntity(reader, _logger);
@@ -85,7 +106,7 @@ public partial class GovernanceRepository
             }
         }
 
-        return activeTables;
+        return (activeTables, rawKeys);
     }
 
     internal async Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)> LoadBatchTableColumnsAsync(

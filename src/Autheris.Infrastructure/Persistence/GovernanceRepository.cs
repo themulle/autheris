@@ -241,6 +241,9 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
     Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> IGovernanceDbSession.LoadActiveTablesAsync(DbCommand cmd, CancellationToken ct) =>
         LoadActiveTablesAsync(cmd, ct);
 
+    Task<(List<(Guid Id, TableIdentifier Identifier, Table Table)> Tables, List<TableIdentifier?> RawKeys)> IGovernanceDbSession.LoadActiveTableRowsAsync(DbCommand cmd, CancellationToken ct) =>
+        LoadActiveTableRowsAsync(cmd, ct);
+
     Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)> IGovernanceDbSession.LoadBatchTableColumnsAsync(DbCommand cmd, CancellationToken ct) =>
         LoadBatchTableColumnsAsync(cmd, ct);
 
