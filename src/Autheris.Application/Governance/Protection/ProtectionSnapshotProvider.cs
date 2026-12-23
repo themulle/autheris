@@ -30,6 +30,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
     private readonly GovernanceEpochProvider _epochProvider;
     private readonly ICatalogVersionProvider _catalogVersionProvider;
     private readonly IDataProductRepository? _productRepository;
+    private readonly TableContainerResolver _containerResolver;
     private readonly TimeSpan _maxTtl;
     private readonly TimeSpan _negativeTtl;
     private readonly TimeProvider _time;
@@ -54,6 +55,7 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         _epochProvider = epochProvider ?? throw new ArgumentNullException(nameof(epochProvider));
         _catalogVersionProvider = catalogVersionProvider ?? throw new ArgumentNullException(nameof(catalogVersionProvider));
         _productRepository = productRepository;
+        _containerResolver = TableContainerResolver.Create(_domainRepository, productRepository);
 
         var settings = cacheSettings?.Value ?? new GovernanceCacheSettings();
         ArgumentOutOfRangeException.ThrowIfLessThan(settings.MaxTtlSeconds, 1);
@@ -192,37 +194,9 @@ public sealed class ProtectionSnapshotProvider : IProtectionSnapshotProvider, IG
         }
 
         var tableId = tableMetadata.Table.Id;
-        ContainerDefaults container;
-        ContainerRef? assignedDomain = null;
-        if (_productRepository is not null &&
-            SemanticModelProductLookup.IsProductBackedTable(tableMetadata))
-        {
-            var product = await SemanticModelProductLookup.ResolveAsync(_productRepository, tableMetadata, ct).ConfigureAwait(false);
-            if (product is not null)
-            {
-                container = new ContainerDefaults(
-                    new ContainerRef(ContainerKind.DataProduct, product.Id),
-                    product.OwnerGroupSid,
-                    product.DefaultClass,
-                    product.Visibility,
-                    IsValid: true);
-                var domainContainer = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
-                if (domainContainer.IsValid &&
-                    domainContainer.Container.Kind == ContainerKind.Domain &&
-                    domainContainer.Container.Id != Guid.Empty)
-                {
-                    assignedDomain = domainContainer.Container;
-                }
-            }
-            else
-            {
-                container = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            container = await _domainRepository.GetContainerForTableAsync(tableId, ct).ConfigureAwait(false);
-        }
+        var resolvedContainer = await _containerResolver.ResolveWithAssignedDomainAsync(tableMetadata, ct).ConfigureAwait(false);
+        var container = resolvedContainer.Defaults;
+        var assignedDomain = resolvedContainer.AssignedDomain;
 
         var (tableProtection, columnProtections) = await _domainRepository.GetProtectionAsync(tableId, ct).ConfigureAwait(false);
         var columnNames = tableMetadata.Columns.Select(static c => c.ColumnName).ToList();

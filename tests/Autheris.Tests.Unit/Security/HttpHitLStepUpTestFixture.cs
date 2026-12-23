@@ -207,6 +207,7 @@ internal sealed class HitLHttpTestFixture
             GovernedTestSupport.Guard,
             rewriteDeps,
             execDeps,
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
             logger: NullLogger<GovernedSqlExecutionService>.Instance);
     }
 
@@ -443,6 +444,8 @@ internal sealed class HitLHttpTestFixture
         responseStream = new MemoryStream();
         ctx.Response.Body = responseStream;
         ctx.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new IngressTransportMetadata(DataSourceTransportFlags.WebSql)), "test"));
+        // The request pipeline binds every HTTP request as one step-up operation before its endpoint runs.
+        HttpStepUpOperationBindingMiddleware.BindAsync(ctx, _ => Task.CompletedTask).GetAwaiter().GetResult();
         return ctx;
     }
 

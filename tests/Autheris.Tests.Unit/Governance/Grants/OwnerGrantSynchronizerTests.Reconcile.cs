@@ -106,16 +106,19 @@ public sealed partial class OwnerGrantSynchronizerTests
 
         [Fact]
         [Trait("Category", "Security")]
-        public async Task Reconcile_NeverCallsCreateConsent()
+        public async Task Reconcile_CreatesTheMissingOwnerGrantOnce()
         {
             var (sync, consents) = BuildSyncHarness();
             consents.Seed(OwnerConsent(GroupC));
 
             await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason);
+            consents.CreateCalls.ShouldBe(0);
+
+            await sync.ReconcileProductOwnerGrantsAsync(ProductFor(GroupA, DataProductStatus.Active), GovAdminSid);
             await sync.ReconcileProductOwnerGrantsAsync(ProductFor(GroupA, DataProductStatus.Active), GovAdminSid);
 
-            consents.CreateCalls.ShouldBe(0);
-            consents.All.Count.ShouldBe(1);
+            consents.CreateCalls.ShouldBe(1);
+            consents.Active.Single().GranteeSid.ShouldBe(GroupA);
         }
 
         [Fact]

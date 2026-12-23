@@ -130,6 +130,25 @@ public static partial class GatewayServiceCollectionExtensions
             tableMetadataLookup: tableMetadataLookup is { } lookup ? lookup.GetTableMetadataForField : null,
             relationRegistry: relationRegistry);
 
+    /// <summary>Binds and validates the revocation watch and identity realm options.</summary>
+    private static void AddSecurityOptionValidation(IServiceCollection services, GatewayOptions gatewayOptions)
+    {
+        services.AddOptions<RevocationWatchOptions>()
+            .BindConfiguration(RevocationWatchOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<RevocationWatchOptions>, RevocationWatchOptionsValidator>();
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, RequireFunctionalRightHandler>();
+        services.AddOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>()
+            .BindConfiguration(Autheris.Domain.Options.Security.IdentityRealmsOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.IdentityRealmOptionsValidator>();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.IdentityRealmsScimOptionsValidator>();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.SubjectRoleOptionsValidator>();
+        // DT-A-11: enabled schemes need explicit realms.
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>>(
+            new Autheris.Application.Identity.Validators.IdentityRealmSchemeValidator(gatewayOptions));
+    }
+
     public static IServiceCollection AddGatewayGraphQL(
         this IServiceCollection services,
         GatewayOptions gatewayOptions)
@@ -160,20 +179,7 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogSchemaFreshness>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton(sp => new Autheris.Api.Endpoints.SchemaStatusAuditSampler(sp.GetService<TimeProvider>()));
         services.AddSingleton<ISocketTokenValidator, JwtSocketTokenValidator>();
-        services.AddOptions<RevocationWatchOptions>()
-            .BindConfiguration(RevocationWatchOptions.SectionName)
-            .ValidateOnStart();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<RevocationWatchOptions>, RevocationWatchOptionsValidator>();
-        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, RequireFunctionalRightHandler>();
-        services.AddOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>()
-            .BindConfiguration(Autheris.Domain.Options.Security.IdentityRealmsOptions.SectionName)
-            .ValidateOnStart();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.IdentityRealmOptionsValidator>();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.IdentityRealmsScimOptionsValidator>();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.SubjectRoleOptionsValidator>();
-        // DT-A-11: enabled schemes need explicit realms.
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>>(
-            new Autheris.Application.Identity.Validators.IdentityRealmSchemeValidator(gatewayOptions));
+        AddSecurityOptionValidation(services, gatewayOptions);
         services.AddSingleton<WebSocketAuthInterceptor>();
 
         var gqlBuilder = services
@@ -224,6 +230,8 @@ public static partial class GatewayServiceCollectionExtensions
             .UseRequest<Autheris.GraphQL.Interceptors.CostAndQuotaMiddleware>()
             // Issue #447: transport gate for every root field of the compiled operation, before any resolver runs.
             .UseRequest<Autheris.GraphQL.Interceptors.TransportGateMiddleware>()
+            // One step-up binding for the whole operation, before the first resolver (flat, tree, aggregate and procedure roots alike).
+            .UseRequest<Autheris.GraphQL.Interceptors.StepUpOperationBindingMiddleware>()
             .UseOperationExecution()
             .UseField(next => new Autheris.GraphQL.Interceptors.TransportIngressFieldMiddleware(next).InvokeAsync)
             .AddApplicationService<IHostEnvironment>()

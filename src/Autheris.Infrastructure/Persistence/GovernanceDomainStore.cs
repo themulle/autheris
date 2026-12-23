@@ -3,6 +3,9 @@ using System.Data.Common;
 using System.Globalization;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Governance.Grants;
+using Autheris.Application.Products;
 using Autheris.Application.Governance.Protection;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -54,10 +57,6 @@ public sealed partial class GovernanceDomainStore(
     private const int BatchChunkSize = 500;
 
     internal const string GetContainerForTableSql = "SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id WHERE dt.table_id = @tableId UNION ALL SELECT d.id, d.owner_group_sid, d.default_class, d.visibility FROM GOVERNANCE_DOMAINS d WHERE d.id = @unassignedId AND NOT EXISTS (SELECT 1 FROM GOVERNANCE_DOMAIN_TABLES dt WHERE dt.table_id = @tableId)";
-    internal const string ListDomainTableIdsPgSql = "SELECT table_id FROM GOVERNANCE_DOMAIN_TABLES WHERE domain_id = @domainId ORDER BY table_id LIMIT @limit";
-    internal const string ListDomainTableIdsSsSql = "SELECT table_id FROM GOVERNANCE_DOMAIN_TABLES WHERE domain_id = @domainId ORDER BY table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
-    internal const string ListDomainTablesPgSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId ORDER BY dt.table_id LIMIT @limit";
-    internal const string ListDomainTablesSsSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId ORDER BY dt.table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
     internal const string GetEpochSql = "SELECT epoch FROM GOVERNANCE_EPOCHS WHERE id = 1";
     internal const string BumpEpochPgSql = "INSERT INTO GOVERNANCE_EPOCHS (id, epoch, updated_at) VALUES (1, 1, @updatedAt) ON CONFLICT (id) DO UPDATE SET epoch = GOVERNANCE_EPOCHS.epoch + 1, updated_at = EXCLUDED.updated_at RETURNING epoch";
     internal const string BumpEpochSsSql = "MERGE GOVERNANCE_EPOCHS WITH (HOLDLOCK) AS target USING (VALUES (1)) AS source (id) ON target.id = source.id WHEN MATCHED THEN UPDATE SET epoch = target.epoch + 1, updated_at = @updatedAt WHEN NOT MATCHED THEN INSERT (id, epoch, updated_at) VALUES (1, 1, @updatedAt) OUTPUT inserted.epoch;";
@@ -68,8 +67,10 @@ public sealed partial class GovernanceDomainStore(
         DeleteDomainTablesByDomainSql, DeleteDomainSql, EnsureUnassignedPgSql, EnsureUnassignedSsSql,
         UpsertDomainTablePgSql, UpsertDomainTableSsSql, GetProtectionSql, UpsertProtectionPgSql,
         UpsertProtectionSsSql, DeleteProtectionSql, ClearColumnClassSql, DeleteEmptyColumnProtectionSql,
-        GetContainerForTableSql, ListDomainTableIdsPgSql, ListDomainTableIdsSsSql, GetEpochSql, BumpEpochPgSql, BumpEpochSsSql,
-        GetProtectionBatchSqlPrefix, GetContainersForTablesSqlPrefix, GetUnassignedContainerSql
+        GetContainerForTableSql, GetEpochSql, BumpEpochPgSql, BumpEpochSsSql,
+        GetProtectionBatchSqlPrefix, GetContainersForTablesSqlPrefix, GetUnassignedContainerSql,
+        DomainTableListing.ListDomainTableIdsPgSql, DomainTableListing.ListDomainTableIdsSsSql, DomainTableListing.ListDomainTablesPgSql, DomainTableListing.ListDomainTablesSsSql,
+        DomainTableListing.ListDomainTablesPagePgSql, DomainTableListing.ListDomainTablesPageSsSql, DomainTableListing.ListOwnerGrantMismatchesPgSql, DomainTableListing.ListOwnerGrantMismatchesSsSql
     ];
 
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
@@ -537,47 +538,17 @@ public sealed partial class GovernanceDomainStore(
         public (ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns) Result() => (_table, _columns.AsReadOnly());
     }
 
-    public async Task<IReadOnlyList<Guid>> ListDomainTableIdsAsync(Guid domainId, int limit, CancellationToken ct = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = Cmd(
-            conn, null, IsSqlServer ? ListDomainTableIdsSsSql : ListDomainTableIdsPgSql,
-            ("@domainId", domainId.ToString("D"), null),
-            ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize * 10), DbType.Int32));
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        var ids = new List<Guid>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            if (Guid.TryParse(reader.GetString(0), out var id))
-            {
-                ids.Add(id);
-            }
-        }
+    public Task<IReadOnlyList<Guid>> ListDomainTableIdsAsync(Guid domainId, int limit, CancellationToken ct = default) =>
+        DomainTableListing.ListIdsAsync(_dialect, domainId, limit, ct);
 
-        return ids;
-    }
+    public Task<IReadOnlyList<TableIdentifier>> ListDomainTablesAsync(Guid domainId, int limit, CancellationToken ct = default) =>
+        DomainTableListing.ListTablesAsync(_dialect, domainId, limit, ct);
 
-    public async Task<IReadOnlyList<TableIdentifier>> ListDomainTablesAsync(Guid domainId, int limit, CancellationToken ct = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = Cmd(
-            conn, null, IsSqlServer ? ListDomainTablesSsSql : ListDomainTablesPgSql,
-            ("@domainId", domainId.ToString("D"), null),
-            ("@limit", Math.Min(limit, IGovernanceDomainRepository.MaxPageSize * 10), DbType.Int32));
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        var tables = new List<TableIdentifier>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            if (TableIdentifier.TryCreate(reader.GetString(0), reader.GetString(1), reader.GetString(2), out var table))
-            {
-                tables.Add(table);
-            }
-        }
+    public Task<IReadOnlyList<DomainTableRef>> ListDomainTablesPageAsync(Guid domainId, Guid? afterTableId, int limit, CancellationToken ct = default) =>
+        DomainTableListing.ListPageAsync(_dialect, domainId, afterTableId, limit, ct);
 
-        return tables;
-    }
+    public Task<IReadOnlyList<OwnerGrantCandidate>> ListOwnerGrantMismatchedTablesAsync(Guid? afterTableId, int limit, CancellationToken ct = default) =>
+        DomainTableListing.ListOwnerGrantMismatchesAsync(_dialect, afterTableId, limit, ct);
 
     public async Task<long> GetEpochAsync(CancellationToken ct = default)
     {

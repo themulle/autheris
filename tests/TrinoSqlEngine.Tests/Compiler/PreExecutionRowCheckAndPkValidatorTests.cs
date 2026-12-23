@@ -1,3 +1,5 @@
+using TrinoSqlEngine.Tests.Security;
+
 namespace TrinoSqlEngine.Tests.Compiler;
 
 using System;
@@ -36,17 +38,17 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
     private static IReadOnlyDictionary<string, PolicyValue> NoPol => ImmutableDictionary<string, PolicyValue>.Empty;
     private static IReadOnlyDictionary<string, object?> NoClient => ImmutableDictionary<string, object?>.Empty;
 
-    private static void AssertRowMapAllows(Expression predicate, IReadOnlyDictionary<string, object?> row, IReadOnlyDictionary<string, PolicyValue>? pol = null)
+    private static void AssertRowMapAllows(Expression predicate, IReadOnlyDictionary<string, object?> row, IReadOnlyDictionary<string, PolicyValue>? pol = null, IReadOnlyDictionary<string, string>? types = null)
     {
         var cols = new HashSet<string>(row.Keys, StringComparer.OrdinalIgnoreCase);
-        PreExecutionRowCheck.ValidateRowMap(predicate, cols, pol ?? NoPol, row, TargetSqlDialect.Databricks);
+        PreExecutionRowCheck.ValidateRowMap(predicate, cols, pol ?? NoPol, row, types ?? RowMapTestTypes.For(row), TargetSqlDialect.Databricks);
     }
 
-    private static void AssertRowMapRejects(Expression predicate, IReadOnlyDictionary<string, object?> row, IReadOnlyDictionary<string, PolicyValue>? pol = null)
+    private static void AssertRowMapRejects(Expression predicate, IReadOnlyDictionary<string, object?> row, IReadOnlyDictionary<string, PolicyValue>? pol = null, IReadOnlyDictionary<string, string>? types = null)
     {
         var cols = new HashSet<string>(row.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Throws<DmlCheckOptionViolationException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(predicate, cols, pol ?? NoPol, row, TargetSqlDialect.Databricks));
+            PreExecutionRowCheck.ValidateRowMap(predicate, cols, pol ?? NoPol, row, types ?? RowMapTestTypes.For(row), TargetSqlDialect.Databricks));
     }
 
     // -------------------------------------------------------------------------
@@ -142,7 +144,7 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
 
         // ValidateRowMap missing policy column throws SecurityException
         Assert.Throws<SecurityException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(pred, polCols, polVals, new Dictionary<string, object?> { ["other"] = "FIN" }, TargetSqlDialect.Databricks));
+            PreExecutionRowCheck.ValidateRowMap(pred, polCols, polVals, new Dictionary<string, object?> { ["other"] = "FIN" }, new Dictionary<string, string> { ["other"] = "varchar(10)" }, TargetSqlDialect.Databricks));
     }
 
     // -------------------------------------------------------------------------
@@ -231,24 +233,24 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
     [Fact]
     public void InList_AndNotIn_HandleMatchesMissesAndNulls()
     {
-        var inList = new InListExpression(Col("x"), [Str("A"), Str("B")], IsNotIn: false);
-        AssertRowMapAllows(inList, new Dictionary<string, object?> { ["x"] = "A" });
-        AssertRowMapRejects(inList, new Dictionary<string, object?> { ["x"] = "C" });
+        var inList = new InListExpression(Col("x"), [Num(1), Num(2)], IsNotIn: false);
+        AssertRowMapAllows(inList, new Dictionary<string, object?> { ["x"] = 1 });
+        AssertRowMapRejects(inList, new Dictionary<string, object?> { ["x"] = 3 });
         AssertRowMapRejects(inList, new Dictionary<string, object?> { ["x"] = null });
 
-        var inListWithNull = new InListExpression(Col("x"), [NullLit(), Str("B")], IsNotIn: false);
-        AssertRowMapAllows(inListWithNull, new Dictionary<string, object?> { ["x"] = "B" });
-        AssertRowMapRejects(inListWithNull, new Dictionary<string, object?> { ["x"] = "C" });
+        var inListWithNull = new InListExpression(Col("x"), [NullLit(), Num(2)], IsNotIn: false);
+        AssertRowMapAllows(inListWithNull, new Dictionary<string, object?> { ["x"] = 2 });
+        AssertRowMapRejects(inListWithNull, new Dictionary<string, object?> { ["x"] = 3 });
 
-        var notIn = new InListExpression(Col("x"), [Str("A"), Str("B")], IsNotIn: true);
-        AssertRowMapAllows(notIn, new Dictionary<string, object?> { ["x"] = "C" });
-        AssertRowMapRejects(notIn, new Dictionary<string, object?> { ["x"] = "A" });
+        var notIn = new InListExpression(Col("x"), [Num(1), Num(2)], IsNotIn: true);
+        AssertRowMapAllows(notIn, new Dictionary<string, object?> { ["x"] = 3 });
+        AssertRowMapRejects(notIn, new Dictionary<string, object?> { ["x"] = 1 });
         AssertRowMapRejects(notIn, new Dictionary<string, object?> { ["x"] = null });
 
         // SQL 3VL: 'C' NOT IN (NULL, 'B') evaluates to UNKNOWN -> must reject!
-        var notInWithNull = new InListExpression(Col("x"), [NullLit(), Str("B")], IsNotIn: true);
-        AssertRowMapRejects(notInWithNull, new Dictionary<string, object?> { ["x"] = "C" });
-        AssertRowMapRejects(notInWithNull, new Dictionary<string, object?> { ["x"] = "B" });
+        var notInWithNull = new InListExpression(Col("x"), [NullLit(), Num(2)], IsNotIn: true);
+        AssertRowMapRejects(notInWithNull, new Dictionary<string, object?> { ["x"] = 3 });
+        AssertRowMapRejects(notInWithNull, new Dictionary<string, object?> { ["x"] = 2 });
     }
 
     [Fact]
@@ -286,13 +288,13 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
         AssertRowMapAllows(notDistinct, new Dictionary<string, object?> { ["x"] = null, ["y"] = null });
         AssertRowMapRejects(distinct, new Dictionary<string, object?> { ["x"] = null, ["y"] = null });
 
-        AssertRowMapAllows(distinct, new Dictionary<string, object?> { ["x"] = null, ["y"] = "A" });
-        AssertRowMapRejects(notDistinct, new Dictionary<string, object?> { ["x"] = null, ["y"] = "A" });
+        AssertRowMapAllows(distinct, new Dictionary<string, object?> { ["x"] = null, ["y"] = 1 });
+        AssertRowMapRejects(notDistinct, new Dictionary<string, object?> { ["x"] = null, ["y"] = 1 });
 
-        AssertRowMapAllows(distinct, new Dictionary<string, object?> { ["x"] = "A", ["y"] = null });
-        AssertRowMapAllows(distinct, new Dictionary<string, object?> { ["x"] = "A", ["y"] = "B" });
-        AssertRowMapRejects(distinct, new Dictionary<string, object?> { ["x"] = "A", ["y"] = "A" });
-        AssertRowMapAllows(notDistinct, new Dictionary<string, object?> { ["x"] = "A", ["y"] = "A" });
+        AssertRowMapAllows(distinct, new Dictionary<string, object?> { ["x"] = 1, ["y"] = null });
+        AssertRowMapAllows(distinct, new Dictionary<string, object?> { ["x"] = 1, ["y"] = 2 });
+        AssertRowMapRejects(distinct, new Dictionary<string, object?> { ["x"] = 1, ["y"] = 1 });
+        AssertRowMapAllows(notDistinct, new Dictionary<string, object?> { ["x"] = 1, ["y"] = 1 });
     }
 
     // -------------------------------------------------------------------------
@@ -309,23 +311,25 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
         AssertRowMapAllows(new BinaryExpression(new UnaryExpression(UnaryOperator.Negate, Col("x")), BinaryOperator.Equal, Num(-2.5d)), new Dictionary<string, object?> { ["x"] = 2.5d });
         AssertRowMapAllows(new BinaryExpression(new UnaryExpression(UnaryOperator.Negate, Col("x")), BinaryOperator.Equal, Num(-2.5d)), new Dictionary<string, object?> { ["x"] = 2.5f });
         AssertRowMapAllows(new UnaryExpression(UnaryOperator.IsNull, new UnaryExpression(UnaryOperator.Negate, Col("x"))), new Dictionary<string, object?> { ["x"] = null });
-        Assert.Throws<SecurityException>(() =>
+        // A value that is not a number for the column is a violation, the stored value cannot be judged.
+        Assert.Throws<DmlCheckOptionViolationException>(() =>
             PreExecutionRowCheck.ValidateRowMap(
                 new BinaryExpression(new UnaryExpression(UnaryOperator.Negate, Col("x")), BinaryOperator.Equal, Num(1)),
                 new HashSet<string> { "x" },
                 NoPol,
                 new Dictionary<string, object?> { ["x"] = "not-a-number" },
+                new Dictionary<string, string> { ["x"] = "bigint" },
                 TargetSqlDialect.Databricks));
 
         // Cast across varchar(n), int, decimal, bool, uuid, unknown, null
         var g = Guid.NewGuid();
         AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "varchar(32)"), BinaryOperator.Equal, Str("42")), new Dictionary<string, object?> { ["x"] = 42 });
-        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "integer"), BinaryOperator.Equal, Num(42L)), new Dictionary<string, object?> { ["x"] = "42" });
-        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "decimal(10,2)"), BinaryOperator.Equal, Num(3.5m)), new Dictionary<string, object?> { ["x"] = "3.5" });
-        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "boolean"), BinaryOperator.Equal, BoolLit(true)), new Dictionary<string, object?> { ["x"] = "true" });
-        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "uuid"), BinaryOperator.Equal, new LiteralExpression(g, LiteralType.String)), new Dictionary<string, object?> { ["x"] = g.ToString("D") });
+        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "integer"), BinaryOperator.Equal, Num(42L)), new Dictionary<string, object?> { ["x"] = "42" }, types: RowMapTestTypes.Of(("x", "decimal(10,2)")));
+        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "decimal(10,2)"), BinaryOperator.Equal, Num(3.5m)), new Dictionary<string, object?> { ["x"] = "3.5" }, types: RowMapTestTypes.Of(("x", "decimal(10,2)")));
+        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "boolean"), BinaryOperator.Equal, BoolLit(true)), new Dictionary<string, object?> { ["x"] = true });
+        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "uuid"), BinaryOperator.Equal, new LiteralExpression(g, LiteralType.String)), new Dictionary<string, object?> { ["x"] = g.ToString("D") }, types: RowMapTestTypes.Of(("x", "uuid")));
         AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "uniqueidentifier"), BinaryOperator.Equal, new LiteralExpression(g, LiteralType.String)), new Dictionary<string, object?> { ["x"] = g });
-        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "custom_type"), BinaryOperator.Equal, Str("raw")), new Dictionary<string, object?> { ["x"] = "raw" });
+        AssertRowMapAllows(new BinaryExpression(new CastExpression(Col("x"), "custom_type"), BinaryOperator.Equal, Num(5L)), new Dictionary<string, object?> { ["x"] = 5L });
         AssertRowMapAllows(new UnaryExpression(UnaryOperator.IsNull, new CastExpression(Col("x"), "varchar(10)")), new Dictionary<string, object?> { ["x"] = null });
     }
 
@@ -345,9 +349,10 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
         AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = float.NaN, ["b"] = 0f });
         AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = double.PositiveInfinity, ["b"] = 0d });
 
-        // String ordinal (case-sensitive)
-        AssertRowMapAllows(eq, new Dictionary<string, object?> { ["a"] = "Fin", ["b"] = "Fin" });
-        AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = "Fin", ["b"] = "fin" });
+        // String ordinal (case-sensitive), against a bound value
+        var finEq = new BinaryExpression(Col("a"), BinaryOperator.Equal, Str("Fin"));
+        AssertRowMapAllows(finEq, new Dictionary<string, object?> { ["a"] = "Fin" });
+        AssertRowMapRejects(finEq, new Dictionary<string, object?> { ["a"] = "fin" });
 
         // Bool
         AssertRowMapAllows(eq, new Dictionary<string, object?> { ["a"] = true, ["b"] = true });
@@ -355,8 +360,9 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
 
         // Guid and Guid-vs-string
         var g = Guid.NewGuid();
-        AssertRowMapAllows(eq, new Dictionary<string, object?> { ["a"] = g, ["b"] = g.ToString("D") });
-        AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = g, ["b"] = "not-a-guid" });
+        var uuidTypes = RowMapTestTypes.Of(("a", "uuid"), ("b", "uuid"));
+        AssertRowMapAllows(eq, new Dictionary<string, object?> { ["a"] = g, ["b"] = g.ToString("D") }, types: uuidTypes);
+        AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = g, ["b"] = "not-a-guid" }, types: uuidTypes);
 
         // DateTimeOffset, DateTime (Utc & Unspecified), DateOnly
         var dto = new DateTimeOffset(2026, 11, 26, 0, 0, 0, TimeSpan.Zero);
@@ -364,8 +370,8 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
         AssertRowMapAllows(eq, new Dictionary<string, object?> { ["a"] = dto, ["b"] = new DateTime(2026, 11, 26, 0, 0, 0, DateTimeKind.Unspecified) });
         AssertRowMapAllows(eq, new Dictionary<string, object?> { ["a"] = dto, ["b"] = new DateOnly(2026, 11, 26) });
 
-        // Incompatible runtime types fail closed
-        AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = 7, ["b"] = "7" });
+        // A value that is not of the column type is a violation
+        AssertRowMapRejects(eq, new Dictionary<string, object?> { ["a"] = 7, ["b"] = "seven" }, types: RowMapTestTypes.Of(("a", "bigint"), ("b", "bigint")));
     }
 
     // -------------------------------------------------------------------------

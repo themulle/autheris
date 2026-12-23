@@ -447,6 +447,7 @@ public sealed partial class GovernedSqlExecutor
         ResultCachePlan? plan,
         ResultCacheFill? fill,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
+        StatementReadTracker read,
         CancellationToken ct)
     {
         if (plan is null || fill?.Lookup.Hit is not { } hit)
@@ -462,6 +463,7 @@ public sealed partial class GovernedSqlExecutor
             using var reader = plan.Paged
                 ? new CachedResultDataReader(hit.Result, plan.Offset, plan.WindowSize)
                 : new CachedResultDataReader(hit.Result);
+            read.Count(reader);
             var capture = KeysetCaptureFor(request, pageRewrite, reader);
             await rowWriter(capture ?? (DbDataReader)reader, hit.Result.Info, ct).ConfigureAwait(false);
             NotifyPageOutcome(request, user, rewrite, reader.HasMoreRows, capture);

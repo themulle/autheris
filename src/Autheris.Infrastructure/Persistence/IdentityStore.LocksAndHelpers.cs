@@ -298,6 +298,7 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
     private static string InferUserConflictAttribute(DbException ex)
     {
         var msg = ex.Message;
+        if (IsPrimaryKeyViolation(msg)) return "id";
         if (msg.Contains("object_sid", StringComparison.OrdinalIgnoreCase)) return "objectSid";
         if (msg.Contains("immutable_id", StringComparison.OrdinalIgnoreCase)) return "onPremisesImmutableId";
         if (msg.Contains("entra_oid", StringComparison.OrdinalIgnoreCase) || msg.Contains("entra_object_id", StringComparison.OrdinalIgnoreCase)) return "entraObjectId";
@@ -307,7 +308,13 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
     }
 
     private static string InferGroupConflictAttribute(DbException ex) =>
-        ex.Message.Contains("object_sid", StringComparison.OrdinalIgnoreCase) ? "objectSid" : "externalId";
+        IsPrimaryKeyViolation(ex.Message) ? "id"
+        : ex.Message.Contains("object_sid", StringComparison.OrdinalIgnoreCase) ? "objectSid" : "externalId";
+
+    private static bool IsPrimaryKeyViolation(string message) =>
+        message.Contains("pkey", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("primary key", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("pk_identity_", StringComparison.OrdinalIgnoreCase);
 
     private ScimUser ReadUser(DbDataReader reader)
     {

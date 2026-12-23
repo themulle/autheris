@@ -59,7 +59,8 @@ public sealed class GrantRevokeAuthority(
             return null;
         }
 
-        if (IsGrantee(caller, grant))
+        // A grantee gives up access but never lifts a restriction directed at them; other capacities are evaluated below.
+        if (GranteeRevocationRule.Permits(grant) && IsGrantee(caller, grant))
         {
             return GrantRevokeCapacity.Grantee;
         }
@@ -186,7 +187,7 @@ public sealed class GrantRevokeAuthority(
             return null;
         }
 
-        if (grants.Count > 0 && grants.All(g => IsGrantee(caller, g))) return GrantRevokeCapacity.Grantee;
+        if (GranteeRevocationRule.PermitsAll(grants) && grants.All(g => IsGrantee(caller, g))) return GrantRevokeCapacity.Grantee;
         if (grants.Count == 0 && request is not null &&
             MatchesSubject(caller, request.RequestedGranteeType, new Sid(request.RequestedGranteeRef))) return GrantRevokeCapacity.Grantee;
         if (HasDegradedGroupOrRoleResolution(caller)) return null;

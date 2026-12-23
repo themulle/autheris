@@ -18,9 +18,4 @@ public interface IDatabricksCredentialProvider
     /// downstream rejected it (HTTP 401/403). Never purges by client id or host beyond the caller's own entry; never throws.
     /// </summary>
     void EvictToken(DatabricksDataSourceOptions db, DelegationContext? context);
-
-    /// <summary>
-    /// Evicts cached credentials or tokens for the data source so that the next acquire re-reads the secret.
-    /// </summary>
-    void InvalidateSecret(DatabricksDataSourceOptions db);
 }

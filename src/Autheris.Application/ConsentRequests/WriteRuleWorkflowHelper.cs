@@ -3,6 +3,8 @@ namespace Autheris.Application.ConsentRequests;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Autheris.Application.Policy.WriteGrants;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -12,19 +14,21 @@ using Autheris.Domain.Model;
 /// </summary>
 public static class WriteRuleWorkflowHelper
 {
-    public static IReadOnlyList<WriteRule> ValidateRequestedWriteRules(
+    public static async ValueTask<IReadOnlyList<WriteRule>> ValidateRequestedWriteRulesAsync(
         TableMetadata meta,
         IReadOnlyList<WriteRule>? rules,
         TableIdentifier tableId,
-        IRowPolicyDependencyIndex? policyDependencyIndex)
+        IRowPolicyDependencyIndex policyDependencyIndex,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(meta);
+        ArgumentNullException.ThrowIfNull(policyDependencyIndex);
         if (rules == null || rules.Count == 0)
         {
             return Array.Empty<WriteRule>();
         }
 
-        if (policyDependencyIndex != null && policyDependencyIndex.IsPolicyDependency(tableId))
+        if (await policyDependencyIndex.IsPolicyDependencyAsync(tableId, ct).ConfigureAwait(false))
         {
             throw new ConsentRequestException(
                 "VALIDATION_ERROR",

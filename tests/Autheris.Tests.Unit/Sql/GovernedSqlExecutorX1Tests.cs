@@ -137,7 +137,7 @@ public sealed class GovernedSqlExecutorX1Tests
             consents,
             Autheris.Application.Policy.Services.NullConsentCacheService.Instance,
             typedPolicies: typedPolicies,
-            writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(consents, allowDeleteGrants: withWritePermit));
+            writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(consents, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: withWritePermit));
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             gatewayOptions, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, executionGuard: GovernedTestSupport.Guard,
             consentResolution: resolution,

@@ -195,7 +195,7 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
             consentRepo,
             NullConsentCacheService.Instance,
             typedPolicies: typedPolicies,
-            writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, allowDeleteGrants: true));
+            writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: true));
 
         var rewriteDeps = new GovernedSqlRewriteDependencies(
             consentResolution,
@@ -224,6 +224,7 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
             PassThroughExecutionGuard.Instance,
             rewriteDeps,
             execDeps,
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
             logger: (ILogger<GovernedSqlExecutionService>?)logger ?? NullLogger<GovernedSqlExecutionService>.Instance);
 
         return new ClientListPgFixture(db, service, auditRepo.Entries);

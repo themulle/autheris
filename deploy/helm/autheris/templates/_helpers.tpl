@@ -118,6 +118,9 @@ Gateway__Authentication__ForwardAuth__RequireTrustedProxy: "true"
 {{- range $i, $h := $allowedHosts }}
 Gateway__Hosting__AllowedHosts__{{ $i }}: {{ $h | quote }}
 {{- end }}
+{{- range $i, $n := (.Values.gateway.reverseProxy | default dict).knownNetworks }}
+Gateway__ReverseProxy__KnownNetworks__{{ $i }}: {{ $n | toString | quote }}
+{{- end }}
 {{- /* SEC2-09: authentication and trusted proxy settings. */}}
 {{- $enforce := .Values.gateway.production.enforceRequiredSettings }}
 {{- $auth := .Values.gateway.authentication }}
@@ -135,11 +138,19 @@ Gateway__Authentication__EntraId__Enabled: "true"
 Gateway__Authentication__EntraId__TenantId: {{ required "gateway.authentication.entraId.tenantId is required when entraId is enabled" $auth.entraId.tenantId | quote }}
 Gateway__Authentication__EntraId__ClientId: {{ required "gateway.authentication.entraId.clientId is required when entraId is enabled" $auth.entraId.clientId | quote }}
 Gateway__Authentication__EntraId__Audience: {{ required "gateway.authentication.entraId.audience is required when entraId is enabled" $auth.entraId.audience | quote }}
+{{- $entraClients := $auth.entraId.allowedClientIds | default list }}
+{{- range $i, $c := $entraClients }}
+Gateway__Authentication__EntraId__AllowedClientIds__{{ $i }}: {{ $c | toString | quote }}
+{{- end }}
 {{- end }}
 {{- if $auth.adfs.enabled }}
 Gateway__Authentication__Adfs__Enabled: "true"
 Gateway__Authentication__Adfs__Authority: {{ required "gateway.authentication.adfs.authority is required when adfs is enabled" $auth.adfs.authority | quote }}
 Gateway__Authentication__Adfs__Audience: {{ required "gateway.authentication.adfs.audience is required when adfs is enabled" $auth.adfs.audience | quote }}
+{{- $adfsClients := $auth.adfs.allowedClientIds | default list }}
+{{- range $i, $c := $adfsClients }}
+Gateway__Authentication__Adfs__AllowedClientIds__{{ $i }}: {{ $c | toString | quote }}
+{{- end }}
 {{- end }}
 {{- if $auth.kerberos.enabled }}
 Gateway__Authentication__EnableKerberos: "true"
@@ -273,12 +284,15 @@ Rendered as the entries of a container "env" list.
     secretKeyRef:
       name: {{ required "gateway.governanceDb.existingSecret is required (secret holding the governance connection string)" .Values.gateway.governanceDb.existingSecret }}
       key: {{ .Values.gateway.governanceDb.connectionStringSecretKey }}
-{{- if and .Values.gateway.redis.enabled .Values.gateway.redis.existingSecret }}
+{{- if .Values.gateway.redis.enabled }}
+{{- /* The application ships with Caching.Redis.Enabled=false; without this switch the Redis settings below are never used. */}}
+- name: Gateway__Caching__Redis__Enabled
+  value: "true"
 - name: Gateway__Caching__Redis__Configuration
   valueFrom:
     secretKeyRef:
-      name: {{ .Values.gateway.redis.existingSecret }}
-      key: {{ .Values.gateway.redis.configurationSecretKey }}
+      name: {{ required "gateway.redis.existingSecret is required when gateway.redis.enabled is true (Secret holding the Redis configuration string)" .Values.gateway.redis.existingSecret }}
+      key: {{ required "gateway.redis.configurationSecretKey is required when gateway.redis.enabled is true" .Values.gateway.redis.configurationSecretKey }}
 - name: Gateway__Caching__Redis__InstanceName
   value: {{ .Values.gateway.redis.instanceName | quote }}
 {{- if hasKey .Values.gateway.redis "failClosedOnRevocationLookupError" }}

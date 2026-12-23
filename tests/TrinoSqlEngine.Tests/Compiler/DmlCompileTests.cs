@@ -4,6 +4,7 @@ using System.Security;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Governance;
 using TrinoSqlEngine.Tests.Conformance;
 using Xunit;
@@ -124,6 +125,33 @@ public class DmlCompileTests
     }
 
     private static int PolicyValues(CompiledSql c, object value) => c.Parameters.Count(p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, value));
+
+    // ---- expressions that raise only for some rows (DML has no evaluation fence) ----
+
+    [Theory]
+    [MemberData(nameof(DialectData))]
+    [Trait("Category", "Security")]
+    public void Dml_ExpressionThatRaisesOnlyForSomeRows_IsRejected_AndTheValidFormsCompile(TargetSqlDialect dialect)
+    {
+        RegionPolicy();
+        RejectedSecurity(dialect, "DELETE FROM orders WHERE id = 1 AND status LIKE 'a!' ESCAPE '!'");
+        RejectedSecurity(dialect, "DELETE FROM orders WHERE id = 1 AND status LIKE 'a!b' ESCAPE '!'");
+        RejectedSecurity(dialect, "UPDATE orders SET status = 'x' WHERE id = 1 AND substring(status FROM 5000000000 FOR 1) = 'a'");
+        Rejected(dialect, "UPDATE orders SET status = 'x' WHERE id = 1 AND status LIKE __param_p ESCAPE '!'");
+
+        Assert.False(string.IsNullOrEmpty(Compile(dialect, "DELETE FROM orders WHERE id = 1 AND status LIKE 'a!%' ESCAPE '!'").Sql));
+        Assert.False(string.IsNullOrEmpty(Compile(dialect, "UPDATE orders SET status = 'x' WHERE id = 1 AND substring(status FROM 2 FOR 3) = 'abc'").Sql));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void OracleDml_CastToASizedCharacterType_IsRejected_ButOtherDialectsTruncate()
+    {
+        RegionPolicy();
+        Assert.Throws<RowPolicyExpressionRejectedException>(() =>
+            Compile(TargetSqlDialect.Oracle, "UPDATE orders SET status = 'x' WHERE id = 1 AND CAST(status AS VARCHAR2(3)) = 'abc'"));
+        Assert.False(string.IsNullOrEmpty(Compile(TargetSqlDialect.PostgreSql, "UPDATE orders SET status = 'x' WHERE id = 1 AND CAST(status AS varchar(3)) = 'abc'").Sql));
+    }
 
     // ---- permissions and capability gating ----
 

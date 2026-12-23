@@ -151,7 +151,7 @@ internal sealed class ClassificationInboxSource : IApprovalInboxSource
         var services = context.RequestServices;
         var store = services.GetRequiredService<IClassificationProposalStore>();
         var capabilities = services.GetService<IGovernanceCapabilities>();
-        var domains = services.GetService<IGovernanceDomainRepository>();
+        var domains = services.GetService<Autheris.Application.Governance.Protection.TableContainerResolver>();
         var tables = services.GetService<ITableMetadataRepository>();
 
         var isGovernance = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) || Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User);

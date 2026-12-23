@@ -93,7 +93,7 @@ public static class InMemoryDecisionApplier
             }
 
             result[colName] = access == ColumnAccessLevel.Mask && !decision.MaskingDisabled
-                ? MaskColumnValue(colName, val, metadata, maskingProvider, defaultHmacKeyId)
+                ? MaskColumnValue(decision, colName, val, metadata, maskingProvider, defaultHmacKeyId)
                 : val;
         }
 
@@ -123,10 +123,11 @@ public static class InMemoryDecisionApplier
             return value;
         }
 
-        return MaskColumnValue(columnName, value, metadata, maskingProvider, defaultHmacKeyId);
+        return MaskColumnValue(decision, columnName, value, metadata, maskingProvider, defaultHmacKeyId);
     }
 
     private static object? MaskColumnValue(
+        TableAccessDecision decision,
         string columnName,
         object? value,
         TableMetadata metadata,
@@ -138,10 +139,7 @@ public static class InMemoryDecisionApplier
             return DefaultRedactRule.Replacement;
         }
 
-        var rule = metadata.ColumnMaskingRules.TryGetValue(columnName, out var r) ? r : DefaultRedactRule;
-        var effectiveKeyId = defaultHmacKeyId ?? maskingProvider.DefaultHmacKeyId;
-        var scopedRule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, effectiveKeyId);
-        return maskingProvider.MaskValue(columnName, value, scopedRule);
+        return InMemoryColumnMask.Apply(decision, metadata, columnName, value, maskingProvider, defaultHmacKeyId ?? maskingProvider.DefaultHmacKeyId, DefaultRedactRule);
     }
 
     private static bool TryGetColumnValue(IReadOnlyDictionary<string, object?> row, string columnName, out object? value)

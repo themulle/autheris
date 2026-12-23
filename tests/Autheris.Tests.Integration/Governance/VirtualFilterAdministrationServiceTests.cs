@@ -48,7 +48,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
             Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.Table("conf", "client", "client_id", "crane_serial_number"),
             Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.Table("md", "crane", "serial_number", "is_delivered")
         });
-        _service = new VirtualFilterAdministrationService(_filters, _audit,
+        _service = new VirtualFilterAdministrationService(_filters, _audit, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None,
             Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions { MaxRemovals = 2 } }), catalog: catalog);
     }
 
@@ -447,7 +447,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         });
 
         // Allowlist only permits conf.client, not md.crane
-        var serviceWithAllowlist = new VirtualFilterAdministrationService(_filters, _audit,
+        var serviceWithAllowlist = new VirtualFilterAdministrationService(_filters, _audit, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None,
             Options.Create(new GatewayOptions
             {
                 VirtualFilters = new VirtualFilterOptions

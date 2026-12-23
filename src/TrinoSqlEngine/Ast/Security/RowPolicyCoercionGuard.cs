@@ -15,7 +15,7 @@ using TrinoSqlEngine.Governance;
 /// temporal, boolean); an operand whose family is unknown is refused. Date part extractors need a temporal source. Column families come
 /// from the catalog, and from the projections of CTEs and derived tables of the statement. Details: private advisory.
 /// </summary>
-internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluationFenced = false) : ColumnScopeTracker(catalog)
+internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluationFenced = false, TargetSqlDialect? dialect = null) : ColumnScopeTracker(catalog)
 {
     private enum Fam { Unknown, Any, Text, StringLiteral, Bind, Numeric, Temporal, Boolean }
 
@@ -60,6 +60,52 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
         }
     }
 
+    private void RecordRequired(Expression operand, BindFamily required)
+    {
+        switch (Unwrap(operand))
+        {
+            case ParameterReference parameter:
+                if (_requirements.TryGetValue(parameter.Name, out var existing) && existing != required) throw Refuse();
+                _requirements[parameter.Name] = required;
+                break;
+            case NamedBindMarkerExpression:
+                throw Refuse();
+        }
+    }
+
+    /// <summary>
+    /// Without an evaluation fence a bind pattern is checked when the value is bound: an escape character that ends the pattern or
+    /// precedes an ordinary character raises only for the rows that reach the comparison.
+    /// </summary>
+    public override SqlNode VisitLikeExpression(LikeExpression node)
+    {
+        var result = (LikeExpression)base.VisitLikeExpression(node);
+        // The Databricks and PostgreSQL generators neutralise a backslash of a bind pattern, and SQL Server and Oracle have no default escape.
+        if (!evaluationFenced && result.Escape is null && dialect is null or TargetSqlDialect.DuckDb)
+        {
+            RecordRequired(result.Pattern, BindFamily.LikePattern);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Without an evaluation fence a text literal compared with a temporal operand must parse exactly as a client bind of that family does:
+    /// the database would otherwise convert it while evaluating, and fail only for the rows that reach the comparison.
+    /// </summary>
+    private void RequireParsableTemporalLiterals(IReadOnlyList<Expression> operands, Fam family)
+    {
+        if (evaluationFenced || family != Fam.Temporal) return;
+        foreach (var operand in operands)
+        {
+            if (Unwrap(operand) is LiteralExpression { Type: LiteralType.String, Value: string text }
+                && !ClientBindFamilyCheck.Conforms(BindFamily.Temporal, text))
+            {
+                throw Refuse();
+            }
+        }
+    }
+
     /// <summary>Records, for every bind operand, the family of the other operands.</summary>
     private void Bind(IReadOnlyList<Expression> operands)
     {
@@ -70,6 +116,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
         }
 
         var family = Combine(others);
+        RequireParsableTemporalLiterals(operands, family);
         bool hasBind = operands.Any(o => Unwrap(o) is ParameterReference or NamedBindMarkerExpression);
 
         // Operands that are all binds or untyped constants leave nothing to take the family from: the engine would coerce one value to the other.
@@ -449,6 +496,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
     {
         var result = (InSubqueryExpression)base.VisitInSubqueryExpression(node);
         Require(Of(result.Operand), FirstFamily(result.Subquery));
+        RequireParsableTemporalLiterals([result.Operand], FirstFamily(result.Subquery));
         Record(result.Operand, FirstFamily(result.Subquery));
         return result;
     }
@@ -457,6 +505,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
     {
         var result = (QuantifiedComparisonExpression)base.VisitQuantifiedComparisonExpression(node);
         Require(Of(result.Left), FirstFamily(result.Subquery));
+        RequireParsableTemporalLiterals([result.Left], FirstFamily(result.Subquery));
         Record(result.Left, FirstFamily(result.Subquery));
         return result;
     }
@@ -467,7 +516,12 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
         if (LeftMost(result.Left) is { } left && LeftMost(result.Right) is { } right
             && _outputs.TryGetValue(left, out var l) && _outputs.TryGetValue(right, out var r) && l.Count == r.Count)
         {
-            for (int i = 0; i < l.Count; i++) Require(l[i].Family, r[i].Family);
+            for (int i = 0; i < l.Count; i++)
+            {
+                Require(l[i].Family, r[i].Family);
+                // A text literal that a set operation converts to the temporal type of the other branch is not parsed by any check here.
+                if (!evaluationFenced && (l[i].Family, r[i].Family) is (Fam.StringLiteral, Fam.Temporal) or (Fam.Temporal, Fam.StringLiteral)) throw Refuse();
+            }
         }
 
         return result;
@@ -554,6 +608,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
 
     private void RequireEach(IReadOnlyList<Expression> arguments, Fam family)
     {
+        RequireParsableTemporalLiterals(arguments, family);
         foreach (var argument in arguments)
         {
             Require(family, Of(argument));
@@ -581,6 +636,13 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
             return result;
         }
 
+        // Oracle raises when a value is longer than the sized character type it is cast to; the other dialects truncate.
+        if (!evaluationFenced && dialect == TargetSqlDialect.Oracle && target == Fam.Text && result.TargetType.Contains('(', StringComparison.Ordinal)
+            && Unwrap(result.Operand) is not LiteralExpression)
+        {
+            throw Refuse();
+        }
+
         // A cast raises on a value that does not convert: only to text, between temporal values, of NULL, or numeric literals to numeric under a fence.
         if (target == Fam.Text || (target == Fam.Temporal && source == Fam.Temporal) || Unwrap(result.Operand) is LiteralExpression { Type: LiteralType.Null }) return result;
 
@@ -602,6 +664,7 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
     public override SqlNode VisitExtractExpression(ExtractExpression node)
     {
         var result = (ExtractExpression)base.VisitExtractExpression(node);
+        RequireParsableTemporalLiterals([result.Source], Fam.Temporal);
         Require(Fam.Temporal, Of(result.Source));
         Record(result.Source, Fam.Temporal);
         return result;

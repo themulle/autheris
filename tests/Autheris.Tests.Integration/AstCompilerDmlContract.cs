@@ -412,6 +412,25 @@ public abstract class AstCompilerDmlContract
     }
 
     [DmlFact]
+    [Trait("Category", "Security")]
+    public async Task Dml_WithAnExpressionThatRaisesOnlyForSomeRows_IsRejected_ButTheValidFormsRun()
+    {
+        if (!Available()) return;
+        RegionEuPolicy();
+        var before = await SnapshotAsync();
+
+        // A LIKE pattern that ends in its escape character, and a substring bound outside the 32-bit range, would raise only for the rows that reach them.
+        await SecurityRejectedAsync(() => ExecAsync($"DELETE FROM {O} WHERE id = 2 AND status LIKE 'ope!' ESCAPE '!'"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 2 AND substring(status FROM 5000000000 FOR 1) = 'a'"));
+        await SecurityRejectedAsync(() => ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 2 AND substring(status FROM 1 FOR 5000000000) = 'a'"));
+        (await SnapshotAsync()).ShouldBe(before);
+
+        (await ExecAsync($"UPDATE {O} SET status = 'x' WHERE id = 1 AND status LIKE 'op%' ESCAPE '!' AND substring(status FROM 1 FOR 2) = 'op'")).ShouldBe(1);
+        (await ExecAsync($"UPDATE {O} SET status = 'y' WHERE id = 1 AND status LIKE 'x!%' ESCAPE '!'")).ShouldBe(0);
+        (await OrdersAsync()).Single(r => r.Id == 1).Status.ShouldBe("x");
+    }
+
+    [DmlFact]
     public async Task InsertSelect_CopiesOnlySourceRowsInsideTheSourceRowPolicy()
     {
         if (!Available()) return;

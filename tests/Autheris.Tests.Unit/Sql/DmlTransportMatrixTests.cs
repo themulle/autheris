@@ -283,7 +283,7 @@ public sealed class DmlTransportMatrixTests
         var auditRepo = new FakeAuditRepo();
         var connFactory = new FakeSqlConnectionFactory();
         var resolution = new ConsentResolutionService();
-        var evaluator = new WriteGrantEvaluator(consentRepo);
+        var evaluator = new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var typedPolicies = GovernedTestSupport.TypedPolicies(options);
         var pdp = new AccessDecisionPoint(
             options,

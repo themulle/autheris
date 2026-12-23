@@ -90,7 +90,7 @@ public sealed class FirstDecisionWinsTests
             new SeparationOfDutiesService(),
             new GrantPolicy(),
             GrantValidityPolicy.CreateDefault(),
-            [applier ?? new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>())],
+            [applier ?? new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>())],
             protectionProvider: protection,
             timeProvider: new FakeTimeProvider(Now),
             assignmentStore: assignmentStore);

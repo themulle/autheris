@@ -395,7 +395,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
 
     private async Task<bool> HasDefinitionAuthorityAsync(ProductCaller caller, DataProduct product, CancellationToken ct)
     {
-        var decision = await _authority.AuthorizeCreationAsync(caller, product.Kind, product.BaseObjects, product.OwnerGroupSid, ct).ConfigureAwait(false);
+        var decision = await _authority.AuthorizeCreationAsync(caller, product.Kind, product.BaseObjects, product.OwnerGroupSid, ownerAlreadyStored: true, ct: ct).ConfigureAwait(false);
         return decision.Allowed;
     }
 

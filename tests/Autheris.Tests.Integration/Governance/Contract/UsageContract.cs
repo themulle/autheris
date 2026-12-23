@@ -320,6 +320,62 @@ public abstract class UsageContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Every_dimension_can_be_reported_with_and_without_the_tariff_breakdown()
+    {
+        if (!Store.IsAvailable) return;
+
+        await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-60-1", ["S-1-5-21-9-60"], TableSales.ToString(), "g-d1", rows: 5));
+        await Store.Usage.AccumulateAsync(BuildSnapshot(Day2, "S-1-5-21-60-2", ["S-1-5-21-9-61"], TableSales.ToString(), "g-d2", rows: 7));
+
+        foreach (var groupBy in Enum.GetValues<UsageGroupBy>())
+        {
+            foreach (var breakdown in new[] { false, true })
+            {
+                var query = new UsageReportQuery(Day1, Day2, groupBy, IncludeTariffBreakdown: breakdown);
+                var page = await Store.Usage.QueryAsync(query);
+
+                page.Rows.Should().NotBeEmpty($"{groupBy} (breakdown: {breakdown}) must report the accumulated rows");
+            }
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task A_table_id_longer_than_the_column_never_fails_a_flush_and_keeps_distinct_tables_apart()
+    {
+        if (!Store.IsAvailable) return;
+
+        var prefix = "sales.dbo." + new string('t', 200);
+        var first = UsageAttribution.BoundIdentifier(prefix + "a");
+        var second = UsageAttribution.BoundIdentifier(prefix + "b");
+
+        await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-70-1", [], first, "g-long1", rows: 3));
+        await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-70-1", [], second, "g-long2", rows: 4));
+
+        var page = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day1, UsageGroupBy.Table));
+        page.Rows.Select(r => r.TableId).Should().Contain(id => id == first);
+        page.Rows.Select(r => r.TableId).Should().Contain(id => id == second);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task A_refused_row_does_not_drop_the_other_rows_of_the_flush()
+    {
+        if (!Store.IsAvailable) return;
+
+        var refused = BuildSnapshot(Day1, "S-1-5-21-80-1", [], new string('x', 200), "g-refused", rows: 1);
+        var good = BuildSnapshot(Day1, "S-1-5-21-80-1", [], "sales.dbo.orders", "g-kept", rows: 9);
+        var merged = new UsageGenerationSnapshot(
+            refused.Series.Concat(good.Series).ToDictionary(kv => kv.Key, kv => kv.Value),
+            refused.GrantSeries.Concat(good.GrantSeries).ToDictionary(kv => kv.Key, kv => kv.Value),
+            new Dictionary<string, IReadOnlyList<Sid>>(),
+            refused.GrantRefs.Concat(good.GrantRefs).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+        await Store.Usage.AccumulateAsync(merged);
+
+        var page = await Store.Usage.QueryAsync(new UsageReportQuery(Day1, Day1, UsageGroupBy.Table));
+        page.Rows.Select(r => r.TableId).Should().Contain("sales.dbo.orders");
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task GetGroupDisplayNameBySid_matches_object_sid_only()
     {
         if (!Store.IsAvailable) return;

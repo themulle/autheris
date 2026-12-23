@@ -1,6 +1,8 @@
 namespace Autheris.Application.Identity.Services;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -102,13 +104,16 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         // Load correlated user attributes before deactivation/deletion so all identity forms can be revoked.
         var user = await _storeRepository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
 
+        // Bare identifiers are revoked only when no other realm holds them; the realm-qualified forms always belong to this realm.
+        var ownBare = await OwnBareIdentifiersAsync(realmId, userKey, user, ct).ConfigureAwait(false);
+
         // 2. Deactivate user in store
         await _storeRepository.DeactivateUserAsync(realmId, userKey, ct).ConfigureAwait(false);
 
         // 3. Invalidate tokens
         if (_tokenRevocationService != null)
         {
-            foreach (var key in RevocationKeys(realmId, userKey, user))
+            foreach (var key in RevocationKeys(realmId, userKey, user, ownBare))
             {
                 await _tokenRevocationService.RevokeAsync(key, now.AddDays(7), ct).ConfigureAwait(false);
             }
@@ -177,7 +182,7 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
         // 7. Revoke every data, unmask and catalog grant and withdraw pending requests. The lock and deactivation above stay
         // in force; an incomplete run fails the call so the deprovisioning is retried idempotently.
         var revocation = new GrantRevocationResult(0, 0, 0, 0, false);
-        foreach (var form in await SubjectFormsAsync(realmId, userKey, user, ct).ConfigureAwait(false))
+        foreach (var form in SubjectForms(realmId, userKey, user, ownBare))
         {
             // Issue #1126: deprovisioning ends every deputy relation in which the user is the deputy or the principal (audited per
             // relation; a failure fails the call so the deprovisioning is retried idempotently).
@@ -202,107 +207,85 @@ public sealed class IdentityDeprovisioningService : IIdentityDeprovisioningServi
     }
 
     /// <summary>
-    /// Revocation keys for the bare user key, the realm-qualified form the identity pipeline stamps as the user SID, and the
-    /// correlated object identifiers of the loaded SCIM user.
+    /// The bare identifiers of the user (key, object SID, Entra object id, external id) that no other realm holds. An identifier that
+    /// contains the realm separator is never bare: it could name an identity of another realm.
     /// </summary>
-    private static List<string> RevocationKeys(string realmId, string userKey, ScimUser? user)
+    private async Task<HashSet<string>> OwnBareIdentifiersAsync(string realmId, string userKey, ScimUser? user, CancellationToken ct)
     {
-        var subjects = new List<string>(4);
-        void Add(string? value)
+        var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in new[] { userKey, user?.ObjectSid, user?.EntraObjectId, user?.ExternalId })
         {
-            if (string.IsNullOrWhiteSpace(value))
+            var trimmed = candidate?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Contains('|', StringComparison.Ordinal) || own.Contains(trimmed))
             {
-                return;
+                continue;
             }
 
-            var trimmed = value.Trim();
-            if (!subjects.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            if (await _storeRepository.UserKeyExistsInOtherRealmAsync(realmId, trimmed, ct).ConfigureAwait(false))
             {
-                subjects.Add(trimmed);
+                _logger?.LogWarning(
+                    "A bare subject form of a deprovisioned user is held by another realm; only the realm-qualified grants of realm {Realm} are revoked for it.",
+                    LogSanitizer.Sanitize(realmId));
+                continue;
             }
+
+            own.Add(trimmed);
         }
 
-        Add(userKey);
-        Add($"{realmId}|{userKey.Trim()}");
-        if (user is not null)
+        return own;
+    }
+
+    /// <summary>Revocation keys: the realm-qualified forms and the bare identifiers this realm owns.</summary>
+    private static List<string> RevocationKeys(string realmId, string userKey, ScimUser? user, HashSet<string> ownBare)
+    {
+        var subjects = new List<string>(8);
+        foreach (var form in Forms(realmId, userKey, user, ownBare))
         {
-            Add(user.ObjectSid);
-            Add(user.EntraObjectId);
+            if (!subjects.Contains(form, StringComparer.OrdinalIgnoreCase))
+            {
+                subjects.Add(form);
+            }
         }
 
         return subjects;
     }
 
-    /// <summary>
-    /// The realm-qualified subject form always belongs to this realm. The bare form is revoked only when no other realm
-    /// holds the same user key, so a deprovisioning never revokes the grants of an unrelated user of another realm.
-    /// Correlated identifiers from the loaded SCIM user are included and deduplicated.
-    /// </summary>
-    private async Task<Sid[]> SubjectFormsAsync(
-        string realmId,
-        string userKey,
-        ScimUser? user,
-        CancellationToken ct)
+    private static Sid[] SubjectForms(string realmId, string userKey, ScimUser? user, HashSet<string> ownBare) =>
+        Forms(realmId, userKey, user, ownBare).Distinct(StringComparer.Ordinal).Select(f => new Sid(f)).ToArray();
+
+    private static IEnumerable<string> Forms(string realmId, string userKey, ScimUser? user, HashSet<string> ownBare)
     {
-        var qualified = new Sid($"{realmId}|{userKey}");
-        var bareAmbiguous = await _storeRepository.UserKeyExistsInOtherRealmAsync(realmId, userKey, ct).ConfigureAwait(false);
-        if (bareAmbiguous)
+        var key = userKey.Trim();
+        if (ownBare.Contains(key))
         {
-            _logger?.LogWarning(
-                "Bare subject form of a deprovisioned user key is ambiguous across realms; only the realm-qualified grants of realm {Realm} are revoked.",
-                LogSanitizer.Sanitize(realmId));
+            yield return key;
         }
 
-        var forms = new List<Sid>();
-        var seen = new HashSet<Sid>();
-        void AddIfDistinct(string? candidate)
+        yield return $"{realmId}|{key}";
+
+        if (user is null)
         {
-            if (string.IsNullOrWhiteSpace(candidate))
+            yield break;
+        }
+
+        if (user.ObjectSid?.Trim() is { Length: > 0 } sid && ownBare.Contains(sid))
+        {
+            yield return sid;
+        }
+
+        if (user.EntraObjectId?.Trim() is { Length: > 0 } oid && !oid.Contains('|', StringComparison.Ordinal))
+        {
+            if (ownBare.Contains(oid))
             {
-                return;
+                yield return oid;
             }
 
-            var sid = new Sid(candidate.Trim());
-            if (seen.Add(sid))
-            {
-                forms.Add(sid);
-            }
+            yield return $"{realmId}|{oid}";
         }
 
-        if (!bareAmbiguous)
+        if (user.ExternalId?.Trim() is { Length: > 0 } external && ownBare.Contains(external))
         {
-            AddIfDistinct(userKey);
+            yield return external;
         }
-
-        if (seen.Add(qualified))
-        {
-            forms.Add(qualified);
-        }
-
-        if (user is not null)
-        {
-            AddIfDistinct(user.ObjectSid);
-
-            if (!string.IsNullOrWhiteSpace(user.EntraObjectId))
-            {
-                var entraObjectId = user.EntraObjectId.Trim();
-                AddIfDistinct($"{realmId}|{entraObjectId}");
-                if (!bareAmbiguous || !string.Equals(entraObjectId, userKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    AddIfDistinct(entraObjectId);
-                }
-            }
-
-            if (!string.IsNullOrWhiteSpace(user.ExternalId))
-            {
-                var externalId = user.ExternalId.Trim();
-                if (!bareAmbiguous || !string.Equals(externalId, userKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    AddIfDistinct(externalId);
-                }
-            }
-        }
-
-        return forms.ToArray();
     }
 }

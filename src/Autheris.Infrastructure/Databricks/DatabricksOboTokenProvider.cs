@@ -194,21 +194,6 @@ public sealed class DatabricksOboTokenProvider : IDatabricksCredentialProvider, 
         }
     }
 
-    /// <inheritdoc />
-    public void InvalidateSecret(DatabricksDataSourceOptions db)
-    {
-        try
-        {
-            if (db is not null)
-            {
-                _tokenCache.Evict(db.Host);
-            }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-        }
-    }
-
     private async Task<string> AcquireOboTokenAsync(DatabricksDataSourceOptions db, DelegationContext? context, CancellationToken ct)
     {
         var obo = db.Auth.Obo ?? throw new DatabricksProviderException(

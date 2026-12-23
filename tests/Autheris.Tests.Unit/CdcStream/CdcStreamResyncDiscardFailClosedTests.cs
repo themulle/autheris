@@ -29,8 +29,7 @@ public sealed class CdcStreamResyncDiscardFailClosedTests : IDisposable
 
     public CdcStreamResyncDiscardFailClosedTests()
     {
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(new GatewayOptions());
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions());
         _keyring = new CdcStreamKeyring(_keys, _keks, monitor, new FakeTimeProvider());
         _store.GetStreamAsync(Id, Arg.Any<CancellationToken>()).Returns(_descriptorStore.Descriptor);
         _store.DiscardUnreadableAsync(Id, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(3);

@@ -195,10 +195,10 @@ public static class GatewayCatalogServiceExtensions
         services.TryAddScoped<IPrincipalResolverService, PrincipalResolverService>();
         services.TryAddScoped<IDatasourceTestingService, DatasourceTestingService>();
         services.TryAddScoped<Autheris.Application.Governance.Analysis.ISqlCompileParityCheck, Autheris.Application.Governance.Analysis.GovernedSqlCompileParityCheck>();
+        services.AddOptions<QueryAnalysisSettings>().BindConfiguration(QueryAnalysisSettings.SectionName);
         // The dry run is part of the verdict: without its registration the analysis cannot be composed (never a silent skip).
         services.TryAddScoped<IQueryAnalysisService>(sp => ActivatorUtilities.CreateInstance<QueryAnalysisService>(
-            sp,
-            sp.GetRequiredService<Autheris.Application.Governance.Analysis.ISqlCompileParityCheck>()));
+            sp, sp.GetRequiredService<Autheris.Application.Governance.Analysis.ISqlCompileParityCheck>()));
         services.TryAddScoped<IGraphQlCostAnalysisEngine, Autheris.GraphQL.Analysis.HotChocolateGraphQlCostAnalysisEngine>();
         services.TryAddScoped<IBundledConsentRequestService, BundledConsentRequestService>();
         services.TryAddSingleton<Autheris.Application.Catalog.External.ICatalogChangedSignal, Autheris.Application.Catalog.External.CatalogChangedSignal>();

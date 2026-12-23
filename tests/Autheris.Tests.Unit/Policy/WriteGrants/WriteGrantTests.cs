@@ -384,7 +384,7 @@ public sealed class WriteGrantTests
         var auditRepo = new FakeAuditRepo();
         var connFactory = new FakeSqlConnectionFactory(onExecuteNonQuery);
         var resolution = new ConsentResolutionService();
-        var evaluator = new WriteGrantEvaluator(consentRepo, allowDeleteGrants: allowDeleteGrants);
+        var evaluator = new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: allowDeleteGrants);
         var typedPolicies = GovernedTestSupport.TypedPolicies(options);
         IMandatoryRowFilterResolver mandatory = mandatoryStatusOpen
             ? new StatusOpenMandatoryFilterResolver()

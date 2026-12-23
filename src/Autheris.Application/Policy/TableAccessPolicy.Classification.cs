@@ -108,7 +108,7 @@ public sealed partial class TableAccessPolicy
 
         var callerScopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(query.Claims ?? query.Principal?.Claims);
         var (perGrant, combinedWinners) = await _classificationResolver!.ResolveForTableAsync(
-            query.Metadata, allowGrants, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
+            query.Metadata, allowGrants, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct, effective: query.ColumnPolicy).ConfigureAwait(false);
 
         if (perGrant.Values.All(m => m.Count == 0))
         {
@@ -207,7 +207,7 @@ public sealed partial class TableAccessPolicy
 
         var callerScopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(query.Claims ?? query.Principal?.Claims);
         var (perGrant, combinedWinners) = await classificationResolver!.ResolveForTableAsync(
-            query.Metadata, allowGrants, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
+            query.Metadata, allowGrants, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct, effective: query.ColumnPolicy).ConfigureAwait(false);
 
         if (perGrant.Values.All(m => m.Count == 0))
         {

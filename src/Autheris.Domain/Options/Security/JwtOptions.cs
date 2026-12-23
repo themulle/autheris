@@ -287,8 +287,9 @@ public sealed class EntraIdAuthOptions
     public string RolesClaimType { get; init; } = "roles";
 
     /// <summary>
-    /// Optional allowlist of authorized client application IDs (azp / appid) for app-only tokens.
-    /// If empty, any app-only token with valid assigned application roles from the tenant is allowed.
+    /// Client application IDs (azp / appid) of the callers allowed to present tokens.
+    /// Required outside Development when Entra ID is enabled (the start fails with an empty list); in Development an empty list
+    /// allows any app-only token with valid assigned application roles from the tenant.
     /// </summary>
     public List<string> AllowedClientIds { get; init; } = [];
 

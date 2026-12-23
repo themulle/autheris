@@ -381,7 +381,7 @@
       "Group": "select",
       "Sql": "SELECT a FROM t WHERE a LIKE 'x!%' ESCAPE '!'",
       "Outcome": "ok",
-      "Expected": "SELECT `a` FROM `t` WHERE `a` LIKE :p1 ESCAPE :p2",
+      "Expected": "SELECT `a` FROM `t` WHERE `a` LIKE :p1 ESCAPE '!'",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -389,13 +389,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x!%"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "QueryLiteral",
-          "ValueType": "String",
-          "Value": "!"
         }
       ]
     },
@@ -7094,7 +7087,7 @@
       "Group": "complex",
       "Sql": "SELECT a FROM t1 JOIN t2 ON t1.id = t2.id AND t2.k IN (1, 2) WHERE t1.a LIKE '%x%' ESCAPE '\\'",
       "Outcome": "ok",
-      "Expected": "SELECT `a` FROM `t1` INNER JOIN `t2` ON `t1`.`id` = `t2`.`id` AND `t2`.`k` IN (:p1, :p2) WHERE `t1`.`a` LIKE :p3 ESCAPE :p4",
+      "Expected": "SELECT `a` FROM `t1` INNER JOIN `t2` ON `t1`.`id` = `t2`.`id` AND `t2`.`k` IN (:p1, :p2) WHERE `t1`.`a` LIKE :p3 ESCAPE '\\\\'",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -7116,13 +7109,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "%x%"
-        },
-        {
-          "Marker": ":p4",
-          "Type": "String",
-          "Origin": "QueryLiteral",
-          "ValueType": "String",
-          "Value": "\\"
         }
       ]
     },

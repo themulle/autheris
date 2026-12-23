@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
 
 namespace Autheris.Application.Security;
 
 /// <summary>
 /// Request-scoped context carrying the supplied HitL step-up approval ticket (<c>X-Autheris-HitL-Ticket</c>)
-/// and tracking tables already satisfied by a consumed ticket within the same logical request scope (#1458).
+/// and tracking the approvals (identified by their justification, which binds surface, table and payload) already satisfied by a
+/// consumed ticket within the same logical request scope (#1458).
 /// </summary>
 public interface IHitLStepUpTicketContext
 {
@@ -18,8 +18,14 @@ public interface IHitLStepUpTicketContext
 
     void SetSuppliedTicketId(string? ticketId);
     void BindOperationIfUnbound(string operationSurface, string? canonicalPayload = null);
-    bool IsSatisfiedInScope(string requesterSid, TableIdentifier table);
-    void MarkSatisfiedInScope(string requesterSid, TableIdentifier table);
+
+    /// <summary>
+    /// Binds the scope to the operation of one tool call, replacing an earlier binding. A scope that carries several tool calls (a
+    /// JSON-RPC batch) binds each call to its own surface and payload, so an approval never covers another call.
+    /// </summary>
+    void BindOperation(string operationSurface, string? canonicalPayload);
+    bool IsSatisfiedInScope(string requesterSid, string justification);
+    void MarkSatisfiedInScope(string requesterSid, string justification);
 
     /// <summary>
     /// Enters the per-scope gate that serializes the check, consume and mark sequence of step-up enforcement
@@ -41,7 +47,7 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     private readonly Func<string?>? _headerTicketResolver;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly HashSet<(string RequesterSid, TableIdentifier Table)> _satisfiedInScope = new(ScopeKeyComparer.Instance);
+    private readonly HashSet<(string RequesterSid, string Justification)> _satisfiedInScope = new(ScopeKeyComparer.Instance);
     private string? _explicitTicketId;
     private string? _operationSurface;
     private string? _canonicalPayload;
@@ -125,18 +131,18 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
     /// The subject is compared trimmed and ordinal (matching the approval service binding), so that the MCP guardrail (session strings) and the
     /// data services (principal claims) recognize the same request scope.
     /// </summary>
-    private sealed class ScopeKeyComparer : IEqualityComparer<(string RequesterSid, TableIdentifier Table)>
+    private sealed class ScopeKeyComparer : IEqualityComparer<(string RequesterSid, string Justification)>
     {
         public static readonly ScopeKeyComparer Instance = new();
 
-        public bool Equals((string RequesterSid, TableIdentifier Table) x, (string RequesterSid, TableIdentifier Table) y) =>
+        public bool Equals((string RequesterSid, string Justification) x, (string RequesterSid, string Justification) y) =>
             string.Equals(x.RequesterSid?.Trim(), y.RequesterSid?.Trim(), StringComparison.Ordinal) &&
-            x.Table.Equals(y.Table);
+            string.Equals(x.Justification, y.Justification, StringComparison.Ordinal);
 
-        public int GetHashCode((string RequesterSid, TableIdentifier Table) obj) =>
+        public int GetHashCode((string RequesterSid, string Justification) obj) =>
             HashCode.Combine(
                 StringComparer.Ordinal.GetHashCode(obj.RequesterSid?.Trim() ?? string.Empty),
-                obj.Table);
+                StringComparer.Ordinal.GetHashCode(obj.Justification ?? string.Empty));
     }
 
     public async ValueTask<IDisposable> EnterAsync(CancellationToken ct = default)
@@ -155,6 +161,20 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
             {
                 gate.Release();
             }
+        }
+    }
+
+    public void BindOperation(string operationSurface, string? canonicalPayload)
+    {
+        if (string.IsNullOrWhiteSpace(operationSurface))
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            _operationSurface = operationSurface.Trim();
+            _canonicalPayload = string.IsNullOrWhiteSpace(canonicalPayload) ? _operationSurface : canonicalPayload;
         }
     }
 
@@ -177,19 +197,19 @@ public sealed class HitLStepUpTicketContext : IHitLStepUpTicketContext, IDisposa
         }
     }
 
-    public bool IsSatisfiedInScope(string requesterSid, TableIdentifier table)
+    public bool IsSatisfiedInScope(string requesterSid, string justification)
     {
         lock (_sync)
         {
-            return _satisfiedInScope.Contains((requesterSid, table));
+            return _satisfiedInScope.Contains((requesterSid, justification));
         }
     }
 
-    public void MarkSatisfiedInScope(string requesterSid, TableIdentifier table)
+    public void MarkSatisfiedInScope(string requesterSid, string justification)
     {
         lock (_sync)
         {
-            _satisfiedInScope.Add((requesterSid, table));
+            _satisfiedInScope.Add((requesterSid, justification));
         }
     }
 }

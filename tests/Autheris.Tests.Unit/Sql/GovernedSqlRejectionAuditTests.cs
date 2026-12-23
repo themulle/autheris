@@ -85,14 +85,20 @@ public sealed partial class GovernedSqlRejectionAuditTests
         auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(audit.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
 
+        var gatewayOptions = Options.Create(new GatewayOptions
+        {
+            WebSql = webSql ?? new WebSqlOptions { Enabled = true, AllowDml = true, DefaultDataSourceName = DataSource, DefaultMaxRows = 100, MaxAllowedRows = 500 },
+            DataSources = dataSources ?? new SqlDataSourceOptions()
+        });
+        var typedPolicies = global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies();
+        // Write grants are only evaluated with a row policy dependency index; this decision point has the empty one.
+        var pdp = new global::Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+            gatewayOptions, resolution, consents, null, null, null,
+            typedPolicies: typedPolicies, policyDependencyIndex: global::Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
-            Options.Create(new GatewayOptions
-            {
-                WebSql = webSql ?? new WebSqlOptions { Enabled = true, AllowDml = true, DefaultDataSourceName = DataSource, DefaultMaxRows = 100, MaxAllowedRows = 500 },
-                DataSources = dataSources ?? new SqlDataSourceOptions()
-            }), executionGuard: GovernedTestSupport.Guard,
+            gatewayOptions, executionGuard: GovernedTestSupport.Guard, accessDecisionPoint: pdp,
             consentResolution: resolution,
-            tableRepository: repo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(repo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
+            tableRepository: repo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(repo), typedPolicies: typedPolicies,
             auditLogRepository: auditRepo,
             environment: env,
             logger: NullLogger<GovernedSqlExecutionService>.Instance,

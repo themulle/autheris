@@ -20,8 +20,7 @@ public sealed class KeyVaultCdcKekProviderTests
 
     private KeyVaultCdcKekProvider Create(GatewayOptions options, string env = "Production")
     {
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(options);
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(options);
         IHostEnvironment host = new TestHostEnvironment(env);
         return new KeyVaultCdcKekProvider(_secrets, monitor, host, NullLogger<KeyVaultCdcKekProvider>.Instance);
     }

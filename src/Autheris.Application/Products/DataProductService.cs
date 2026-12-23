@@ -142,7 +142,8 @@ public sealed partial class DataProductService(
         var analysis = await AnalyzeAsync(command.Kind, command.Definition, caller.ViaSyncPath ? command.Procedure : null, ct).ConfigureAwait(false);
         var authorityObjects = existing is null ? analysis.BaseObjects : analysis.BaseObjects.Concat(existing.BaseObjects).Distinct().ToList();
         var decision = await _authority.AuthorizeCreationAsync(
-            caller, command.Kind, authorityObjects, existing?.OwnerGroupSid ?? command.OwnerGroupSid, ct).ConfigureAwait(false);
+            caller, command.Kind, authorityObjects, existing?.OwnerGroupSid ?? command.OwnerGroupSid,
+            ownerAlreadyStored: existing?.OwnerGroupSid is not null, ct: ct).ConfigureAwait(false);
         if (!decision.Allowed)
         {
             var failure = decision.ErrorCode == ProductErrorCodes.DefinitionInvalid ? ProductFailure.Invalid : ProductFailure.Forbidden;

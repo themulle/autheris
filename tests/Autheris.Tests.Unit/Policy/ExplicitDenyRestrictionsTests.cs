@@ -218,7 +218,7 @@ public sealed class ExplicitDenyRestrictionsTests
             new ConsentResolutionService(),
             repository,
             NullConsentCacheService.Instance,
-            mandatoryFilters: NullMandatoryRowFilterResolver.Instance);
+            mandatoryFilters: NullMandatoryRowFilterResolver.Instance, policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var metadata = Metadata();
         return await pdp.DecideAsync(new AccessRequest(SecurityPrincipalContext.FromPrincipal(Caller), metadata, AccessOperation.Update, AccessTransport.WebSql, Columns: ["email"]));
     }

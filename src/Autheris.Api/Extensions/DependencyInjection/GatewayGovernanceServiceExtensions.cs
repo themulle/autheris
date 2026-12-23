@@ -104,6 +104,10 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>(),
                 sp.GetService<Autheris.Application.Governance.Classification.IColumnClassificationStore>(),
                 sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
+        services.AddSingleton<Autheris.Application.Governance.Protection.TableContainerResolver>(sp =>
+            Autheris.Application.Governance.Protection.TableContainerResolver.Create(
+                sp.GetRequiredService<IGovernanceDomainRepository>(),
+                sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
     }
 
     private static void AddGovernanceProtectionCaching(IServiceCollection services)
@@ -286,6 +290,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<ITrustedDocumentRepository>(sp => new GovernanceTrustedDocumentRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // every engine persists access profiles; the in-memory repository is a test double only.
         services.AddSingleton<IAccessProfileRepository>(sp => new GovernanceAccessProfileRepository(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<Autheris.Application.VirtualFilters.IRowPolicyUsageReader>(sp => new GovernanceRowPolicyUsageStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetService<TimeProvider>()));
         services.AddSingleton<IIdentityStoreRepository>(sp => new GovernanceIdentityStoreRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => new GovernanceProfileAssignmentStore(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IFunctionalRightRepository>(sp => new GovernanceFunctionalRightRepository(sp.GetRequiredService<IGovernanceDbSession>()));
@@ -345,7 +350,7 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<ITableMetadataRepository>(),
                 sp.GetRequiredService<IAuditWriter>(),
                 sp.GetRequiredService<IGovernanceCapabilities>(),
-                sp.GetService<Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex>(),
+                sp.GetRequiredService<Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex>(),
                 sp.GetService<Autheris.Application.Governance.Caching.IGovernanceWriteInvalidator>(),
                 sp.GetService<TimeProvider>()));
         services.AddSingleton<ICatalogGrantRevocationWriter>(sp => new CatalogGrantRevocationWriter(

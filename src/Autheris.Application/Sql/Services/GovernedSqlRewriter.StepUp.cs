@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
@@ -15,7 +16,7 @@ public sealed partial class GovernedSqlRewriter
         bool enforceStepUp,
         ClaimsPrincipal user,
         IReadOnlyList<HitLStepUpTableTarget> targets,
-        string rawSql,
+        Func<string> stepUpPayload,
         CancellationToken ct)
     {
         if (!enforceStepUp || _hitlStepUpEnforcer is null || targets.Count == 0)
@@ -29,7 +30,7 @@ public sealed partial class GovernedSqlRewriter
                 Principal: user,
                 RequesterSid: user.GetUserSid()?.Value,
                 Tables: targets,
-                CanonicalPayload: rawSql),
+                CanonicalPayloadFactory: stepUpPayload),
             ct).ConfigureAwait(false);
     }
 }

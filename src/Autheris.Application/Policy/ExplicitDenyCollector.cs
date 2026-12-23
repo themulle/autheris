@@ -33,6 +33,13 @@ internal static class ExplicitDenyCollector
     public static IReadOnlyList<Consent> WithRowFilters(IEnumerable<Consent> denies) =>
         denies.Where(static c => c.Effect == ConsentEffect.Deny && c.RowFilters.Count > 0).OrderBy(static c => c.Id).ToList();
 
+    /// <summary>True when one of <paramref name="columns"/> is a column rule DENY of <paramref name="applicableDenies"/> (applies to all rows).</summary>
+    public static bool DeniesAnyColumn(IReadOnlyList<Consent> applicableDenies, IReadOnlySet<string>? callerScopes, IEnumerable<string> columns)
+    {
+        var denied = Collect(applicableDenies, callerScopes).DeniedColumns;
+        return columns.Any(denied.Contains);
+    }
+
     /// <summary>Collects the restrictions of already applicable DENY consents; <see cref="ExplicitRestrictions.None"/> when there is none.</summary>
     public static ExplicitRestrictions Collect(IReadOnlyList<Consent> applicableDenies, IReadOnlySet<string>? callerScopes, bool denyNotEvaluable = false)
     {

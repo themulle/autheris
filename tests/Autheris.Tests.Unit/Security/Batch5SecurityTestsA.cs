@@ -364,7 +364,11 @@ public sealed class Batch5SecurityTestsA
         var gdprService = new GdprDisclosureReportService(
             ownershipRepo,
             auditRepo,
-            new InMemoryTableMetadataRepository());
+            new InMemoryTableMetadataRepository(new TableMetadata
+            {
+                Identifier = table,
+                Table = new Table { TableName = "salary", SchemaName = "dbo", SourceName = "finance" }
+            }));
 
         var callerContext = new CallerSecurityContext(
             callerSid,

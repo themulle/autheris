@@ -120,6 +120,8 @@ public static class GatewayApplicationBuilderExtensions
             return next(context);
         });
         app.UseAuthorization();
+        // Every request is one step-up operation (an entry point may bind a more specific one); see HttpStepUpOperationBindingMiddleware.
+        app.Use(Autheris.Api.Middleware.HttpStepUpOperationBindingMiddleware.BindAsync);
         // Idempotency-Key routes: buffer the body (after authorization, under the route body limit) so the filter can hash it.
         app.Use(Autheris.Api.Endpoints.IdempotencyKeyEndpointFilter.EnableRequestBufferingAsync);
         // WebSQL OpenAPI document: while WebSQL is disabled the answer is the bare 404 of an unmatched route.

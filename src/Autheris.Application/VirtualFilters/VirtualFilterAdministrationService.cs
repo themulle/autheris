@@ -114,6 +114,7 @@ public sealed record VirtualFilterSyncPlan(
 public sealed partial class VirtualFilterAdministrationService
 {
     private readonly IVirtualFilterRepository _repository;
+    private readonly IRowPolicyUsageReader _rowPolicyUsage;
     private readonly VirtualFilterOptions _options;
     private readonly VirtualFilterFederationOptions _federation;
     private readonly IVirtualFilterSnapshotProvider? _snapshots;
@@ -127,6 +128,7 @@ public sealed partial class VirtualFilterAdministrationService
     public VirtualFilterAdministrationService(
         IVirtualFilterRepository repository,
         IAuditLogRepository audit,
+        IRowPolicyUsageReader rowPolicyUsage,
         IOptions<GatewayOptions>? options = null,
         IVirtualFilterSnapshotProvider? snapshots = null,
         ITableMetadataRepository? catalog = null,
@@ -138,6 +140,7 @@ public sealed partial class VirtualFilterAdministrationService
         _catalog = catalog;
         _dataSources = options?.Value?.DataSources;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _rowPolicyUsage = rowPolicyUsage ?? throw new ArgumentNullException(nameof(rowPolicyUsage));
         // Audit entries are written by the repository in the transaction of each change (VirtualFilterChangeSet.AuditEntries).
         ArgumentNullException.ThrowIfNull(audit);
         _options = options?.Value?.VirtualFilters ?? new VirtualFilterOptions();
@@ -207,7 +210,13 @@ public sealed partial class VirtualFilterAdministrationService
                 await EnsureMaySaveSqlFilterAsync(existing, actor, ct).ConfigureAwait(false);
             }
 
-            EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, filter.Name));
+            await EnsureNoSelfWideningOnFilterUsersAsync(actor, snapshot, filter.Name, ct).ConfigureAwait(false);
+
+            // A filter that newly supersedes another one replaces that filter for everyone it applies to: the users of the replaced filter are checked too.
+            foreach (var added in filter.Supersedes.Except(existing?.Supersedes ?? [], StringComparer.Ordinal))
+            {
+                await EnsureNoSelfWideningOnFilterUsersAsync(actor, snapshot, added, ct).ConfigureAwait(false);
+            }
         }
 
         ValidateSupersedes(snapshot.Filters.Where(f => f.Name != filter.Name).Append(filter).ToList());
@@ -311,7 +320,7 @@ public sealed partial class VirtualFilterAdministrationService
                 await EnsureMaySaveSqlFilterAsync(existing, actor, ct).ConfigureAwait(false);
             }
 
-            EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, name));
+            await EnsureNoSelfWideningOnFilterUsersAsync(actor, snapshot, name, ct).ConfigureAwait(false);
         }
 
         var user = snapshot.Profiles.FirstOrDefault(p => p.Bindings.Any(b => b.FilterName == name));

@@ -27,6 +27,24 @@ internal static class LikePatternEscaper
         return sb.ToString();
     }
 
+    /// <summary>
+    /// True when every <paramref name="escape"/> character of the pattern precedes <c>%</c>, <c>_</c> or the escape character itself. Any other
+    /// use (the escape character last, or before an ordinary character) is an error in some dialects, raised only when a row reaches the
+    /// comparison.
+    /// </summary>
+    public static bool IsWellFormed(string pattern, char escape)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] != escape) continue;
+            if (i + 1 >= pattern.Length || pattern[i + 1] is not ('%' or '_') && pattern[i + 1] != escape) return false;
+            i++;
+        }
+
+        return true;
+    }
+
     /// <summary>True when a LIKE pattern tree (literal, parameter, || chain, parentheses) contains a policy parameter.</summary>
     public static bool ContainsPolicyParameter(Expression pattern) => pattern switch
     {

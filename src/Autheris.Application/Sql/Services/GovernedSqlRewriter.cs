@@ -277,6 +277,10 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         }
     }
 
+    /// <summary>The dependency scan reads the column rows of each catalog page once (active tables only).</summary>
+    private ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchActiveColumnRowsAsync(IReadOnlyList<TableMetadata> items, CancellationToken ct) =>
+        _readAuthorizer.PrefetchColumnRowsAsync(items.Where(static t => t.Table.IsActive).ToList(), ct);
+
     internal async Task<GovernedRewrite> RewriteCoreAsync(
         string rawSql,
         ClaimsPrincipal user,
@@ -296,7 +300,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? plannedTableDecisions = null,
         int? plannedMinGroupSize = null,
         bool plannedMetricViewRowReadEquivalent = false,
-        bool enforceStepUp = true)
+        bool enforceStepUp = true,
+        Func<string>? stepUpPayload = null)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -405,10 +410,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         var clientIp = ResolveClientIp();
 
-        async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList) =>
-            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, IngressChannels.DecisionTransportOf(IngressChannels.FromTransportName(transport)), colList, ct).ConfigureAwait(false);
-
         DmlDependencyScan? dependencyScan = null;
+        async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList) =>
+            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, IngressChannels.DecisionTransportOf(IngressChannels.FromTransportName(transport)), colList, ct, dependencyScan?.ColumnRows).ConfigureAwait(false);
 
         var distinctCatalogs = metadata.ReferencedTables
             .Where(t => !string.IsNullOrWhiteSpace(t.Catalog))
@@ -641,7 +645,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             {
                 if (executableSqlTable)
                 {
-                    dependencyScan ??= new DmlDependencyScan(_tableRepository!, DecideTableAsync, effectiveDataSourceName);
+                    dependencyScan ??= new DmlDependencyScan(_tableRepository!, DecideTableAsync, effectiveDataSourceName, PrefetchActiveColumnRowsAsync);
                     bool isReadByPolicy;
                     try
                     {
@@ -774,7 +778,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
         }
 
-        await EnforceSqlReadStepUpAsync(enforceStepUp, user, stepUpTargets, rawSql, ct).ConfigureAwait(false);
+        await EnforceSqlReadStepUpAsync(enforceStepUp, user, stepUpTargets, stepUpPayload ?? (() => rawSql), ct).ConfigureAwait(false);
 
         // -------------------------------------------------------------
         // Stage 4: RewriteOptions Setup
@@ -937,6 +941,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var maskedAudit = decisions.Values.SelectMany(d => d.MaskedColumnsAudit).ToList();
         return new GovernedRewrite(compiled, accessedTables, effectiveDataSourceName, deliveredRowLimit, virtualFilters, callerAttributes, metadata, pagingUnavailable, bindPageOffset, indexHints, dmlMaxRowsCap, maskedAudit, mvGuard.HiddenCountColumnAlias, mvGuard.EffectiveMinGroupSize, datasetFacts,
             BuildColumnProbe(rawSql, metadata.StatementType == SqlStatementType.Select && !isDml, distinctCatalogs.Count, decisions, decidedTableMetadata), keysetPage,
-            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled)));
+            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled))) { AccessedTableGrants = StatementTableFacts.GrantsOf(decisions) };
     }
 }

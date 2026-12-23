@@ -130,7 +130,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         // a re-import still enforces that the owner differs from the caller (OWNER_MUST_DIFFER).
         if (authority is not null)
         {
-            return await authority.AuthorizeCreationAsync(caller, DataProductKind.SemanticModel, baseObjects, ownerSid, ct).ConfigureAwait(false);
+            return await authority.AuthorizeCreationAsync(caller, DataProductKind.SemanticModel, baseObjects, ownerSid, ct: ct).ConfigureAwait(false);
         }
 
         if (baseObjects.Count == 0)
@@ -329,7 +329,7 @@ public sealed partial class DbtSemanticManifestIngestionService
 
             if (existingProduct is null)
             {
-                var decision = await AuthorizeProductCreationAsync(authority, caller, baseObjects, ownerSid, ct).ConfigureAwait(false);
+                var decision = await AuthorizeProductCreationAsync(authority, caller, baseObjects, ownerSid, ct: ct).ConfigureAwait(false);
                 if (!decision.Allowed)
                 {
                     diagnostics.Add(BuildAuthorityDiagnostic(model.Name, decision.ErrorCode, "create semantic model product or assign product_owner"));

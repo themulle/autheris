@@ -138,6 +138,48 @@ public sealed record GovernedSqlQueryRequest(
     public string? StepUpTicketId { get; init; }
 
     /// <summary>
+    /// The form the result is delivered in (for example <c>parquet</c> or <c>materialization</c>); null is the plain row result. It is part of
+    /// the step-up binding because the forms have different row limits.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? StepUpOutputKind { get; init; }
+
+    /// <summary>
+    /// The canonical step-up payload of this statement: text, client and gateway parameters, data source, transport and output kind (and the
+    /// row limit of a job).
+    /// Every surface that enforces step-up for a SQL statement uses it, so an approval covers exactly this statement and its output.
+    /// </summary>
+    public string StepUpPayload() =>
+        Autheris.Application.Security.HitLStepUpOperationPayload.ForSql(
+            Sql, Parameters, GatewayParameters, DataSourceName, Transport, StepUpOutputKind,
+            string.Equals(Transport, SqlTransports.AsyncJob, StringComparison.Ordinal) ? RowLimit?.DefaultMaxRows : null);
+
+    /// <summary>
+    /// Binds the request scope to this statement, so every execution of the request (the page and the count query of a structured view
+    /// included) shares one approval. A statement whose parameters cannot be canonicalised is not bound here: it fails closed when a
+    /// step-up table is read, and runs as before otherwise.
+    /// </summary>
+    public void BindStepUpOperation(Autheris.Application.Security.IHitLStepUpTicketContext? ticketContext)
+    {
+        if (ticketContext is null)
+        {
+            return;
+        }
+
+        string payload;
+        try
+        {
+            payload = StepUpPayload();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return;
+        }
+
+        ticketContext.BindOperation(Autheris.Application.Security.HitLStepUpEnforcer.SqlSurface, payload);
+    }
+
+    /// <summary>
     /// The parameters a page token binds: the client parameters plus the gateway-owned view values, so a token never continues a page
     /// under a different filter value.
     /// </summary>
@@ -175,6 +217,16 @@ public sealed record GovernedSqlQueryRequest(
     /// </summary>
     public Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? OnDatasetFacts { get; init; }
     public Action<Autheris.Application.Usage.SourceExecutionStats>? OnSourceStats { get; init; }
+
+    /// <summary>
+    /// The table-level facts the calling channel already records itself (set by server code, never from client input). Every other read
+    /// has them recorded by the governed executors: one audit entry and one usage fact per accessed table.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CallerRecordedFacts CallerRecords { get; init; }
+
+    /// <summary>Called once after a read statement completed successfully with the tables it read (internal; set by the execution facade for the usage facts).</summary>
+    internal Action<StatementReadOutcome>? OnStatementRead { get; init; }
 
     /// <summary>WebSQL result cache participation. <c>null</c> means the request does not use the cache (every caller except WebSQL).</summary>
     public Autheris.Application.Sql.ResultCache.WebSqlResultCacheRequest? ResultCache { get; init; }

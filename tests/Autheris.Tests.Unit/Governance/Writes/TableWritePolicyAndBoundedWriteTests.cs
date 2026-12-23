@@ -259,7 +259,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         var policyRepo = new InMemoryTableWritePolicyRepository();
         await policyRepo.UpsertAsync(BuildBoundedPolicy(stamped: new Dictionary<string, string> { ["updated_by_sid"] = TableWriteServerStampKinds.CallerSid }));
 
-        var evaluator = new WriteGrantEvaluator(consentRepo, writePolicies: policyRepo, requireTableWritePolicy: true);
+        var evaluator = new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, writePolicies: policyRepo, requireTableWritePolicy: true);
         var user = CreateUserPrincipal();
         var meta = BuildParamsMetadata();
 
@@ -570,7 +570,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     private sealed class FakeRowPolicyDependencyIndex : IRowPolicyDependencyIndex
     {
         public HashSet<TableIdentifier> DependentTables { get; } = [];
-        public bool IsPolicyDependency(TableIdentifier table) => DependentTables.Contains(table);
+        public ValueTask<bool> IsPolicyDependencyAsync(TableIdentifier table, CancellationToken ct = default) => ValueTask.FromResult(DependentTables.Contains(table));
     }
 
     private sealed class FakeConsentRepository(IReadOnlyList<Consent> consents) : IConsentRepository

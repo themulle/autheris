@@ -64,7 +64,7 @@ public sealed partial class AdvisoryRegressionTests
         services.AddSingleton<IConsentApprovalRepository>(approvalRepo);
         services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec);
         // A GovernanceAdmin-only mutation (not open to the gateway administrator role alone) for step 4.
-        services.AddSingleton(new TableWritePolicyService(writePolicies, metadataRepo, new InMemoryAuditWriter(), new GovernanceCapabilities()));
+        services.AddSingleton(new TableWritePolicyService(writePolicies, metadataRepo, new InMemoryAuditWriter(), new GovernanceCapabilities(), Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance));
         services.AddSingleton<IHttpContextAccessor>(accessor);
         services.AddSingleton(Options.Create(new GatewayOptions()));
         services.AddSingleton(Options.Create(new AnalyticsOptions()));

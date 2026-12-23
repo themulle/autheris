@@ -56,7 +56,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         {
             VirtualFilters = new VirtualFilterOptions { Federation = new VirtualFilterFederationOptions { MaxPushdownKeys = 50 } }
         });
-        _service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>(), options, catalog: catalog);
+        _service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None, options, catalog: catalog);
     }
 
     public void Dispose() => _repository.Dispose();
@@ -156,7 +156,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         });
         var approvalService = new VirtualFilterAdministrationService(
             _filters,
-            Substitute.For<IAuditLogRepository>(),
+            Substitute.For<IAuditLogRepository>(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None,
             Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions() }),
             catalog: catalog);
         var dbt = new DbtMetadataIngestionService(

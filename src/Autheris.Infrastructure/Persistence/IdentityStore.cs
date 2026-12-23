@@ -38,7 +38,7 @@ internal sealed partial class IdentityStore(
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "SELECT 1 FROM IDENTITY_USERS WHERE realm_id <> @realmId AND user_key = @userKey";
+        cmd.CommandText = "SELECT 1 FROM IDENTITY_USERS WHERE realm_id <> @realmId AND (user_key = @userKey OR object_sid = @userKey OR entra_object_id = @userKey OR external_id = @userKey)";
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
         return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) != null;
@@ -85,7 +85,7 @@ internal sealed partial class IdentityStore(
         await EnsureUserCorrelationUniqueAsync(scope.Connection, realmId, userKey, normalized, ct).ConfigureAwait(false);
         try
         {
-            await ExecuteUserUpsertAsync(scope.Connection, normalized, realmId, userKey, ct).ConfigureAwait(false);
+            await ExecuteUserUpsertAsync(scope.Connection, normalized, realmId, userKey, ct, insertOnly: true).ConfigureAwait(false);
         }
         catch (DbException ex) when (IsUniqueViolation(ex))
         {
@@ -173,6 +173,22 @@ internal sealed partial class IdentityStore(
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
+    public Task<int?> CountUsersAsync(string realmId, CancellationToken ct = default) =>
+        CountAsync("SELECT COUNT(*) FROM IDENTITY_USERS WHERE realm_id = @realmId", "SELECT COUNT(*) FROM dbo.IDENTITY_USERS WHERE realm_id = @realmId", realmId, ct);
+
+    public Task<int?> CountGroupsAsync(string realmId, CancellationToken ct = default) =>
+        CountAsync("SELECT COUNT(*) FROM IDENTITY_GROUPS WHERE realm_id = @realmId", "SELECT COUNT(*) FROM dbo.IDENTITY_GROUPS WHERE realm_id = @realmId", realmId, ct);
+
+    private async Task<int?> CountAsync(string postgres, string sqlServer, string realmId, CancellationToken ct)
+    {
+        await using var scope = await open(false, ct).ConfigureAwait(false);
+        await using var cmd = scope.Connection.CreateCommand();
+        cmd.CommandText = dialect.SelectSql(postgres, sqlServer);
+        AddParam(cmd, "@realmId", realmId);
+        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return Convert.ToInt32(result, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     public async Task<IReadOnlyList<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
@@ -233,7 +249,7 @@ internal sealed partial class IdentityStore(
         await EnsureGroupCorrelationUniqueAsync(scope.Connection, realmId, groupId, normalized, ct).ConfigureAwait(false);
         try
         {
-            await ExecuteGroupUpsertAsync(scope.Connection, normalized, realmId, groupId, ct).ConfigureAwait(false);
+            await ExecuteGroupUpsertAsync(scope.Connection, normalized, realmId, groupId, ct, insertOnly: true).ConfigureAwait(false);
         }
         catch (DbException ex) when (IsUniqueViolation(ex))
         {
@@ -653,7 +669,7 @@ OUTPUT INSERTED.deprovision_epoch;");
         return Convert.ToInt64(result, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private async Task ExecuteUserUpsertAsync(DbConnection conn, ScimUser user, string realmId, string userKey, CancellationToken ct, DbTransaction? tx = null)
+    private async Task ExecuteUserUpsertAsync(DbConnection conn, ScimUser user, string realmId, string userKey, CancellationToken ct, DbTransaction? tx = null, bool insertOnly = false)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -661,7 +677,11 @@ OUTPUT INSERTED.deprovision_epoch;");
         var createdAt = user.CreatedAt ?? now;
         var updatedAt = user.UpdatedAt ?? now;
 
-        cmd.CommandText = dialect.SelectSql(
+        cmd.CommandText = insertOnly
+            ? dialect.SelectSql(
+                "INSERT INTO IDENTITY_USERS (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id) VALUES (@realmId, @userKey, @externalId, @userName, @email, @displayName, @active, @deactivatedAt, @createdAt, @updatedAt, @objectSid, @immutableId, @upn, @entraObjectId)",
+                "INSERT INTO dbo.IDENTITY_USERS (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id) VALUES (@realmId, @userKey, @externalId, @userName, @email, @displayName, @active, @deactivatedAt, @createdAt, @updatedAt, @objectSid, @immutableId, @upn, @entraObjectId)")
+            : dialect.SelectSql(
             @"INSERT INTO IDENTITY_USERS (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id)
 VALUES (@realmId, @userKey, @externalId, @userName, @email, @displayName, @active, @deactivatedAt, @createdAt, @updatedAt, @objectSid, @immutableId, @upn, @entraObjectId)
 ON CONFLICT (realm_id, user_key) DO UPDATE SET
@@ -713,13 +733,17 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, external_id, user_name, email,
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task ExecuteGroupUpsertAsync(DbConnection conn, ScimGroup group, string realmId, string groupId, CancellationToken ct)
+    private async Task ExecuteGroupUpsertAsync(DbConnection conn, ScimGroup group, string realmId, string groupId, CancellationToken ct, bool insertOnly = false)
     {
         await using var cmd = conn.CreateCommand();
         var createdAt = group.CreatedAt ?? DateTimeOffset.UtcNow;
         var updatedAt = group.UpdatedAt ?? createdAt;
 
-        cmd.CommandText = dialect.SelectSql(
+        cmd.CommandText = insertOnly
+            ? dialect.SelectSql(
+                "INSERT INTO IDENTITY_GROUPS (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid) VALUES (@realmId, @groupId, @externalId, @displayName, @createdAt, @updatedAt, @objectSid)",
+                "INSERT INTO dbo.IDENTITY_GROUPS (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid) VALUES (@realmId, @groupId, @externalId, @displayName, @createdAt, @updatedAt, @objectSid)")
+            : dialect.SelectSql(
             @"INSERT INTO IDENTITY_GROUPS (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid)
 VALUES (@realmId, @groupId, @externalId, @displayName, @createdAt, @updatedAt, @objectSid)
 ON CONFLICT (realm_id, group_id) DO UPDATE SET

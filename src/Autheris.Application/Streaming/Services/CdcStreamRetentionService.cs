@@ -76,6 +76,9 @@ public sealed class CdcStreamRetentionJob(
         }
     }
 
+    // Bounds the work of one stream per cycle; the remainder is purged by the next cycle.
+    private const int MaxPurgeRoundsPerSweep = 1000;
+
     internal async Task SweepAsync(CdcStreamDescriptor stream, long fencingToken, CancellationToken ct)
     {
         var (hours, maxEvents) = Limits(stream.Table);
@@ -96,17 +99,21 @@ public sealed class CdcStreamRetentionJob(
 
         if (newTail > stream.TailOffset)
         {
-            long total = 0;
-            while (true)
+            // The store returns the tail offset after the call, not a row count.
+            var tail = stream.TailOffset;
+            for (var round = 0; round < MaxPurgeRoundsPerSweep && tail < newTail; round++)
             {
-                var deleted = await store.PurgeAsync(stream.Id, newTail, batch, fencingToken, ct).ConfigureAwait(false);
-                total += deleted;
-                if (deleted < batch)
+                ct.ThrowIfCancellationRequested();
+                var reached = await store.PurgeAsync(stream.Id, newTail, batch, fencingToken, ct).ConfigureAwait(false);
+                if (reached <= tail)
                 {
                     break;
                 }
+
+                tail = reached;
             }
 
+            var total = tail - stream.TailOffset;
             if (total > 0)
             {
                 Purged.Add(total, new KeyValuePair<string, object?>("stream", stream.Id.Value));

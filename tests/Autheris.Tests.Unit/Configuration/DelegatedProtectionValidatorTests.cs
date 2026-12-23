@@ -307,6 +307,9 @@ public sealed class DelegatedProtectionValidatorTests
 
         var internalDomain = confidentialDomain with { DefaultClass = ProtectionClass.Internal };
         domains.GetAsync(domainId, Arg.Any<CancellationToken>()).Returns(internalDomain);
+        // After the assignment the owner grants of the table converge to the domain owner, which looks the table's container up.
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
+            .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, IsValid: true));
         var assignAllowed = await service.AssignTablesAsync(govCaller, domainId, [tableId]);
         assignAllowed.Status.ShouldBe(DomainServiceStatus.Ok);
 

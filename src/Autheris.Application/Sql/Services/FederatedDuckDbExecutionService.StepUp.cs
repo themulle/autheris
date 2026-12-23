@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
@@ -18,7 +19,7 @@ public sealed partial class FederatedDuckDbExecutionService
         Sid userSid,
         IReadOnlyList<ResolvedSourceTable> tables,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
-        string? rawSql,
+        Func<string>? stepUpPayload,
         CancellationToken ct)
     {
         if (!enforceStepUp || _hitlStepUpEnforcer is null || tables.Count == 0)
@@ -39,7 +40,7 @@ public sealed partial class FederatedDuckDbExecutionService
                 Principal: user,
                 RequesterSid: userSid.Value,
                 Tables: targets,
-                CanonicalPayload: rawSql),
+                CanonicalPayloadFactory: stepUpPayload),
             ct).ConfigureAwait(false);
     }
 }

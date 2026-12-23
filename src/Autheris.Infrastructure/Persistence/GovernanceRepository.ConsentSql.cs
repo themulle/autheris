@@ -61,8 +61,8 @@ internal static class ConsentSqlCore
     public const string InsertRejectedStepSql = "INSERT INTO APPROVAL_STEPS (id, consent_request_id, step_number, approver_sid, decision, rejection_reason, decided_at) VALUES (@id, @reqId, (SELECT COALESCE(MAX(step_number), 0) + 1 FROM APPROVAL_STEPS WHERE consent_request_id = @reqId), @sid, 'REJECTED', @reason, @now)";
 
     public const string SelectColumnSnapshotSql = @"SELECT c.id, c.column_name,
-                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = c.id AND cc.scope = '*' AND cc.code <> 'PUBLIC') THEN 1 ELSE 0 END AS is_classified,
-                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_MASK_OVERRIDES m WHERE m.table_column_id = c.id AND m.scope = '*' AND m.code IS NULL) THEN 1 ELSE 0 END AS has_mask
+                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = c.id AND cc.code <> 'PUBLIC') THEN 1 ELSE 0 END AS is_classified,
+                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_MASK_OVERRIDES m WHERE m.table_column_id = c.id AND m.code IS NULL) THEN 1 ELSE 0 END AS has_mask
                                        FROM TABLE_COLUMNS c WHERE c.table_id = @tid";
 
     public static void ReadSubjectConsentRows(DbDataReader reader, TableIdentifier table, DateTimeOffset atTime, HashSet<Sid> subjectSet, HashSet<Guid> seen, List<Consent> consents) =>
@@ -630,12 +630,19 @@ internal static class ConsentSqlCore
         }
     }
 
-    public static ConsentRequest ReadFullConsentRequestRow(DbDataReader reader)
+    /// <summary>Reads a full-order consent request row; with <paramref name="tolerateUnreadablePayload"/> an unparseable identifier or write-rule payload is left empty (for sweeps that only identify the request).</summary>
+    public static ConsentRequest ReadFullConsentRequestRow(DbDataReader reader, bool tolerateUnreadablePayload = false)
     {
-        var reqIdsJson = reader.IsDBNull(12) ? null : reader.GetString(12);
-        var reqIds = !string.IsNullOrWhiteSpace(reqIdsJson) ? JsonSerializer.Deserialize<List<string>>(reqIdsJson) : null;
-        var (writeRules, includeRead) = ConsentWriteRulesSql.DeserializeRequestedWriteRules(
-            reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
+        List<string>? reqIds = null;
+        IReadOnlyList<WriteRule> writeRules = [];
+        var includeRead = false;
+        try
+        {
+            var reqIdsJson = reader.IsDBNull(12) ? null : reader.GetString(12);
+            reqIds = !string.IsNullOrWhiteSpace(reqIdsJson) ? JsonSerializer.Deserialize<List<string>>(reqIdsJson) : null;
+            (writeRules, includeRead) = ConsentWriteRulesSql.DeserializeRequestedWriteRules(reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
+        }
+        catch (Exception ex) when (tolerateUnreadablePayload && ex is JsonException or InvalidOperationException) { }
 
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
@@ -873,7 +880,7 @@ internal static class ConsentSqlCore
                     var colName = reader.GetString(1);
                     var classified = Convert.ToInt32(reader.GetValue(2)) == 1;
                     var hasMask = Convert.ToInt32(reader.GetValue(3)) == 1;
-                    int accessLevel = (int)ConsentColumnSnapshot.AccessLevelFor(classified, hasMask);
+                    int accessLevel = (int)ConsentColumnSnapshot.AccessLevelFor(colName, classified, hasMask, req.TargetColumns);
                     columnRules.Add((Guid.NewGuid(), colId, colName, accessLevel));
                 }
             }

@@ -768,7 +768,8 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             var meta = await _tableMetadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
             if (meta is not null)
             {
-                var defaults = await _domainRepository.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
+                var resolver = _governanceDomainService?.ContainerResolver ?? new TableContainerResolver(_domainRepository);
+                var defaults = await resolver.ResolveAsync(meta, ct).ConfigureAwait(false);
                 if (defaults.IsValid)
                 {
                     return defaults.Container;

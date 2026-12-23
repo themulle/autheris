@@ -17,7 +17,8 @@ public sealed record SemanticFilterExecutionGroup(
     string FilterKey,
     IReadOnlyList<string> RawFilters,
     IReadOnlyList<SemanticAtomicMetricUnit> Units,
-    IReadOnlyList<string> FilterDimensionRefs);
+    IReadOnlyList<string> FilterDimensionRefs,
+    string? TimeDimension = null);
 
 public enum SemanticEvaluationKind
 {
@@ -73,7 +74,8 @@ public static class SemanticMetricUnitPlanner
     public static SemanticMetricEvaluationPlan Plan(
         IReadOnlyList<DbtMetric> requestedMetrics,
         IReadOnlyList<DbtSemanticModel> allModels,
-        IReadOnlyDictionary<string, DbtMetric> catalogMetrics)
+        IReadOnlyDictionary<string, DbtMetric> catalogMetrics,
+        bool splitByTimeDimension = false)
     {
         ArgumentNullException.ThrowIfNull(requestedMetrics);
         ArgumentNullException.ThrowIfNull(allModels);
@@ -95,7 +97,7 @@ public static class SemanticMetricUnitPlanner
             builder.ResolveMetric(metric, inheritedFilters: [], isTopLevel: true);
         }
 
-        return builder.Build(requestedMetrics);
+        return builder.Build(requestedMetrics, splitByTimeDimension);
     }
 
     internal static (DbtSemanticModel Model, DbtMeasure Measure) ResolveMeasureForSimpleMetric(
@@ -420,7 +422,7 @@ public static class SemanticMetricUnitPlanner
             return slotKey;
         }
 
-        public SemanticMetricEvaluationPlan Build(IReadOnlyList<DbtMetric> requestedMetrics)
+        public SemanticMetricEvaluationPlan Build(IReadOnlyList<DbtMetric> requestedMetrics, bool splitByTimeDimension)
         {
             if (_atomicUnits.Count == 0)
             {
@@ -429,7 +431,24 @@ public static class SemanticMetricUnitPlanner
             }
 
             var filterGroups = new List<SemanticFilterExecutionGroup>();
-            foreach (var grp in _atomicUnits.GroupBy(u => CanonicalFilterKey(u.EffectiveFilters), StringComparer.Ordinal))
+            // A measure can be bucketed by its own time dimension instead of the model default. When the query uses metric_time (in its
+            // group by or filter, or in a stored metric filter), every such measure is planned in a leg with its own time dimension;
+            // the legs are merged by group key.
+            bool useLegs = splitByTimeDimension ||
+                _atomicUnits.Any(u => u.EffectiveFilters.Any(f => f.Contains("metric_time", StringComparison.OrdinalIgnoreCase)));
+            string TimeKeyOf(SemanticAtomicMetricUnit u)
+            {
+                if (!useLegs)
+                {
+                    return string.Empty;
+                }
+
+                var own = SemanticTimeGrainHelper.ResolveTimeDimensionForMeasure(u.OwnerModel, u.Measure, u.SourceMetric);
+                var modelDefault = SemanticTimeGrainHelper.ResolveTimeDimensionForModel(u.OwnerModel);
+                return own is not null && !string.Equals(own.Name, modelDefault?.Name, StringComparison.OrdinalIgnoreCase) ? own.Name : string.Empty;
+            }
+
+            foreach (var grp in _atomicUnits.GroupBy(u => CanonicalFilterKey(u.EffectiveFilters) + (TimeKeyOf(u) is { Length: > 0 } t ? "\u001etime=" + t : string.Empty), StringComparer.Ordinal))
             {
                 var units = grp.ToList();
                 var rawFilters = units
@@ -449,7 +468,8 @@ public static class SemanticMetricUnitPlanner
                     }
                 }
 
-                filterGroups.Add(new SemanticFilterExecutionGroup(grp.Key, rawFilters, units, dimRefs));
+                var legTime = TimeKeyOf(units[0]);
+                filterGroups.Add(new SemanticFilterExecutionGroup(grp.Key, rawFilters, units, dimRefs, legTime.Length > 0 ? legTime : null));
             }
 
             var allRequiredMeasures = new Dictionary<string, ResolvedSemanticMeasure>(StringComparer.OrdinalIgnoreCase);

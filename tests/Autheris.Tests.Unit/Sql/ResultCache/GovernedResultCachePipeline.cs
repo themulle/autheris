@@ -171,7 +171,8 @@ internal sealed class GovernedResultCachePipeline : IDisposable
             costQuota: costQuota,
             resultCache: Spy,
             concurrencyGate: gate,
-            scopeGuard: scopeGuard);
+            scopeGuard: scopeGuard,
+            usageRecorder: Usage);
     }
 
     public int Rows { get; }
@@ -198,6 +199,9 @@ internal sealed class GovernedResultCachePipeline : IDisposable
     public CapturingAuditWriter Audit { get; }
 
     public GovernedSqlExecutionService Service { get; }
+
+    /// <summary>The usage facts the pipeline recorded.</summary>
+    public RecordingUsageRecorder Usage { get; } = new();
 
     public Func<DbDataReader> Source { get; set; }
 
@@ -466,6 +470,12 @@ internal sealed class CapturingAuditWriter(GovernedResultCachePipeline? pipeline
         if ((pipeline?.FailAudit ?? false) || Fail)
         {
             throw new AuditUnavailableException();
+        }
+
+        // the per-table entries of a statement are covered by GovernedSqlExecutorTableFactsTests; these tests observe the statement entry
+        if (entry.EventType == AuditEventTypes.TableQuery)
+        {
+            return Task.CompletedTask;
         }
 
         lock (Entries)

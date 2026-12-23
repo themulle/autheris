@@ -224,6 +224,8 @@ public static class AuditEventTypes
     public const string PolicyChanged = "POLICY_CHANGED";
     public const string GovernanceDomainChanged = "GOVERNANCE_DOMAIN_CHANGED";
     public const string OwnerGroupAssigned = "OWNER_GROUP_ASSIGNED";
+    public const string OwnerGrantsReconciled = "OWNER_GRANTS_RECONCILED";
+    public const string OwnerGrantReconciliationFailed = "OWNER_GRANT_RECONCILIATION_FAILED";
     public const string ProtectionClassChanged = "PROTECTION_CLASS_CHANGED";
     public const string MaskCategoryChanged = "MASK_CATEGORY_CHANGED";
     public const string PiiFlagChanged = "PII_FLAG_CHANGED";

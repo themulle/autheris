@@ -139,10 +139,8 @@ public sealed partial class GovernedProcedureExecutionService
             MaskingRule? rule = null;
             if (level == ColumnAccessLevel.Mask)
             {
-                meta.ColumnMaskingRules.TryGetValue(column, out rule);
-                rule ??= new MaskingRule { RuleType = "REDACT" };
-                rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
-                    rule, _options.Value.DataMasking?.HmacKeyId);
+                rule = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.EffectiveRule(
+                    decision, meta, column, _options.Value.DataMasking?.HmacKeyId);
             }
 
             plan.Add((i, column, level, rule));

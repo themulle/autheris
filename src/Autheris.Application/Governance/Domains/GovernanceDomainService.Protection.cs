@@ -128,7 +128,7 @@ public sealed partial class GovernanceDomainService
             return NotFound<TableProtectionPlan>("RESOURCE_NOT_FOUND", "Dataset was not found.");
         }
 
-        var container = await ResolveContainerForTableAsync(meta, ct).ConfigureAwait(false);
+        var container = await ContainerResolver.ResolveAsync(meta, ct).ConfigureAwait(false);
         var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
         if (caller.RequiresAuthorization &&
             (caller.Principal is not { } principal || !await _capabilities.CanClassifyAsync(principal, containerRef, ct).ConfigureAwait(false)))
@@ -240,26 +240,6 @@ public sealed partial class GovernanceDomainService
             ? await CountCoveringTableGrantsAsync(meta.Identifier, canonicalColumn, ct).ConfigureAwait(false)
             : 0;
         return Ok(new ColumnProtectionPlan(validation, beforeEffective, afterEffective, coveringGrants));
-    }
-
-    internal async Task<ContainerDefaults> ResolveContainerForTableAsync(TableMetadata meta, CancellationToken ct)
-    {
-        if (_products is not null &&
-            SemanticModelProductLookup.IsProductBackedTable(meta))
-        {
-            var product = await SemanticModelProductLookup.ResolveAsync(_products, meta, ct).ConfigureAwait(false);
-            if (product is not null)
-            {
-                return new ContainerDefaults(
-                    new ContainerRef(ContainerKind.DataProduct, product.Id),
-                    product.OwnerGroupSid,
-                    product.DefaultClass,
-                    product.Visibility,
-                    IsValid: true);
-            }
-        }
-
-        return await _domains.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
     }
 
     internal async Task<TableMetadata?> ResolveTenantTableAsync(string datasetId, CancellationToken ct)
@@ -525,7 +505,7 @@ public sealed partial class GovernanceDomainService
 
         foreach (var meta in delegatedTables)
         {
-            var currentContainer = await _domains.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
+            var currentContainer = await ContainerResolver.ResolveAsync(meta, ct).ConfigureAwait(false);
             if (!currentContainer.IsValid ||
                 currentContainer.Container.Kind != ContainerKind.Domain ||
                 currentContainer.Container.Id != updatedDomain.Id)

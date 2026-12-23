@@ -48,16 +48,24 @@ public sealed class DynamicOpenApiGenerator : IDynamicOpenApiGenerator
     /// <summary>
     /// Issue #447 the OpenAPI documents describe the OData surface, so a table whose source does not allow OData is
     /// left out before any document or cache key is built (the index hash and the documents are derived from the filtered list).
+    /// Tables and columns that are hidden from discovery are left out the same way.
     /// </summary>
     private async Task<IReadOnlyList<TableMetadata>> GetOpenApiTablesAsync(CancellationToken ct)
     {
         var all = await CatalogTablePageReader.ReadAllAsync(
             _metadataRepo,
             new CatalogTableQuery(IncludeInactive: false),
-            static t => t.Table.IsActive,
+            static t => t.Table.IsActive && !t.Table.DiscoveryHidden,
             ct: ct).ConfigureAwait(false);
-        return Autheris.Application.DataSources.TransportDiscoveryFilter.Apply(
+        var visible = Autheris.Application.DataSources.TransportDiscoveryFilter.Apply(
             _transportResolver, Autheris.Domain.Options.DataSources.DataSourceTransportFlags.OData, all);
+
+        // A column hidden from discovery is not part of any document either.
+        return visible
+            .Select(static t => t.Columns.Any(static c => c.DiscoveryHidden)
+                ? t with { Columns = t.Columns.Where(static c => !c.DiscoveryHidden).ToList() }
+                : t)
+            .ToList();
     }
 
     public async Task<string> GenerateOpenApiJsonAsync(string? domainScope = null, bool modular = false, CancellationToken ct = default)

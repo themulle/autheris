@@ -214,7 +214,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
                 effectiveConsentRepo,
                 Autheris.Application.Policy.Services.NullConsentCacheService.Instance,
                 typedPolicies: typedPolicies,
-                writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(effectiveConsentRepo, allowDeleteGrants: permissiveWrite))
+                writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(effectiveConsentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: permissiveWrite))
             : null;
 
         return global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(

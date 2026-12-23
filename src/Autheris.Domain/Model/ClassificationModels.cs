@@ -374,11 +374,27 @@ public static class ClassificationMetadata
     public static bool IsColumnSensitive(TableMetadata? metadata, TableColumn? column, string? columnName = null)
     {
         var name = column?.ColumnName ?? columnName;
-        if (metadata is not null && !string.IsNullOrWhiteSpace(name) &&
-            TryGetEffectiveColumnClassifications(metadata, name, out var classifications))
-            return classifications.Any(static cc => !string.Equals(cc.Code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase));
         return metadata is not null && !string.IsNullOrWhiteSpace(name) &&
-               (metadata.ColumnMaskingRules.ContainsKey(name) || (column is not null && metadata.ColumnMaskingRules.ContainsKey(column.ColumnName)));
+               IsColumnSensitive(metadata.ColumnClassifications, metadata.ColumnMaskingRules, name);
+    }
+
+    /// <summary>
+    /// The one rule behind every sensitivity check: a column carrying any classification other than PUBLIC is sensitive; a column without
+    /// a classification is sensitive when it carries a masking rule.
+    /// </summary>
+    public static bool IsColumnSensitive(
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> classifications,
+        IReadOnlyDictionary<string, MaskingRule> maskingRules,
+        string columnName)
+    {
+        ArgumentNullException.ThrowIfNull(classifications);
+        ArgumentNullException.ThrowIfNull(maskingRules);
+        if (classifications.TryGetValue(columnName, out var list) && list.Count > 0)
+        {
+            return DeduplicateScoped(list).Any(static cc => !string.Equals(cc.Code, ClassificationScopes.PublicCode, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return maskingRules.ContainsKey(columnName);
     }
 
     /// <summary>

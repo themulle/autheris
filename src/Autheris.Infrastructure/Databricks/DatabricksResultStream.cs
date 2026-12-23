@@ -27,6 +27,7 @@ internal sealed partial class DatabricksResultStream : IAsyncDisposable, IDispos
     private readonly TimeSpan _readTimeout;
     private readonly DatabricksByteBudget _bytes;
     private readonly long _maxRows;
+    private readonly long? _expectedRows;
     private readonly int _maxChunks;
     private readonly Queue<DatabricksExternalLink> _pending;
     private int _expectedChunk;
@@ -57,6 +58,7 @@ internal sealed partial class DatabricksResultStream : IAsyncDisposable, IDispos
         _readTimeout = settings.Timeout;
         _bytes = new DatabricksByteBudget(settings.MaxBytes);
         _maxRows = settings.MaxRows;
+        _expectedRows = settings.ExpectedRows;
         _maxChunks = settings.MaxChunks;
         _pending = new Queue<DatabricksExternalLink>(firstLinks);
         _prefetch = settings.PrefetchChunks;
@@ -91,6 +93,11 @@ internal sealed partial class DatabricksResultStream : IAsyncDisposable, IDispos
                 if (_reader is null && !await OpenNextChunkAsync(readDeadline, linked.Token).ConfigureAwait(false))
                 {
                     _completed = true;
+                    if (_expectedRows is { } expected && _rows < expected)
+                    {
+                        throw Protocol("The result ended before the announced number of rows.");
+                    }
+
                     break;
                 }
 
@@ -286,4 +293,5 @@ internal sealed record DatabricksStreamSettings(
     TimeSpan Timeout,
     TimeProvider Time,
     int PrefetchChunks = 0,
-    GlobalInFlightByteBudget? InFlightBudget = null);
+    GlobalInFlightByteBudget? InFlightBudget = null,
+    long? ExpectedRows = null);

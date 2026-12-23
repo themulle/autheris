@@ -271,8 +271,9 @@ public sealed class DatabricksOboSecurityTests
         using var doc = JsonDocument.Parse(statementRequestBody);
         var root = doc.RootElement;
         root.TryGetProperty("query_tags", out var queryTags).ShouldBeTrue();
-        queryTags.GetProperty("autheris_correlation_id").GetString().ShouldBe("corr-audit-777");
-        queryTags.GetProperty("autheris_trace_id").GetString().ShouldBe("trace-audit-888");
+        queryTags.ValueKind.ShouldBe(JsonValueKind.Array);
+        queryTags.EnumerateArray().Select(t => (t.GetProperty("key").GetString(), t.GetProperty("value").GetString())).ToList()
+            .ShouldBe([("autheris_correlation_id", "corr-audit-777"), ("autheris_trace_id", "trace-audit-888")]);
     }
 
     [Fact]
@@ -628,6 +629,25 @@ public sealed class DatabricksOboSecurityTests
         await h.ExecuteAsync(bob);
         h.Exchanges.Count.ShouldBe(2);
         h.Exchanges.Values.Sum().ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Obo401ForUserA_KeepsUserBCachedToken()
+    {
+        var h = new EvictionHarness(DatabricksAuthMode.OAuthObo);
+        var alice = CreateMockJwt("alice", DateTimeOffset.UtcNow.AddHours(1));
+        var bob = CreateMockJwt("bob", DateTimeOffset.UtcNow.AddHours(1));
+        await h.ExecuteAsync(bob);
+        h.StatementStatus = auth => auth == BobTokenOf(h, bob) ? HttpStatusCode.OK : HttpStatusCode.Unauthorized;
+
+        await Should.ThrowAsync<DatabricksProviderException>(() => h.ExecuteAsync(alice));
+        h.Cache.EntryCount.ShouldBe(1);
+
+        h.StatementStatus = _ => HttpStatusCode.OK;
+        await h.ExecuteAsync(bob);
+        h.Exchanges.Values.Sum().ShouldBe(3);
+        h.Exchanges.Single(e => e.Key.Contains(Uri.EscapeDataString(bob), StringComparison.Ordinal)).Value.ShouldBe(1);
     }
 
     private static string BobTokenOf(EvictionHarness h, string bob) =>

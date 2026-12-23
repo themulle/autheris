@@ -390,7 +390,7 @@ public sealed partial class GovernedAggregationService
                 // table consent) to the planned read, as the joined semantic path does; the rewriter applies its row filters and masks.
                 PlannedTableDecisions = PlannedDecisionOf(query, decision),
                 // I398-SC-04: (max) text group keys are read under a fixed byte budget.
-                ResultByteBudget = Autheris.Application.Sql.ResultByteBudget.GroupKeys,
+                ResultByteBudget = Autheris.Application.Sql.ResultByteBudget.GroupKeys, CallerRecords = CallerRecordedFacts.Audit,
             };
 
             var sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(sqlRequest, principal, ct).ConfigureAwait(false);

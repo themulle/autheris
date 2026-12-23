@@ -65,6 +65,14 @@ public sealed partial class Query
                 .SetMessage(ex.Message)
                 .Build());
         }
+        catch (Autheris.Domain.Exceptions.TableNotFoundException)
+        {
+            // one answer for an unknown table and a table the caller may not see
+            throw new GraphQLException(ErrorBuilder.New()
+                .SetCode("NOT_FOUND")
+                .SetMessage("The table was not found.")
+                .Build());
+        }
         catch (UnauthorizedAccessException ex)
         {
             throw new GraphQLException(ErrorBuilder.New()

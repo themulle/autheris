@@ -49,6 +49,7 @@ public sealed partial class OlapStagingService(
     ISqlEngine sqlEngine,
     IOlapRequestLimiter requestLimiter,
     IFederatedStagingService federatedStaging,
+    Autheris.Application.Usage.IUsageRecorder usageRecorder,
     Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
     Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
     Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
@@ -178,6 +179,11 @@ public sealed partial class OlapStagingService(
             else
             {
                 await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(costQuota, cost.Admission, logger).ConfigureAwait(false);
+            }
+
+            if (outcome?.Result is { } delivered)
+            {
+                RecordUsage(caller.UserSid, cost.Tables, delivered.Rows.Count);
             }
         }
     }
@@ -436,6 +442,7 @@ public sealed partial class OlapStagingService(
                 }
 
                 cost.Ran = true;
+                cost.Tables = distinct;
 
                 var staging = new StagingContext(
                     user, distinct, options,

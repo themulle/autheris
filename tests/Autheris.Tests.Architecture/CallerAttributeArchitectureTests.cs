@@ -147,7 +147,6 @@ public sealed partial class CallerAttributeArchitectureTests
             ["src/Autheris.Application/Catalog/Discovery/DiscoveryAccessMapper.cs"] = "discovery catalog visibility projection: boolean presence check only (HasRowPredicate); evaluates no caller attributes or row filters",
             ["src/Autheris.Application/DataSources/Changes/GovernedChangeDetectionService.Cursors.cs"] = "known-key disclosure check only (presence of a filter); row evaluation goes through InMemoryRowFilterEvaluator.RowPassesDecision",
             ["src/Autheris.Application/DataSources/Relations/CrossSourceRelationResolver.cs"] = "cross-source child read: an applying Virtual Filter refuses the request (VF-02, presence check; no row evaluation of the text)",
-            ["src/Autheris.Application/Mesh/Services/EnvoyExtAuthzService.cs"] = "an applying Virtual Filter denies (ext_authz cannot enforce row filters)",
             ["src/Autheris.Application/Policy/TableAccessPolicy.cs"] = "the decision point: a caller attribute outcome without a typed predicate denies the table (BC-129-05)",
             ["src/Autheris.Application/Policy/TableAccessPolicy.Consent.cs"] = "delegated source coarse gate: clears row-level predicates for native source pushdown (SEC-SC-13)",
             ["src/Autheris.Application/Procedures/Services/GovernedProcedureExecutionService.cs"] = "consent bypass without consent services: text only, so a caller attribute filter denies the table (F-4)",
@@ -160,7 +159,7 @@ public sealed partial class CallerAttributeArchitectureTests
             ["src/Autheris.Domain/Interfaces/TableAccessDecision.cs"] = "the decision itself",
             ["src/Autheris.Application/Governance/Services/RowFilterDisclosure.cs"] = "row-filter disclosure helper: presence check only to exclude virtual/mandatory filters from caller-visible row-filter notice; never evaluates predicate text",
             ["src/Autheris.Application/Policy/Explain/Contributors/VirtualFilterTraceContributor.cs"] = "decision trace: presence check only to report that a virtual filter applies; never evaluates predicate text",
-            ["src/Autheris.Application/Policy/Pdp/AccessDecisionPoint.cs"] = "mandatory row filter presence check for Iceberg/data source access decisions",
+            ["src/Autheris.Application/Policy/Pdp/ConsentBypassDecision.cs"] = "mandatory row filter presence check for Iceberg/data source access decisions",
             ["src/Autheris.Application/Federation/Services/SubgraphResultAuthorizer.cs"] = "governed subgraph types: presence check only; any row-level restriction (a Virtual Filter included) denies the type, the text is never evaluated"
         };
 

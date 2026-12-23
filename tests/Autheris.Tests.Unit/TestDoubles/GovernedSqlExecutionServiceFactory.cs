@@ -61,7 +61,8 @@ public static class GovernedSqlExecutionServiceFactory
         Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
         Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService? functionReference = null,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
-        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null,
+        Autheris.Application.Usage.IUsageRecorder? usageRecorder = null)
     {
         var rewrite = new GovernedSqlRewriteDependencies( consentResolution, tableRepository, clientIpResolver, consentRepository, sqlEngine, policyFactory,
             sqlSecurityValidator, consentCache, mandatoryFilters, contractManager, accessProfileRepository,
@@ -70,6 +71,6 @@ public static class GovernedSqlExecutionServiceFactory
             FunctionReference: functionReference is null ? null : new Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>(() => functionReference),
             LiveEnablement: liveEnablement);
         var lazyFederated = federatedExecutionService is null ? null : new Lazy<IFederatedQueryExecutionService>(() => federatedExecutionService);
-        return new GovernedSqlExecutionService(options, auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance), executionGuard, rewrite, execution, lazyFederated, logger);
+        return new GovernedSqlExecutionService(options, auditWriter ?? new AuditWriter(auditLogRepository, NullLogger<AuditWriter>.Instance), executionGuard, rewrite, execution, usageRecorder ?? new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(), lazyFederated, logger);
     }
 }

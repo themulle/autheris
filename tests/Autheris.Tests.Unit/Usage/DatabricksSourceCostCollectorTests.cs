@@ -128,7 +128,6 @@ public sealed class DatabricksSourceCostCollectorTests
         var samples = await collector.CollectAsync([MakePending("stmt-expected")], CancellationToken.None);
 
         creds.EvictCount.ShouldBe(1);
-        creds.InvalidateCount.ShouldBe(1);
         samples.ShouldHaveSingleItem().SourceQueryId.ShouldBe("stmt-expected");
         samples[0].SourceComputeMs.ShouldBe(250);
     }
@@ -187,13 +186,10 @@ public sealed class DatabricksSourceCostCollectorTests
     private sealed class FakeCredentialProvider(Func<DatabricksDataSourceOptions, DelegationContext?, string> factory) : IDatabricksCredentialProvider
     {
         public int EvictCount { get; private set; }
-        public int InvalidateCount { get; private set; }
 
         public Task<string> AcquireTokenAsync(DatabricksDataSourceOptions db, DelegationContext? context, CancellationToken ct) =>
             Task.FromResult(factory(db, context));
 
         public void EvictToken(DatabricksDataSourceOptions db, DelegationContext? context) => EvictCount++;
-
-        public void InvalidateSecret(DatabricksDataSourceOptions db) => InvalidateCount++;
     }
 }

@@ -258,6 +258,8 @@ public sealed class ApiDispatcherService : IApiDispatcherService
     private static string UnknownEndpoint(string endpoint, string method) =>
         SerializeError("EndpointNotFound", 404, $"Endpoint '{endpoint}' [{method}] is not recognized by Autheris dynamic dispatcher.");
 
+    public Task<string> GetStaticOpenApiJsonAsync(CancellationToken ct = default) => Task.FromResult(BuildStaticOpenApiJson());
+
     public async Task<string> GetOpenApiJsonAsync(CancellationToken ct = default)
     {
         if (_openApiGenerator != null)

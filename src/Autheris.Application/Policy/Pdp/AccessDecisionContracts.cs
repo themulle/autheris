@@ -88,6 +88,12 @@ public sealed record AccessRequest(
     /// decision's column states, masks and row filters are incomplete and must never be used.
     /// </summary>
     internal bool AllowOnly { get; init; }
+
+    /// <summary>
+    /// The effective column protection facts the decision point resolved at the start of this decision (<see cref="Object"/> already
+    /// carries them). Set by the decision point only.
+    /// </summary>
+    internal Autheris.Domain.Model.EffectiveColumnPolicy? ColumnPolicy { get; init; }
 }
 
 public interface IAccessDecisionPoint
@@ -100,6 +106,12 @@ public interface IAccessDecisionPoint
     /// for several operations on the same objects; the result has one list per operation, in order. The decision point may share its
     /// batch reads between the operations; each decision is the one the single-operation call returns.
     /// </summary>
+    /// <summary>
+    /// The persisted column classification and mask override rows of <paramref name="tables"/>, read in a few set-based statements, to pass as
+    /// <see cref="AccessRequest.ColumnRowPrefetch"/> to the decisions of those tables. Null when the decision point has nothing to prefetch.
+    /// </summary>
+    ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct = default) => default;
+
     async ValueTask<IReadOnlyList<IReadOnlyList<TableAccessDecision>>> DecideOperationsManyAsync(SecurityPrincipalContext subject, IReadOnlyList<TableMetadata> objects, IReadOnlyList<AccessOperation> operations, AccessTransport transport, CancellationToken ct = default)
     {
         var results = new List<IReadOnlyList<TableAccessDecision>>(operations.Count);

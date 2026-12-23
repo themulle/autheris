@@ -340,13 +340,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
         }
 
         // The catalog path cannot enforce row filters or column restrictions; deny rather than ignore them.
-        if (!string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
-            || !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql)
-            || decision.RowPolicy != null
-            || decision.ColumnAccess.Values.Any(level => level != ColumnAccessLevel.Clear)
-            || !decision.HasUnconstrainedColumnAllow
-            || tableMeta.Columns.Any(column => decision.GetEffectiveColumnAccess(column.ColumnName, tableMeta) != ColumnAccessLevel.Clear)
-            || tableMeta.ColumnMaskingRules.Keys.Any(column => decision.GetEffectiveColumnAccess(column, tableMeta) != ColumnAccessLevel.Clear))
+        if (decision.RestrictsRawAccess(tableMeta))
         {
             throw new SecurityException($"Access to table '{@namespace}.{table}' denied by policy.");
         }

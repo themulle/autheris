@@ -24,4 +24,10 @@ public sealed class UsageGenerationSnapshot
     public IReadOnlyDictionary<string, IReadOnlyList<Sid>> GroupSets { get; }
 
     public IReadOnlyDictionary<string, GrantRef> GrantRefs { get; }
+
+    /// <summary>Drops a series entry that was stored (or refused for good), so a retry of this snapshot hands back only what is left.</summary>
+    public void Release(UsageSeriesKey key) => (Series as IDictionary<UsageSeriesKey, UsageSeriesCounters>)?.Remove(key);
+
+    /// <inheritdoc cref="Release(UsageSeriesKey)"/>
+    public void Release(UsageGrantSeriesKey key) => (GrantSeries as IDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters>)?.Remove(key);
 }

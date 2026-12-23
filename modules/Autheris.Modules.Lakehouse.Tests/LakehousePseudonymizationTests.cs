@@ -131,6 +131,53 @@ public sealed class LakehousePseudonymizationTests
         pseudonym.ShouldNotBeNull();
     }
 
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task LakehouseIcebergExecutor_MasksWithTheMaskOfTheDecision()
+    {
+        var metaReader = Substitute.For<IIcebergMetadataReader>();
+        metaReader.LoadTableMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IcebergTableMetadata>(new IcebergTableMetadata(
+                "uuid-1", 2, "s3://lake/orders", 1, 1000, 101,
+                new IcebergSchema(0, [new IcebergField(1, "customerEmail", "string", true)]),
+                new IcebergPartitionSpec(0, []),
+                [new IcebergSnapshot(101, 1000, "manifest-list.json")])));
+        metaReader.LoadDataFilesAsync(Arg.Any<IcebergTableMetadata>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IReadOnlyList<IcebergDataFile>>(
+                [new IcebergDataFile("file1.parquet", "PARQUET", new Dictionary<string, string>(), 1, 1024)]));
+        var executor = new LakehouseDataSourceExecutor(
+            metaReader, new IcebergPartitionPruner(NullLogger<IcebergPartitionPruner>.Instance), _maskingProvider, _gatewayOptions,
+            NullLogger<LakehouseDataSourceExecutor>.Instance, new DemoDataSwitch(true));
+
+        var tableId = new TableIdentifier("lake", "sales", "orders");
+        var metadata = new TableMetadata
+        {
+            Identifier = tableId,
+            Table = new Table { SourceName = "lake", SchemaName = "sales", TableName = "orders", DataSourceType = DataSourceType.LakehouseIceberg },
+            Columns = [new TableColumn { ColumnName = "customerEmail", DataType = "string" }],
+            ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["customerEmail"] = new MaskingRule { RuleType = "PARTIAL_MASK", KeepSuffix = 4 }
+            }
+        };
+        var decision = TableAccessDecision.Allowed(
+            tableId, new Dictionary<string, ColumnAccessLevel> { ["customerEmail"] = ColumnAccessLevel.Mask }) with
+        {
+            ColumnMasks = new Autheris.Application.Policy.ColumnMaskPolicy(new Dictionary<string, TrinoSqlEngine.Governance.MaskSpec>
+            {
+                ["customerEmail"] = Autheris.Application.Sql.Masking.SqlDataMaskingProvider.BuildUnkeyedMaskSpec(
+                    new MaskingRule { RuleType = "NULLIFY" }, "customerEmail", DatabaseDialect.PostgreSql)
+            })
+        };
+
+        var rows = await executor.ExecuteAsync(new DataSourceExecutionContext(
+            "lake", metadata, new ClaimsPrincipal(new ClaimsIdentity()), decision, new Dictionary<string, object?>(),
+            new List<string> { "customerEmail" }, null, 1000, 0));
+
+        rows.Count.ShouldBe(1);
+        rows[0]["customerEmail"].ShouldBeNull();
+    }
+
     [Fact]
     public async Task LakehouseIcebergExecutor_MasksTheColumn_AndSetsInDbMaskingExecuted()
     {

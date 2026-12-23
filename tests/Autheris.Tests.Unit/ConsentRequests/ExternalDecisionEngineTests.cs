@@ -103,7 +103,7 @@ public sealed class ExternalDecisionEngineTests
             new SeparationOfDutiesService(),
             new GrantPolicy(),
             GrantValidityPolicy.CreateDefault(),
-            [new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>())],
+            [new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>())],
             timeProvider: time);
 
         var system = new ExternalWorkflowSystem(SystemId, "ServiceNow", "client-snow", "https://snow.local/cb", withSecret ? Secret : string.Empty, true, "admin", Now, null);

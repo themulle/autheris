@@ -125,6 +125,10 @@ realmId, startIndex ?? 1, count ?? 100, filter, ct).ConfigureAwait(false);
             {
                 return ScimErrorResult.TooMany();
             }
+            catch (ScimPatchException patchError)
+            {
+                return ScimErrorResult.Patch(patchError.ScimType);
+            }
             catch (ValidationException)
             {
                 return ScimErrorResult.InvalidValue();

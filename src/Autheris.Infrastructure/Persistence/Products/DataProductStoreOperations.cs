@@ -57,6 +57,27 @@ internal static class DataProductStoreOperations
         return items;
     }
 
+    public static async Task<IReadOnlyList<DataProduct>> ListOwnerGrantMismatchesAsync(IGovernanceDbSession repo, Guid? afterId, int limit, CancellationToken ct)
+    {
+        await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, repo.Dialect.SelectSql(DataProductStoreSql.ListOwnerGrantMismatchesPgSql, DataProductStoreSql.ListOwnerGrantMismatchesSsSql));
+        cmd.AddBound("@after_id", afterId is { } after ? after.ToString("D") : string.Empty);
+        foreach (var (name, value, type) in OwnerGrantMismatchSql.Parameters())
+        {
+            cmd.AddBound(name, value, type);
+        }
+
+        cmd.AddBound("@limit", Math.Clamp(limit, 1, 200), DbType.Int32);
+        await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.ListOwnerGrantMismatches", ct).ConfigureAwait(false);
+        var items = new List<DataProduct>();
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            items.Add(DataProductStoreSql.ReadProduct(r));
+        }
+
+        return items;
+    }
+
     public static async Task<IReadOnlyList<DataProduct>> ListScheduledAsync(IGovernanceDbSession repo, DataProduct? after, int limit, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);

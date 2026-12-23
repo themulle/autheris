@@ -6,10 +6,12 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common;
 using Autheris.Application.Usage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -56,6 +58,23 @@ internal static class UsageStore
             return;
         }
 
+        try
+        {
+            await AccumulateInOneTransactionAsync(repo, snapshot, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsRowError(ex))
+        {
+            // One row the database refuses must not take the others with it: every row is retried in its own transaction.
+            await AccumulateRowByRowAsync(repo, snapshot, ex, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A refusal that one row causes (length, constraint, conversion); an unavailable or slow store, a cancellation or any other fault is not.</summary>
+    private static bool IsRowError(Exception ex) =>
+        ex is DbException && DataAccessErrorClassifier.Classify(ex) is not (DataAccessErrorKind.Unavailable or DataAccessErrorKind.Timeout);
+
+    private static async Task AccumulateInOneTransactionAsync(IGovernanceDbSession repo, UsageGenerationSnapshot snapshot, CancellationToken ct)
+    {
         var utcToday = DateOnly.FromDateTime(TimeProvider.System.GetUtcNow().UtcDateTime);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -73,6 +92,80 @@ internal static class UsageStore
         {
             await repo.RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The rows are stored one transaction each and leave the snapshot once stored; a row the database refuses is dropped and counted. A fault
+    /// that is not caused by a row stops the loop and leaves the unstored rows in the snapshot. When no row at all could be stored the failure
+    /// is not a property of the rows (the store is unavailable), so the original failure is rethrown and the caller keeps the snapshot.
+    /// </summary>
+    private static async Task AccumulateRowByRowAsync(IGovernanceDbSession repo, UsageGenerationSnapshot snapshot, Exception original, CancellationToken ct)
+    {
+        var utcToday = DateOnly.FromDateTime(TimeProvider.System.GetUtcNow().UtcDateTime);
+        int stored = 0;
+        long dropped = 0;
+
+        async Task<bool> TryAsync(Func<DbConnection, DbTransaction, Task> work, long events, Action? onStored = null)
+        {
+            try
+            {
+                await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
+                await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await work(conn, tx).ConfigureAwait(false);
+                    await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+                    stored++;
+                    onStored?.Invoke();
+                    return true;
+                }
+                catch
+                {
+                    await repo.RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
+                    throw;
+                }
+            }
+            catch (Exception ex) when (IsRowError(ex))
+            {
+                dropped += events;
+                return false;
+            }
+        }
+
+        // the group sets and grant references are shared by many rows; a failure there is not isolated further
+        bool sharedStored = await TryAsync(async (conn, tx) =>
+        {
+            await UpsertGroupSetsAsync(repo, conn, tx, snapshot, utcToday, ct).ConfigureAwait(false);
+            await UpsertGrantRefsAsync(repo, conn, tx, snapshot, utcToday, ct).ConfigureAwait(false);
+        }, events: 0).ConfigureAwait(false);
+        if (!sharedStored)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(original).Throw();
+        }
+
+        stored = 0;
+        // a stored row leaves the snapshot, so a fault that stops the loop hands back only the rest
+        foreach (var kv in snapshot.Series.ToArray())
+        {
+            var entry = (kv.Key, kv.Value);
+            await TryAsync((conn, tx) => UpsertSeriesEntriesAsync(repo, conn, tx, [entry], ct), kv.Value.Requests + kv.Value.Queries, () => snapshot.Release(kv.Key)).ConfigureAwait(false);
+        }
+
+        foreach (var kv in snapshot.GrantSeries.ToArray())
+        {
+            var single = new Dictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> { [kv.Key] = kv.Value };
+            await TryAsync((conn, tx) => UpsertGrantSeriesAsync(repo, conn, tx, single, ct), kv.Value.Accesses, () => snapshot.Release(kv.Key)).ConfigureAwait(false);
+        }
+
+        if (stored == 0)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(original).Throw();
+        }
+
+        if (dropped > 0)
+        {
+            UsageDiagnostics.DroppedCounter.Add(dropped);
         }
     }
 
@@ -149,7 +242,17 @@ internal static class UsageStore
             : $"{dimCol}, {alias}.day, {alias}.data_source";
         string allowGroup = isGrant ? string.Empty : ", CASE WHEN d.allow_count > 0 THEN 1 ELSE 0 END";
         string allowOrder = isGrant ? string.Empty : ", CASE WHEN d.allow_count > 0 THEN 1 ELSE 0 END ASC";
-        string orderBy = $"{dimCol} ASC, {alias}.day ASC, {alias}.data_source ASC{allowOrder}";
+        // SQL Server rejects an ORDER BY that names a column twice: the dimension column is listed once, whichever of day or data source it is.
+        var orderColumns = new List<string> { dimCol };
+        foreach (var column in new[] { $"{alias}.day", $"{alias}.data_source" })
+        {
+            if (!orderColumns.Contains(column, StringComparer.Ordinal))
+            {
+                orderColumns.Add(column);
+            }
+        }
+
+        string orderBy = string.Join(", ", orderColumns.Select(static c => c + " ASC")) + allowOrder;
 
         cmd.AddBound("@limit", breakdownRowLimit, DbType.Int32);
         cmd.CommandText = repo.Dialect is PostgreSqlGovernanceDialect

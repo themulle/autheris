@@ -195,7 +195,7 @@ internal sealed class FakeStreamStore : ICdcStreamStore
             foreach (var v in victims) Events.Remove(v);
             var tail = Events.Count == 0 ? Descriptor.HeadOffset + 1 : Events.Min(e => e.Offset);
             Descriptor = Descriptor with { TailOffset = Math.Max(Descriptor.TailOffset, Math.Min(tail, newTailOffset)) };
-            return Task.FromResult((long)victims.Count);
+            return Task.FromResult(Descriptor.TailOffset);
         }
     }
 

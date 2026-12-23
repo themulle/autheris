@@ -93,7 +93,7 @@ public static partial class ProductEndpoints
             return ApiProblems.Forbidden(ProductErrorCodes.CreationNotAuthorized, "A read-only token cannot apply a synchronisation.", context);
         }
 
-        var caller = new ProductCaller(security.UserSid, false, ViaSyncPath: true);
+        var caller = new ProductCaller(security.UserSid, false, ViaSyncPath: true, PrincipalContext: security);
         var httpApiCaller = HttpApiSyncCallerOf(security, context);
 
         return await MapErrorsAsync(async () =>

@@ -292,7 +292,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             new OlapRequestLimiter(fx.Options),
             Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance,
             transportGate: HitLHttpTestFixture.AllowingGate.Instance,
-            hitlStepUpEnforcer: fx.CreateEnforcer(olapTicketCtx));
+            hitlStepUpEnforcer: fx.CreateEnforcer(olapTicketCtx), usageRecorder: new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
         var olapOutcome = await olapSvc.ExecuteAsync(
             fx.AgentAlice,
             SecurityPrincipalContext.FromPrincipal(fx.AgentAlice),

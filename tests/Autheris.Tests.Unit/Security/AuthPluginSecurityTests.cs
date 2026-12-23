@@ -209,8 +209,7 @@ public sealed class AuthPluginSecurityTests
         var services = new ServiceCollection();
         services.AddSingleton<IAuthPluginHost>(host);
         services.AddSingleton(Options.Create(options));
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(options);
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(options);
         services.AddSingleton(monitor);
         var sp = services.BuildServiceProvider();
 
@@ -299,8 +298,7 @@ public sealed class AuthPluginSecurityTests
         var services = new ServiceCollection();
         services.AddSingleton<IAuthPluginHost>(host);
         services.AddSingleton(Options.Create(options));
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(options);
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(options);
         services.AddSingleton(monitor);
         var sp = services.BuildServiceProvider();
 

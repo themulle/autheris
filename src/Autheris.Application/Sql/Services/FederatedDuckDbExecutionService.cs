@@ -461,7 +461,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
-                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
+                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, stepUpPayload: request.StepUpPayload, enforceStepUp: true).ConfigureAwait(false)
                 : await AuthorizeDefinerTablesAsync(definer, routing.Tables, metadata, timeoutCts.Token).ConfigureAwait(false);
 
             // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
@@ -488,7 +488,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             // Start Audit (fail-closed, INV-17)
             await RecordStartAuditAsync(request, routing.Tables, userSid, vfPlans, keySourceReads, correlationId, parameterContract, plan.Compiled.Parameters.Length, timeoutCts.Token).ConfigureAwait(false);
             keySourceReadsAudited = true;
-
             var budget = new FederationBudget(
                 MaxTableCount: maxTables,
                 MaxStagedRowsPerTable: crossSourceOptions.MaxStagedRowsPerTable > 0 ? crossSourceOptions.MaxStagedRowsPerTable : 50_000,
@@ -533,6 +532,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             }
 
             deliveredRows = duckDbResult.Rows.Count;
+            NotifyStatementRead(definer, request, routing.Tables, decisions, admission, deliveredRows);
             if (definer is null && request.OnDatasetFacts is not null)
             {
                 var datasetFacts = new List<Autheris.Application.Sql.Tree.DatasetAccessFacts>(routing.Tables.Count);
@@ -683,7 +683,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         IReadOnlyList<ResolvedSourceTable> tables,
         ClaimsPrincipal user,
         CancellationToken ct,
-        string? rawSql = null,
+        Func<string>? stepUpPayload = null,
         bool enforceStepUp = true)
     {
         // One read-authorization stage with the rewriter: the identity rule here, every table rule (Virtual Filters included) in the PDP.
@@ -747,7 +747,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             decisions[decisionKey] = decision;
         }
 
-        await EnforceFederatedStepUpAsync(enforceStepUp, user, userSid, tables, decisions, rawSql, ct).ConfigureAwait(false);
+        await EnforceFederatedStepUpAsync(enforceStepUp, user, userSid, tables, decisions, stepUpPayload, ct).ConfigureAwait(false);
 
         return (decisions, userSid);
     }

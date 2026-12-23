@@ -58,14 +58,19 @@ public sealed class GovernedReadAuthorizer
         TableMetadata table,
         AccessTransport transport,
         IReadOnlyList<string> columns,
-        CancellationToken ct)
+        CancellationToken ct,
+        Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch? columnRows = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(columns);
         var subject = SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
-        return DecideReadAsync(subject, table, transport, columns, ct);
+        return _decisionPoint.DecideAsync(new AccessRequest(subject, table, AccessOperation.Read, transport, Columns: columns) { ColumnRowPrefetch = columnRows }, ct);
     }
+
+    /// <summary>The column rows of <paramref name="tables"/> for the read decisions of those tables (one set-based read instead of one per decision).</summary>
+    public ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct) =>
+        _decisionPoint.PrefetchColumnRowsAsync(tables, ct);
 
     /// <summary>The read decision for an already-resolved <paramref name="subject"/> on <paramref name="transport"/>.</summary>
     public ValueTask<TableAccessDecision> DecideReadAsync(

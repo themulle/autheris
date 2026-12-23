@@ -173,7 +173,7 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         // Security review: ext_authz can only answer allow/deny for the whole request; it cannot apply a row filter or a
         // column mask/deny to the upstream response. A decision that restricts rows or columns is therefore denied
         // (fail closed), mirroring the raw-access rule of the Iceberg REST catalog federation.
-        if (IsRestricted(decision))
+        if (decision.RestrictsRawAccess(tableMeta))
         {
             _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Resource '{Resource}', Method '{Method}' - the decision requires row filtering or column restrictions that ext_authz cannot enforce. Reasons: {Reasons}",
                 ForLog(principal), ForLog(resourceName), ForLog(method), ForLog(string.Join("; ", decision.DeniedReasons)));
@@ -214,17 +214,6 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
     internal const string DeniedByPolicyMessage = "Access denied by policy.";
 
     internal const string RestrictedMessage = "Access denied: the resource is restricted by row or column policies; use a governed data channel.";
-
-    /// <summary>
-    /// True when the decision restricts rows (row filter, typed row policy, mandatory predicate) or columns (any column not
-    /// in clear, or no unconstrained column allow). Same rule as the Iceberg raw-access check.
-    /// </summary>
-    internal static bool IsRestricted(TableAccessDecision decision) =>
-        !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
-        !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) ||
-        decision.RowPolicy != null ||
-        decision.ColumnAccess.Values.Any(v => v != ColumnAccessLevel.Clear) ||
-        !decision.HasUnconstrainedColumnAllow;
 
     private static string? NormalizePath(string rawPath)
     {

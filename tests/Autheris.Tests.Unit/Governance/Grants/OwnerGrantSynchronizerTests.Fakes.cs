@@ -19,6 +19,9 @@ public sealed partial class OwnerGrantSynchronizerTests
         /// <summary>The next N creates throw, simulating a consent store outage.</summary>
         public int FailNextCreates;
 
+        /// <summary>Runs after a consent is stored: a concurrent request in the same window.</summary>
+        public Action<Consent>? AfterCreate { get; set; }
+
         public IReadOnlyList<Consent> All => _consents;
         public IReadOnlyList<Consent> Active => _consents.Where(c => !c.IsRevoked).ToList();
 
@@ -32,6 +35,7 @@ public sealed partial class OwnerGrantSynchronizerTests
 
             CreateCalls++;
             _consents.Add(consent);
+            AfterCreate?.Invoke(consent);
             return Task.FromResult(consent);
         }
 

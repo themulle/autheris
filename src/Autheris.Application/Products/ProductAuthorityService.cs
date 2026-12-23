@@ -1,6 +1,8 @@
 namespace Autheris.Application.Products;
 
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.Governance.Protection;
+using Autheris.Application.Security;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -102,6 +104,7 @@ public sealed class ProductAuthorityService(
         DataProductKind kind,
         IReadOnlyList<TableIdentifier> baseObjects,
         Sid? namedOwnerGroup,
+        bool ownerAlreadyStored = false,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
@@ -113,7 +116,7 @@ public sealed class ProductAuthorityService(
 
         if (caller.ViaSyncPath)
         {
-            return OwnerMustDiffer(caller, namedOwnerGroup, ProductCreatorAuthority.GitSync);
+            return OwnerMustDiffer(caller, namedOwnerGroup, ProductCreatorAuthority.GitSync, ownerAlreadyStored, enforceMembership: true);
         }
 
         // The objects a procedure reads or writes cannot be verified: ownership of base objects never suffices for a procedure.
@@ -143,7 +146,9 @@ public sealed class ProductAuthorityService(
 
         if (caller.IsDataProductAdmin || IsGovernanceCaller(caller))
         {
-            return OwnerMustDiffer(caller, namedOwnerGroup, ProductCreatorAuthority.DataProductAdmin);
+            // ADR-020 (OD-44) restricts the DataProductAdmin role: it designates an owner, never itself. A Data Governance member who does
+            // not act as DataProductAdmin may own a product through its own group.
+            return OwnerMustDiffer(caller, namedOwnerGroup, ProductCreatorAuthority.DataProductAdmin, ownerAlreadyStored, enforceMembership: caller.IsDataProductAdmin);
         }
 
         return ProductAuthorityDecision.Deny(ProductErrorCodes.CreationNotAuthorized);
@@ -169,6 +174,11 @@ public sealed class ProductAuthorityService(
         if (!SidFormat.IsGroupOrRealmGroupIdentifier(normalized))
         {
             return ProductAuthorityDecision.Deny(ProductErrorCodes.DefinitionInvalid);
+        }
+
+        if (caller.IsDataProductAdmin && !SidEquals(product.OwnerGroupSid ?? default, new Sid(normalized)) && BelongsToNamedOwner(caller, new Sid(normalized)))
+        {
+            return ProductAuthorityDecision.Deny(ProductErrorCodes.OwnerMustDiffer);
         }
 
         return ProductAuthorityDecision.Allow(product.Authority, new Sid(normalized));
@@ -218,7 +228,13 @@ public sealed class ProductAuthorityService(
         caller.PrincipalContext?.Principal is not null &&
         _capabilities.IsGovernance(caller.PrincipalContext.Principal);
 
-    private static ProductAuthorityDecision OwnerMustDiffer(ProductCaller caller, Sid? namedOwner, ProductCreatorAuthority authority)
+    /// <summary>True when the caller is, or belongs to, the owner group being named; an unresolved group membership counts as belonging.</summary>
+    private static bool BelongsToNamedOwner(ProductCaller caller, Sid namedOwner) =>
+        caller.PrincipalContext is { } ctx
+            ? OwnerGroupNaming.IsRefused(ctx, namedOwner)
+            : SidEquals(namedOwner, caller.Sid);
+
+    private static ProductAuthorityDecision OwnerMustDiffer(ProductCaller caller, Sid? namedOwner, ProductCreatorAuthority authority, bool ownerAlreadyStored, bool enforceMembership)
     {
         if (namedOwner is not { } owner || IsBlank(owner) || SidEquals(owner, caller.Sid))
         {
@@ -229,6 +245,12 @@ public sealed class ProductAuthorityService(
         if (!SidFormat.IsGroupOrRealmGroupIdentifier(normalized))
         {
             return ProductAuthorityDecision.Deny(ProductErrorCodes.DefinitionInvalid);
+        }
+
+        // A stored owner is not assigned again by a definition change; only a newly named owner must differ from the caller.
+        if (enforceMembership && !ownerAlreadyStored && BelongsToNamedOwner(caller, new Sid(normalized)))
+        {
+            return ProductAuthorityDecision.Deny(ProductErrorCodes.OwnerMustDiffer);
         }
 
         return ProductAuthorityDecision.Allow(authority, new Sid(normalized));
@@ -259,12 +281,7 @@ public sealed class ProductAuthorityService(
                         return (false, null);
                     }
 
-                    container = new ContainerDefaults(
-                        new ContainerRef(ContainerKind.DataProduct, baseProd.Id),
-                        baseProd.OwnerGroupSid,
-                        baseProd.DefaultClass,
-                        baseProd.Visibility,
-                        IsValid: true);
+                    container = TableContainerResolver.OfProduct(baseProd);
                 }
                 else
                 {
@@ -274,7 +291,7 @@ public sealed class ProductAuthorityService(
                         return (false, null);
                     }
 
-                    container = await _domains.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
+                    container = await new TableContainerResolver(_domains, _products).ResolveAsync(meta, ct).ConfigureAwait(false);
                 }
 
                 if (!container.IsValid || container.OwnerGroupSid is not { } ownerGroup)

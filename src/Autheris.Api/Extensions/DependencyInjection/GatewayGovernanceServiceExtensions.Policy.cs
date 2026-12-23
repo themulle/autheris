@@ -43,6 +43,9 @@ public static partial class GatewayGovernanceServiceExtensions
 
         services.AddSingleton<VirtualFilterAdministrationService>();
         services.AddSingleton<IVirtualFilterSnapshotProvider, VirtualFilterSnapshotProvider>();
+        // A table that a row policy reads is not writable: the one dependency index behind every write path (REST, GraphQL, WebSQL grants).
+        services.AddSingleton<Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex>(sp =>
+            new Autheris.Application.Policy.WriteGrants.VirtualFilterRowPolicyDependencyIndex(sp.GetRequiredService<IVirtualFilterSnapshotProvider>()));
         // caller attribute registry and its administration (four-eyes).
         services.AddSingleton<Autheris.Application.Identity.Attributes.ICallerAttributeProvider, Autheris.Application.Identity.Attributes.ClaimsAttributeProvider>();
         services.AddSingleton<Autheris.Application.Identity.Attributes.ICallerAttributeProvider, Autheris.Application.Identity.Attributes.ServiceAttributeProvider>();
