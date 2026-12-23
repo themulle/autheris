@@ -95,14 +95,6 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
             throw new ArgumentException("Primary key values cannot be empty.", nameof(pkValues));
         }
 
-        var nullKeys = pkValues.Where(kvp => kvp.Value is null or DBNull).Select(kvp => kvp.Key).ToList();
-        if (nullKeys.Count > 0)
-        {
-            // A seek never matches a NULL key, so no cursor can continue past this row: name the columns and the remedy instead of issuing a stuck cursor.
-            throw new KeysetStreamingUnavailableException(
-                $"KEYSET_STREAMING_UNAVAILABLE: The key column(s) {string.Join(", ", nullKeys)} contain NULL. Declare the key columns as not nullable or declare a primary key.");
-        }
-
         using var memoryStream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(memoryStream))
         {

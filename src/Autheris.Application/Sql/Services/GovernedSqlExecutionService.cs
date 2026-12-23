@@ -325,7 +325,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         ClaimsPrincipal user,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, info, token) => { request.OnResultInfo?.Invoke(info); return rowWriter(reader, token); }, ct);
 
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,

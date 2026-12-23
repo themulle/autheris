@@ -30,6 +30,20 @@ public static class KeysetKeyRule
             || string.Equals(trimmed, "no", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// A seek never matches a NULL key, so no cursor can continue past a row whose key is NULL (a presented cursor with one is refused as invalid):
+    /// the issuing side names the columns and the remedy instead of handing out a cursor that can never be used.
+    /// </summary>
+    public static void EnsureNoNullKey(IReadOnlyDictionary<string, object?> keyValues)
+    {
+        var nullKeys = keyValues.Where(kvp => kvp.Value is null or DBNull).Select(kvp => kvp.Key).ToList();
+        if (nullKeys.Count > 0)
+        {
+            throw new KeysetStreamingUnavailableException(
+                $"KEYSET_STREAMING_UNAVAILABLE: The key column(s) {string.Join(", ", nullKeys)} contain NULL. Declare the key columns as not nullable or declare a primary key.");
+        }
+    }
+
     /// <summary>True only when the metadata declares the column nullable.</summary>
     public static bool IsExplicitlyNullable(TableColumn column) =>
         column.Meta is not null && TryGetMetaValue(column.Meta, "nullable", out var raw) && IsDeclaredNullable(column) && !string.IsNullOrWhiteSpace(raw);

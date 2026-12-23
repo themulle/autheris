@@ -724,7 +724,10 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             var sql = rewrite.Compiled.Sql;
 
             var filtered = BackingRows.AsEnumerable();
-            if (sql.Contains("= 'EU'", StringComparison.OrdinalIgnoreCase))
+            // the row filter reaches the statement as a literal or as a bound gateway parameter
+            if (sql.Contains("= 'EU'", StringComparison.OrdinalIgnoreCase) ||
+                (request.GatewayParameters?.Values.Any(v => Equals(v, "EU")) ?? false) ||
+                (request.Parameters?.Values.Any(v => Equals(v, "EU")) ?? false))
             {
                 filtered = filtered.Where(r => r.Region == "EU");
             }

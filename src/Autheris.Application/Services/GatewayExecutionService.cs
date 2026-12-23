@@ -402,6 +402,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             }
 
             rawRows = await executor.ExecuteAsync(execContext, ct);
+            Autheris.Application.Services.DeclarativeHttpDataSourceExecutor.EnsureComplete(execContext);
 
             var attestation = mayAttest ? execContext.Attestation : default;
             rlsPushdownAlreadyOccurred = attestation.RlsPushdownExecuted;

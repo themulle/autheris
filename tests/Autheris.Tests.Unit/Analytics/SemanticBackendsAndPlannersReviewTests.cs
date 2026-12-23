@@ -596,7 +596,8 @@ public sealed class SemanticBackendsAndPlannersReviewTests
                 new Dictionary<string, object?> { ["region"] = "EU", ["mv_revenue"] = 500m, ["__autheris_group_count"] = 6L },
                 new Dictionary<string, object?> { ["region"] = "NULL_GROUP", ["mv_revenue"] = 99m, ["__autheris_group_count"] = null },
                 new Dictionary<string, object?> { ["region"] = "DBNULL_GROUP", ["mv_revenue"] = 88m, ["__autheris_group_count"] = DBNull.Value },
-                new Dictionary<string, object?> { ["region"] = "MISSING_GROUP", ["mv_revenue"] = 77m }
+                new Dictionary<string, object?> { ["region"] = "MISSING_GROUP", ["mv_revenue"] = 77m },
+                new Dictionary<string, object?> { ["region"] = "APAC", ["mv_revenue"] = 1m, ["__autheris_group_count"] = 5L }
             ],
             4, 1));
 
@@ -627,6 +628,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
 
         var result = await backend.ExecuteAsync(MakeCaller(), plan);
 
+        // The rows without a usable count are suppressed; APAC (the smallest surviving group) is withheld with them (complementary suppression).
         result.Metadata.Suppressed.ShouldBeTrue();
         result.Groups.ShouldHaveSingleItem().GroupKey["region"].ShouldBe("EU");
     }

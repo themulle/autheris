@@ -95,6 +95,18 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return await ExecuteSingleRequestAsync(descriptor, context, context.Arguments, ct);
     }
 
+    /// <summary>Set in the execution context items when the page limit ended a paged read while the upstream still had pages.</summary>
+    public const string PartialResultItemKey = "Autheris.HttpPagedResultPartial";
+
+    /// <summary>For a caller that cannot carry the partial mark (an aggregate over a prefix, a read without a truncation flag): fails instead of answering from a prefix.</summary>
+    public static void EnsureComplete(DataSourceExecutionContext context)
+    {
+        if (context.Items.TryGetValue(PartialResultItemKey, out var partial) && partial is true)
+        {
+            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(context.Metadata.Identifier, context.Metadata.Table.HttpEndpoint?.Pagination?.MaxStagedRows ?? 0);
+        }
+    }
+
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecutePagedRequestsAsync(
         HttpEndpointDescriptor descriptor,
         DataSourceExecutionContext context,
@@ -227,10 +239,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         if (morePagesSignalled)
         {
-            // The page limit ended the read while the upstream still had pages: a partial result is never returned as complete.
-            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
-                context.Metadata.Identifier,
-                config.MaxStagedRows);
+            // The page limit ended the read while the upstream still had pages: the rows read so far are returned and marked partial.
+            context.Items[PartialResultItemKey] = true;
         }
 
         return allRows;

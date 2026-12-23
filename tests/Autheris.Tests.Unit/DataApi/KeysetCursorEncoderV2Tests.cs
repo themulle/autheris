@@ -232,6 +232,7 @@ public sealed class KeysetCursorEncoderV2Tests
         var extraKeyCursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 1, ["extra"] = 2 }, Context);
         var compositeMetadata = CreateTableMetadata(primaryKeys: ["tenant_id", "id"]);
         var missingKeyCursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["tenant_id"] = "t1" }, Context);
+        var nullKeyCursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = null }, Context);
         var wrongTypeCursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = "not-an-int" }, Context);
 
         var futureIssuer = new KeysetCursorEncoder(PrimaryKey, new FakeTimeProvider(start + TimeSpan.FromMinutes(10)));
@@ -251,6 +252,7 @@ public sealed class KeysetCursorEncoderV2Tests
             Should.Throw<InvalidCursorException>(() => expiredEncoder.DecodeCursor(valid, metadata, Context)),
             Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(extraKeyCursor, metadata, Context)),
             Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(missingKeyCursor, compositeMetadata, Context)),
+            Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(nullKeyCursor, metadata, Context)),
             Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(wrongTypeCursor, metadata, Context))
         };
 

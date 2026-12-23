@@ -48,11 +48,9 @@ public sealed class KeysetKeyRuleTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void EncodeCursor_NullKeyValue_NamesTheColumnsAndTheRemedy()
+    public void EnsureNoNullKey_NullKeyValue_NamesTheColumnsAndTheRemedy()
     {
-        var encoder = new KeysetCursorEncoder(SigningKey);
-
-        var ex = Should.Throw<KeysetStreamingUnavailableException>(() => encoder.EncodeCursor(new Dictionary<string, object?> { ["k"] = null }, Context));
+        var ex = Should.Throw<KeysetStreamingUnavailableException>(() => KeysetKeyRule.EnsureNoNullKey(new Dictionary<string, object?> { ["k"] = null }));
 
         ex.Message.ShouldContain("k");
         ex.Message.ShouldContain("not nullable");

@@ -138,7 +138,9 @@ public sealed class SemanticOrderingAndTruncationTests
                 new() { ["region"] = "Tiny2", ["revenue"] = 20m, ["__autheris_group_count"] = 2L },
                 new() { ["region"] = "EU", ["revenue"] = 100m, ["__autheris_group_count"] = 10L },
                 new() { ["region"] = "US", ["revenue"] = 200m, ["__autheris_group_count"] = 12L },
-                new() { ["region"] = "APAC", ["revenue"] = 300m, ["__autheris_group_count"] = 15L }
+                new() { ["region"] = "APAC", ["revenue"] = 300m, ["__autheris_group_count"] = 15L },
+                // the smallest surviving group is withheld with the small ones (complementary suppression)
+                new() { ["region"] = "LATAM", ["revenue"] = 5m, ["__autheris_group_count"] = 5L }
             };
 
             // Verify SQL does not prematurely apply LIMIT 2 before suppression!
@@ -220,7 +222,9 @@ public sealed class SemanticOrderingAndTruncationTests
                 new Dictionary<string, object?> { ["region"] = "TinyTop", ["mv_revenue"] = 9999m, ["__autheris_group_count"] = 1L },
                 new Dictionary<string, object?> { ["region"] = "APAC", ["mv_revenue"] = 500m, ["__autheris_group_count"] = 12L },
                 new Dictionary<string, object?> { ["region"] = "TinySecond", ["mv_revenue"] = 8888m, ["__autheris_group_count"] = 2L },
-                new Dictionary<string, object?> { ["region"] = "US", ["mv_revenue"] = 300m, ["__autheris_group_count"] = 10L }
+                new Dictionary<string, object?> { ["region"] = "US", ["mv_revenue"] = 300m, ["__autheris_group_count"] = 10L },
+                // the smallest surviving group is withheld with the small ones (complementary suppression)
+                new Dictionary<string, object?> { ["region"] = "LATAM", ["mv_revenue"] = 7777m, ["__autheris_group_count"] = 5L }
             };
 
             return new GovernedSqlResult(sql, ["region", "mv_revenue", "__autheris_group_count"], rows, rows.Count, 1);

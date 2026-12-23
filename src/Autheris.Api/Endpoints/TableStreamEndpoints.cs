@@ -351,6 +351,7 @@ public static class TableStreamEndpoints
             (httpContext.Request.Headers.Accept.ToString()?.Contains(IArrowExportService.ArrowStreamContentType, StringComparison.OrdinalIgnoreCase) == true);
 
         SourceExecutionStats sourceStats = default;
+        bool inDbMasked = true;
         var queryRequest = new GovernedSqlQueryRequest(
             Sql: planned.Sql,
             Parameters: planned.Parameters,
@@ -360,6 +361,7 @@ public static class TableStreamEndpoints
             RowLimit: new SqlRowLimit(sliceLimit + 1L, sliceLimit + 1L))
         {
             OnSourceStats = stats => sourceStats = stats,
+            OnResultInfo = info => inDbMasked = info.InDbColumnMaskingExecuted,
             // the stream records its own usage fact (rows, cost and source statistics of the whole stream)
             CallerRecords = CallerRecordedFacts.Usage
         };
@@ -383,7 +385,7 @@ public static class TableStreamEndpoints
                 var microBatch = new List<IReadOnlyDictionary<string, object?>>(256);
                 Dictionary<string, object?>? lastRowPk = null;
 
-                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, resultInfo, token) =>
+                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, token) =>
                 {
                     int colCount = reader.FieldCount;
                     string[] colNames = new string[colCount];
@@ -392,7 +394,7 @@ public static class TableStreamEndpoints
                     var maskedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var c in colNames)
                     {
-                        if (!resultInfo.InDbColumnMaskingExecuted && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+                        if (!inDbMasked && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
                         {
                             maskedCols.Add(c);
                         }
@@ -503,6 +505,7 @@ public static class TableStreamEndpoints
                 {
                     // Same factory and encoder the planner verifies continuation cursors with.
                     var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
+                    KeysetKeyRule.EnsureNoNullKey(lastRowPk);
                     nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
                 }
             }
@@ -514,7 +517,7 @@ public static class TableStreamEndpoints
 
                 Dictionary<string, object?>? lastRowPk = null;
 
-                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, resultInfo, token) =>
+                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, token) =>
                 {
                     int colCount = reader.FieldCount;
                     string[] colNames = new string[colCount];
@@ -523,7 +526,7 @@ public static class TableStreamEndpoints
                     var maskedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var c in colNames)
                     {
-                        if (!resultInfo.InDbColumnMaskingExecuted && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+                        if (!inDbMasked && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
                         {
                             maskedCols.Add(c);
                         }
@@ -629,6 +632,7 @@ public static class TableStreamEndpoints
                 {
                     // Same factory and encoder the planner verifies continuation cursors with.
                     var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
+                    KeysetKeyRule.EnsureNoNullKey(lastRowPk);
                     nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
                 }
 

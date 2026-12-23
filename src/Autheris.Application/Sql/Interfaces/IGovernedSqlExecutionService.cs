@@ -218,6 +218,9 @@ public sealed record GovernedSqlQueryRequest(
     public Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? OnDatasetFacts { get; init; }
     public Action<Autheris.Application.Usage.SourceExecutionStats>? OnSourceStats { get; init; }
 
+    /// <summary>Called with the result description (including whether the database already applied the column masks) before the first row of a streamed read reaches the row writer.</summary>
+    public Action<GovernedResultInfo>? OnResultInfo { get; init; }
+
     /// <summary>
     /// The table-level facts the calling channel already records itself (set by server code, never from client input). Every other read
     /// has them recorded by the governed executors: one audit entry and one usage fact per accessed table.

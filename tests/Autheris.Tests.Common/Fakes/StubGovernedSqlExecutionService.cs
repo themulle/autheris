@@ -77,6 +77,7 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
         _requests.Add(request);
         if (OnStream is not null)
         {
+            request.OnResultInfo?.Invoke(new GovernedResultInfo([], ImmutableArray<bool>.Empty, InDbColumnMaskingExecuted: InDbColumnMaskingExecuted));
             await OnStream(request, user, rowWriter, ct).ConfigureAwait(false);
             return;
         }
