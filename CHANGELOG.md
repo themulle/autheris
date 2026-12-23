@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
 
 ### Fixed
+- `Gateway:Governance:QueryAnalysis:AllowedTargetScopes` is read from configuration; before, every `targetScope` of query analysis was refused (#2034).
+- Query analysis no longer reports `SQL_SYNTAX_ERROR` for valid statements whose text ends in `on`, `from`, `where` or `join` letters, such as `... GROUP BY region` (#2035).
 - Explicit deny rules have one implementation for reads, per-cell reads, classification and writes: column rules of a DENY apply to all
   rows, its row filters apply to reads and writes, and pattern DENY consents apply to writes.
 - Mandatory row policies are resolved by one component for enforcement, explanation and reports. A profile that binds an SQL filter whose

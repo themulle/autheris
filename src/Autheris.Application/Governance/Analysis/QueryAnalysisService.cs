@@ -18,7 +18,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -67,7 +66,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         Autheris.Application.State.Caching.Interfaces.IClientTierResolver? clientTierResolver = null,
         IRateLimiterService? rateLimiterService = null,
         IOptions<QueryAnalysisSettings>? queryAnalysisSettings = null,
-        IConfiguration? configuration = null,
         // Optional only so unit tests can construct the service without it; production composition always supplies the check.
         ISqlCompileParityCheck? compileCheck = null,
         Autheris.Application.Identity.IGroupSidResolver? groupSidResolver = null,
@@ -93,9 +91,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         _costAnalysisEngine = costAnalysisEngine;
         _clientTierResolver = clientTierResolver;
         _rateLimiterService = rateLimiterService;
-        _queryAnalysisSettings = queryAnalysisSettings?.Value
-            ?? configuration?.GetSection(QueryAnalysisSettings.SectionName).Get<QueryAnalysisSettings>()
-            ?? new QueryAnalysisSettings();
+        _queryAnalysisSettings = queryAnalysisSettings?.Value ?? new QueryAnalysisSettings();
         _maxRootFields = _gatewayOptions.GraphQL.MaxRootFieldsPerOperation > 0
             ? _gatewayOptions.GraphQL.MaxRootFieldsPerOperation
             : 10;

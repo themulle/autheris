@@ -42,17 +42,6 @@ public sealed partial class QueryAnalysisService
         var outcome = new SingleQueryAnalysisOutcome();
         var trimmed = sql.Trim();
 
-        if (!IsBalancedSqlSyntax(trimmed))
-        {
-            outcome.Diagnostics.Add(adHocStatement
-                ? AdHocSyntaxDiagnostic(queryName)
-                : new QueryValidationDiagnostic(
-                    QueryDiagnosticCodes.SyntaxError,
-                    "SQL syntax error: unbalanced parentheses, quotes, or malformed statement.",
-                    QueryName: queryName));
-            return outcome;
-        }
-
         SqlQueryMetadata metadata;
         SqlStatement? parsedStatement = null;
         try
@@ -440,50 +429,6 @@ public sealed partial class QueryAnalysisService
         {
             return false;
         }
-    }
-
-    private static bool IsBalancedSqlSyntax(string sql)
-    {
-        if (string.IsNullOrWhiteSpace(sql))
-        {
-            return false;
-        }
-
-        var depth = 0;
-        var inSingleQuote = false;
-        for (var i = 0; i < sql.Length; i++)
-        {
-            var ch = sql[i];
-            if (ch == '\'')
-            {
-                inSingleQuote = !inSingleQuote;
-            }
-            else if (!inSingleQuote)
-            {
-                if (ch == '(') depth++;
-                else if (ch == ')')
-                {
-                    depth--;
-                    if (depth < 0) return false;
-                }
-            }
-        }
-
-        if (inSingleQuote || depth != 0)
-        {
-            return false;
-        }
-
-        if (sql.EndsWith("FROM", StringComparison.OrdinalIgnoreCase) ||
-            sql.EndsWith("WHERE", StringComparison.OrdinalIgnoreCase) ||
-            sql.EndsWith("JOIN", StringComparison.OrdinalIgnoreCase) ||
-            sql.EndsWith("ON", StringComparison.OrdinalIgnoreCase) ||
-            sql.EndsWith(",", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return true;
     }
 
     private static TableAccessDecision ResolveFederationTableDecision(
