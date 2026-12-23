@@ -227,11 +227,10 @@ public abstract partial class MetadataProposalStoreContract
         });
         await held.Task;
 
-        // Lists and previews go on while the proposal is held.
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        (await Review.ListAsync(Principal(), new MetadataProposalFilter(table.ToString()), null, 10)).Items.ShouldContain(i => i.Proposal.Id == other);
-        (await Review.PreviewAsync(Principal(), new MetadataProposalFilter(table.ToString()), true)).Selected.ShouldBe(1);
-        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
+        // Lists and previews go on while the proposal is held; a blocking read would run into the limit.
+        var limit = TimeSpan.FromSeconds(8);
+        (await Review.ListAsync(Principal(), new MetadataProposalFilter(table.ToString()), null, 10).WaitAsync(limit)).Items.ShouldContain(i => i.Proposal.Id == other);
+        (await Review.PreviewAsync(Principal(), new MetadataProposalFilter(table.ToString()), true).WaitAsync(limit)).Selected.ShouldBe(1);
 
         (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Busy);
         (await ReadAsync(table)).EffectiveMinGroupSize.ShouldBe(20);
