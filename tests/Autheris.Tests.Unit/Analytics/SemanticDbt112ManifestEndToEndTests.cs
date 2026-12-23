@@ -589,7 +589,7 @@ public sealed class SemanticDbt112ManifestEndToEndTests
             // A filter on a time dimension at a grain compares the truncated value; a date_trunc the double cannot read fails the test.
             if (sql.Contains("date_trunc", StringComparison.OrdinalIgnoreCase))
             {
-                var truncated = Regex.Match(sql, @"date_trunc\(\s*'(?<g>\w+)'\s*,\s*\(?\s*""post_dt""\s*\)?\s*\)\s*(?<op>>=|<=|=|<|>)\s*'(?<v>[^']+)'", RegexOptions.IgnoreCase);
+                var truncated = Regex.Match(sql, @"date_trunc\(\s*'(?<g>\w+)'\s*,\s*\(?\s*(?:\w+\.)?""post_dt""\s*\)?\s*\)\s*(?<op>>=|<=|=|<|>)\s*'(?<v>[^']+)'", RegexOptions.IgnoreCase);
                 truncated.Success.ShouldBeTrue($"unreadable date_trunc filter: {sql}");
                 var grain = truncated.Groups["g"].Value.ToLowerInvariant();
                 var op = truncated.Groups["op"].Value;
