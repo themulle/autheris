@@ -314,7 +314,7 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
     private static bool IsPrimaryKeyViolation(string message) =>
         message.Contains("pkey", StringComparison.OrdinalIgnoreCase)
         || message.Contains("primary key", StringComparison.OrdinalIgnoreCase)
-        || message.Contains("PK_", StringComparison.Ordinal);
+        || message.Contains("pk_identity_", StringComparison.OrdinalIgnoreCase);
 
     private ScimUser ReadUser(DbDataReader reader)
     {
