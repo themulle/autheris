@@ -16,6 +16,9 @@ internal sealed class FakeRequestContext : IModuleRequestContext
     /// <summary>The security context the route sees; unset means a test that does not need one.</summary>
     public SecurityPrincipalContext? Context { get; init; }
 
+    /// <summary>The code of the last problem.</summary>
+    public string? LastCode { get; private set; }
+
     public SecurityPrincipalContext GetSecurityContext(HttpContext context) => Context ?? throw new NotSupportedException();
 
     public string? GetCallerIdentity(HttpContext context) => null;
@@ -39,8 +42,11 @@ internal sealed class FakeRequestContext : IModuleRequestContext
 
     public IResult ServiceUnavailable(string detail, HttpContext? ctx = null) => HttpResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
-    public IResult Problem(int status, string code, string detail, HttpContext? ctx = null, IDictionary<string, object?>? extraExtensions = null) =>
-        HttpResults.StatusCode(status);
+    public IResult Problem(int status, string code, string detail, HttpContext? ctx = null, IDictionary<string, object?>? extraExtensions = null)
+    {
+        LastCode = code;
+        return HttpResults.StatusCode(status);
+    }
 
     public bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem) => throw new NotSupportedException();
 

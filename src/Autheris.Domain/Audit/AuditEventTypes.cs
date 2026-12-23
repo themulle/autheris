@@ -294,4 +294,8 @@ public static class AuditEventTypes
 
     // A data contract exported as an ODCS document for a caller (Issue #1971)
     public const string ContractExported = "CONTRACT_EXPORTED";
+
+    // An ODCS contract import that was applied or planned, and one that was refused (Issue #1971)
+    public const string ContractImportApplied = "CONTRACT_IMPORT_APPLIED";
+    public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";
 }

@@ -16,6 +16,8 @@ public sealed class DataProductsModule : IAutherisModule
     public const string ModuleId = "dataproducts";
     public const string RouteGroupPrefix = ApiRoutes.DataProducts;
 
+    private long _maxRequestBytes = DataProductsModuleOptions.DefaultMaxRequestBytes;
+
     public string Id => ModuleId;
 
     public IReadOnlyList<string> ConfigurationSections => [DataProductsModuleOptions.SectionName];
@@ -29,6 +31,9 @@ public sealed class DataProductsModule : IAutherisModule
         ArgumentNullException.ThrowIfNull(moduleConfiguration);
         ArgumentNullException.ThrowIfNull(host);
 
+        // The body limit is route metadata, so it is needed before the options are resolved. The validator refuses an invalid value at startup.
+        var configured = moduleConfiguration.GetSection(DataProductsModuleOptions.SectionName).Get<DataProductsModuleOptions>()?.MaxRequestBytes;
+        _maxRequestBytes = Math.Clamp(configured ?? DataProductsModuleOptions.DefaultMaxRequestBytes, 1, DataProductsModuleOptions.MaxAllowedRequestBytes);
         services.AddDataProductsModule(moduleConfiguration);
     }
 
@@ -37,6 +42,7 @@ public sealed class DataProductsModule : IAutherisModule
         ArgumentNullException.ThrowIfNull(endpoints);
 
         var group = endpoints.MapGroup(RouteGroupPrefix);
+        Endpoints.ContractImportEndpoints.Map(group, _maxRequestBytes);
         Endpoints.ContractResultEndpoints.Map(group);
         Endpoints.ContractExportEndpoints.Map(group);
         Endpoints.ProductKpiEndpoints.Map(group);

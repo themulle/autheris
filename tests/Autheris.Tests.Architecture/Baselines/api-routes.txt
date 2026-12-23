@@ -230,6 +230,7 @@ POST /api/v1/governance/sunsetting/evaluate
 POST /api/v1/governance/sunsetting/rules
 POST /api/v1/governance/virtual-filters/sync/apply
 POST /api/v1/governance/virtual-filters/sync/webhook
+POST /api/v1/integrations/data-products/contracts/import
 POST /api/v1/integrations/data-products/contracts/results
 POST /api/v1/integrations/dbt/governance
 POST /api/v1/integrations/dbt/health/reset
