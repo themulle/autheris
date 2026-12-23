@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Common.Yaml;
+using Autheris.Application.Governance.Contracts;
 using Autheris.Modules.DataProducts.Documents;
 
 /// <summary>
@@ -68,7 +69,7 @@ public static partial class OdcsReader
         }
 
         var id = CommonReaders.DocumentId(f);
-        var version = f.RequiredString("version");
+        var version = Bounded(f, "version", DataContractKeys.MaxVersionLength);
         var name = f.String("name");
         var tenant = f.String("tenant");
         var tags = f.Strings("tags");
@@ -83,6 +84,11 @@ public static partial class OdcsReader
         var description = f.Object("description", ReadDescription);
         var domain = f.String("domain");
         var contextBlock = CommonReaders.Context(f, "context", allowShorthand: true, latestOnly: true, idLatestOnly: false);
+        if (f.Node("schema") is YamlSequence objects && objects.Elements.Count > context.MaxTables)
+        {
+            throw ReadContext.Reject(DocumentRejection.TooManyTables, f.ChildPath("schema"), objects);
+        }
+
         var schema = f.List("schema", (n, p) => ReadSchemaObject(context, n, p));
         var support = CommonReaders.Support(f, "support", product: false, idLatestOnly: false);
         var price = f.Object("price", ReadPrice);
@@ -124,6 +130,15 @@ public static partial class OdcsReader
         };
         return new OdcsReadResult(contract, context.Findings);
     }
+
+    /// <summary>Reads a required text that is persisted with a fixed width, so a longer one, or one with control characters, is refused here and not by the store.</summary>
+    private static string Bounded(ObjectReader f, string name, int maxLength)
+    {
+        var text = f.RequiredString(name);
+        return text.Length <= maxLength && !text.Any(char.IsControl) ? text : throw ReadContext.Reject(DocumentRejection.InvalidValue, f.ChildPath(name));
+    }
+
+    private static string? PhysicalName(ObjectReader f, int maxLength) => f.Has("physicalName") && f.Node("physicalName") is not null ? Bounded(f, "physicalName", maxLength) : null;
 
     private static OdcsDescription ReadDescription(ObjectReader f)
     {

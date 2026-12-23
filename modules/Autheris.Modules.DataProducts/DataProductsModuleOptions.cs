@@ -18,6 +18,12 @@ public sealed class DataProductsModuleOptions
     public const int MaxAllowedDocumentBytes = 32 * 1024 * 1024;
     public const int DefaultMaxDocumentsPerRequest = 50;
     public const int MaxAllowedDocumentsPerRequest = 50;
+    public const int DefaultMaxTablesPerDocument = 2000;
+    public const int MaxAllowedTablesPerDocument = 10_000;
+    public const int DefaultMaxYamlNodesPerDocument = 400_000;
+    public const int MaxAllowedYamlNodesPerDocument = 1_600_000;
+    public const long DefaultMaxRequestBytes = 64L * 1024 * 1024;
+    public const long MaxAllowedRequestBytes = 256L * 1024 * 1024;
     public const int DefaultProposalLifetimeDays = 14;
     public const int MaxAllowedProposalLifetimeDays = 365;
     public const int MaxEnvironmentLength = 64;
@@ -36,9 +42,21 @@ public sealed class DataProductsModuleOptions
     /// <summary>Largest number of documents in one request (1 to 50).</summary>
     public int MaxDocumentsPerRequest { get; set; } = DefaultMaxDocumentsPerRequest;
 
+    /// <summary>Largest number of tables (schema objects) in one contract (1 to 10,000).</summary>
+    public int MaxTablesPerDocument { get; set; } = DefaultMaxTablesPerDocument;
+
     /// <summary>
-    /// Exact custom property keys of other organisations that are stored and never interpreted. Keys that start with the
-    /// reserved <c>autheris_</c> prefix cannot be listed here.
+    /// Largest number of YAML mappings and sequences in one document (1 to 1,600,000). The default is above what a contract of 8 MiB needs when it
+    /// describes every column; it bounds memory and time for documents that consist of structure only.
+    /// </summary>
+    public int MaxYamlNodesPerDocument { get; set; } = DefaultMaxYamlNodesPerDocument;
+
+    /// <summary>Largest accepted import request in bytes (1 byte to 256 MiB, at least <see cref="MaxDocumentBytes"/>).</summary>
+    public long MaxRequestBytes { get; set; } = DefaultMaxRequestBytes;
+
+    /// <summary>
+    /// Custom property keys of other organisations that are accepted and never interpreted: an exact key, or a prefix that ends with a
+    /// separator and <c>*</c> (for example <c>acme_*</c>). Keys that start with the reserved <c>autheris_</c> prefix cannot be listed here.
     /// </summary>
     public List<string> InformationalCustomProperties { get; set; } = [];
 
@@ -49,7 +67,7 @@ public sealed class DataProductsModuleOptions
     public override string ToString() =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"DataProductsModuleOptions {{ HasEnvironment = {!string.IsNullOrEmpty(Environment)}, MaxDocumentBytes = {MaxDocumentBytes}, MaxDocumentsPerRequest = {MaxDocumentsPerRequest}, InformationalCustomProperties = {InformationalCustomProperties.Count}, ProposalLifetimeDays = {ProposalLifetimeDays} }}");
+            $"DataProductsModuleOptions {{ HasEnvironment = {!string.IsNullOrEmpty(Environment)}, MaxDocumentBytes = {MaxDocumentBytes}, MaxDocumentsPerRequest = {MaxDocumentsPerRequest}, MaxTablesPerDocument = {MaxTablesPerDocument}, MaxYamlNodesPerDocument = {MaxYamlNodesPerDocument}, MaxRequestBytes = {MaxRequestBytes}, InformationalCustomProperties = {InformationalCustomProperties.Count}, ProposalLifetimeDays = {ProposalLifetimeDays} }}");
 }
 
 internal sealed class DataProductsModuleOptionsValidator : IValidateOptions<DataProductsModuleOptions>
@@ -71,6 +89,24 @@ internal sealed class DataProductsModuleOptionsValidator : IValidateOptions<Data
         {
             return ValidateOptionsResult.Fail(
                 $"{section}:{nameof(DataProductsModuleOptions.MaxDocumentsPerRequest)} must be between 1 and {DataProductsModuleOptions.MaxAllowedDocumentsPerRequest}.");
+        }
+
+        if (options.MaxTablesPerDocument < 1 || options.MaxTablesPerDocument > DataProductsModuleOptions.MaxAllowedTablesPerDocument)
+        {
+            return ValidateOptionsResult.Fail(
+                $"{section}:{nameof(DataProductsModuleOptions.MaxTablesPerDocument)} must be between 1 and {DataProductsModuleOptions.MaxAllowedTablesPerDocument}.");
+        }
+
+        if (options.MaxYamlNodesPerDocument < 1 || options.MaxYamlNodesPerDocument > DataProductsModuleOptions.MaxAllowedYamlNodesPerDocument)
+        {
+            return ValidateOptionsResult.Fail(
+                $"{section}:{nameof(DataProductsModuleOptions.MaxYamlNodesPerDocument)} must be between 1 and {DataProductsModuleOptions.MaxAllowedYamlNodesPerDocument}.");
+        }
+
+        if (options.MaxRequestBytes < options.MaxDocumentBytes || options.MaxRequestBytes > DataProductsModuleOptions.MaxAllowedRequestBytes)
+        {
+            return ValidateOptionsResult.Fail(
+                $"{section}:{nameof(DataProductsModuleOptions.MaxRequestBytes)} must be between {nameof(DataProductsModuleOptions.MaxDocumentBytes)} and {DataProductsModuleOptions.MaxAllowedRequestBytes} bytes.");
         }
 
         if (options.ProposalLifetimeDays < 1 || options.ProposalLifetimeDays > DataProductsModuleOptions.MaxAllowedProposalLifetimeDays)
@@ -105,13 +141,16 @@ internal sealed class DataProductsModuleOptionsValidator : IValidateOptions<Data
         for (var i = 0; i < keys.Count; i++)
         {
             var value = keys[i];
-            if (value is null || value.Length > DataProductsModuleOptions.MaxCustomPropertyKeyLength || !IsName(value, allowEmpty: false) || !char.IsAsciiLetter(value[0]))
+            var isPrefix = value is not null && value.EndsWith('*');
+            var name = isPrefix ? value![..^1] : value;
+            if (name is null || name.Length > DataProductsModuleOptions.MaxCustomPropertyKeyLength || !IsName(name, allowEmpty: false) || !char.IsAsciiLetter(name[0])
+                || (isPrefix && name[^1] is not ('_' or '-' or '.')))
             {
                 return ValidateOptionsResult.Fail(
-                    $"{key}[{i}] must start with a letter and consist of at most {DataProductsModuleOptions.MaxCustomPropertyKeyLength} letters, digits, '.', '_' and '-'.");
+                    $"{key}[{i}] must start with a letter and consist of at most {DataProductsModuleOptions.MaxCustomPropertyKeyLength} letters, digits, '.', '_' and '-'; a prefix ends with '.', '_' or '-' followed by '*'.");
             }
 
-            if (value.StartsWith(ReservedPrefix, StringComparison.OrdinalIgnoreCase))
+            if (value!.StartsWith(ReservedPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 return ValidateOptionsResult.Fail($"{key}[{i}] uses the reserved prefix '{ReservedPrefix}'.");
             }

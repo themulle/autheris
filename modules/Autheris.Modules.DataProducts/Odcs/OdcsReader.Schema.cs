@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Common.Yaml;
+using Autheris.Application.Governance.Contracts;
 using Autheris.Modules.DataProducts.Documents;
 
 public static partial class OdcsReader
@@ -12,7 +13,7 @@ public static partial class OdcsReader
     {
         var f = ObjectReader.Open(context, node, path);
         var id = StableId(f);
-        var name = f.RequiredString("name");
+        var name = Bounded(f, "name", DataContractKeys.MaxSchemaLength);
         var physicalType = f.String("physicalType");
         var description = f.String("description");
         var businessName = f.String("businessName");
@@ -28,7 +29,7 @@ public static partial class OdcsReader
             throw ReadContext.Reject(DocumentRejection.InvalidValue, f.ChildPath("logicalType"), node);
         }
 
-        var physicalName = f.String("physicalName");
+        var physicalName = PhysicalName(f, DataContractKeys.MaxSchemaLength);
         var granularity = f.String("dataGranularityDescription");
         var properties = f.List("properties", (n, p) => ReadProperty(context, n, p, isItem: false));
         var relationships = f.List("relationships", (n, p) => ReadRelationship(context, n, p, schemaLevel: true));
@@ -65,7 +66,7 @@ public static partial class OdcsReader
         var context = f.Context;
         var node = f.Source;
         var id = StableId(f);
-        var name = isItem ? f.String("name") ?? string.Empty : f.RequiredString("name");
+        var name = isItem ? f.String("name") ?? string.Empty : Bounded(f, "name", DataContractKeys.MaxColumnLength);
         var physicalType = f.String("physicalType");
         var description = f.String("description");
         var businessName = f.String("businessName");
@@ -85,7 +86,7 @@ public static partial class OdcsReader
         var options = ReadLogicalTypeOptions(f, context, logicalType);
         var primaryKey = f.Bool("primaryKey") ?? false;
         var primaryKeyPosition = Position(f, "primaryKeyPosition");
-        var physicalName = f.String("physicalName");
+        var physicalName = PhysicalName(f, DataContractKeys.MaxColumnLength);
         var required = f.Bool("required") ?? false;
         var unique = f.Bool("unique") ?? false;
         var semanticType = f.String("semanticType", latestOnly: true);
@@ -97,6 +98,11 @@ public static partial class OdcsReader
         var partitioned = f.Bool("partitioned") ?? false;
         var partitionPosition = Position(f, "partitionKeyPosition");
         var classification = ReadClassification(f);
+        if (classification?.ProtectionClass is { } named && custom.Controls.ColumnProtectionClass is { } own && named != own)
+        {
+            throw ReadContext.Reject(DocumentRejection.ConflictingClassification, f.ChildPath("classification"), node);
+        }
+
         var critical = f.Bool("criticalDataElement") ?? false;
         DropTransformDetails(f);
 
@@ -189,7 +195,7 @@ public static partial class OdcsReader
 
         return DocumentClassifications.TryParse(text, out var classification)
             ? classification
-            : throw ReadContext.Reject(DocumentRejection.UnknownClassification, f.ChildPath("classification"));
+            : throw ReadContext.Reject(DocumentRejection.UnknownClassification, f.ChildPath("classification"), allowed: DocumentClassifications.Codes);
     }
 
     /// <summary>Reads the fields that can disclose base objects or real values, validates their shape and drops them with a finding.</summary>

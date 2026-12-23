@@ -11,7 +11,7 @@ internal static class CommonReaders
     /// <param name="idLatestOnly">True when the <c>id</c> field exists only in the newest version of the standard.</param>
     public static IReadOnlyList<DocumentLink> Links(ObjectReader owner, string name, bool idLatestOnly)
     {
-        return owner.List(name, (node, path) =>
+        var links = owner.List(name, (node, path) =>
         {
             var item = ObjectReader.Open(owner.Context, node, path);
             var id = item.String("id", idLatestOnly);
@@ -21,6 +21,12 @@ internal static class CommonReaders
             item.Finish();
             return new DocumentLink(id, type, LinkValidator.Check(url, item.ChildPath("url")), description);
         });
+        if (links.Count > 0)
+        {
+            owner.Context.Note(DocumentFindingCode.LinkNotStored, owner.ChildPath(name));
+        }
+
+        return links;
     }
 
     /// <summary>Reads a list of support channels.</summary>

@@ -32,7 +32,7 @@ internal enum CustomPropertyLevel
 /// <summary>
 /// Reads <c>customProperties</c> against the allowlist. Every <c>autheris_</c> key is defined here with a type and a level; a key that is not
 /// defined, is used at the wrong level or carries a value of the wrong shape rejects the document, so a misspelled control cannot pass
-/// unnoticed. Keys of other organisations are accepted only when the operator listed the exact key.
+/// unnoticed. Keys of other organisations are accepted only when the operator listed the key or its prefix.
 /// </summary>
 internal static class CustomPropertyReader
 {
@@ -42,6 +42,7 @@ internal static class CustomPropertyReader
     private static readonly Dictionary<string, CustomPropertyLevel[]> Controls = new(StringComparer.Ordinal)
     {
         ["autheris_protectionClass"] = [CustomPropertyLevel.Object],
+        ["autheris_columnProtectionClass"] = [CustomPropertyLevel.Property],
         ["autheris_minGroupSize"] = [CustomPropertyLevel.Object],
         ["autheris_nonPersonal"] = [CustomPropertyLevel.Object],
         ["autheris_requiredFilterColumns"] = [CustomPropertyLevel.Object],
@@ -197,6 +198,9 @@ internal static class CustomPropertyReader
                 case "autheris_protectionClass":
                     _controls = _controls with { ProtectionClass = ProtectionOf(value, item) };
                     break;
+                case "autheris_columnProtectionClass":
+                    _controls = _controls with { ColumnProtectionClass = ProtectionOf(value, item) };
+                    break;
                 case "autheris_minGroupSize":
                     _controls = _controls with { MinGroupSize = (int)IntegerOf(value, 1, 1_000_000, item) };
                     break;
@@ -246,7 +250,9 @@ internal static class CustomPropertyReader
             node is YamlScalar { IsNull: false } scalar ? scalar.Value : throw Bad(item);
 
         private static ProtectionClass ProtectionOf(YamlNode? node, RawItem item) =>
-            DocumentClassifications.TryParseProtectionClass(ScalarOf(node, item), out var parsed) ? parsed : throw Bad(item);
+            DocumentClassifications.TryParseProtectionClass(ScalarOf(node, item), out var parsed)
+                ? parsed
+                : throw ReadContext.Reject(DocumentRejection.InvalidCustomPropertyValue, item.Path, item.Node, DocumentClassifications.ProtectionClassCodes);
 
         private static long IntegerOf(YamlNode? node, long min, long max, RawItem item)
         {

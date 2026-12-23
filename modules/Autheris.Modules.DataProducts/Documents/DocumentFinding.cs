@@ -23,6 +23,9 @@ public enum DocumentFindingCode
 
     /// <summary>Software bill of materials or management port details were present and are ignored.</summary>
     IgnoredPortDetails,
+
+    /// <summary>Links to authoritative definitions were present and valid; the catalog has no place for them, so they are not stored.</summary>
+    LinkNotStored,
 }
 
 /// <summary>A finding with the path where it was noticed. Paths are built the same way as in <see cref="DocumentRejectedException"/>.</summary>

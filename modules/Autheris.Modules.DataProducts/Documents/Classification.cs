@@ -1,6 +1,7 @@
 namespace Autheris.Modules.DataProducts.Documents;
 
 using System;
+using System.Collections.Generic;
 using Autheris.Domain.Security;
 
 /// <summary>The data categories accepted in <c>classification</c>.</summary>
@@ -13,7 +14,8 @@ public enum DataCategory
 }
 
 /// <summary>
-/// The classification of a property. A property names either a data category or a protection class, never both and never a synonym.
+/// The <c>classification</c> of a property. It names either a data category or a protection class, never both and never a synonym. A property that has
+/// both puts the category here and its class into <c>autheris_columnProtectionClass</c>.
 /// </summary>
 public sealed record DocumentClassification(DataCategory? Category, ProtectionClass? ProtectionClass)
 {
@@ -31,6 +33,12 @@ public sealed record DocumentClassification(DataCategory? Category, ProtectionCl
 /// <summary>The classification vocabulary. Matching ignores case, allows no surrounding space and knows no synonyms.</summary>
 public static class DocumentClassifications
 {
+    /// <summary>The protection classes a control accepts, from the lowest to the highest.</summary>
+    public static IReadOnlyList<string> ProtectionClassCodes { get; } = ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"];
+
+    /// <summary>Every value <c>classification</c> accepts: the data categories and the protection classes.</summary>
+    public static IReadOnlyList<string> Codes { get; } = ["PII", "PII_SPECIAL", "FINANCIAL", "CREDENTIALS", .. ProtectionClassCodes];
+
     /// <summary>Parses one value; false for anything outside the vocabulary.</summary>
     public static bool TryParse(string? value, out DocumentClassification classification)
     {

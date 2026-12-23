@@ -29,7 +29,11 @@ public sealed record AutherisControls
 {
     public static readonly AutherisControls None = new();
 
+    /// <summary>The protection class of a table (<c>autheris_protectionClass</c>).</summary>
     public ProtectionClass? ProtectionClass { get; init; }
+
+    /// <summary>The protection class of a column that differs from its table (<c>autheris_columnProtectionClass</c>).</summary>
+    public ProtectionClass? ColumnProtectionClass { get; init; }
 
     public int? MinGroupSize { get; init; }
 

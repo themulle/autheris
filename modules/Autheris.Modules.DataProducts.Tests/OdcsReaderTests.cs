@@ -790,4 +790,79 @@ public sealed class OdcsReaderTests
         ex.Code.ShouldBe(code);
         ex.Path.ShouldBe(path);
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void The_table_limit_and_the_node_limit_are_separate()
+    {
+        static string Tables(int count) => Contract(extra: "schema:\n" + string.Concat(Enumerable.Range(0, count).Select(i => $"  - name: t{i}\n    properties:\n      - {{name: a}}\n")));
+        var options = DocumentReadOptions.From(new DataProductsModuleOptions());
+        var few = DocumentReadOptions.From(new DataProductsModuleOptions { MaxTablesPerDocument = 3, MaxYamlNodesPerDocument = 100 });
+        var nodes = DocumentReadOptions.From(new DataProductsModuleOptions { MaxYamlNodesPerDocument = 10 });
+
+        OdcsReader.Read(Tables(2000), options).Contract.Schema.Count.ShouldBe(2000);
+        Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(Tables(2001), options)).Code.ShouldBe(DocumentRejection.TooManyTables);
+        OdcsReader.Read(Tables(3), few).Contract.Schema.Count.ShouldBe(3);
+        var refused = Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(Tables(4), few));
+        (refused.Code, refused.Path).ShouldBe((DocumentRejection.TooManyTables, "$.schema"));
+        Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(Tables(4), nodes)).YamlError.ShouldBe(StrictYamlError.TooManyObjects);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void A_listed_prefix_accepts_its_keys_and_no_autheris_key()
+    {
+        static string With(string key) => Contract(extra: $"customProperties:\n  - property: {key}\n    value: x");
+        var options = new DocumentReadOptions { InformationalCustomProperties = ["acme_*"] };
+
+        OdcsReader.Read(With("acme_owner"), options).Contract.InformationalProperties.Single().Key.ShouldBe("acme_owner");
+        foreach (var key in new[] { "acme_", "acmeowner", "ACME_owner", "other_key", "autheris_unknown" })
+        {
+            Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(With(key), options)).Code.ShouldBe(DocumentRejection.UnknownCustomProperty, key);
+        }
+    }
+
+    private static string WithColumn(string body) => Contract(extra: "schema:\n  - name: t\n    properties:\n      - name: a\n" + body);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void A_column_has_a_category_and_its_own_class()
+    {
+        const string own = "        customProperties:\n          - property: autheris_columnProtectionClass\n            value: ";
+
+        var column = OdcsReader.Read(WithColumn("        classification: pii\n" + own + "secret"), Default).Contract.Schema[0].Properties[0];
+        (column.Classification!.Code, column.Controls.ColumnProtectionClass).ShouldBe(("PII", ProtectionClass.Secret));
+        OdcsReader.Read(WithColumn("        classification: secret\n" + own + "secret"), Default).Contract.Schema.Count.ShouldBe(1);
+        Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(WithColumn("        classification: internal\n" + own + "secret"), Default)).Code.ShouldBe(DocumentRejection.ConflictingClassification);
+        Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(Contract(extra: "schema:\n  - name: t\n    customProperties:\n      - property: autheris_columnProtectionClass\n        value: secret"), Default))
+            .Code.ShouldBe(DocumentRejection.MisplacedCustomProperty);
+        var unknown = Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(WithColumn(own + "restricted"), Default));
+        unknown.AllowedValues.ShouldBe(["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"]);
+    }
+
+    [Fact]
+    public void An_unknown_classification_names_the_allowed_values()
+    {
+        var ex = Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(WithColumn("        classification: restricted"), Default));
+
+        ex.AllowedValues.ShouldBe(["PII", "PII_SPECIAL", "FINANCIAL", "CREDENTIALS", "PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"]);
+        ex.Message.ShouldNotContain("restricted");
+    }
+
+    [Fact]
+    public void A_link_to_a_definition_is_reported_as_not_stored()
+    {
+        var yaml = WithColumn("        authoritativeDefinitions:\n          - url: https://example.org/a\n            type: businessDefinition");
+
+        OdcsReader.Read(yaml, Default).Findings.ShouldBe([new DocumentFinding(DocumentFindingCode.LinkNotStored, "$.schema[0].properties[0].authoritativeDefinitions")]);
+    }
+
+    [Theory]
+    [InlineData("physicalName: \"\"")]
+    [InlineData("physicalName: \"a\\nb\"")]
+    [Trait("Category", "Security")]
+    public void A_physical_name_is_usable_as_an_identifier(string field)
+    {
+        Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(Contract(extra: "schema:\n  - name: t\n    " + field), Default)).Path.ShouldBe("$.schema[0].physicalName");
+    }
 }

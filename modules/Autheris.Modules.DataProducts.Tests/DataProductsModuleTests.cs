@@ -88,6 +88,9 @@ public sealed class DataProductsModuleTests
         options.MaxDocumentsPerRequest.ShouldBe(50);
         options.ProposalLifetimeDays.ShouldBe(14);
         options.InformationalCustomProperties.ShouldBeEmpty();
+        options.MaxTablesPerDocument.ShouldBe(2000);
+        options.MaxYamlNodesPerDocument.ShouldBe(400_000);
+        options.MaxRequestBytes.ShouldBe(64L * 1024 * 1024);
     }
 
     [Fact]
@@ -101,13 +104,14 @@ public sealed class DataProductsModuleTests
             ["Gateway:DataProducts:ProposalLifetimeDays"] = "30",
             ["Gateway:DataProducts:InformationalCustomProperties:0"] = "lwe_owner",
             ["Gateway:DataProducts:InformationalCustomProperties:1"] = "acme.tier",
+            ["Gateway:DataProducts:InformationalCustomProperties:2"] = "lwe_*",
         }).GetRequiredService<IOptions<DataProductsModuleOptions>>().Value;
 
         options.Environment.ShouldBe("prod-eu");
         options.MaxDocumentBytes.ShouldBe(1024);
         options.MaxDocumentsPerRequest.ShouldBe(5);
         options.ProposalLifetimeDays.ShouldBe(30);
-        options.InformationalCustomProperties.ShouldBe(["lwe_owner", "acme.tier"]);
+        options.InformationalCustomProperties.ShouldBe(["lwe_owner", "acme.tier", "lwe_*"]);
     }
 
     [Theory]
@@ -116,6 +120,17 @@ public sealed class DataProductsModuleTests
     [InlineData("MaxDocumentBytes", "33554433")]
     [InlineData("MaxDocumentsPerRequest", "0")]
     [InlineData("MaxDocumentsPerRequest", "51")]
+    [InlineData("MaxTablesPerDocument", "0")]
+    [InlineData("MaxTablesPerDocument", "10001")]
+    [InlineData("MaxYamlNodesPerDocument", "0")]
+    [InlineData("MaxYamlNodesPerDocument", "1600001")]
+    [InlineData("MaxRequestBytes", "8388607")]
+    [InlineData("MaxRequestBytes", "268435457")]
+    [InlineData("InformationalCustomProperties:0", "*")]
+    [InlineData("InformationalCustomProperties:0", "a*")]
+    [InlineData("InformationalCustomProperties:0", "acme*")]
+    [InlineData("InformationalCustomProperties:0", "acme_*_x")]
+    [InlineData("InformationalCustomProperties:0", "autheris_*")]
     [InlineData("ProposalLifetimeDays", "0")]
     [InlineData("ProposalLifetimeDays", "366")]
     [InlineData("Environment", "has space")]

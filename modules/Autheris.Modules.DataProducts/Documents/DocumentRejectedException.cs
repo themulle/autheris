@@ -1,6 +1,7 @@
 namespace Autheris.Modules.DataProducts.Documents;
 
 using System;
+using System.Collections.Generic;
 using Autheris.Application.Common.Yaml;
 
 /// <summary>Why a document was refused. Every refusal rejects the whole document before anything is written.</summary>
@@ -47,6 +48,12 @@ public enum DocumentRejection
 
     /// <summary>A classification is not in the vocabulary.</summary>
     UnknownClassification,
+
+    /// <summary>The contract describes more tables than allowed.</summary>
+    TooManyTables,
+
+    /// <summary>A property names one protection class in <c>classification</c> and another one in its Autheris control.</summary>
+    ConflictingClassification,
 }
 
 /// <summary>
@@ -79,6 +86,9 @@ public sealed class DocumentRejectedException : Exception
 
     /// <summary>One-based column of the offending node, or 0 when unknown.</summary>
     public int Column { get; }
+
+    /// <summary>The closed vocabulary the refused value had to come from; empty when the value has no closed vocabulary.</summary>
+    public IReadOnlyList<string> AllowedValues { get; init; } = [];
 
     private static string Format(DocumentRejection code, string path, StrictYamlError? yamlError, int line, int column)
     {
