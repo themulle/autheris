@@ -122,7 +122,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),
                 sp.GetService<TimeProvider>()));
 
-        // The read gate applies the contract state rules (#1971). It has no caller yet: the decision point consults it in a later change.
+        // The read gate applies the contract state rules (#1971). Nothing calls it: contracts have no effect on any read until the owner agrees to
+        // enforcement, and then the decision point gets its single call, switched off by default (ContractReadGateHasNoCallerTests pins this).
         services.AddSingleton<Autheris.Application.Governance.Contracts.IContractReadGate>(sp =>
             new Autheris.Application.Governance.Contracts.ContractReadGate(
                 sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),

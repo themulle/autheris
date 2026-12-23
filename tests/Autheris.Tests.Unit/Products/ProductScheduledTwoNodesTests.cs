@@ -7,10 +7,9 @@ using Xunit;
 namespace Autheris.Tests.Unit.Products;
 
 /// <summary>
-/// Characterization of the current behaviour of a scheduled product with two gateway nodes that share the governance store and have separate
-/// stage-1 results (each node has its own cache catalog and cache store). It documents the gap that the refresh queue work closes: only the node
-/// that ran the scheduled load serves it, the other node answers "unavailable" until it has loaded the product itself. When that work lands,
-/// the second half of the first test changes to expect that both nodes serve.
+/// Characterization of a scheduled product with two gateway nodes that share the governance store and have separate stage-1 results: only the node
+/// that ran the scheduled load serves it; a node that holds none answers "unavailable" until it has loaded the product itself (a refresh request
+/// consumed by the tick of that node, or its own schedule). Letting a read load a scheduled product on first demand is an open decision.
 /// </summary>
 public sealed class ProductScheduledTwoNodesTests
 {
@@ -33,11 +32,11 @@ public sealed class ProductScheduledTwoNodesTests
         var nodeA = Node();
         var nodeB = Node();
 
-        await nodeA.LoadAsync(product);
+        await nodeA.LoadAsync(product, ProductLoadTrigger.Schedule);
 
         (await nodeA.GetResultAsync(product)).Stale.ShouldBeFalse("the node that loaded the product serves its result");
         var ex = await Should.ThrowAsync<ProductLoadException>(() => nodeB.GetResultAsync(product));
-        ex.Code.ShouldBe(ProductErrorCodes.Unavailable, "the other node holds no result of the scheduled product and does not load it on demand");
+        ex.Code.ShouldBe(ProductErrorCodes.Unavailable, "the other node holds no result of the scheduled product and a read does not load it");
         _runner.Calls.ShouldBe(1);
     }
 
@@ -48,7 +47,7 @@ public sealed class ProductScheduledTwoNodesTests
         var nodeB = Node();
 
         await Should.ThrowAsync<ProductLoadException>(() => nodeB.GetResultAsync(product));
-        await nodeB.LoadAsync(product);
+        await nodeB.LoadAsync(product, ProductLoadTrigger.Refresh);
 
         (await nodeB.GetResultAsync(product)).Stale.ShouldBeFalse();
         _runner.Calls.ShouldBe(1);

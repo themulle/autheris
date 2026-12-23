@@ -39,12 +39,20 @@ public sealed class ProductScheduleJob(
 {
     private const int PageSize = 100;
 
+    /// <summary>Durable refresh requests; consumed at the start of every tick. Null consumes none.</summary>
+    public ProductRefreshConsumer? Refresh { get; init; }
+
     /// <summary>How soon a product without a usable result is loaded again after a failed attempt (never longer than its interval).</summary>
     internal static readonly TimeSpan FailureBackoff = TimeSpan.FromMinutes(5);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public async Task ExecuteAsync(ClusterJobContext context, CancellationToken ct)
     {
+        if (Refresh is not null)
+        {
+            await Refresh.ProcessAsync(products, loader, ct).ConfigureAwait(false);
+        }
+
         DataProduct? after = null;
         while (true)
         {
@@ -60,7 +68,7 @@ public sealed class ProductScheduleJob(
 
                 try
                 {
-                    await loader.LoadAsync(product, ct).ConfigureAwait(false);
+                    await loader.LoadAsync(product, ProductLoadTrigger.Schedule, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
