@@ -1,0 +1,151 @@
+using Autheris.Application.Catalog.Search;
+using Autheris.Application.Catalog.Services;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
+using Shouldly;
+using Xunit;
+
+namespace Autheris.Tests.Unit.Catalog;
+
+/// <summary>Texts a person approved: how they are compared and stored, and that an automatic source neither replaces nor clears them.</summary>
+[Trait("Category", "Security")]
+public sealed class ReviewedCatalogTextsTests
+{
+    private static readonly TableIdentifier Id = new("d", "s", "t");
+    private static readonly CatalogWriteIntent Dbt = new() { IncomingOwnsModelIdentity = true, IncomingDecidesNonPersonal = true };
+
+    private static TableMetadata Stored(string? title = "Old", string? columnTitle = null) => new()
+    {
+        Identifier = Id,
+        Table = new Table { Id = Guid.NewGuid(), SourceName = "d", SchemaName = "s", TableName = "t", DisplayName = title!, Description = "Old text", IsActive = true, SourceMeta = new Dictionary<string, string> { ["team"] = "x" } },
+        Columns =
+        [
+            new TableColumn { Id = Guid.NewGuid(), ColumnName = "a", DataType = "int", DisplayName = columnTitle, Meta = new Dictionary<string, string> { ["search_terms"] = "[\"dbt term\"]" } },
+            new TableColumn { Id = Guid.NewGuid(), ColumnName = "b", DataType = "int", DisplayName = "B" }
+        ]
+    };
+
+    /// <summary>The state after an approval was written: the changed columns replace the stored ones, the others stay.</summary>
+    private static TableMetadata Approve(TableMetadata stored, params ReviewedTextEdit[] edits)
+    {
+        var written = ReviewedCatalogTexts.Apply(stored, edits);
+        return written with { Columns = [.. stored.Columns.Select(c => written.Columns.FirstOrDefault(w => w.ColumnName == c.ColumnName) ?? c)] };
+    }
+
+    private static TableMetadata DbtWrite(TableMetadata stored, string title, string? description, IReadOnlyDictionary<string, string>? meta = null) => new()
+    {
+        Identifier = Id,
+        Table = new Table { SourceName = "d", SchemaName = "s", TableName = "t", DisplayName = title, Description = description, IsActive = true, SourceMeta = meta },
+        Columns = [.. stored.Columns.Select(c => new TableColumn { ColumnName = c.ColumnName, DataType = "int", DisplayName = "dbt " + c.ColumnName, Description = "dbt", Meta = new Dictionary<string, string> { ["search_terms"] = "[\"dbt term\"]" } })],
+        WriteIntent = Dbt
+    };
+
+    [Theory]
+    [InlineData("Old", ReviewedTextState.AsExpected)]
+    [InlineData("New", ReviewedTextState.InPlace)]
+    [InlineData("new", ReviewedTextState.Changed)]
+    [InlineData("Somebody else", ReviewedTextState.Changed)]
+    public void A_text_is_compared_exactly_with_the_expected_and_the_approved_value(string current, ReviewedTextState expected)
+    {
+        ReviewedCatalogTexts.Compare(Stored(current), new ReviewedTextEdit(null, ReviewedText.DisplayName, "Old", "New", "p1")).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void A_missing_text_equals_no_expected_value_and_a_missing_column_is_reported()
+    {
+        ReviewedCatalogTexts.Compare(Stored(), new ReviewedTextEdit(null, ReviewedText.Granularity, null, "One row per day", "p1")).ShouldBe(ReviewedTextState.AsExpected);
+        ReviewedCatalogTexts.Compare(Stored(), new ReviewedTextEdit("A", ReviewedText.DisplayName, null, "Title", "p1")).ShouldBe(ReviewedTextState.AsExpected);
+        ReviewedCatalogTexts.Compare(Stored(), new ReviewedTextEdit("zz", ReviewedText.DisplayName, null, "Title", "p1")).ShouldBe(ReviewedTextState.ColumnMissing);
+    }
+
+    [Fact]
+    public void An_approval_sets_every_kind_of_text_and_records_where_it_came_from()
+    {
+        var after = Approve(
+            Stored(),
+            new ReviewedTextEdit(null, ReviewedText.DisplayName, "Old", "New", "p1"),
+            new ReviewedTextEdit(null, ReviewedText.Description, "Old text", "New text", "p2"),
+            new ReviewedTextEdit(null, ReviewedText.SearchTerms, null, "[\"crane\"]", "p3"),
+            new ReviewedTextEdit(null, ReviewedText.Granularity, null, "One row per day", "p4"),
+            new ReviewedTextEdit("a", ReviewedText.SearchTerms, "[\"dbt term\"]", "[\"kran\"]", "p5"),
+            new ReviewedTextEdit("a", ReviewedText.DisplayName, null, "Title", "p6"));
+
+        (after.Table.DisplayName, after.Table.Description, ReviewedCatalogTexts.GranularityOf(after.Table)).ShouldBe(("New", "New text", "One row per day"));
+        CatalogSearchTerms.OfTable(after.Table).ShouldBe(["crane"]);
+        after.Table.SourceMeta!["team"].ShouldBe("x");
+        ReviewedCatalogTexts.Origins(after.Table.SourceMeta)[ReviewedText.Granularity].ShouldBe("p4");
+        var column = after.Columns[0];
+        (column.DisplayName, CatalogSearchTerms.OfColumn(column).Single()).ShouldBe(("Title", "kran"));
+        ReviewedCatalogTexts.Origins(column.Meta).ShouldBe(new Dictionary<ReviewedText, string> { [ReviewedText.DisplayName] = "p6", [ReviewedText.SearchTerms] = "p5" }, ignoreOrder: true);
+        ReviewedCatalogTexts.Apply(Stored(), [new ReviewedTextEdit("a", ReviewedText.DisplayName, null, "Title", "p")]).Columns.Count.ShouldBe(1, "only changed columns are written");
+    }
+
+    [Theory]
+    [InlineData("dbt title", "dbt text")]
+    [InlineData("", null)]
+    public void A_dbt_sync_keeps_approved_texts_and_still_owns_the_others(string title, string? description)
+    {
+        var stored = Approve(
+            Stored(),
+            new ReviewedTextEdit(null, ReviewedText.DisplayName, "Old", "Approved", "p1"),
+            new ReviewedTextEdit(null, ReviewedText.SearchTerms, null, "[\"crane\"]", "p2"),
+            new ReviewedTextEdit(null, ReviewedText.Granularity, null, "One row per day", "p3"),
+            new ReviewedTextEdit("a", ReviewedText.SearchTerms, "[\"dbt term\"]", "[\"kran\"]", "p4"));
+
+        var merged = CatalogGovernanceRatchet.Merge(DbtWrite(stored, title, description, new Dictionary<string, string> { ["team"] = "y" }), stored);
+
+        merged.Table.DisplayName.ShouldBe("Approved");
+        merged.Table.Description.ShouldBe(description, "no person approved the description");
+        merged.Table.SourceMeta!["team"].ShouldBe("y");
+        CatalogSearchTerms.OfTable(merged.Table).ShouldBe(["crane"]);
+        ReviewedCatalogTexts.GranularityOf(merged.Table).ShouldBe("One row per day");
+        CatalogSearchTerms.OfColumn(merged.Columns[0]).ShouldBe(["kran"]);
+        merged.Columns[0].DisplayName.ShouldBe("dbt a");
+        merged.Columns[1].DisplayName.ShouldBe("dbt b");
+        ReviewedCatalogTexts.Origins(merged.Table.SourceMeta)[ReviewedText.DisplayName].ShouldBe("p1");
+    }
+
+    [Fact]
+    public void A_dbt_sync_without_any_approval_writes_as_before_and_cannot_claim_one()
+    {
+        var claim = new Dictionary<string, string> { [ReviewedCatalogTexts.MarkerKey] = "{\"DisplayName\":\"x\"}" };
+        var incoming = DbtWrite(Stored(), "dbt title", null, claim) with { Columns = [new TableColumn { ColumnName = "a", DataType = "int", Meta = claim }] };
+
+        var merged = CatalogGovernanceRatchet.Merge(incoming, Stored());
+
+        merged.Table.DisplayName.ShouldBe("dbt title");
+        ReviewedCatalogTexts.Origins(merged.Table.SourceMeta).ShouldBeEmpty();
+        ReviewedCatalogTexts.Origins(merged.Columns[0].Meta).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_later_approval_replaces_an_approved_text()
+    {
+        var first = Approve(Stored(), new ReviewedTextEdit(null, ReviewedText.DisplayName, "Old", "First", "p1"));
+        var edit = new ReviewedTextEdit(null, ReviewedText.DisplayName, "First", "Second", "p2");
+
+        ReviewedCatalogTexts.Compare(first, edit).ShouldBe(ReviewedTextState.AsExpected);
+        var second = Approve(first, edit);
+
+        second.Table.DisplayName.ShouldBe("Second");
+        ReviewedCatalogTexts.Origins(second.Table.SourceMeta)[ReviewedText.DisplayName].ShouldBe("p2");
+    }
+
+    [Fact]
+    public void A_definition_a_person_writes_replaces_an_approved_column_description()
+    {
+        var stored = Approve(Stored(), new ReviewedTextEdit("a", ReviewedText.Description, null, "Approved", "p1"), new ReviewedTextEdit("b", ReviewedText.Description, null, "Approved", "p2"));
+        var definition = stored with
+        {
+            Columns = [new TableColumn { ColumnName = "a", DataType = "int", Description = "By hand" }, new TableColumn { ColumnName = "b", DataType = "int", Description = "Approved" }],
+            ReplaceColumns = true,
+            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
+        };
+
+        var merged = CatalogGovernanceRatchet.Merge(definition, stored);
+
+        merged.Columns.Select(c => c.Description).ShouldBe(["By hand", "Approved"]);
+        ReviewedCatalogTexts.Origins(merged.Columns[0].Meta).ShouldBeEmpty();
+        ReviewedCatalogTexts.Origins(merged.Columns[1].Meta).ShouldContainKey(ReviewedText.Description);
+    }
+}
