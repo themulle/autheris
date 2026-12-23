@@ -13,9 +13,6 @@ using Autheris.Domain.Security;
 
 internal static class ExternalCatalogHash
 {
-    [ThreadStatic]
-    private static ArrayBufferWriter<byte>? t_hashBuffer;
-
     /// <summary>Computes the admin representation hash of a catalog object.</summary>
     /// <remarks>
     /// The hash is the change-detection key of the external catalog change feed (CatalogChangeIndexerHostedService),
@@ -33,9 +30,7 @@ internal static class ExternalCatalogHash
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(owners);
 
-        var buffer = t_hashBuffer ?? new ArrayBufferWriter<byte>(4096);
-        t_hashBuffer = null;
-        try
+        var buffer = new ArrayBufferWriter<byte>(4096);
         {
             using (var writer = new Utf8JsonWriter(buffer))
             {
@@ -95,14 +90,6 @@ internal static class ExternalCatalogHash
             Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
             SHA256.HashData(buffer.WrittenSpan, hashBytes);
             return Convert.ToHexStringLower(hashBytes);
-        }
-        finally
-        {
-            buffer.ResetWrittenCount();
-            if (buffer.Capacity <= 256 * 1024)
-            {
-                t_hashBuffer = buffer;
-            }
         }
     }
 }

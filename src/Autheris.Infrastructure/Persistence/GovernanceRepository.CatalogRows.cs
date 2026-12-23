@@ -60,34 +60,9 @@ public partial class GovernanceRepository
     internal Task PublishCatalogChangedEventAsync(CatalogVersion version, CancellationToken ct) =>
         _writeInvalidator.PublishCatalogChangedAsync(version, ct);
 
-    internal async Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(
-        DbCommand cmd,
-        CancellationToken ct,
-        List<TableIdentifier?>? rawKeys = null)
-    {
-        var activeTables = new List<(Guid Id, TableIdentifier Identifier, Table Table)>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            rawKeys?.Add(CatalogRowHydrator.TryReadKey(reader));
-            try
-            {
-                var tableEntity = CatalogRowHydrator.ReadTableEntity(reader, _logger);
-                activeTables.Add((tableEntity.Id, new TableIdentifier(tableEntity.SourceName, tableEntity.SchemaName, tableEntity.TableName), tableEntity));
-            }
-            catch (UnknownCatalogObjectKindException)
-            {
-                // The hydrator already logged the offending kind once; skip only this row.
-                continue;
-            }
-            catch (Exception ex) when (ex is InvalidCastException or FormatException or JsonException or ArgumentException)
-            {
-                LogCatalogNotice("A catalog row in TABLES is invalid and was skipped.");
-            }
-        }
-
-        return activeTables;
-    }
+    internal Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(
+        DbCommand cmd, CancellationToken ct, List<TableIdentifier?>? rawKeys = null) =>
+        CatalogRowHydrator.LoadActiveTablesAsync(cmd, _logger, LogCatalogNotice, ct, rawKeys);
 
     internal async Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)> LoadBatchTableColumnsAsync(
         DbCommand cmd,

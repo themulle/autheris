@@ -12,6 +12,37 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static partial class CatalogRowHydrator
 {
+    internal static async Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(
+        DbCommand cmd,
+        Microsoft.Extensions.Logging.ILogger? logger,
+        Action<string> logNotice,
+        CancellationToken ct,
+        List<TableIdentifier?>? rawKeys = null)
+    {
+        var activeTables = new List<(Guid Id, TableIdentifier Identifier, Table Table)>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rawKeys?.Add(CatalogRowHydrator.TryReadKey(reader));
+            try
+            {
+                var tableEntity = CatalogRowHydrator.ReadTableEntity(reader, logger);
+                activeTables.Add((tableEntity.Id, new TableIdentifier(tableEntity.SourceName, tableEntity.SchemaName, tableEntity.TableName), tableEntity));
+            }
+            catch (UnknownCatalogObjectKindException)
+            {
+                // The hydrator already logged the offending kind once; skip only this row.
+                continue;
+            }
+            catch (Exception ex) when (ex is InvalidCastException or FormatException or JsonException or ArgumentException)
+            {
+                logNotice("A catalog row in TABLES is invalid and was skipped.");
+            }
+        }
+
+        return activeTables;
+    }
+
     /// <summary>The key of a raw TABLES row, or null when it cannot be read (the row is judged by the hydrator).</summary>
     internal static Autheris.Domain.Common.TableIdentifier? TryReadKey(System.Data.Common.DbDataReader reader)
     {

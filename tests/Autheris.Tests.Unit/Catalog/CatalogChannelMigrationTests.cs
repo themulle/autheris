@@ -91,12 +91,19 @@ public sealed class CatalogChannelMigrationTests
         };
         var tables = Wp0.Tables(withHidden);
         var consents = Wp0.Consents(Wp0.Allow(withHidden.Identifier, "S-USER", "id", "fraud_score"));
-        var (_, rest, _) = Channels(tables, consents, Opts());
+        var options = Opts();
+        // The detail resolves the caller's column levels from the caller's consents: the service needs the consent repository.
+        var rest = new CatalogDiscoveryService(
+            tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(options),
+            CatalogVisibilityTestFactory.Create(tables, consents, options), consentRepository: consents);
 
-        var detail = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-ADMIN"), User: Wp0.User("S-ADMIN", ["GovernanceAdmin"])));
+        var granted = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-USER"), User: Wp0.User("S-USER")));
+        var admin = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-ADMIN"), User: Wp0.User("S-ADMIN", ["GovernanceAdmin"])));
 
-        detail.ShouldNotBeNull();
-        detail.Columns.Select(c => c.Name).ShouldBe(["id"]);
+        granted.ShouldNotBeNull();
+        granted.Columns.Select(c => c.Name).ShouldBe(["id"]);
+        admin.ShouldNotBeNull();
+        admin.Columns.Select(c => c.Name).ShouldBe(["id"]);
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------
