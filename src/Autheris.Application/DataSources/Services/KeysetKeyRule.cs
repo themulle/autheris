@@ -1,0 +1,62 @@
+namespace Autheris.Application.DataSources.Services;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Autheris.Domain.Model;
+using TrinoSqlEngine;
+
+/// <summary>
+/// The one rule that decides which key keyset paging may seek on. A declared primary key always qualifies; without one, a unique index
+/// qualifies only when every column exists, is not discovery-hidden and is declared non-nullable (a seek never matches a NULL key, and
+/// metadata without a nullability entry counts as nullable). Eligible indexes are ordered by fewest columns, then declared order.
+/// </summary>
+public static class KeysetKeyRule
+{
+    /// <summary>True when the column may hold NULL; metadata without a <c>nullable</c> entry counts as nullable.</summary>
+    public static bool IsDeclaredNullable(TableColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (column.Meta is null || !TryGetMetaValue(column.Meta, "nullable", out var raw) || string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        var trimmed = raw.Trim();
+        return !(string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "0", StringComparison.Ordinal)
+            || string.Equals(trimmed, "no", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The unique indexes of <paramref name="table"/> that keyset paging may seek on, best first.</summary>
+    public static IReadOnlyList<TableIndexDefinition> EligibleUniqueIndexes(TableMetadata table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return table.Indexes
+            .Where(static i => i is { IsUnique: true, Columns.Count: >= 1 and <= KeysetLimits.MaxKeyColumns })
+            .Where(i => i.Columns.All(key => table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, key, StringComparison.OrdinalIgnoreCase)) is { DiscoveryHidden: false } column
+                && !IsDeclaredNullable(column)))
+            .OrderBy(static i => i.Columns.Count)
+            .ToList();
+    }
+
+    private static bool TryGetMetaValue(IReadOnlyDictionary<string, string> meta, string key, out string? value)
+    {
+        if (meta.TryGetValue(key, out value))
+        {
+            return true;
+        }
+
+        foreach (var entry in meta)
+        {
+            if (string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = entry.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+}

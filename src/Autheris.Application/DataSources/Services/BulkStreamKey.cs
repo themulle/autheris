@@ -7,7 +7,7 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// Issue #390: the key a bulk keyset stream seeks on and its declared directions, resolved once for the issuing endpoint, the planner
-/// and the cursor context (primary key, else the first unique index). <see cref="Directions"/> is empty when every column is ascending.
+/// and the cursor context (primary key, else the first unique index <see cref="KeysetKeyRule"/> allows). <see cref="Directions"/> is empty when every column is ascending.
 /// </summary>
 public sealed record BulkStreamKey(IReadOnlyList<string> Columns, IReadOnlyList<KeyColumnDirection> Directions)
 {
@@ -20,7 +20,7 @@ public sealed record BulkStreamKey(IReadOnlyList<string> Columns, IReadOnlyList<
             return new BulkStreamKey(metadata.PrimaryKeyColumns, KeyDirections.Canonical(metadata.PrimaryKeyDirections) ?? Array.Empty<KeyColumnDirection>());
         }
 
-        var unique = metadata.Indexes.FirstOrDefault(i => i.IsUnique && i.Columns.Count > 0);
+        var unique = KeysetKeyRule.EligibleUniqueIndexes(metadata).FirstOrDefault();
         return unique is null
             ? null
             : new BulkStreamKey(unique.Columns, KeyDirections.Canonical(unique.Directions) ?? Array.Empty<KeyColumnDirection>());

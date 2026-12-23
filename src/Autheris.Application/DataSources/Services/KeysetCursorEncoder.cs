@@ -1,6 +1,8 @@
 namespace Autheris.Application.DataSources.Services;
 
 using System;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Emit;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -192,19 +194,8 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
                 throw FailInvalidCursor("non_object_root");
             }
 
-            IReadOnlyList<string> pkCols = metadata.PrimaryKeyColumns;
-            if (pkCols.Count == 0)
-            {
-                var uniqueIdx = metadata.Indexes.FirstOrDefault(i => i.IsUnique && i.Columns.Count > 0);
-                if (uniqueIdx != null)
-                {
-                    pkCols = uniqueIdx.Columns;
-                }
-                else
-                {
-                    throw new KeysetStreamingUnavailableException("KEYSET_STREAMING_UNAVAILABLE: Table requires a primary key or unique index.");
-                }
-            }
+            IReadOnlyList<string> pkCols = BulkStreamKey.TryResolve(metadata)?.Columns
+                ?? throw new KeysetStreamingUnavailableException("KEYSET_STREAMING_UNAVAILABLE: Table requires a primary key or unique index.");
 
             var canonicalPkMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var col in pkCols)
@@ -297,6 +288,9 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
             case DateTimeOffset dto:
                 writer.WriteStringValue(dto.ToString("o", CultureInfo.InvariantCulture));
                 break;
+            case DateOnly dateOnly:
+                writer.WriteStringValue(dateOnly.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                break;
             case Guid g:
                 writer.WriteStringValue(g.ToString());
                 break;
@@ -304,97 +298,51 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
                 writer.WriteBase64StringValue(bytes);
                 break;
             default:
-                writer.WriteStringValue(val.ToString());
+                writer.WriteStringValue(Convert.ToString(val, CultureInfo.InvariantCulture));
                 break;
         }
     }
 
+    /// <summary>
+    /// Decodes a cursor key value into the CLR type the seek binds. The type family comes from <see cref="KeysetTypePolicy"/>, the same map
+    /// the compiler uses for page-1 shape analysis, so both agree for every dialect type (for example Oracle <c>NUMBER</c>). Zone-less
+    /// date-time columns decode to an unspecified <see cref="DateTime"/> and zoned ones to a <see cref="DateTimeOffset"/>, independent of the host's time zone.
+    /// </summary>
     private object ConvertJsonValueToColumnType(JsonElement element, TableColumn column)
     {
-        var dataType = column.DataType?.Trim().ToLowerInvariant() ?? "varchar";
         try
         {
-            if (dataType.Contains("int", StringComparison.Ordinal) || dataType.Contains("serial", StringComparison.Ordinal))
+            if (!KeysetTypePolicy.TryMapCatalogType(column.DataType, out var family))
             {
-                if (element.ValueKind != JsonValueKind.Number)
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-
-                if (dataType.Contains("bigint", StringComparison.Ordinal) || dataType.Contains("int8", StringComparison.Ordinal) || dataType.Contains("long", StringComparison.Ordinal))
-                {
-                    return element.GetInt64();
-                }
-
-                if (dataType.Contains("smallint", StringComparison.Ordinal) || dataType.Contains("int2", StringComparison.Ordinal))
-                {
-                    return element.GetInt16();
-                }
-
-                return element.GetInt32();
+                return DecodeUnmapped(element);
             }
 
-            if (dataType.Contains("decimal", StringComparison.Ordinal) || dataType.Contains("numeric", StringComparison.Ordinal) || dataType.Contains("money", StringComparison.Ordinal))
+            switch (family)
             {
-                if (element.ValueKind != JsonValueKind.Number)
-                {
+                case SqlParameterType.Int32:
+                    return RequireNumber(element).GetInt32();
+                case SqlParameterType.Int64:
+                    return RequireNumber(element).GetInt64();
+                case SqlParameterType.Decimal:
+                    return RequireNumber(element).GetDecimal();
+                case SqlParameterType.Double:
+                    return RequireNumber(element).GetDouble();
+                case SqlParameterType.Boolean:
+                    return element.ValueKind is JsonValueKind.True or JsonValueKind.False ? element.GetBoolean() : throw FailInvalidCursor("type_mismatch");
+                case SqlParameterType.Date:
+                    return DateOnly.FromDateTime(ParseZoneless(RequireString(element)));
+                case SqlParameterType.Timestamp:
+                    return ParseZoneless(RequireString(element));
+                case SqlParameterType.TimestampTz:
+                    return DateTimeOffset.TryParse(RequireString(element), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out var zoned)
+                        ? zoned
+                        : throw FailInvalidCursor("type_mismatch");
+                case SqlParameterType.String:
+                    var text = RequireString(element);
+                    return IsGuidType(column.DataType) ? (Guid.TryParse(text, out var guid) ? guid : throw FailInvalidCursor("type_mismatch")) : text;
+                default:
                     throw FailInvalidCursor("type_mismatch");
-                }
-                return element.GetDecimal();
             }
-
-            if (dataType.Contains("float", StringComparison.Ordinal) || dataType.Contains("double", StringComparison.Ordinal) || dataType.Contains("real", StringComparison.Ordinal))
-            {
-                if (element.ValueKind != JsonValueKind.Number)
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-                return element.GetDouble();
-            }
-
-            if (dataType.Contains("bool", StringComparison.Ordinal))
-            {
-                if (element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-                return element.GetBoolean();
-            }
-
-            if (dataType.Contains("guid", StringComparison.Ordinal) || dataType.Contains("uuid", StringComparison.Ordinal))
-            {
-                if (element.ValueKind != JsonValueKind.String)
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-                var str = element.GetString();
-                if (string.IsNullOrWhiteSpace(str) || !Guid.TryParse(str, out var guid))
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-                return guid;
-            }
-
-            if (dataType.Contains("date", StringComparison.Ordinal) || dataType.Contains("time", StringComparison.Ordinal))
-            {
-                if (element.ValueKind != JsonValueKind.String)
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-                var str = element.GetString();
-                if (string.IsNullOrWhiteSpace(str) || !DateTimeOffset.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
-                {
-                    throw FailInvalidCursor("type_mismatch");
-                }
-                return dto;
-            }
-
-            // Default to string
-            if (element.ValueKind != JsonValueKind.String)
-            {
-                throw FailInvalidCursor("type_mismatch");
-            }
-            return element.GetString()!;
         }
         catch (InvalidCursorException)
         {
@@ -405,6 +353,28 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
             throw FailInvalidCursor("value_conversion");
         }
     }
+
+    private static bool IsGuidType(string? dataType) =>
+        dataType is not null && (dataType.Contains("guid", StringComparison.OrdinalIgnoreCase) || dataType.Contains("uuid", StringComparison.OrdinalIgnoreCase));
+
+    private object DecodeUnmapped(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Number => element.TryGetInt64(out var whole) ? whole : element.GetDecimal(),
+        JsonValueKind.String => element.GetString()!,
+        _ => throw FailInvalidCursor("type_mismatch"),
+    };
+
+    private JsonElement RequireNumber(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Number ? element : throw FailInvalidCursor("type_mismatch");
+
+    private string RequireString(JsonElement element) =>
+        element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()) ? element.GetString()! : throw FailInvalidCursor("type_mismatch");
+
+    /// <summary>The wall-clock reading of the text; an offset in the text is dropped, never converted to the host's zone.</summary>
+    private DateTime ParseZoneless(string text) =>
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out var parsed)
+            ? DateTime.SpecifyKind(parsed.DateTime, DateTimeKind.Unspecified)
+            : throw FailInvalidCursor("type_mismatch");
 
     private InvalidCursorException FailInvalidCursor(string reasonCode)
     {

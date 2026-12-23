@@ -92,6 +92,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, table, ct)
             .ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
+        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, effectiveMinGroupSize, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan), ResolveMeasureColumn, ParseAggregateFunction);
         string? countMeasureCol = effectiveMinGroupSize > 1
             ? ResolveEligibleCountMeasure(plan, table, mapping.Decision)
             : null;
@@ -125,9 +126,8 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         var matchingMeasureCountAlias = ResolveMatchingMeasureAlias(mapping, table);
         var dimBindingByName = mapping.Dimensions.ToDictionary(d => d.RequestedDimension, StringComparer.OrdinalIgnoreCase);
-        var groups = new List<AggregationGroupRow>(boundedRows.Count);
-        int suppressedGroups = 0;
-        long suppressedRows = 0;
+        var builtGroups = new List<AggregationGroupRow>(boundedRows.Count);
+        var belowMinimum = new HashSet<AggregationGroupRow>(ReferenceEqualityComparer.Instance);
 
         foreach (var row in boundedRows)
         {
@@ -173,8 +173,18 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
                 }
             }
 
-            groups.Add(new AggregationGroupRow(key, Count: groupCount, aggs));
+            var built = new AggregationGroupRow(key, Count: groupCount, aggs);
+            builtGroups.Add(built);
+            if (belowMin)
+            {
+                belowMinimum.Add(built);
+            }
         }
+
+        var (groups, suppressedList) = SemanticGroupSizePolicy.SplitSmallGroups(
+            builtGroups, belowMinimum.Contains, g => g.Count, grouped: plan.GroupByDimensions.Count > 0 || plan.TimeGranularity is not null);
+        int suppressedGroups = suppressedList.Count;
+        long suppressedRows = suppressedList.Sum(g => g.Count);
 
         IReadOnlyList<AggregationGroupRow> finalGroups = groups;
         bool limitTruncated = false;
