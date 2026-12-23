@@ -438,27 +438,33 @@ public sealed partial class SemanticMetricQueryService
         TableMetadata mvTable,
         IReadOnlyList<ConsentColumnRule> clearColumnRules)
     {
-        var projectedGrants = new List<Consent>();
-        var projectedRowFilters = sourceConsents
-            .Where(c => c.RowFilters is { Count: > 0 })
-            .SelectMany(c => c.RowFilters)
-            .ToList();
-
-        projectedGrants.Add(new Consent
+        var filtered = sourceConsents.Where(static c => c.RowFilters is { Count: > 0 }).ToList();
+        if (filtered.Count < sourceConsents.Count)
         {
-            Id = sourceConsents[0].Id,
-            TableId = mvTable.Table.Id,
-            TableIdentifier = mvTable.Identifier,
-            ConsentRequestId = sourceConsents[0].ConsentRequestId,
-            Effect = ConsentEffect.Allow,
-            GranteeType = sourceConsents[0].GranteeType,
-            GranteeSid = sourceConsents[0].GranteeSid,
-            ValidFrom = sourceConsents[0].ValidFrom,
-            ValidTo = sourceConsents[0].ValidTo,
-            IsRevoked = false,
-            ColumnRules = clearColumnRules.ToList(),
-            RowFilters = projectedRowFilters
-        });
+            // A source grant without row filters allows every row, so the view grant has none either.
+            filtered = [];
+        }
+
+        var grants = filtered.Count > 0 ? filtered : [sourceConsents[0]];
+        var projectedGrants = new List<Consent>(grants.Count);
+        foreach (var source in grants)
+        {
+            projectedGrants.Add(new Consent
+            {
+                Id = source.Id,
+                TableId = mvTable.Table.Id,
+                TableIdentifier = mvTable.Identifier,
+                ConsentRequestId = source.ConsentRequestId,
+                Effect = ConsentEffect.Allow,
+                GranteeType = source.GranteeType,
+                GranteeSid = source.GranteeSid,
+                ValidFrom = source.ValidFrom,
+                ValidTo = source.ValidTo,
+                IsRevoked = false,
+                ColumnRules = clearColumnRules.ToList(),
+                RowFilters = filtered.Count > 0 ? source.RowFilters : []
+            });
+        }
 
         return projectedGrants;
     }
