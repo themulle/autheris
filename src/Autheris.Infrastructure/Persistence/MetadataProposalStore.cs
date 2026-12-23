@@ -2,15 +2,16 @@ namespace Autheris.Infrastructure.Persistence;
 
 using System.Data;
 using System.Data.Common;
-using System.Globalization;
+using System.Runtime.CompilerServices;
 using Autheris.Application.Governance.Metadata;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Governance-database store of metadata imports and proposals (<c>metadata_import_runs</c>, <c>metadata_proposals</c>, governance step 0009).
-/// The statements are the same on both engines. A decision is one conditional update: the status must still be pending, the proposal must not
+/// A decision is one conditional update: the status must still be pending, the proposal must not
 /// have expired, the decider must not be the submitter (compared without case) and, for an approval, the state hash must match. A refused update
-/// is classified by a follow-up read, so the first decision wins and every later one learns why it did not.
+/// is classified by a follow-up read, so the first decision wins and every later one learns why it did not. The row stays locked while the write
+/// the decision stands for runs; nothing else is locked, so readers and decisions of other proposals go on.
 /// </summary>
 public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMetadataProposalStore
 {
@@ -26,17 +27,6 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     internal const string InsertProposalSql =
         "INSERT INTO metadata_proposals (" + Columns + ") VALUES (@id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason)";
 
-    private const string InsertMissingHead =
-        "INSERT INTO metadata_proposals (" + Columns + ") SELECT @id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason " +
-        "WHERE NOT EXISTS (SELECT 1 FROM metadata_proposals WHERE qualified_name = @tableKey AND status = 'PENDING' AND expires_at > @submittedAt AND state_hash = @stateHash AND ";
-
-    // The proposed value is compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
-    internal const string InsertMissingPgSql = InsertMissingHead + "proposed_value IS NOT DISTINCT FROM @proposed)";
-    internal const string InsertMissingSqlServerSql =
-        InsertMissingHead + "(CAST(proposed_value AS VARBINARY(MAX)) = CAST(@proposed AS VARBINARY(MAX)) OR (proposed_value IS NULL AND @proposed IS NULL)))";
-
-    private const int InsertBatchSize = 500;
-
     internal const string FindSql = "SELECT " + Columns + " FROM metadata_proposals WHERE id = @id";
 
     private const string DecideSet =
@@ -46,14 +36,14 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     internal const string DecideSql = DecideSet;
     internal const string DecideBoundSql = DecideSet + " AND state_hash = @expectedHash";
 
-    internal const string RevertSql =
-        "UPDATE metadata_proposals SET status = 'PENDING', decided_by = NULL, decided_at = NULL, reason = NULL WHERE id = @id AND status = @from";
-
     internal const string ExpireSql = "UPDATE metadata_proposals SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at <= @now";
 
-    private const string PendingWhere = " FROM metadata_proposals WHERE status = 'PENDING' AND expires_at > @now ORDER BY submitted_at DESC, id";
-    private const string ListPendingPgSql = "SELECT " + Columns + PendingWhere + " LIMIT @limit";
-    private const string ListPendingSqlServerSql = "SELECT TOP (@limit) " + Columns + PendingWhere;
+    internal const string TablesOfSourceSql = "SELECT qualified_name FROM data_contracts WHERE source_contract_id = @source ORDER BY qualified_name";
+
+    private const int StreamPageSize = 5000;
+
+    /// <summary>The longest time a decision keeps its proposal locked for the write it stands for.</summary>
+    private static readonly TimeSpan HeldTimeout = TimeSpan.FromSeconds(30);
 
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
@@ -93,7 +83,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     {
         Validate(proposal);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await InsertAsync(conn, null, InsertProposalSql, proposal, ct).ConfigureAwait(false);
+        await InsertAsync(conn, proposal, ct).ConfigureAwait(false);
     }
 
     public async Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default)
@@ -104,18 +94,16 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
             Validate(proposal);
         }
 
+        // The statement compares with the stored rows only, so a repetition inside the call is dropped here.
+        var distinct = proposals.DistinctBy(p => (p.TableKey, p.StateHash, p.ProposedValue)).OrderBy(p => p.TableKey, StringComparer.Ordinal).ToList();
         var added = 0;
-        var sql = _dialect.SelectSql(InsertMissingPgSql, InsertMissingSqlServerSql);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        foreach (var batch in proposals.Chunk(InsertBatchSize))
+        foreach (var batch in distinct.Chunk(MetadataProposalLimits.ChunkSize))
         {
-            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-            foreach (var proposal in batch)
-            {
-                added += await InsertAsync(conn, tx, sql, proposal, ct).ConfigureAwait(false);
-            }
-
-            await tx.CommitAsync(ct).ConfigureAwait(false);
+            await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.InsertMissingPg, MetadataProposalSetSql.InsertMissingSs));
+            cmd.CommandTimeout = MetadataProposalSetSql.CommandTimeoutSeconds;
+            cmd.AddBound("@rows", MetadataProposalSetSql.Json(batch), DbType.String);
+            added += await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         return added;
@@ -135,9 +123,9 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         }
     }
 
-    private static async Task<int> InsertAsync(DbConnection conn, DbTransaction? tx, string sql, MetadataProposal proposal, CancellationToken ct)
+    private static async Task InsertAsync(DbConnection conn, MetadataProposal proposal, CancellationToken ct)
     {
-        await using var cmd = conn.CreateGovernanceCommand(tx, sql);
+        await using var cmd = conn.CreateGovernanceCommand(null, InsertProposalSql);
         cmd.AddBound("@id", proposal.Id);
         cmd.AddBound("@runId", proposal.RunId, DbType.String);
         cmd.AddBound("@tableKey", proposal.TableKey);
@@ -153,7 +141,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         cmd.AddBound("@decidedBy", null, DbType.String);
         cmd.AddBoundTimestamp("@decidedAt", null);
         cmd.AddBound("@reason", null, DbType.String);
-        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default)
@@ -163,18 +151,112 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         return await FindAsync(conn, id, ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<MetadataProposal>> ListPendingAsync(DateTimeOffset now, int limit, CancellationToken ct = default)
+    public async Task<IReadOnlyList<MetadataProposal>> FindManyAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ids.Count, MetadataProposalLimits.ChunkSize);
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.FindManyPg, MetadataProposalSetSql.FindManySs));
+        cmd.AddBound("@ids", MetadataProposalSetSql.Json(ids), DbType.String);
+        return await ReadAllAsync(cmd, MetadataProposalSetSql.Read, ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<MetadataProposal>> QueryAsync(MetadataProposalQuery query, MetadataProposalPosition? after, int limit, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(ListPendingPgSql, ListPendingSqlServerSql));
-        cmd.AddBoundTimestamp("@now", now);
-        cmd.AddBound("@limit", Math.Min(limit, 1000), DbType.Int32);
-        var rows = new List<MetadataProposal>();
+        return await PageAsync(conn, await WithSourceTablesAsync(conn, query, ct).ConfigureAwait(false), after, limit, ct).ConfigureAwait(false);
+    }
+
+    public async IAsyncEnumerable<MetadataProposal> StreamAsync(MetadataProposalQuery query, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        var resolved = await WithSourceTablesAsync(conn, query, ct).ConfigureAwait(false);
+        MetadataProposalPosition? after = null;
+        while (true)
+        {
+            var page = await PageAsync(conn, resolved, after, StreamPageSize, ct).ConfigureAwait(false);
+            foreach (var proposal in page)
+            {
+                yield return proposal;
+            }
+
+            if (page.Count < StreamPageSize)
+            {
+                yield break;
+            }
+
+            after = new MetadataProposalPosition(page[^1].TableKey, page[^1].Id);
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> ListTablesAsync(MetadataProposalQuery query, int limit, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.TablesPg, MetadataProposalSetSql.TablesSs));
+        BindQuery(cmd, await WithSourceTablesAsync(conn, query, ct).ConfigureAwait(false), limit);
+        return await ReadAllAsync(cmd, static r => r.GetString(0), ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<MetadataImportRun>> FindRunsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.FindRunsPg, MetadataProposalSetSql.FindRunsSs));
+        cmd.AddBound("@ids", MetadataProposalSetSql.Json(ids), DbType.String);
+        return await ReadAllAsync(
+            cmd,
+            static r => new MetadataImportRun(
+                r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetString(6),
+                UtcTimestamp.ReadNullable(r, 7), r.IsDBNull(8) ? null : r.GetString(8)),
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The query with the source document replaced by the tables whose contract comes from it.</summary>
+    private static async Task<MetadataProposalQuery> WithSourceTablesAsync(DbConnection conn, MetadataProposalQuery query, CancellationToken ct)
+    {
+        if (query.SourceDocument is null)
+        {
+            return query;
+        }
+
+        await using var cmd = conn.CreateGovernanceCommand(null, TablesOfSourceSql);
+        cmd.AddBound("@source", query.SourceDocument);
+        var tables = await ReadAllAsync(cmd, static r => r.GetString(0), ct).ConfigureAwait(false);
+        return query with { SourceDocument = null, Tables = query.Tables is null ? tables : [.. tables.Intersect(query.Tables, StringComparer.Ordinal)] };
+    }
+
+    private async Task<List<MetadataProposal>> PageAsync(DbConnection conn, MetadataProposalQuery query, MetadataProposalPosition? after, int limit, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.PagePg, MetadataProposalSetSql.PageSs));
+        BindQuery(cmd, query, limit);
+        cmd.AddBound("@afterTable", after?.TableKey, DbType.String);
+        cmd.AddBound("@afterId", after?.Id, DbType.String);
+        return await ReadAllAsync(cmd, MetadataProposalSetSql.Read, ct).ConfigureAwait(false);
+    }
+
+    private static void BindQuery(DbCommand cmd, MetadataProposalQuery query, int limit)
+    {
+        cmd.CommandTimeout = MetadataProposalSetSql.CommandTimeoutSeconds;
+        cmd.AddBound("@status", ToDb(query.Status));
+        cmd.AddBoundTimestamp("@now", query.Now);
+        cmd.AddBound("@run", query.RunId, DbType.String);
+        cmd.AddBound("@kind", query.ChangeKind, DbType.String);
+        cmd.AddBound("@allTables", query.Tables is null ? 1 : 0, DbType.Int32);
+        cmd.AddBound("@tables", MetadataProposalSetSql.Json(query.Tables ?? []), DbType.String);
+        cmd.AddBound("@limit", limit, DbType.Int32);
+    }
+
+    private static async Task<List<T>> ReadAllAsync<T>(DbCommand cmd, Func<DbDataReader, T> read, CancellationToken ct)
+    {
+        var rows = new List<T>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            rows.Add(Read(reader));
+            rows.Add(read(reader));
         }
 
         return rows;
@@ -187,6 +269,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         DateTimeOffset decidedAt,
         string? reason,
         string? expectedStateHash,
+        Func<CancellationToken, Task<bool>>? whileHeld = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -197,25 +280,49 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         }
 
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        int changed;
-        await using (var cmd = conn.CreateGovernanceCommand(null, expectedStateHash is null ? DecideSql : DecideBoundSql))
+        await using (var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
-            cmd.AddBound("@status", ToDb(status));
-            cmd.AddBound("@decidedBy", decidedBy);
-            cmd.AddBoundTimestamp("@decidedAt", decidedAt);
-            cmd.AddBound("@reason", reason, DbType.String);
+            await using (var timeout = conn.CreateGovernanceCommand(tx, _dialect.SelectSql(MetadataProposalSetSql.LockTimeoutPg, MetadataProposalSetSql.LockTimeoutSs)))
+            {
+                await timeout.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await using var cmd = conn.CreateGovernanceCommand(tx, expectedStateHash is null ? DecideSql : DecideBoundSql);
+            MetadataProposalSetSql.BindDecision(cmd, status, decidedBy, decidedAt, reason);
             cmd.AddBound("@id", id);
             if (expectedStateHash is not null)
             {
                 cmd.AddBound("@expectedHash", expectedStateHash);
             }
 
-            changed = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
+            try
+            {
+                if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
+                {
+                    using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    bounded.CancelAfter(HeldTimeout);
+                    if (whileHeld is not null && !await whileHeld(bounded.Token).ConfigureAwait(false))
+                    {
+                        await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                        return MetadataTransitionOutcome.Refused;
+                    }
 
-        if (changed == 1)
-        {
-            return MetadataTransitionOutcome.Decided;
+                    await tx.CommitAsync(ct).ConfigureAwait(false);
+                    return MetadataTransitionOutcome.Decided;
+                }
+            }
+            catch (Exception ex) when (IsLockTimeout(ex) || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                return MetadataTransitionOutcome.Busy;
+            }
+            catch
+            {
+                await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                throw;
+            }
+
+            await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
         }
 
         // Classify the refusal. The order is the order of precedence: absent, already decided, expired, own proposal, changed state.
@@ -244,15 +351,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         return MetadataTransitionOutcome.StateChanged;
     }
 
-    public async Task<bool> TryRevertAsync(string id, MetadataProposalStatus from, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateGovernanceCommand(null, RevertSql);
-        cmd.AddBound("@id", id);
-        cmd.AddBound("@from", ToDb(from));
-        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
-    }
+    internal static bool IsLockTimeout(Exception ex) => ex is DbException { SqlState: "55P03" } || ex is Microsoft.Data.SqlClient.SqlException { Number: 1222 };
 
     public async Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct = default)
     {
@@ -272,29 +371,10 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         await using var cmd = conn.CreateGovernanceCommand(null, FindSql);
         cmd.AddBound("@id", id);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return await reader.ReadAsync(ct).ConfigureAwait(false) ? Read(reader) : null;
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? MetadataProposalSetSql.Read(reader) : null;
     }
 
-    private static MetadataProposal Read(DbDataReader r) => new(
-        Id: r.GetString(0),
-        RunId: r.IsDBNull(1) ? null : r.GetString(1),
-        TableKey: r.GetString(2),
-        ColumnName: r.IsDBNull(3) ? null : r.GetString(3),
-        ChangeKind: r.GetString(4),
-        CurrentValue: r.IsDBNull(5) ? null : r.GetString(5),
-        ProposedValue: r.IsDBNull(6) ? null : r.GetString(6),
-        StateHash: r.GetString(7),
-        Status: FromDb(r.GetString(8)),
-        SubmittedBy: r.GetString(9),
-        SubmittedAt: UtcTimestamp.Read(r, 10),
-        ExpiresAt: UtcTimestamp.Read(r, 11),
-        DecidedBy: r.IsDBNull(12) ? null : r.GetString(12),
-        DecidedAt: UtcTimestamp.ReadNullable(r, 13),
-        Reason: r.IsDBNull(14) ? null : r.GetString(14));
-
     private static string ToDb(MetadataProposalStatus status) => PersistedVocabularies.MetadataProposalStatus.ToStored(status);
-
-    private static MetadataProposalStatus FromDb(string value) => PersistedVocabularies.MetadataProposalStatus.FromStored(value);
 
     private static void Require(string? value, int max, string name)
     {

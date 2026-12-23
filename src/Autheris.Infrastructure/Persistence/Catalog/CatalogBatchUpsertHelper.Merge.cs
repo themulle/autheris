@@ -9,10 +9,75 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Model;
+using Autheris.Domain.Exceptions;
 using Autheris.Infrastructure.Persistence;
+using Autheris.Infrastructure.Persistence.Dialects;
+
+/// <summary>
+/// Approved texts that are written and decided in the transaction of a catalog write. The write locks the tables first, then the decision compares each
+/// text with the locked state, records the decision and returns the tables to write, so a decision and its write are stored together or not at all.
+/// </summary>
+internal interface IReviewedTextDecision
+{
+    /// <summary>
+    /// Decides on the locked tables. A retried transaction calls it again, so nothing is kept from an earlier call. The result has one entry per table of
+    /// <paramref name="stored"/>, in the same order.
+    /// </summary>
+    Task<TableMetadata[]> DecideAsync(DbConnection conn, DbTransaction tx, IReadOnlyList<TableMetadata> stored, CancellationToken ct);
+
+    /// <summary>The audit entries of the decisions; they commit with them.</summary>
+    IReadOnlyList<AuditLogEntry> Audit { get; }
+}
 
 internal static partial class CatalogBatchUpsertHelper
 {
+    /// <summary>True for a conflict a retry of the transaction resolves. A unique violation counts: a concurrent writer committed the same natural key.</summary>
+    internal static bool IsTransientConflict(IGovernanceSqlDialect dialect, Exception ex) =>
+        ex is DbException dbEx && (dialect.IsTransient(dbEx) || dialect.IsUniqueViolation(dbEx) || dbEx.IsTransient || dbEx.SqlState is "40001" or "40P01");
+
+    private static Task<TableMetadata[]> DecideReviewAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        TableMetadata[] merged,
+        Dictionary<NormalizedIdentifierKey, Table> existingTables,
+        IReviewedTextDecision? review,
+        CancellationToken ct)
+    {
+        if (review is null)
+        {
+            return Task.FromResult(merged);
+        }
+
+        // An approved text never creates a table: one that was removed since it was read stops the chunk.
+        var missing = merged.FirstOrDefault(m => !existingTables.ContainsKey(NormalizedIdentifierKey.From(m.Identifier)));
+        return missing is null ? review.DecideAsync(conn, tx, merged, ct) : throw new TableMetadataUnavailableException(missing.Identifier);
+    }
+
+    /// <summary>Commits the chunk, with the audit entries of a review in the same transaction.</summary>
+    private static async Task CommitAsync(IGovernanceDbSession repo, DbTransaction tx, IReviewedTextDecision? review, CancellationToken ct)
+    {
+        if (review is null)
+        {
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            foreach (var entry in review.Audit)
+            {
+                await repo.EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+            }
+
+            await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await repo.RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
     /// <summary>A stored global column mask override as it is persisted, so a write can leave it alone or carry it verbatim.</summary>
     internal sealed record StoredMaskOverride(string Function, string? ParamsJson, string? KeyRef, string CatalogText);
 

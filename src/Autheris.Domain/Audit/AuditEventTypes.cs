@@ -289,6 +289,9 @@ public static class AuditEventTypes
     // Decision on a metadata proposal, a change that needs a second person (Issue #1971)
     public const string MetadataProposalDecided = "METADATA_PROPOSAL_DECIDED";
 
+    // A bulk decision on metadata proposals or its preview: one event per run with the counts and the hash of the set (Issue #1971)
+    public const string MetadataProposalsBulkDecided = "METADATA_PROPOSALS_BULK_DECIDED";
+
     // Assertion results reported for data contracts (Issue #1971)
     public const string ContractResultsRecorded = "CONTRACT_RESULTS_RECORDED";
 

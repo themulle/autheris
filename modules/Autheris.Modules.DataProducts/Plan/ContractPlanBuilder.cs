@@ -41,8 +41,13 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
     }
 
     /// <summary>Builds the plan. Without <paramref name="visibleColumns"/> a relationship can only point to a table of the same request.</summary>
-    public async Task<ContractPlan> BuildAsync(IReadOnlyList<PlanDocument> documents, string environment, VisibleColumnsReader? visibleColumns, CancellationToken ct = default)
+    public Task<ContractPlan> BuildAsync(IReadOnlyList<PlanDocument> documents, string environment, VisibleColumnsReader? visibleColumns, CancellationToken ct = default) =>
+        BuildAsync(documents, new PlanEnvironment(environment), visibleColumns, ct);
+
+    /// <summary>Builds the plan for an environment whose servers are mapped to data sources.</summary>
+    public async Task<ContractPlan> BuildAsync(IReadOnlyList<PlanDocument> documents, PlanEnvironment environment, VisibleColumnsReader? visibleColumns, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(documents);
         var items = new List<PlanItem>();
         var targets = new List<PlannedTable>();
@@ -56,12 +61,16 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
         return new ContractPlan(items, documents.Count, [.. targets.Select(t => t.Target)]);
     }
 
-    /// <summary>A table of the plan with the place that describes it and the schema its document names.</summary>
-    private sealed record PlannedTable(ContractTarget Target, int Document, string Path, string? Schema);
+    /// <summary>Where a document looks its tables up: the data source its server is mapped to (null when it is not mapped) and the schema it names.</summary>
+    private readonly record struct Scope(string? DataSource, string? Schema);
 
-    private async Task PlanDocumentAsync(PlanDocument document, string environment, HashSet<string> seen, List<PlanItem> items, List<PlannedTable> targets, CancellationToken ct)
+    /// <summary>A table of the plan with the place that describes it and the scope of its document.</summary>
+    private sealed record PlannedTable(ContractTarget Target, int Document, string Path, Scope Scope);
+
+    private async Task PlanDocumentAsync(PlanDocument document, PlanEnvironment target, HashSet<string> seen, List<PlanItem> items, List<PlannedTable> targets, CancellationToken ct)
     {
         var contract = document.Contract;
+        var environment = target.Name;
         var matches = string.IsNullOrEmpty(environment)
             ? []
             : contract.Servers.Where(s => string.Equals(s.Environment, environment, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -77,7 +86,8 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
             .Select((o, i) => (Object: o, Name: PhysicalName(o), Path: $"$.schema[{Number(i)}]"))
             .OrderBy(o => o.Name, StringComparer.Ordinal)
             .ToList();
-        var lookups = await _state.ResolveTablesAsync(schema, objects.Select(o => o.Name).ToHashSet(StringComparer.OrdinalIgnoreCase), ct).ConfigureAwait(false);
+        var scope = new Scope(target.DataSourceOf(matches[0]), schema);
+        var lookups = await _state.ResolveTablesAsync(scope.DataSource, schema, objects.Select(o => o.Name).ToHashSet(StringComparer.OrdinalIgnoreCase), ct).ConfigureAwait(false);
         var keys = lookups.Values.Where(l => l.Table is not null).Select(l => DataContractKeys.TableKey(l.Table!.Table)).ToList();
         var contracts = await _state.FindContractsAsync(keys, ct).ConfigureAwait(false);
 
@@ -105,7 +115,7 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
                 else
                 {
                     var assertions = PlanContract(contract, obj, key, existing, planned);
-                    targets.Add(new PlannedTable(new ContractTarget(contract, obj, table, key, existing, assertions), document.Index, path, schema));
+                    targets.Add(new PlannedTable(new ContractTarget(contract, obj, table, key, existing, assertions), document.Index, path, scope));
                     PlanTableControls(obj.Controls, table, key, planned);
                     PlanTableTexts(obj, table, key, planned);
                     PlanColumns(obj, table, key, planned);
@@ -134,14 +144,22 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
 
         if (existing is null)
         {
-            items.Add(new PlanItem(key, null, status == DocumentStatus.Retired ? PlanAction.Propose : PlanAction.Apply, "contract.create", null, contract.Version,
-                status == DocumentStatus.Retired ? PlanReasons.RetiredNeedsReview : PlanReasons.New));
+            // A retired document creates no contract, so there is nothing to review either.
+            items.Add(new PlanItem(key, null, status == DocumentStatus.Retired ? PlanAction.Ignored : PlanAction.Apply, "contract.create", null, contract.Version,
+                status == DocumentStatus.Retired ? PlanReasons.RetiredNotCreated : PlanReasons.New));
+            if (status == DocumentStatus.Retired)
+            {
+                return [];
+            }
         }
         else
         {
             if (status == DocumentStatus.Retired)
             {
-                items.Add(new PlanItem(key, null, PlanAction.Propose, "contract.status", Status(existing.Status), "RETIRED", PlanReasons.RetiredNeedsReview));
+                // The store keeps a retired contract as deprecated.
+                items.Add(existing.Status == DataContractStatus.Deprecated
+                    ? new PlanItem(key, null, PlanAction.Unchanged, "contract.status", "DEPRECATED", "RETIRED", PlanReasons.Same)
+                    : new PlanItem(key, null, PlanAction.Propose, "contract.status", Status(existing.Status), "RETIRED", PlanReasons.RetiredNeedsReview));
             }
             else
             {

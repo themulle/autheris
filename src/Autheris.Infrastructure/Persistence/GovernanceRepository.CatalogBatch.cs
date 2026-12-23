@@ -113,8 +113,5 @@ public partial class GovernanceRepository
         return results;
     }
 
-    // A unique violation is retried as well: a concurrent writer committed the same case-insensitive natural key, and the retry resolves that
-    // row instead of inserting a twin (the unique key on the lower-cased identifier is the enforced one on both engines).
-    private bool IsTransientChunkConflict(Exception ex) =>
-        ex is DbException dbEx && (_dialect.IsTransient(dbEx) || _dialect.IsUniqueViolation(dbEx) || dbEx.IsTransient || dbEx.SqlState is "40001" or "40P01");
+    private bool IsTransientChunkConflict(Exception ex) => CatalogBatchUpsertHelper.IsTransientConflict(_dialect, ex);
 }

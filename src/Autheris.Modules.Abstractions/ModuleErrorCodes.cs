@@ -16,4 +16,7 @@ public static class ModuleErrorCodes
     public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";
     public const string ContractImportConflict = "CONTRACT_IMPORT_CONFLICT";
     public const string ContractImportBusy = "CONTRACT_IMPORT_BUSY";
+    public const string MetadataProposalConflict = "METADATA_PROPOSAL_CONFLICT";
+    public const string MetadataProposalSelectionChanged = "METADATA_PROPOSAL_SELECTION_CHANGED";
+    public const string MetadataProposalsInterrupted = "METADATA_PROPOSALS_INTERRUPTED";
 }

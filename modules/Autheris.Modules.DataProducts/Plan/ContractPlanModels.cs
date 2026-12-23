@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Governance.Contracts;
+using Autheris.Application.Governance.Metadata;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Modules.DataProducts.Odcs;
@@ -43,6 +44,8 @@ public static class PlanReasons
     public const string ServerNotMatched = "SERVER_NOT_MATCHED";
     public const string ServerAmbiguous = "SERVER_AMBIGUOUS";
     public const string RetiredNeedsReview = "RETIRED_NEEDS_REVIEW";
+    /// <summary>A retired document for a table without a contract.</summary>
+    public const string RetiredNotCreated = "RETIRED_NOT_CREATED";
     public const string SeverityLowered = "SEVERITY_LOWERED";
 
     /// <summary>The table has an active contract from another source document. That contract is deprecated or retired first.</summary>
@@ -68,7 +71,7 @@ public sealed record PlanItem(string Table, string? Column, PlanAction Action, s
     public bool IsUnappliedControl => Action == PlanAction.Apply && IsControl(Field);
 
     /// <summary>True when the old value is catalog text. It is part of the plan hash and of the proposal, and is not shown to the caller of the import.</summary>
-    public bool HasCatalogText => Field is PlanFields.TableDisplayName or PlanFields.TableDescription or PlanFields.TableSearchTerms
+    public bool HasCatalogText => Field is PlanFields.TableDisplayName or PlanFields.TableDescription or PlanFields.TableSearchTerms or PlanFields.TableGranularity
         or PlanFields.ColumnDisplayName or PlanFields.ColumnDescription or PlanFields.ColumnSearchTerms;
 
     internal static bool IsControl(string field) => field.StartsWith("table.", StringComparison.Ordinal) || field.StartsWith("column.", StringComparison.Ordinal);
@@ -77,14 +80,14 @@ public sealed record PlanItem(string Table, string? Column, PlanAction Action, s
 /// <summary>The fields of the catalog metadata a plan proposes. They are never applied directly.</summary>
 public static class PlanFields
 {
-    public const string TableDisplayName = "table.displayName";
-    public const string TableDescription = "table.description";
-    public const string TableSearchTerms = "table.searchTerms";
-    public const string TableGranularity = "table.granularity";
-    public const string TableRelation = "table.relation";
-    public const string ColumnDisplayName = "column.displayName";
-    public const string ColumnDescription = "column.description";
-    public const string ColumnSearchTerms = "column.searchTerms";
+    public const string TableDisplayName = MetadataProposalKinds.TableDisplayName;
+    public const string TableDescription = MetadataProposalKinds.TableDescription;
+    public const string TableSearchTerms = MetadataProposalKinds.TableSearchTerms;
+    public const string TableGranularity = MetadataProposalKinds.TableGranularity;
+    public const string TableRelation = MetadataProposalKinds.TableRelation;
+    public const string ColumnDisplayName = MetadataProposalKinds.ColumnDisplayName;
+    public const string ColumnDescription = MetadataProposalKinds.ColumnDescription;
+    public const string ColumnSearchTerms = MetadataProposalKinds.ColumnSearchTerms;
 }
 
 /// <summary>
@@ -174,7 +177,7 @@ public sealed record ResolvedColumn(string Name, string? Classification, bool Cl
 }
 
 /// <summary>The current texts of a table or column. <paramref name="SearchTerms"/> is the JSON array the catalog keeps, or null.</summary>
-public sealed record CatalogTexts(string? DisplayName, string? Description, string? SearchTerms)
+public sealed record CatalogTexts(string? DisplayName, string? Description, string? SearchTerms, string? Granularity = null)
 {
     public static readonly CatalogTexts None = new(null, null, null);
 }
@@ -202,8 +205,11 @@ public sealed record TableLookup(ResolvedTable? Table, bool Ambiguous)
 /// <summary>What a plan reads. Nothing here writes.</summary>
 public interface IContractPlanState
 {
-    /// <summary>The tables of a schema with the given names (any case). A name without a table is absent.</summary>
-    Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct);
+    /// <summary>
+    /// The tables of a schema with the given names (any case). A name without a table is absent. With <paramref name="dataSource"/> only the tables of that
+    /// data source count.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? dataSource, string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct);
 
     /// <summary>The stored contracts of the given table keys. A key without a contract is absent.</summary>
     Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct);
@@ -217,6 +223,21 @@ public interface IContractPlanState
 /// not exist.
 /// </summary>
 public delegate ValueTask<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> VisibleColumnsReader(IReadOnlyCollection<TableIdentifier> candidates, CancellationToken ct);
+
+/// <summary>The environment an import is planned for, with the data sources its servers stand for.</summary>
+public sealed record PlanEnvironment(string Name, IReadOnlyDictionary<string, string>? DataSources = null)
+{
+    /// <summary>
+    /// The data source <paramref name="server"/> is mapped to: by its id, else by its name, else by its database or catalog. Null without a mapping;
+    /// nothing is derived from similar names.
+    /// </summary>
+    public string? DataSourceOf(OdcsServer server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        string?[] keys = [server.Id, server.Name, server.Settings.GetValueOrDefault("database"), server.Settings.GetValueOrDefault("catalog")];
+        return DataSources is null ? null : keys.Where(k => !string.IsNullOrEmpty(k)).Select(k => DataSources.GetValueOrDefault(k!)).FirstOrDefault(d => d is not null);
+    }
+}
 
 /// <summary>A contract to plan with its position in the request.</summary>
 public sealed record PlanDocument(int Index, OdcsContract Contract);

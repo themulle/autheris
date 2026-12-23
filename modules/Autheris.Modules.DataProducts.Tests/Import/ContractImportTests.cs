@@ -225,13 +225,32 @@ public sealed class ContractImportTests
     {
         var host = new Host([.. Enumerable.Range(0, 1200).Select(i => new SyntheticTable("s", $"t{i}", ["id"])), new SyntheticTable("s", "T7", ["id"])]);
 
-        var result = await host.State.ResolveTablesAsync("s", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t7", "t1100", "missing" }, default);
+        var result = await host.State.ResolveTablesAsync(null, "s", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t7", "t1100", "missing" }, default);
 
         result.Count.ShouldBe(2);
         result["t7"].Ambiguous.ShouldBeTrue();
         var table = result["t1100"].Table!;
         (table.ProtectionClass, table.Columns.Single().ProtectionClass, table.Texts.Description).ShouldBe(("INTERNAL", "INTERNAL", Host.StoredText));
-        (await host.State.ResolveTablesAsync(new string('x', 300), new HashSet<string> { "t7" }, default)).ShouldBeEmpty();
+        (await host.State.ResolveTablesAsync(null, new string('x', 300), new HashSet<string> { "t7" }, default)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_name_of_several_data_sources_is_refused_until_the_server_is_mapped_to_one()
+    {
+        var contract = SyntheticContracts.Build("small", "small", 0, 2, 5);
+        var host = new Host(contract.Tables, "warehouse", "archive");
+
+        var refused = (await host.PostAsync(Body(contract.Yaml))).Json;
+        refused.GetProperty("applicable").GetBoolean().ShouldBeFalse();
+        var rejection = refused.GetProperty("rejections")[0];
+        rejection.GetProperty("code").GetString().ShouldBe("AMBIGUOUS_TABLE");
+        rejection.GetProperty("detail").GetString()!.ShouldContain("Gateway:DataProducts:ServerDataSources");
+
+        host.ModuleOptions.ServerDataSources["main"] = "archive";
+        var plan = (await host.PostAsync(Body(contract.Yaml))).Json;
+        plan.GetProperty("applicable").GetBoolean().ShouldBeTrue();
+        plan.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("table").GetString()!.StartsWith("archive."));
     }
 
     /// <summary>The import with the real plan state over stubbed repositories.</summary>
@@ -241,14 +260,14 @@ public sealed class ContractImportTests
 
         private readonly List<TableMetadata> _tables;
 
-        public Host(IEnumerable<SyntheticTable> tables)
+        public Host(IEnumerable<SyntheticTable> tables, params string[] dataSources)
         {
-            _tables = [.. tables.Select(t => new TableMetadata
+            _tables = [.. (dataSources.Length == 0 ? ["warehouse"] : dataSources).SelectMany(source => tables.Select(t => new TableMetadata
             {
-                Identifier = new TableIdentifier("warehouse", t.Schema, t.Name),
+                Identifier = new TableIdentifier(source, t.Schema, t.Name),
                 Table = new Table { SchemaName = t.Schema, TableName = t.Name, Description = StoredText },
                 Columns = [.. t.Columns.Select(c => new TableColumn { Id = Guid.Empty, ColumnName = c })],
-            })];
+            }))];
             State = new CatalogContractPlanState(
                 Stub.Of<ITableMetadataRepository>("QueryTablesAsync", a => Task.FromResult(Query((CatalogTableQuery)a[0]!))),
                 Contracts,
@@ -319,6 +338,7 @@ public sealed class ContractImportTests
         private CatalogTablePage Query(CatalogTableQuery query)
         {
             var all = _tables.Where(t => query.Schema is null || t.Identifier.Schema == query.Schema)
+                .Where(t => query.DataSource is null || t.Identifier.Domain == query.DataSource)
                 .Where(t => query.NamePrefix is null || t.Identifier.TableName.StartsWith(query.NamePrefix, StringComparison.OrdinalIgnoreCase)).ToList();
             var start = query.After is null ? 0 : int.Parse(query.After);
             var end = start + query.EffectiveLimit;

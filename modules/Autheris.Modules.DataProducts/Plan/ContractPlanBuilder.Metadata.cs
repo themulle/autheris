@@ -24,9 +24,7 @@ public sealed partial class ContractPlanBuilder
         AddText(items, key, null, PlanFields.TableDisplayName, table.Texts.DisplayName, Clean(obj.BusinessName, DiscoveryTextSanitizer.MaxDisplayNameRunes));
         AddText(items, key, null, PlanFields.TableDescription, table.Texts.Description, CleanDescription(obj.Description));
         AddText(items, key, null, PlanFields.TableSearchTerms, table.Texts.SearchTerms, Terms(obj.Synonyms));
-
-        // The catalog has no field for the granularity yet, so there is no stored value to compare with.
-        AddText(items, key, null, PlanFields.TableGranularity, null, CleanDescription(obj.DataGranularityDescription));
+        AddText(items, key, null, PlanFields.TableGranularity, table.Texts.Granularity, CleanDescription(obj.DataGranularityDescription));
     }
 
     private static void PlanColumnTexts(OdcsProperty property, ResolvedColumn column, string key, List<PlanItem> items)
@@ -92,7 +90,7 @@ public sealed partial class ContractPlanBuilder
             {
                 items.Add(RelationItem(relation, PlanAction.Ignored, null, PlanReasons.ColumnNotInTable));
             }
-            else if (available.TryGetValue(NameKey(relation.Child.Schema, relation.ParentTable), out var parent) && relation.ParentColumns.All(c => parent.Columns.Contains(c, StringComparer.OrdinalIgnoreCase)))
+            else if (available.TryGetValue(NameKey(relation.Child.Scope, relation.ParentTable), out var parent) && relation.ParentColumns.All(c => parent.Columns.Contains(c, StringComparer.OrdinalIgnoreCase)))
             {
                 resolved.Add(new ResolvedRelation(relation, parent.Table));
             }
@@ -186,7 +184,7 @@ public sealed partial class ContractPlanBuilder
         var available = new Dictionary<string, (TableIdentifier Table, IReadOnlyCollection<string> Columns)>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in tables)
         {
-            available[NameKey(table.Schema, table.Target.Table.Table.TableName)] = (table.Target.Table.Table, [.. table.Target.Table.Columns.Select(c => c.Name)]);
+            available[NameKey(table.Scope, table.Target.Table.Table.TableName)] = (table.Target.Table.Table, [.. table.Target.Table.Columns.Select(c => c.Name)]);
         }
 
         if (visibleColumns is null)
@@ -194,20 +192,20 @@ public sealed partial class ContractPlanBuilder
             return available;
         }
 
-        foreach (var schema in pending.Where(r => !available.ContainsKey(NameKey(r.Child.Schema, r.ParentTable))).ToLookup(r => r.Child.Schema, r => r.ParentTable, StringComparer.OrdinalIgnoreCase))
+        foreach (var scope in pending.Where(r => !available.ContainsKey(NameKey(r.Child.Scope, r.ParentTable))).ToLookup(r => r.Child.Scope, r => r.ParentTable))
         {
-            var lookups = await _state.ResolveTablesAsync(schema.Key, schema.ToHashSet(StringComparer.OrdinalIgnoreCase), ct).ConfigureAwait(false);
+            var lookups = await _state.ResolveTablesAsync(scope.Key.DataSource, scope.Key.Schema, scope.ToHashSet(StringComparer.OrdinalIgnoreCase), ct).ConfigureAwait(false);
             var candidates = lookups.Values.Where(l => l.Table is not null).Select(l => l.Table!.Table).ToList();
             foreach (var (table, columns) in await visibleColumns(candidates, ct).ConfigureAwait(false))
             {
-                available[NameKey(schema.Key, table.TableName)] = (table, columns);
+                available[NameKey(scope.Key, table.TableName)] = (table, columns);
             }
         }
 
         return available;
     }
 
-    private static string NameKey(string? schema, string table) => $"{schema}\n{table}";
+    private static string NameKey(Scope scope, string table) => $"{scope.DataSource}\n{scope.Schema}\n{table}";
 
     /// <summary>The identity of a relation: the two tables and the key pairs, whatever their order.</summary>
     private static string Signature(TableIdentifier parent, TableIdentifier child, IReadOnlyList<string> parentColumns, IReadOnlyList<string> childColumns) =>

@@ -129,10 +129,15 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),
                 sp.GetService<TimeProvider>()));
 
-        // Decisions on metadata proposals: never by the submitter, bound to the state hash, expiring, first decision wins (#1971).
+        // Decisions on metadata proposals: never by the submitter, bound to the stored state, expiring, first decision wins, stored with their write (#1971).
+        services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalApplier, Autheris.Application.Governance.Metadata.MetadataProposalApplier>();
         services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalDecisionService>(sp =>
             new Autheris.Application.Governance.Metadata.MetadataProposalDecisionService(
                 sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalStore>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalSetWriter>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalApplier>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Ownership.IContainerOwnership>(),
+                sp.GetRequiredService<Autheris.Application.Catalog.ICatalogWriteScopeFactory>(),
                 sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
                 sp.GetService<TimeProvider>()));
     }

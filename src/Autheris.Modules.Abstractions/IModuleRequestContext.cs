@@ -52,6 +52,13 @@ public interface IModuleRequestContext
     /// filtered; <c>totalCount</c> is their count. A set above the host's row ceiling is refused with 400.
     /// </summary>
     IResult OkListPage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> authorizedRows, Func<T, string> key);
+
+    /// <summary>
+    /// Answers one page a store has already read (at most <see cref="ModuleListPage.Limit"/> rows after <see cref="ModuleListPage.Position"/>) as the
+    /// common list envelope. <paramref name="nextPosition"/> goes into the signed cursor; null ends the list. For lists above
+    /// <see cref="ModuleListPage.RowCeiling"/> rows. The rows must already be authorized.
+    /// </summary>
+    IResult OkStorePage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> rows, string? nextPosition) => throw new NotSupportedException();
 }
 
 /// <summary>The host's handle for one bound list request; obtained from <see cref="IModuleRequestContext.TryReadListPage"/>.</summary>
@@ -62,4 +69,10 @@ public abstract class ModuleListPage
     /// refuses a set above the ceiling, so the extra row is enough to detect the overflow.
     /// </summary>
     public const int RowCeiling = 10_000;
+
+    /// <summary>The bound page size.</summary>
+    public virtual int Limit => 0;
+
+    /// <summary>The verified position of the cursor, or null for the first page.</summary>
+    public virtual string? Position => null;
 }

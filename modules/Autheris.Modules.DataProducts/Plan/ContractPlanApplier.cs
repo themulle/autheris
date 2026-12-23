@@ -113,7 +113,7 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
         runId,
         item.Table,
         item.Column,
-        ChangeKind(item.Field),
+        MetadataProposalKinds.Of(item.Field),
         item.OldValue,
         item.NewValue,
         MetadataStateHash.Compute(item.Table, item.Column, item.Field, item.OldValue),
@@ -121,11 +121,6 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
         actor,
         now,
         expiresAt);
-
-    /// <summary>The field as a change kind. A longer field (it holds the id of an assertion) keeps its start and gets a hash, so two of them stay distinct.</summary>
-    internal static string ChangeKind(string field) => field.Length <= MetadataProposal.MaxChangeKindLength
-        ? field
-        : string.Concat(field.AsSpan(0, MetadataProposal.MaxChangeKindLength - 17), "~", MetadataStateHash.Compute(field).AsSpan(0, 16));
 
     /// <summary>The contract with the applicable items folded in; null when no item changes the contract.</summary>
     internal static StoredContract? Fold(ContractTarget target, IEnumerable<PlanItem> items, string actor, DateTimeOffset now)

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Search;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Application.Policy.Classification;
@@ -28,7 +29,7 @@ public sealed class CatalogContractPlanState(
     private readonly IProtectionSnapshotProvider _protections = protections ?? throw new ArgumentNullException(nameof(protections));
     private readonly ITableRelationRepository _relations = relations ?? throw new ArgumentNullException(nameof(relations));
 
-    public async Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? dataSource, string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableNames);
         var result = new Dictionary<string, TableLookup>(StringComparer.OrdinalIgnoreCase);
@@ -43,7 +44,7 @@ public sealed class CatalogContractPlanState(
         string? after = null;
         do
         {
-            var page = await _tables.QueryTablesAsync(new CatalogTableQuery(Schema: schemaName, NamePrefix: prefix, After: after, Limit: CatalogTableQuery.MaxLimit), ct).ConfigureAwait(false);
+            var page = await _tables.QueryTablesAsync(new CatalogTableQuery(DataSource: dataSource, Schema: schemaName, NamePrefix: prefix, After: after, Limit: CatalogTableQuery.MaxLimit), ct).ConfigureAwait(false);
             foreach (var table in page.Items.Where(t => tableNames.Contains(t.Table.TableName)))
             {
                 if (!matches.TryAdd(table.Table.TableName, table))
@@ -114,7 +115,7 @@ public sealed class CatalogContractPlanState(
             table.EffectiveNonPersonal,
             [.. table.Table.RequiredFilterColumns])
         {
-            Texts = new CatalogTexts(table.Table.DisplayName, table.Table.Description, CatalogSearchTerms.Serialize(CatalogSearchTerms.OfTable(table.Table))),
+            Texts = new CatalogTexts(table.Table.DisplayName, table.Table.Description, CatalogSearchTerms.Serialize(CatalogSearchTerms.OfTable(table.Table)), ReviewedCatalogTexts.GranularityOf(table.Table)),
         };
     }
 }

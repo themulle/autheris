@@ -38,12 +38,19 @@ internal sealed class FakeProposalStore : IMetadataProposalStore
 
     public Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default) => Task.FromResult(Added.FirstOrDefault(p => p.Id == id));
 
-    public Task<IReadOnlyList<MetadataProposal>> ListPendingAsync(DateTimeOffset now, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MetadataProposal>>(Added);
+    public Task<IReadOnlyList<MetadataProposal>> FindManyAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default) => throw new NotSupportedException();
 
-    public Task<MetadataTransitionOutcome> TryRecordDecisionAsync(string id, MetadataProposalStatus status, string decidedBy, DateTimeOffset decidedAt, string? reason, string? expectedStateHash, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    public Task<IReadOnlyList<MetadataProposal>> QueryAsync(MetadataProposalQuery query, MetadataProposalPosition? after, int limit, CancellationToken ct = default) => throw new NotSupportedException();
 
-    public Task<bool> TryRevertAsync(string id, MetadataProposalStatus from, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<IReadOnlyList<string>> ListTablesAsync(MetadataProposalQuery query, int limit, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public IAsyncEnumerable<MetadataProposal> StreamAsync(MetadataProposalQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<MetadataImportRun>> FindRunsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public Task<MetadataTransitionOutcome> TryRecordDecisionAsync(
+        string id, MetadataProposalStatus status, string decidedBy, DateTimeOffset decidedAt, string? reason, string? expectedStateHash,
+        Func<CancellationToken, Task<bool>>? whileHeld = null, CancellationToken ct = default) => throw new NotSupportedException();
 
     public Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct = default) => throw new NotSupportedException();
 }

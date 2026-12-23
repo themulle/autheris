@@ -239,17 +239,17 @@ public sealed class ContractPlanApplierTests
     [Fact]
     public void A_change_kind_fits_its_column_and_stays_distinct_for_long_assertion_ids()
     {
-        var a = ContractPlanApplier.ChangeKind("assertion." + new string('a', 100) + "1");
-        var b = ContractPlanApplier.ChangeKind("assertion." + new string('a', 100) + "2");
+        var a = MetadataProposalKinds.Of("assertion." + new string('a', 100) + "1");
+        var b = MetadataProposalKinds.Of("assertion." + new string('a', 100) + "2");
 
         a.Length.ShouldBe(MetadataProposal.MaxChangeKindLength);
         a.ShouldNotBe(b);
-        ContractPlanApplier.ChangeKind("contract.enforcement").ShouldBe("contract.enforcement");
+        MetadataProposalKinds.Of("contract.enforcement").ShouldBe("contract.enforcement");
     }
 
     private sealed class State(FakeContractStore store) : IContractPlanState
     {
-        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
+        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? dataSource, string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames.Contains("orders") ? new Dictionary<string, TableLookup> { ["orders"] = new(Orders, false) } : []);
 
         public async Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct) =>
