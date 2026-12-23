@@ -105,6 +105,47 @@ public class RowPolicyUnfencedDataErrorTests
         Assert.ThrowsAny<SecurityException>(() => Compile("SELECT Id FROM Emp WHERE year('garbage') = 2020", TargetSqlDialect.Databricks));
     }
 
+    [Theory]
+    [InlineData(TargetSqlDialect.DuckDb)]
+    [InlineData(TargetSqlDialect.Databricks)]
+    public void Gateway_owned_bind_pattern_with_escape_is_admitted_and_any_other_is_refused(TargetSqlDialect dialect)
+    {
+        var request = Request(dialect) with { GatewayLikePatternParameters = new HashSet<string> { "gw_tf_0" } };
+        var sql = "SELECT Id FROM Emp WHERE LOWER(Name) LIKE __param_gw_tf_0 ESCAPE '!'";
+        Assert.False(string.IsNullOrEmpty(_engine.Compile(sql.AsMemory(), request, CancellationToken.None).Sql));
+        Assert.ThrowsAny<SecurityException>(() => _engine.Compile(
+            "SELECT Id FROM Emp WHERE LOWER(Name) LIKE __param_other ESCAPE '!'".AsMemory(), request, CancellationToken.None));
+        Assert.ThrowsAny<SecurityException>(() => Compile(sql, dialect));
+    }
+
+    // The escaped literals the gateway renders for tree filters, OData contains/startswith/endswith and the data API (escape '!' before '!', '%', '_').
+    [Theory]
+    [InlineData("SELECT Id FROM Emp WHERE Name LIKE 'a!%b%' ESCAPE '!'")]
+    [InlineData("SELECT Id FROM Emp WHERE Name LIKE '%a!_b!!c' ESCAPE '!'")]
+    [InlineData("SELECT Id FROM Emp WHERE (LOWER(Name) LIKE '%x%' ESCAPE '!')")]
+    public void Gateway_rendered_escaped_literals_compile_unfenced(string sql)
+    {
+        Assert.False(string.IsNullOrEmpty(Compile(sql).Sql));
+        Assert.False(string.IsNullOrEmpty(Compile(sql, TargetSqlDialect.Databricks).Sql));
+    }
+
+    [Fact]
+    public void Databricks_emits_the_escape_character_as_a_literal_and_refuses_a_quote()
+    {
+        var compiled = Compile("SELECT Id FROM Emp WHERE Name LIKE 'a!%' ESCAPE '!'", TargetSqlDialect.Databricks);
+        Assert.Contains("ESCAPE '!'", compiled.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain(compiled.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "!"));
+        Assert.ThrowsAny<Exception>(() => Compile("SELECT Id FROM Emp WHERE Name LIKE 'a''%' ESCAPE ''''", TargetSqlDialect.Databricks));
+    }
+
+    [Fact]
+    public void Bind_pattern_with_a_backslash_is_not_refused_where_the_generator_neutralises_it()
+    {
+        var sql = "SELECT Id FROM Emp WHERE Name LIKE __param_p AND Name = __param_p";
+        Assert.False(string.IsNullOrEmpty(Compile(sql, TargetSqlDialect.Databricks).Sql));
+        Assert.False(string.IsNullOrEmpty(Compile(sql, TargetSqlDialect.PostgreSql).Sql));
+    }
+
     [Fact]
     public void Fenced_dialect_keeps_the_forms_whose_error_only_concerns_visible_rows()
     {

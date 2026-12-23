@@ -83,24 +83,40 @@ internal static class CatalogValueNormalizer
                     _ => throw new FormatException()
                 };
             case Kind.Date:
+                if (value is string dateText && HasNonZeroOffset(dateText)) throw new FormatException();
+                // The databases read a text with an offset differently for a date (and Oracle keeps a time of day): only a value
+                // that is a plain date, or midnight at offset zero, is judged; any other form is refused.
                 return ToTemporal(value) switch
                 {
                     DateOnly d => d,
-                    DateTime dt => DateOnly.FromDateTime(dt),
-                    DateTimeOffset dto => DateOnly.FromDateTime(dto.DateTime),
+                    DateTime dt when dt.TimeOfDay == TimeSpan.Zero => DateOnly.FromDateTime(dt),
+                    DateTimeOffset dto when dto.Offset == TimeSpan.Zero && dto.TimeOfDay == TimeSpan.Zero => DateOnly.FromDateTime(dto.DateTime),
                     _ => throw new FormatException()
                 };
             case Kind.DateTime:
+                if (value is string stampText && HasNonZeroOffset(stampText) && !IsZoneAware(catalogType!)) throw new FormatException();
                 return ToTemporal(value) switch
                 {
                     DateOnly d => d.ToDateTime(TimeOnly.MinValue),
                     DateTime dt => dt,
+                    // A column without a zone ignores the offset of a text on some databases and applies it on others: refused unless the offset is zero.
+                    DateTimeOffset dto when dto.Offset != TimeSpan.Zero && !IsZoneAware(catalogType!) => throw new FormatException(),
                     DateTimeOffset dto => dto,
                     _ => throw new FormatException()
                 };
             default:
                 throw new FormatException();
         }
+    }
+
+    private static bool HasNonZeroOffset(string text) =>
+        text.Length >= 6 && text[^3] == ':' && text[^6] is '+' or '-' && !text.EndsWith("+00:00", StringComparison.Ordinal) && !text.EndsWith("-00:00", StringComparison.Ordinal);
+
+    private static bool IsZoneAware(string catalogType)
+    {
+        var lower = catalogType.Trim().ToLowerInvariant();
+        return lower.Contains("datetimeoffset", StringComparison.Ordinal) || lower.Contains("timestamptz", StringComparison.Ordinal)
+            || (lower.Contains("with time zone", StringComparison.Ordinal) && !lower.Contains("without time zone", StringComparison.Ordinal));
     }
 
     private static object ToTemporal(object value)

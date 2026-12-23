@@ -61,7 +61,7 @@ public sealed class DataGrantApplierTests
         using var rawTx = new DummyDbTransaction();
         var tx = DummyTx(rawTx);
 
-        var applierNoRepo = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), metadataRepository: null);
+        var applierNoRepo = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), metadataRepository: null);
         var noRepoEx = await Should.ThrowAsync<ConsentDecisionException>(() =>
             applierNoRepo.ApplyAsync(tx, Approve(CreateRequest(["email"]))));
         noRepoEx.ErrorCode.ShouldBe("COLUMN_METADATA_UNAVAILABLE");
@@ -70,7 +70,7 @@ public sealed class DataGrantApplierTests
             m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
                 ? Task.FromResult<TableMetadata?>(null)
                 : NullFake.UseDefault);
-        var applierNullMeta = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), nullMetaRepo);
+        var applierNullMeta = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), nullMetaRepo);
         var nullMetaEx = await Should.ThrowAsync<ConsentDecisionException>(() =>
             applierNullMeta.ApplyAsync(tx, Approve(CreateRequest(["email"]))));
         nullMetaEx.ErrorCode.ShouldBe("COLUMN_METADATA_UNAVAILABLE");
@@ -84,7 +84,7 @@ public sealed class DataGrantApplierTests
                     Columns = []
                 })
                 : NullFake.UseDefault);
-        var applierEmptyCols = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), emptyColsMetaRepo);
+        var applierEmptyCols = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), emptyColsMetaRepo);
         var emptyColsEx = await Should.ThrowAsync<ConsentDecisionException>(() =>
             applierEmptyCols.ApplyAsync(tx, Approve(CreateRequest(["email"]))));
         emptyColsEx.ErrorCode.ShouldBe("COLUMN_METADATA_UNAVAILABLE");
@@ -98,7 +98,7 @@ public sealed class DataGrantApplierTests
                     Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "email", DataType = "VARCHAR" }]
                 })
                 : NullFake.UseDefault);
-        var applierUnknownCol = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), partialMetaRepo);
+        var applierUnknownCol = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), partialMetaRepo);
         var unknownColEx = await Should.ThrowAsync<ConsentDecisionException>(() =>
             applierUnknownCol.ApplyAsync(tx, Approve(CreateRequest(["missing_col"]))));
         unknownColEx.ErrorCode.ShouldBe("TARGET_NOT_FOUND");
@@ -156,7 +156,7 @@ public sealed class DataGrantApplierTests
             return NullFake.UseDefault;
         });
 
-        var applier = new DataGrantApplier(writer, extrasWriter, metaRepo);
+        var applier = new DataGrantApplier(writer, extrasWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), metaRepo);
         await applier.ApplyAsync(DummyTx(rawTx), Approve(CreateRequest(["email"])));
 
         persisted.ShouldNotBeNull();
@@ -207,7 +207,7 @@ public sealed class DataGrantApplierTests
         req.IsWriteOnlyRequest.ShouldBeTrue();
         using var rawTx = new DummyDbTransaction();
 
-        await new DataGrantApplier(CapturingWriter(c => persisted = c), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>()).ApplyAsync(DummyTx(rawTx), Approve(req));
+        await new DataGrantApplier(CapturingWriter(c => persisted = c), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>()).ApplyAsync(DummyTx(rawTx), Approve(req));
 
         persisted.ShouldNotBeNull();
         persisted.ColumnRules.ShouldBeEmpty();
@@ -238,7 +238,7 @@ public sealed class DataGrantApplierTests
                     Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "id" }, new TableColumn { Id = Guid.NewGuid(), ColumnName = "status" }]
                 })
                 : NullFake.UseDefault);
-        await new DataGrantApplier(CapturingWriter(c => persisted = c), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), metaRepo).ApplyAsync(DummyTx(rawTx), Approve(WriteRequest(rules, includeRead: true)));
+        await new DataGrantApplier(CapturingWriter(c => persisted = c), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), metaRepo).ApplyAsync(DummyTx(rawTx), Approve(WriteRequest(rules, includeRead: true)));
 
         persisted.ShouldNotBeNull();
         persisted.WriteRules.Count.ShouldBe(2);

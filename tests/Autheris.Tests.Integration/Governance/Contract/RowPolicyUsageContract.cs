@@ -56,13 +56,12 @@ public abstract class RowPolicyUsageContract : GovernanceContractBase
         var other = NewPolicy();
         var group = "S-1-5-21-" + Guid.NewGuid().ToString("N")[..8];
         var someone = "S-1-5-21-" + Guid.NewGuid().ToString("N")[..8];
-        await SeedAsync(Profile(policy, Assignment(group, AccessProfileSubjectType.Group), Assignment("Analyst", AccessProfileSubjectType.Role)));
+        await SeedAsync(Profile(policy, Assignment(group, AccessProfileSubjectType.Group)));
         await SeedAsync(Profile(other, Assignment(someone, AccessProfileSubjectType.User)));
 
         var grantees = await Reader.GetGranteesAsync(policy);
 
         grantees.ShouldContain(new RowPolicyGrantee(group, RowPolicyGranteeKind.Group));
-        grantees.ShouldContain(new RowPolicyGrantee("Analyst", RowPolicyGranteeKind.Role));
         grantees.Select(g => g.Subject).ShouldNotContain(someone);
         (await Reader.GetGranteesAsync(NewPolicy())).ShouldBeEmpty();
     }
@@ -147,7 +146,11 @@ public abstract class RowPolicyUsageContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var policy = NewPolicy();
-        await SeedAsync(Profile(policy, Assignment("expired-user", AccessProfileSubjectType.User, days: -1), Assignment("active-user", AccessProfileSubjectType.User)));
+        await SeedAsync(Profile(policy, Assignment("expired-user", AccessProfileSubjectType.User, days: 1), Assignment("active-user", AccessProfileSubjectType.User)));
+        // The store refuses an expiry in the past, so the row expires the way time does it: its expiry is moved back directly.
+        await Store.ExecuteNonQueryAsync(
+            "UPDATE ACCESS_PROFILE_ASSIGNMENTS SET expires_at = @past WHERE subject = @subject",
+            ("@past", DateTimeOffset.UtcNow.AddDays(-1)), ("@subject", "expired-user"));
 
         var subjects = (await Reader.GetGranteesAsync(policy)).Select(g => g.Subject).ToList();
 

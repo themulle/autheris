@@ -169,8 +169,9 @@ public sealed partial class DatabricksStatementExecutionClient(
         {
             return await post.WaitAsync(deadline).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!post.IsCompleted)
+        catch (OperationCanceledException)
         {
+            // Also when the request completed just now: the helper reads the statement it started and cancels it.
             _ = CancelStatementOfPendingPostAsync(post, postCts, db, token, delegation);
             detached = true;
             throw;

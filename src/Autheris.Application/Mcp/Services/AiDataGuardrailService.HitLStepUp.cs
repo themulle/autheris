@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Mcp.Diagnostics;
+using Autheris.Application.Runtime.Jobs.Services;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -146,7 +147,7 @@ public sealed partial class AiDataGuardrailService
                 RequesterSid: requesterSid,
                 Tables: targets,
                 SuppliedTicketId: suppliedTicketId,
-                CanonicalPayload: HitLStepUpOperationPayload.ForSql(sql, null, null, null, Autheris.Application.Sql.Interfaces.SqlTransports.AsyncJob, null),
+                CanonicalPayload: HitLStepUpOperationPayload.ForSql(sql, null, null, null, Autheris.Application.Sql.Interfaces.SqlTransports.AsyncJob, null, AsyncJobLimits.RowLimitOfArguments(strippedArgsJson, _options.Value)),
                 ThrowOnDeny: false,
                 ConsumeTickets: false);
         }
@@ -160,7 +161,7 @@ public sealed partial class AiDataGuardrailService
             CanonicalPayload: CanonicalizeJsonForDigest(strippedArgsJson),
             ThrowOnDeny: false,
             // Every read the tool call performs afterwards is covered by the approval of this call, and only by it.
-            ReplaceScopeBinding: true);
+            ReplaceOperationBinding: true);
     }
 
     private async ValueTask<McpToolCallResult> BlockForStepUpChallengeAsync(

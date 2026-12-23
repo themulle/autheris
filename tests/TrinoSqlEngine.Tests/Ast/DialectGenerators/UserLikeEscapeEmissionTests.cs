@@ -342,7 +342,16 @@ public sealed class UserLikeEscapeEmissionTests
 
         var custom = Compile("SELECT id FROM orders WHERE name LIKE 'a\\b%' ESCAPE '!'", dialect);
         Assert.Contains(custom.Parameters, p => Equals(p.Value, "a\\b%"));
-        Assert.Contains(custom.Parameters, p => Equals(p.Value, "!"));
+        if (dialect == TargetSqlDialect.Databricks)
+        {
+            // Databricks SQL accepts only a literal as the escape character.
+            Assert.Contains("ESCAPE '!'", custom.Sql, StringComparison.Ordinal);
+            Assert.DoesNotContain(custom.Parameters, p => Equals(p.Value, "!"));
+        }
+        else
+        {
+            Assert.Contains(custom.Parameters, p => Equals(p.Value, "!"));
+        }
     }
 
     [Theory]

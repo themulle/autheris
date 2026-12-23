@@ -150,7 +150,7 @@ public sealed class OlapPluginTableStagingTests
             new DuckDbOlapEngine(options, NullLogger<DuckDbOlapEngine>.Instance),
             repo, registry, resolver, StubColumnMaskingProvider.Asterisks, options, audit, NullLogger<OlapStagingService>.Instance,
             new FederationGate(options), FastSqlEngine.Default, new OlapRequestLimiter(options), staging,
-            costQuota: costQuota);
+            costQuota: costQuota, usageRecorder: new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
         return new Harness(sut, plugin, sourceReads, audit);
     }
 

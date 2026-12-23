@@ -1,5 +1,6 @@
 namespace Autheris.Extensions.Lakehouse.Services;
 
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Modules.Lakehouse.Models;
 using System;
 using System.Collections.Generic;
@@ -112,11 +113,8 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
                 var val = kvp.Value;
                 if (access == ColumnAccessLevel.Mask && val != null && !maskingDisabled)
                 {
-                    var rule = context.Metadata.ColumnMaskingRules.TryGetValue(kvp.Key, out var mRule)
-                        ? mRule
-                        : new MaskingRule { RuleType = "REDACT" };
-                    rule = ResolveHmacKey(rule, _options.Value.DataMasking?.HmacKeyId);
-                    val = _maskingProvider.MaskValue(kvp.Key, val, rule);
+                    val = InMemoryColumnMask.Apply(
+                        context.AccessDecision, context.Metadata, kvp.Key, val, _maskingProvider, _options.Value.DataMasking?.HmacKeyId);
                 }
 
                 cleanRow[kvp.Key] = val;
@@ -333,17 +331,4 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
             _ => $"Sample_{fieldName}_{index}"
         };
     }
-
-    // R-POL-12: same rule set as the SQL paths (HASH included).
-    /// <summary>SEC D-3: an HMAC rule is keyed by its own key id, else <paramref name="defaultKeyId"/>, else <c>default</c>.</summary>
-    private static MaskingRule ResolveHmacKey(MaskingRule rule, string? defaultKeyId) =>
-        rule.IsHmac
-            ? rule with
-            {
-                RuleType = "HMAC_SHA256",
-                HmacKeyId = !string.IsNullOrWhiteSpace(rule.HmacKeyId)
-                    ? rule.HmacKeyId
-                    : !string.IsNullOrWhiteSpace(defaultKeyId) ? defaultKeyId : "default"
-            }
-            : rule;
 }

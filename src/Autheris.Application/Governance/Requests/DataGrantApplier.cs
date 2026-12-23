@@ -19,9 +19,11 @@ namespace Autheris.Application.Governance.Requests;
 public sealed class DataGrantApplier(
     IGrantWriter grantWriter,
     IConsentExtrasWriter extrasWriter,
+    IClassificationRepository classificationRepository,
     ITableMetadataRepository? metadataRepository = null) : IGrantEffectApplier
 {
     private readonly IGrantWriter _grantWriter = grantWriter ?? throw new ArgumentNullException(nameof(grantWriter));
+    private readonly IClassificationRepository _classificationRepository = classificationRepository ?? throw new ArgumentNullException(nameof(classificationRepository));
     private readonly ITableMetadataRepository? _metadataRepository = metadataRepository;
     private readonly IConsentExtrasWriter _extrasWriter = extrasWriter ?? throw new ArgumentNullException(nameof(extrasWriter));
 
@@ -166,6 +168,9 @@ public sealed class DataGrantApplier(
                 422);
         }
 
-        return ConsentColumnSnapshot.ForRequest(consentId, metadata, requested, req.ShouldGrantReadColumns);
+        // The columns that are protected for the caller (global and local classifications and mask overrides) are not part of the clear release.
+        var effective = (await Autheris.Application.Policy.Classification.EffectiveColumnClassifications
+            .ResolvePolicyAsync(_classificationRepository, metadata, null, TimeProvider.System, ct).ConfigureAwait(false)).ApplyTo(metadata);
+        return ConsentColumnSnapshot.ForRequest(consentId, effective, requested, req.ShouldGrantReadColumns);
     }
 }

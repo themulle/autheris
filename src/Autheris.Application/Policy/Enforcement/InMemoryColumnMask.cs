@@ -38,7 +38,15 @@ public static class InMemoryColumnMask
             && provider is ColumnMaskingProvider typedProvider
             && !KeepsRulePath(spec, legacy, fallback))
         {
-            return typedProvider.EvaluateClassificationMask(spec, value);
+            try
+            {
+                return typedProvider.EvaluateClassificationMask(spec, value);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or FormatException or OverflowException or InvalidCastException or ArgumentException)
+            {
+                // a value that does not match the catalog type of the column is redacted (a jitter shows nothing), never raised to the caller
+                return spec.Kind == MaskKind.GeoJitter ? null : provider.MaskValue(column, value, fallback ?? DefaultRedact);
+            }
         }
 
         return provider.MaskValue(column, value, EffectiveRule(decision, metadata, column, defaultHmacKeyId, fallback));
@@ -54,7 +62,7 @@ public static class InMemoryColumnMask
         MaskKind.Hmac => legacy is { IsHmac: true },
         MaskKind.GeoJitter => legacy is { } rule && string.Equals(rule.RuleType?.Trim(), "GEO_JITTER", StringComparison.OrdinalIgnoreCase)
             && spec.Arguments.Decimals == Math.Clamp(rule.Decimals ?? 2, 0, 6),
-        MaskKind.Redact => legacy is null && fallback is not null && StringOf(spec, spec.Arguments.Constant) == "***",
+        MaskKind.Redact => IsRedactRule(legacy) || (legacy is null && fallback is not null && StringOf(spec, spec.Arguments.Constant) == "***"),
         _ => false
     };
 
@@ -76,12 +84,18 @@ public static class InMemoryColumnMask
 
         var legacy = LegacyRule(decision, metadata, column);
         var rule = TypedSpec(decision, column) is { } spec
-            ? (legacy is null && fallback is not null && spec.Kind == MaskKind.Redact && StringOf(spec, spec.Arguments.Constant) == "***"
+            ? (spec.Kind == MaskKind.Redact && IsRedactRule(legacy)
+                ? legacy!
+                : legacy is null && fallback is not null && spec.Kind == MaskKind.Redact && StringOf(spec, spec.Arguments.Constant) == "***"
                 ? fallback
                 : FromSpec(spec, legacy) ?? fallback ?? DefaultRedact)
             : legacy ?? fallback ?? DefaultRedact;
         return scopeHmacKey ? GatewayExecutionService.WithEffectiveHmacKeyId(rule, defaultHmacKeyId) : rule;
     }
+
+    /// <summary>A catalog REDACT rule: its configured replacement text is what a redacting typed mask shows.</summary>
+    private static bool IsRedactRule(MaskingRule? rule) =>
+        rule is not null && string.Equals(rule.RuleType?.Trim(), "REDACT", StringComparison.OrdinalIgnoreCase);
 
     private static MaskSpec? TypedSpec(TableAccessDecision decision, string column) =>
         decision.ColumnMasks is ColumnMaskPolicy typed && typed.TryGetSpec(column, out var spec) ? spec : null;

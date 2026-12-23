@@ -188,8 +188,9 @@ internal sealed class FakeAccessDecisionPoint : IAccessDecisionPoint
     public static FakeAccessDecisionPoint AllowAll() => new(r =>
         TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
+    // A decision of the real decision point always carries the effective column facts of the table.
     public static FakeAccessDecisionPoint DenyAll() => new(r =>
-        TableAccessDecision.Denied(r.Object.Identifier, "Denied"));
+        TableAccessDecision.Denied(r.Object.Identifier, "Denied") with { ColumnPolicy = EffectiveColumnPolicy.Of(r.Object) });
 
     public ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default)
     {

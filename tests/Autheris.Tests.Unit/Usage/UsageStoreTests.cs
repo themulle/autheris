@@ -34,7 +34,7 @@ public sealed class UsageStoreTests
 
         public int UpsertAttempts { get; private set; }
 
-        public Session(IGovernanceSqlDialect dialect, Func<IReadOnlyDictionary<string, object?>, bool>? refuse = null)
+        public Session(IGovernanceSqlDialect dialect, Func<IReadOnlyDictionary<string, object?>, bool>? refuse = null, Func<IReadOnlyDictionary<string, object?>, Exception?>? fault = null)
         {
             Db = Substitute.For<IGovernanceDbSession>();
             Db.Dialect.Returns(dialect);
@@ -54,6 +54,11 @@ public sealed class UsageStoreTests
                     UpsertAttempts++;
                     var command = call.Arg<DbCommand>();
                     var values = command.Parameters.Cast<DbParameter>().ToDictionary(p => p.ParameterName.TrimStart('@'), p => (object?)p.Value);
+                    if (fault?.Invoke(values) is { } failure)
+                    {
+                        throw failure;
+                    }
+
                     if (refuse?.Invoke(values) == true)
                     {
                         throw new StubDbException("value too long");
@@ -117,6 +122,45 @@ public sealed class UsageStoreTests
         // the shared rows, the two good series rows and the two good grant series rows each committed on their own
         session.Commits.ShouldBe(5);
         session.Rollbacks.ShouldBeGreaterThan(0);
+    }
+
+    private sealed class TransientDbException() : DbException("connection lost")
+    {
+        public override bool IsTransient => true;
+    }
+
+    private static bool Names(IReadOnlyDictionary<string, object?> values, string tableId) =>
+        values.TryGetValue("table_id", out var id) && id is string s && s == tableId;
+
+    [Fact]
+    public async Task AccumulateAsync_KeepsTheWholeSnapshot_WhenTheStoreIsUnavailable()
+    {
+        var session = new Session(new SqlServerGovernanceDialect("Server=unused"), fault: v => Names(v, "sales.dbo.items") ? new TransientDbException() : null);
+        var snapshot = Snapshot("sales.dbo.orders", "sales.dbo.items");
+
+        await Should.ThrowAsync<TransientDbException>(() => UsageStore.AccumulateAsync(session.Db, snapshot, CancellationToken.None));
+
+        session.Commits.ShouldBe(0);
+        snapshot.Series.Count.ShouldBe(2);
+        snapshot.GrantSeries.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AccumulateAsync_HandsBackOnlyTheUnstoredRows_WhenAFaultStopsTheRowByRowPass(bool cancel)
+    {
+        var tooLong = new string('x', 200);
+        var session = new Session(
+            new SqlServerGovernanceDialect("Server=unused"),
+            values => values.TryGetValue("table_id", out var id) && id is string s && s.Length > 128,
+            values => Names(values, "sales.dbo.items") ? (cancel ? new OperationCanceledException() : new TransientDbException()) : null);
+        var snapshot = Snapshot("sales.dbo.orders", tooLong, "sales.dbo.items");
+
+        await Should.ThrowAsync<Exception>(() => UsageStore.AccumulateAsync(session.Db, snapshot, CancellationToken.None));
+
+        // the stored row is not handed back, so the retry cannot count it twice
+        snapshot.Series.Keys.Select(k => k.TableId).ShouldBe([tooLong, "sales.dbo.items"], ignoreOrder: true);
     }
 
     [Fact]

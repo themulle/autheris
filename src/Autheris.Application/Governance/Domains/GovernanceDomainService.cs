@@ -364,10 +364,9 @@ public sealed partial class GovernanceDomainService(
                 ErrorMessage: "Governance domain version does not match If-Match.");
         }
 
-        // Owner grants end before the domain row is removed, so an interrupted delete never leaves access with the former owner; a delete
-        // that then fails is repaired by the periodic owner grant reconcile.
-        await ReconcileDomainOwnerGrantsAsync(
-            before, null, caller.UserSid, OwnerGrantCreation.UnlessRevokedOnPurpose, OwnerGrantSynchronizer.DomainDeletedReason).ConfigureAwait(false);
+        // The tables are read before the delete removes their assignment; their owner grants end after it. A grant that outlives an interrupted
+        // delete sits on a table without a domain, which the periodic owner grant reconcile finds.
+        var formerTables = await OwnerGrantReconciler.ListTablesAsync(domainId, CancellationToken.None).ConfigureAwait(false);
 
         var outcome = await RunAtomicWriteAsync<bool>(async innerCt =>
         {
@@ -378,6 +377,7 @@ public sealed partial class GovernanceDomainService(
 
         if (outcome.Status == DomainServiceStatus.Deleted)
         {
+            await ReconcileDetachedTableGrantsAsync(formerTables, caller.UserSid, domainId).ConfigureAwait(false);
             await _writeInvalidator.InvalidateWideAsync(ct: CancellationToken.None).ConfigureAwait(false);
         }
         return outcome;
@@ -870,6 +870,19 @@ public sealed partial class GovernanceDomainService(
         catch (Exception ex)
         {
             await ReportOwnerGrantFailureAsync(domain.Id, actor, ex).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task ReconcileDetachedTableGrantsAsync(IReadOnlyList<TableIdentifier> tables, Sid actor, Guid domainId)
+    {
+        try
+        {
+            await OwnerGrantReconciler.ReconcileDetachedTablesAsync(tables, actor, OwnerGrantSynchronizer.DomainDeletedReason, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReportOwnerGrantFailureAsync(domainId, actor, ex).ConfigureAwait(false);
             throw;
         }
     }

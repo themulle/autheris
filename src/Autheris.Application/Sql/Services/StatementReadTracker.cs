@@ -1,10 +1,12 @@
 namespace Autheris.Application.Sql.Services;
 
+using System;
 using System.Data.Common;
 using Autheris.Application.Sql;
 using Autheris.Application.Common.Quota;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
+using Autheris.Application.Sql.ResultCache;
 using Autheris.Application.Usage;
 
 /// <summary>
@@ -13,8 +15,7 @@ using Autheris.Application.Usage;
 /// </summary>
 internal sealed class StatementReadTracker(GovernedSqlQueryRequest request)
 {
-    private RowLimitedDataReader? _counter;
-    private long _servedRows = -1;
+    private Func<long>? _delivered;
     private SourceExecutionStats _source;
 
     /// <summary>
@@ -22,10 +23,22 @@ internal sealed class StatementReadTracker(GovernedSqlQueryRequest request)
     /// wanted. Null when nothing is counted.
     /// </summary>
     public RowLimitedDataReader? Measure(DbDataReader reader, RowLimitedDataReader? limited) =>
-        _counter = limited ?? (request.OnStatementRead is null ? null : new RowLimitedDataReader(reader, 0));
+        Counted(limited ?? (request.OnStatementRead is null ? null : new RowLimitedDataReader(reader, 0)));
 
-    /// <summary>The rows a result served from the cache delivered.</summary>
-    public void CacheServed(long rows) => _servedRows = rows;
+    private RowLimitedDataReader? Counted(RowLimitedDataReader? counter)
+    {
+        _delivered = counter is null ? null : () => counter.DeliveredRows;
+        return counter;
+    }
+
+    /// <summary>Counts the rows a window of a paged or cached result hands to the caller, instead of the whole result behind it.</summary>
+    internal void Count(CachedResultDataReader? window)
+    {
+        if (window is not null)
+        {
+            _delivered = request.OnStatementRead is null ? null : () => window.DeliveredRows;
+        }
+    }
 
     public void SourceStats(SourceExecutionStats? stats)
     {
@@ -38,19 +51,18 @@ internal sealed class StatementReadTracker(GovernedSqlQueryRequest request)
         request.OnSourceStats?.Invoke(value);
     }
 
-    /// <summary>Reports the statement; nothing is reported for a failed or aborted read or for a write.</summary>
-    public void Complete(GovernedRewrite rewrite, string dataSource, QueryCostAdmission? admission, bool failedOrWrite)
+    /// <summary>Reports the statement; nothing is reported for a write or for a failed read that delivered no row (an aborted stream reports what it delivered).</summary>
+    public void Complete(GovernedRewrite rewrite, string dataSource, QueryCostAdmission? admission, bool failed, bool isWrite)
     {
-        if (failedOrWrite || request.OnStatementRead is not { } callback || rewrite.AccessedTables.Count == 0)
+        if (isWrite || request.OnStatementRead is not { } callback || rewrite.AccessedTables.Count == 0 || (failed && (_delivered?.Invoke() ?? 0) == 0))
         {
             return;
         }
 
-        bool measured = _counter is not null || _servedRows >= 0;
         callback(new StatementReadOutcome(
             StatementTableFacts.TablesOf(rewrite, dataSource),
-            measured ? _counter?.DeliveredRows ?? _servedRows : 0,
-            measured,
+            _delivered?.Invoke() ?? 0,
+            _delivered is not null,
             admission?.ReservedCost ?? 0,
             _source));
     }

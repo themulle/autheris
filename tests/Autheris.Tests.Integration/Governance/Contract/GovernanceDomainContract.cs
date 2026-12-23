@@ -327,6 +327,53 @@ public abstract class GovernanceDomainContract : GovernanceContractBase
         var afterClear = (await Repo.ListOwnerGrantMismatchedTablesAsync(null, 100)).Where(c => c.DomainId == domain.Id).Select(c => c.TableId).ToHashSet();
         afterClear.ShouldBe([ok.Id, stale.Id], ignoreOrder: true);
     }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task ConsentPage_ReturnsTheRevokeReasonOfAnOwnerGrant()
+    {
+        if (!Store.IsAvailable) return;
+        var domain = await CreateDomainAsync("owner-grant-reason");
+        var table = await SeedDomainTableAsync(domain.Id);
+        var grant = await Store.Consents.CreateConsentAsync(OwnerGrant(table.Table, Alice));
+        await Store.Consents.RevokeSystemConsentByIdAsync(grant.Id, Bob, "OWNER_GRANT_SUPERSEDED");
+
+        var page = await Store.Consents.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: table.Table, IncludeInactive: true));
+
+        page.Items.Single(c => c.Id == grant.Id).RevokeReason.ShouldBe("OWNER_GRANT_SUPERSEDED");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task OwnerGrantMismatches_FindOwnerGrantsOnTablesWithoutADomain()
+    {
+        if (!Store.IsAvailable) return;
+        var id = await Store.SeedCatalogTableAsync();
+        var table = new TableIdentifier("contract", "dbo", "t_" + id.ToString("N"));
+        var grant = await Store.Consents.CreateConsentAsync(OwnerGrant(table, Alice));
+
+        var found = (await Repo.ListOwnerGrantMismatchedTablesAsync(null, 500)).SingleOrDefault(c => c.TableId == id);
+        found.ShouldNotBeNull();
+        found.DomainId.ShouldBe(Guid.Empty);
+
+        await Store.Consents.RevokeSystemConsentByIdAsync(grant.Id, Bob, "DOMAIN_DELETED");
+        (await Repo.ListOwnerGrantMismatchedTablesAsync(null, 500)).ShouldNotContain(c => c.TableId == id);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task OwnerGrantMismatches_ReflectAnOwnerChangeAtOnce()
+    {
+        if (!Store.IsAvailable) return;
+        var domain = await CreateDomainAsync("owner-change-visible");
+        var table = await SeedDomainTableAsync(domain.Id);
+        await Store.Consents.CreateConsentAsync(OwnerGrant(table.Table, Alice));
+        (await Repo.ListOwnerGrantMismatchedTablesAsync(null, 500)).ShouldNotContain(c => c.TableId == table.Id);
+
+        (await Repo.UpsertAsync(domain with { OwnerGroupSid = Bob }, domain.Version, Alice)).Succeeded.ShouldBeTrue();
+
+        (await Repo.ListOwnerGrantMismatchedTablesAsync(null, 500)).ShouldContain(c => c.TableId == table.Id && c.DomainId == domain.Id);
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

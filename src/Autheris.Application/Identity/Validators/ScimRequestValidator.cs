@@ -45,20 +45,6 @@ public static class ScimRequestValidator
             user.ResolvedEntraObjectId);
     }
 
-    public static void ValidateUserUpdate(ScimUser user)
-    {
-        ArgumentNullException.ThrowIfNull(user);
-        ValidateUserCore(
-            user.UserName,
-            user.ExternalId,
-            user.DisplayName,
-            user.Email,
-            user.ResolvedObjectSid,
-            user.ResolvedOnPremisesImmutableId,
-            user.ResolvedUserPrincipalName,
-            user.ResolvedEntraObjectId);
-    }
-
     public static void ValidateUserRequest(ScimUserRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -316,6 +302,46 @@ public static class ScimRequestValidator
         }
     }
 
+    /// <summary>
+    /// Validates only the attributes a PUT or PATCH changes against the stored user: a value stored before a rule existed must not
+    /// stop a request that leaves it as it is, in particular a deactivation.
+    /// </summary>
+    internal static void ValidateChangedUserAttributes(
+        ScimUser existing,
+        string userName,
+        string? externalId,
+        string? displayName,
+        string? email,
+        string? objectSid,
+        string? onPremisesImmutableId,
+        string? userPrincipalName,
+        string? entraObjectId)
+    {
+        static string? Changed(string? value, string? stored) => string.Equals(value, stored, StringComparison.Ordinal) ? null : value;
+
+        if (!string.Equals(userName, existing.UserName, StringComparison.Ordinal))
+        {
+            ValidateUserName(userName);
+        }
+
+        ValidateIdentifier(Changed(externalId, existing.ExternalId), "externalId");
+        ValidateOptionalBoundedText(Changed(displayName, existing.DisplayName), 256, "displayName");
+        ValidateOptionalBoundedText(Changed(email, existing.Email), 256, "email");
+        ValidateUserCorrelationFields(
+            Changed(objectSid, existing.ObjectSid),
+            Changed(onPremisesImmutableId, existing.OnPremisesImmutableId),
+            Changed(userPrincipalName, existing.UserPrincipalName),
+            Changed(entraObjectId, existing.EntraObjectId));
+    }
+
+    private static void ValidateUserName(string userName)
+    {
+        if (string.IsNullOrWhiteSpace(userName) || userName.Length > 256 || userName.Any(char.IsControl))
+        {
+            throw new ValidationException("SCIM User requires a valid 'userName'.");
+        }
+    }
+
     internal static void ValidateUserCore(
         string userName,
         string? externalId,
@@ -326,11 +352,7 @@ public static class ScimRequestValidator
         string? userPrincipalName,
         string? entraObjectId)
     {
-        if (string.IsNullOrWhiteSpace(userName) || userName.Length > 256 || userName.Any(char.IsControl))
-        {
-            throw new ValidationException("SCIM User requires a valid 'userName'.");
-        }
-
+        ValidateUserName(userName);
         ValidateIdentifier(externalId, "externalId");
         ValidateOptionalBoundedText(displayName, 256, "displayName");
         ValidateOptionalBoundedText(email, 256, "email");

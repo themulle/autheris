@@ -24,6 +24,7 @@ using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Cost;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
+using Autheris.Application.Sql.ResultCache;
 using Autheris.Application.Sql.ListParameters;
 using Autheris.Application.Sql.Paging;
 using Autheris.Application.Sql.Synthetic;
@@ -723,6 +724,7 @@ public sealed partial class GovernedSqlExecutor
                             var limitedReader = rewrite.DeliveredRowLimit > 0 ? new RowLimitedDataReader(reader, rewrite.DeliveredRowLimit) : null;
                             var measured = read.Measure(reader, limitedReader);
                             var toWrite = cacheFill is { IsLeader: true } ? await PrepareResultCacheReaderAsync(cacheFill, measured ?? reader, info, execCt).ConfigureAwait(false) : measured ?? reader;
+                            read.Count(cacheFill?.Window as CachedResultDataReader);
                             keysetCapture = KeysetCaptureFor(request, pageRewrite, toWrite);
                             await rowWriter(keysetCapture ?? (DbDataReader)toWrite, info, execCt).ConfigureAwait(false);
                             if (limitedReader != null)
@@ -870,7 +872,7 @@ public sealed partial class GovernedSqlExecutor
             executionSw.Stop();
             cacheFill?.Dispose();
             await SettleCostAsync(admission, deliveredOrAffectedRows, executionSw.Elapsed.TotalSeconds, executionFailed, cacheFill is { Served: true }).ConfigureAwait(false);
-            read.Complete(rewrite, dsName, admission, executionFailed || dmlContext.IsDml);
+            read.Complete(rewrite, dsName, admission, executionFailed, dmlContext.IsDml);
         }
     }
 }

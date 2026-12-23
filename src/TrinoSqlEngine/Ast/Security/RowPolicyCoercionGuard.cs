@@ -80,7 +80,8 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
     public override SqlNode VisitLikeExpression(LikeExpression node)
     {
         var result = (LikeExpression)base.VisitLikeExpression(node);
-        if (!evaluationFenced && result.Escape is null)
+        // The Databricks and PostgreSQL generators neutralise a backslash of a bind pattern, and SQL Server and Oracle have no default escape.
+        if (!evaluationFenced && result.Escape is null && dialect is null or TargetSqlDialect.DuckDb)
         {
             RecordRequired(result.Pattern, BindFamily.LikePattern);
         }

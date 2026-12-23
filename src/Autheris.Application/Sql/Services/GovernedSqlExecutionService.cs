@@ -65,15 +65,14 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         GovernedSqlExecutionDependencies execution,
         Autheris.Application.Usage.IUsageRecorder usageRecorder,
         Lazy<IFederatedQueryExecutionService>? federatedExecution = null,
-        ILogger<GovernedSqlExecutionService>? logger = null,
-        Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? semanticWebSql = null)
+        ILogger<GovernedSqlExecutionService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(executionGuard);
         ArgumentNullException.ThrowIfNull(rewrite);
         ArgumentNullException.ThrowIfNull(execution);
         _usageRecorder = usageRecorder ?? throw new ArgumentNullException(nameof(usageRecorder));
         _federatedExecution = federatedExecution;
-        _semanticWebSql = semanticWebSql;
+        _semanticWebSql = execution.SemanticWebSql;
         _functionReference = execution.FunctionReference;
         _gatewayOptions = options ?? throw new ArgumentNullException(nameof(options));
 

@@ -576,8 +576,12 @@ public sealed partial class OwnerGrantSynchronizerTests
                 stored));
         }
 
+        /// <summary>Runs right before a delete is applied: a concurrent change in the same window.</summary>
+        public Action? BeforeDelete { get; set; }
+
         public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default)
         {
+            BeforeDelete?.Invoke();
             if (!_domains.TryGetValue(domainId, out var d) || d.Version != expectedVersion)
             {
                 return Task.FromResult(false);

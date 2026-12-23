@@ -22,8 +22,9 @@ internal sealed class FakeConsentRepository : IConsentRepository, IConsentDescri
 
     public IReadOnlyList<Consent> Active(DateTimeOffset at) => _consents.Where(c => c.IsActive(at, IndividualGrantLimits.Unbounded)).ToList();
 
+    /// <summary>The fake stores no paged consents: every page read is empty (the owner grant reconcile reads its pages through it).</summary>
     public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+        Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
 
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) =>
         ReplaceConsentsAsync(revokeConsentIds, create, actor, reason, authority, auditEntries, null, null, null, ct);

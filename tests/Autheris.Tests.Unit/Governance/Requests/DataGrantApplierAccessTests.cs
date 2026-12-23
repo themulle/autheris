@@ -62,7 +62,7 @@ public sealed class DataGrantApplierAccessTests
 
     private static WriteRule Rule(WriteOperation op) => new(Guid.NewGuid(), op, ["email", "amount"], WriteRowScope.OwnRows, null, 10);
 
-    private static async Task<Consent> ApproveAsync(ConsentRequest request)
+    private static async Task<Consent> ApproveAsync(ConsentRequest request, IClassificationRepository? classifications = null)
     {
         Consent? persisted = null;
         var writer = NullFake.Create<IGrantWriter>((m, args) =>
@@ -82,7 +82,7 @@ public sealed class DataGrantApplierAccessTests
         var metaRepo = NullFake.Create<ITableMetadataRepository>((m, _) =>
             m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync) ? Task.FromResult<TableMetadata?>(metadata) : NullFake.UseDefault);
         var applier = new DataGrantApplier(
-            writer, Autheris.Tests.Common.Fakes.InertDependency.Of<IConsentExtrasWriter>(), metaRepo);
+            writer, Autheris.Tests.Common.Fakes.InertDependency.Of<IConsentExtrasWriter>(), classifications ?? Autheris.Tests.Common.Fakes.InertDependency.Of<IClassificationRepository>(), metaRepo);
 
         using var rawTx = new DummyDbTransaction();
         var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
@@ -112,6 +112,34 @@ public sealed class DataGrantApplierAccessTests
         Level(decision, "ssn").ShouldBe(ColumnAccessLevel.Mask);
         Level(decision, "amount").ShouldBe(ColumnAccessLevel.Deny);
         Level(decision, "id").ShouldBe(ColumnAccessLevel.Deny);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Grant_masks_a_column_that_only_a_local_mask_override_protects(bool readAndWrite)
+    {
+        var amountId = Amount.Id.ToString();
+        var classifications = NullFake.Create<IClassificationRepository>((m, _) => m.Name switch
+        {
+            nameof(IClassificationRepository.GetColumnMaskOverridesBatchAsync) =>
+                Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<ColumnMaskOverride>>>(
+                    new Dictionary<string, IReadOnlyList<ColumnMaskOverride>>
+                    {
+                        [amountId] = [new ColumnMaskOverride { Scope = ClassificationScopes.Local, TableColumnId = amountId, Code = null, MaskFunction = MaskFunction.Redact }]
+                    }),
+            nameof(IClassificationRepository.GetColumnClassificationsBatchAsync) =>
+                Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>>(
+                    new Dictionary<string, IReadOnlyList<ColumnClassification>>()),
+            _ => NullFake.UseDefault
+        });
+        var request = readAndWrite ? Request(null, [Rule(WriteOperation.Update)]) : Request(["email", "amount"]);
+
+        var decision = Resolve(await ApproveAsync(request, classifications), Metadata());
+
+        decision.IsAllowed.ShouldBeTrue();
+        Level(decision, "email").ShouldBe(ColumnAccessLevel.Clear);
+        Level(decision, "amount").ShouldBe(ColumnAccessLevel.Mask);
     }
 
     [Fact]

@@ -36,7 +36,8 @@ public static class RowPolicyErrorGuard
         ITableCatalog catalog,
         bool evaluationFenced = false,
         TargetSqlDialect? dialect = null,
-        DialectCapabilities? capabilities = null)
+        DialectCapabilities? capabilities = null,
+        IReadOnlySet<string>? gatewayLikePatternParameters = null)
     {
         ArgumentNullException.ThrowIfNull(userTree);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -46,7 +47,7 @@ public static class RowPolicyErrorGuard
         {
             AstReflection.Walk(userTree, node =>
             {
-                if (node is Expression expression && !IsAllowed(expression, evaluationFenced, caps))
+                if (node is Expression expression && !IsAllowed(expression, evaluationFenced, caps, gatewayLikePatternParameters))
                 {
                     throw new RowPolicyExpressionRejectedException();
                 }
@@ -319,9 +320,9 @@ public static class RowPolicyErrorGuard
         }
     }
 
-    private static bool IsAllowed(Expression expression, bool evaluationFenced, DialectCapabilities? caps)
+    private static bool IsAllowed(Expression expression, bool evaluationFenced, DialectCapabilities? caps, IReadOnlySet<string>? gatewayLikePatterns)
     {
-        if (!evaluationFenced && RaisesOnRowDataWithoutFence(expression))
+        if (!evaluationFenced && RaisesOnRowDataWithoutFence(expression, gatewayLikePatterns))
         {
             return false;
         }
@@ -340,8 +341,10 @@ public static class RowPolicyErrorGuard
     /// that is not a literal together with an ESCAPE clause (a bind pattern without ESCAPE is checked when the value is bound), and a
     /// text literal that does not parse as the type of the uuid, json, xml, spatial or interval column it is compared with.
     /// </summary>
-    private static bool RaisesOnRowDataWithoutFence(Expression expression) => expression switch
+    private static bool RaisesOnRowDataWithoutFence(Expression expression, IReadOnlySet<string>? gatewayLikePatterns) => expression switch
     {
+        // A pattern the gateway owns is escaped with the clause's escape character by the gateway and cannot be malformed.
+        LikeExpression { Escape: not null, Pattern: var owned } when Unwrap(owned) is ParameterReference { Name: var ownedName } && gatewayLikePatterns?.Contains(ownedName) == true => false,
         LikeExpression { Escape: { } escape } like => !(Unwrap(escape) is LiteralExpression { Type: LiteralType.String, Value: string { Length: 1 } e }
             && Unwrap(like.Pattern) is LiteralExpression { Type: LiteralType.String, Value: string text } && LikePatternEscaper.IsWellFormed(text, e[0])),
         LiteralExpression { Type: LiteralType.String, Value: string text, ColumnType: { } columnType } => !ParsesAsColumnType(text, columnType),

@@ -37,7 +37,8 @@ public sealed class HttpHitLStepUpOperationBindingSecurityTests
         (await enforcer.EnforceAsync(Read(fx.AgentAlice, "first(first:1)", ticket))).Allowed.ShouldBeTrue();
 
         // The second selection of the same table carries another payload: it needs its own approval.
-        await Should.ThrowAsync<HitLStepUpRequiredException>(() => enforcer.EnforceAsync(Read(fx.AgentAlice, "second(first:1000)")).AsTask());
+        await Should.ThrowAsync<HitLStepUpRequiredException>(() =>
+            enforcer.EnforceAsync(Read(fx.AgentAlice, "second(first:1000)")).AsTask());
         // The approved selection itself stays satisfied inside the scope.
         (await enforcer.EnforceAsync(Read(fx.AgentAlice, "first(first:1)"))).Allowed.ShouldBeTrue();
     }
@@ -133,9 +134,10 @@ public sealed class HttpHitLStepUpOperationBindingSecurityTests
             .UseExceptions()
             .UseDocumentParser()
             .UseDocumentValidation()
-            .UseRequest<StepUpOperationBindingMiddleware>()
             .UseOperationCompiler()
             .UseOperationVariableCoercion()
+            // After the variables are coerced, as in the host: the binding reads their values.
+            .UseRequest<StepUpOperationBindingMiddleware>()
             .UseOperationExecution();
         await using var sp = services.BuildServiceProvider();
         var executor = await sp.GetRequiredService<IRequestExecutorProvider>().GetExecutorAsync();
@@ -147,7 +149,7 @@ public sealed class HttpHitLStepUpOperationBindingSecurityTests
         }
 
         var result = (OperationResult)await executor.ExecuteAsync(builder.Build());
-        result.Errors.ShouldBeNull();
+        (result.Errors ?? []).ShouldBeEmpty();
         var ctx = scope.ServiceProvider.GetRequiredService<IHitLStepUpTicketContext>();
         return (ctx.OperationSurface!, ctx.CanonicalPayload!);
     }

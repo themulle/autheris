@@ -494,6 +494,10 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         EffectiveProtection? protection)
     {
         var restrictedCaller = _restrictedScopes.HeldBy(TokenAccessScope.GetScopeSet(principal.Claims)).Count > 0;
+
+        // The effective classifications and mask rules of the decision (global and local scope); a restricted caller without them gets no column.
+        var effectivePolicy = decision?.ColumnPolicy;
+        var effective = effectivePolicy?.ApplyTo(table) ?? table;
         var explicitConstraints = (decision?.ExplicitRestrictions ?? ExplicitRestrictions.None).ToColumnAccess();
         var visibleColumns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var maskColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -506,13 +510,13 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
             ColumnAccessLevel? explicitLevel = explicitConstraints.TryGetValue(col.ColumnName, out var lvl) ? lvl : null;
             if (explicitLevel == ColumnAccessLevel.Deny
-                || (table.ColumnMaskingRules.TryGetValue(col.ColumnName, out var rule)
+                || (effective.ColumnMaskingRules.TryGetValue(col.ColumnName, out var rule)
                     && string.Equals(rule.RuleType, "DENY", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
-            if (restrictedCaller && IsRestrictedImportColumn(table, col, explicitLevel, protection))
+            if (restrictedCaller && (effectivePolicy is null || IsRestrictedImportColumn(effective, col, explicitLevel, protection)))
             {
                 continue;
             }

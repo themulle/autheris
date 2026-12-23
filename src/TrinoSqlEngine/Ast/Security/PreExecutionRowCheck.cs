@@ -632,6 +632,15 @@ public sealed class PreExecutionRowCheck
         {
             cmp = lNum.CompareTo(rNum);
         }
+        else if (left is bool lbn && TryToNumeric(right, out var rbn))
+        {
+            // A bit column is filtered as `flag = 1` where the database has no boolean literal.
+            cmp = (lbn ? 1m : 0m).CompareTo(rbn);
+        }
+        else if (right is bool rbl && TryToNumeric(left, out var lbl))
+        {
+            cmp = lbl.CompareTo(rbl ? 1m : 0m);
+        }
         else if (left is string ls && right is string rs)
         {
             // Byte-exact ordinal comparison matches InsertCheckPolicy.

@@ -122,6 +122,24 @@ public sealed class EffectiveColumnPolicyDecisionTests
     }
 
     [Fact]
+    public async Task A_prefetch_of_a_page_spares_the_column_row_reads_of_its_single_decisions()
+    {
+        var f = new Fixture();
+        var tables = new[] { f.AddTable(localPii: ["ssn"]), f.AddTable(localPii: ["ssn"]), f.AddTable(localPii: ["ssn"]) };
+        f.Store.Reset();
+
+        var prefetch = await ((IAccessDecisionPoint)f.Pdp).PrefetchColumnRowsAsync(tables);
+        prefetch.ShouldNotBeNull();
+        foreach (var table in tables)
+        {
+            await f.Pdp.DecideAsync(new AccessRequest(f.Subject([]), table, AccessOperation.Read, AccessTransport.Rest) { ColumnRowPrefetch = prefetch });
+        }
+
+        f.Store.ClassificationBatchReads.ShouldBe(1);
+        f.Store.OverrideBatchReads.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_failing_column_row_read_denies_the_decision()
     {
         var f = new Fixture();
@@ -162,6 +180,26 @@ public sealed class EffectiveColumnPolicyDecisionTests
         decision.IsAllowed.ShouldBeTrue();
         decision.GetEffectiveColumnAccess("region", view).ShouldBe(ColumnAccessLevel.Clear);
         decision.GetEffectiveColumnAccess("revenue", view).ShouldBe(ColumnAccessLevel.Deny);
+    }
+
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(ColumnAccessLevel.Clear)]
+    [InlineData(ColumnAccessLevel.Mask)]
+    public async Task Metric_view_measure_with_an_explicit_grant_opens_when_the_baseline_applies(ColumnAccessLevel level)
+    {
+        var f = new Fixture { TableClass = ProtectionClass.Internal, EmployeeGroup = true };
+        var view = f.AddMetricView();
+        f.AddConsent(Grant(view, columnRules:
+        [
+            new ConsentColumnRule { ColumnName = "region", AccessLevel = ColumnAccessLevel.Clear },
+            new ConsentColumnRule { ColumnName = "revenue", AccessLevel = level }
+        ]));
+
+        var decision = await f.DecideAsync(view, claims: []);
+
+        decision.IsAllowed.ShouldBeTrue();
+        decision.GetEffectiveColumnAccess("revenue", view).ShouldBe(level);
     }
 
     [Fact]
@@ -423,7 +461,7 @@ public sealed class EffectiveColumnPolicyDecisionTests
                 resolutionService: new ConsentResolutionService(logger: NullLogger<ConsentResolutionService>.Instance, timeProvider: time),
                 consentRepository: _consents,
                 cacheService: NullConsentCacheService.Instance,
-                mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
+                mandatoryFilters: NullMandatoryRowFilterResolver.Instance, policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance,
                 typedPolicies: typed,
                 authPluginHost: Hooks,
                 timeProvider: time,

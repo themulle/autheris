@@ -118,7 +118,7 @@ Gateway__Authentication__ForwardAuth__RequireTrustedProxy: "true"
 {{- range $i, $h := $allowedHosts }}
 Gateway__Hosting__AllowedHosts__{{ $i }}: {{ $h | quote }}
 {{- end }}
-{{- range $i, $n := .Values.gateway.reverseProxy.knownNetworks }}
+{{- range $i, $n := (.Values.gateway.reverseProxy | default dict).knownNetworks }}
 Gateway__ReverseProxy__KnownNetworks__{{ $i }}: {{ $n | toString | quote }}
 {{- end }}
 {{- /* SEC2-09: authentication and trusted proxy settings. */}}

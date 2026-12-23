@@ -24,11 +24,12 @@ internal static class DomainTableListing
     internal const string ListDomainTablesSsSql = "SELECT t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId ORDER BY dt.table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
     internal const string ListDomainTablesPagePgSql = "SELECT dt.table_id, t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId AND dt.table_id > @afterId ORDER BY dt.table_id LIMIT @limit";
     internal const string ListDomainTablesPageSsSql = "SELECT dt.table_id, t.source_name, t.schema_name, t.table_name FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN TABLES t ON t.id = dt.table_id WHERE dt.domain_id = @domainId AND dt.table_id > @afterId ORDER BY dt.table_id OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
-    // Domain tables whose owner grants disagree with the stored owner of their domain (see OwnerGrantMismatchSql); data product tables are left out.
+    // Tables whose owner grants disagree with the stored owner of their domain (see OwnerGrantMismatchSql). A table without an assignment belongs
+    // to the Unassigned domain and has no owner, so a grant left on a table of a deleted domain is found too; product tables are left out.
     private static readonly string OwnerGrantMismatchFrom =
-        "SELECT dt.table_id, t.source_name, t.schema_name, t.table_name, dt.domain_id FROM GOVERNANCE_DOMAIN_TABLES dt INNER JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id INNER JOIN TABLES t ON t.id = dt.table_id " +
-        "WHERE dt.table_id > @afterId AND t.source_name NOT IN (@productsSource, @semanticSource) AND t.object_kind <> @semanticKind AND " +
-        OwnerGrantMismatchSql.Condition("dt.table_id", "(CASE WHEN d.id = @unassignedId THEN NULL ELSE d.owner_group_sid END)") + " ORDER BY dt.table_id";
+        "SELECT t.id, t.source_name, t.schema_name, t.table_name, COALESCE(dt.domain_id, @unassignedId) FROM TABLES t LEFT JOIN GOVERNANCE_DOMAIN_TABLES dt ON dt.table_id = t.id LEFT JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id " +
+        "WHERE t.id > @afterId AND t.source_name NOT IN (@productsSource, @semanticSource) AND t.object_kind <> @semanticKind AND " +
+        OwnerGrantMismatchSql.Condition("t.id", "(CASE WHEN d.id IS NULL OR d.id = @unassignedId THEN NULL ELSE d.owner_group_sid END)") + " ORDER BY t.id";
     internal static readonly string ListOwnerGrantMismatchesPgSql = OwnerGrantMismatchFrom + " LIMIT @limit";
     internal static readonly string ListOwnerGrantMismatchesSsSql = OwnerGrantMismatchFrom + " OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY";
 

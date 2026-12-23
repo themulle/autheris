@@ -32,6 +32,9 @@ internal sealed class CachedResultDataReader : ResultCacheRowReader, IRowLimitPr
     /// <summary>Rows in the window.</summary>
     public int WindowRows => _end - _start;
 
+    /// <summary>Rows of the window handed out so far.</summary>
+    public long DeliveredRows => _next - _start;
+
     protected override object?[]? CurrentRow => _current;
 
     public override int FieldCount => _result.Names.Length;

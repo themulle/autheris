@@ -463,10 +463,10 @@ public sealed partial class GovernedSqlExecutor
             using var reader = plan.Paged
                 ? new CachedResultDataReader(hit.Result, plan.Offset, plan.WindowSize)
                 : new CachedResultDataReader(hit.Result);
+            read.Count(reader);
             var capture = KeysetCaptureFor(request, pageRewrite, reader);
             await rowWriter(capture ?? (DbDataReader)reader, hit.Result.Info, ct).ConfigureAwait(false);
             NotifyPageOutcome(request, user, rewrite, reader.HasMoreRows, capture);
-            read.CacheServed(reader.WindowRows);
             return true;
         }
         finally

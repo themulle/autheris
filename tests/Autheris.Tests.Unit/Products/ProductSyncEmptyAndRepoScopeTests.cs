@@ -289,7 +289,8 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             UserSid = ProductHarness.SyncIdentity,
             GroupSids = new HashSet<Sid>(),
             Roles = new HashSet<string>(["DataProductSync"]),
-            AuthenticationScheme = "Test"
+            AuthenticationScheme = "Test",
+            GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
         if (dryRun)
         {

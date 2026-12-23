@@ -110,13 +110,19 @@ public sealed partial class ScimService : IScimService
     public async Task<ScimUser?> UpdateUserAsync(string realmId, string userKey, ScimUser user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
-        ScimRequestValidator.ValidateUserUpdate(user);
-        ValidateUserObjectSid(realmId, user.ResolvedObjectSid);
 
         var existing = await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
         if (existing == null)
         {
             return null;
+        }
+
+        ScimRequestValidator.ValidateChangedUserAttributes(
+            existing, user.UserName, user.ExternalId, user.DisplayName, user.Email,
+            user.ResolvedObjectSid, user.ResolvedOnPremisesImmutableId, user.ResolvedUserPrincipalName, user.ResolvedEntraObjectId);
+        if (!string.Equals(user.ResolvedObjectSid, existing.ObjectSid, StringComparison.Ordinal))
+        {
+            ValidateUserObjectSid(realmId, user.ResolvedObjectSid);
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -133,7 +139,9 @@ public sealed partial class ScimService : IScimService
             ObjectSid: user.ResolvedObjectSid,
             OnPremisesImmutableId: user.ResolvedOnPremisesImmutableId,
             UserPrincipalName: ScimRequestValidator.NormalizeUpn(user.ResolvedUserPrincipalName),
-            EntraObjectId: ScimRequestValidator.NormalizeEntraObjectId(user.ResolvedEntraObjectId));
+            EntraObjectId: string.Equals(user.ResolvedEntraObjectId, existing.EntraObjectId, StringComparison.Ordinal)
+                ? existing.EntraObjectId
+                : ScimRequestValidator.NormalizeEntraObjectId(user.ResolvedEntraObjectId));
 
         if (!updated.Active)
         {
@@ -186,10 +194,13 @@ public sealed partial class ScimService : IScimService
         }
 
         var activeStatus = state.Active;
-        ScimRequestValidator.ValidateUserCore(
-            state.UserName, state.ExternalId, state.DisplayName, state.Email,
+        ScimRequestValidator.ValidateChangedUserAttributes(
+            existing, state.UserName, state.ExternalId, state.DisplayName, state.Email,
             state.ObjectSid, state.ImmutableId, state.Upn, state.EntraObjectId);
-        ValidateUserObjectSid(realmId, state.ObjectSid);
+        if (!string.Equals(state.ObjectSid, existing.ObjectSid, StringComparison.Ordinal))
+        {
+            ValidateUserObjectSid(realmId, state.ObjectSid);
+        }
 
         if (!activeStatus)
         {
@@ -221,7 +232,9 @@ public sealed partial class ScimService : IScimService
             ObjectSid = state.ObjectSid,
             OnPremisesImmutableId = state.ImmutableId,
             UserPrincipalName = ScimRequestValidator.NormalizeUpn(state.Upn),
-            EntraObjectId = ScimRequestValidator.NormalizeEntraObjectId(state.EntraObjectId),
+            EntraObjectId = string.Equals(state.EntraObjectId, existing.EntraObjectId, StringComparison.Ordinal)
+                ? existing.EntraObjectId
+                : ScimRequestValidator.NormalizeEntraObjectId(state.EntraObjectId),
             UpdatedAt = now
         };
 

@@ -693,17 +693,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
             var measAliasMatch = Regex.Match(sql, @"SUM\([^)]+\)\s+AS\s+""([^""]+)""", RegexOptions.IgnoreCase);
             var measAlias = measAliasMatch.Success ? measAliasMatch.Groups[1].Value : "cost_measure";
 
-            // The backend filters the rows before it groups them: honour a time-grain lower bound of the WHERE clause.
-            var whereMatch = Regex.Match(sql, @"WHERE.*?DATE_TRUNC\('(?<g>[^']+)',[^)]*\)\)?\s*>=\s*'(?<v>[0-9-]+)'", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            var source = CostData.AsEnumerable();
-            if (whereMatch.Success)
-            {
-                var whereGrain = whereMatch.Groups["g"].Value;
-                var lowerBound = whereMatch.Groups["v"].Value;
-                source = source.Where(r => string.CompareOrdinal(SemanticTimeGrainHelper.FormatCanonicalTemporalKey(DateOnly.Parse(r.CostDt), whereGrain)!, lowerBound) >= 0);
-            }
-
-            var outRows = source
+            var outRows = CostData
                 .GroupBy(r => SemanticTimeGrainHelper.FormatCanonicalTemporalKey(DateOnly.Parse(r.CostDt), grain)!)
                 .Select(g => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
                 {

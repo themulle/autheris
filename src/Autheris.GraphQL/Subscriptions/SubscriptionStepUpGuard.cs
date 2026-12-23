@@ -71,7 +71,9 @@ internal static class SubscriptionStepUpGuard
             [new HitLStepUpTableTarget(table.Value)],
             SuppliedTicketId: ticketContext?.SuppliedTicketId,
             CanonicalPayload: JsonSerializer.Serialize(new { table = topic}),
-            ThrowOnDeny: true);
+            ThrowOnDeny: true,
+            // Each subscribe on a long-lived socket is its own operation: it never rides on the approval of an earlier one.
+            ReplaceOperationBinding: true);
 
         try
         {

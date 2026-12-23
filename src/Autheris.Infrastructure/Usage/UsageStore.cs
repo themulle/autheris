@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common;
 using Autheris.Application.Usage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -61,12 +62,16 @@ internal static class UsageStore
         {
             await AccumulateInOneTransactionAsync(repo, snapshot, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (IsRowError(ex))
         {
             // One row the database refuses must not take the others with it: every row is retried in its own transaction.
             await AccumulateRowByRowAsync(repo, snapshot, ex, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>A refusal that one row causes (length, constraint, conversion); an unavailable or slow store, a cancellation or any other fault is not.</summary>
+    private static bool IsRowError(Exception ex) =>
+        ex is DbException && DataAccessErrorClassifier.Classify(ex) is not (DataAccessErrorKind.Unavailable or DataAccessErrorKind.Timeout);
 
     private static async Task AccumulateInOneTransactionAsync(IGovernanceDbSession repo, UsageGenerationSnapshot snapshot, CancellationToken ct)
     {
@@ -91,7 +96,8 @@ internal static class UsageStore
     }
 
     /// <summary>
-    /// The rows are stored one transaction each; a refused row is dropped and counted. When no row at all could be stored the failure
+    /// The rows are stored one transaction each and leave the snapshot once stored; a row the database refuses is dropped and counted. A fault
+    /// that is not caused by a row stops the loop and leaves the unstored rows in the snapshot. When no row at all could be stored the failure
     /// is not a property of the rows (the store is unavailable), so the original failure is rethrown and the caller keeps the snapshot.
     /// </summary>
     private static async Task AccumulateRowByRowAsync(IGovernanceDbSession repo, UsageGenerationSnapshot snapshot, Exception original, CancellationToken ct)
@@ -100,7 +106,7 @@ internal static class UsageStore
         int stored = 0;
         long dropped = 0;
 
-        async Task<bool> TryAsync(Func<DbConnection, DbTransaction, Task> work, long events)
+        async Task<bool> TryAsync(Func<DbConnection, DbTransaction, Task> work, long events, Action? onStored = null)
         {
             try
             {
@@ -111,6 +117,7 @@ internal static class UsageStore
                     await work(conn, tx).ConfigureAwait(false);
                     await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
                     stored++;
+                    onStored?.Invoke();
                     return true;
                 }
                 catch
@@ -119,7 +126,7 @@ internal static class UsageStore
                     throw;
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (IsRowError(ex))
             {
                 dropped += events;
                 return false;
@@ -138,16 +145,17 @@ internal static class UsageStore
         }
 
         stored = 0;
-        foreach (var kv in snapshot.Series)
+        // a stored row leaves the snapshot, so a fault that stops the loop hands back only the rest
+        foreach (var kv in snapshot.Series.ToArray())
         {
             var entry = (kv.Key, kv.Value);
-            await TryAsync((conn, tx) => UpsertSeriesEntriesAsync(repo, conn, tx, [entry], ct), kv.Value.Requests + kv.Value.Queries).ConfigureAwait(false);
+            await TryAsync((conn, tx) => UpsertSeriesEntriesAsync(repo, conn, tx, [entry], ct), kv.Value.Requests + kv.Value.Queries, () => snapshot.Release(kv.Key)).ConfigureAwait(false);
         }
 
-        foreach (var kv in snapshot.GrantSeries)
+        foreach (var kv in snapshot.GrantSeries.ToArray())
         {
             var single = new Dictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> { [kv.Key] = kv.Value };
-            await TryAsync((conn, tx) => UpsertGrantSeriesAsync(repo, conn, tx, single, ct), kv.Value.Accesses).ConfigureAwait(false);
+            await TryAsync((conn, tx) => UpsertGrantSeriesAsync(repo, conn, tx, single, ct), kv.Value.Accesses, () => snapshot.Release(kv.Key)).ConfigureAwait(false);
         }
 
         if (stored == 0)

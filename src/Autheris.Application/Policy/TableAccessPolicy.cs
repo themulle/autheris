@@ -42,10 +42,7 @@ public sealed record TableAccessQuery(
     /// <summary>Issue #1043: batch-prefetched column classification and mask override rows (see <see cref="AccessRequest.ColumnRowPrefetch"/>).</summary>
     public Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch? ColumnRowPrefetch { get; init; }
 
-    /// <summary>
-    /// The effective column protection facts the decision point resolved for this decision; <see cref="Metadata"/> already carries them.
-    /// Null when the policy is asked directly: the classification stage then reads the persisted rows itself.
-    /// </summary>
+    /// <summary>The effective column protection the decision point resolved (<see cref="Metadata"/> carries it); null when asked directly.</summary>
     public EffectiveColumnPolicy? ColumnPolicy { get; init; }
 
     /// <summary>Issue #1043: batch-prefetched consents (see <see cref="AccessRequest.ConsentPrefetch"/>).</summary>
@@ -565,9 +562,8 @@ public sealed partial class TableAccessPolicy
     }
 
     /// <summary>
-    /// The one place that narrows the column levels of a decision after the grants were resolved: the columns of <paramref name="denied"/>
-    /// become Deny and the columns of <paramref name="restrictedToMask"/> lose their Clear, in <see cref="TableAccessDecision.ColumnAccess"/>
-    /// and in every signature of the per-cell columns together.
+    /// The one place that narrows the column levels of a decision after the grants were resolved: <paramref name="denied"/> become Deny and
+    /// <paramref name="restrictedToMask"/> lose their Clear, in <see cref="TableAccessDecision.ColumnAccess"/> and every per-cell signature.
     /// </summary>
     private static TableAccessDecision NarrowColumns(
         TableAccessDecision decision,

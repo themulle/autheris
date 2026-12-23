@@ -204,7 +204,14 @@ public sealed partial class TableAccessPolicy
         var result = new Dictionary<string, ColumnAccessLevel>(columnAccess, StringComparer.OrdinalIgnoreCase);
         foreach (var col in metadata.Columns)
         {
-            if (col.Role is null || (col.Role == MetricViewColumnRole.Measure && !(consentDecision.IsAllowed && consentDecision.HasExplicitClear(col.ColumnName))))
+            if (col.Role == MetricViewColumnRole.Measure
+                && consentDecision.IsAllowed
+                && consentDecision.ColumnAccess.TryGetValue(col.ColumnName, out var granted)
+                && granted is ColumnAccessLevel.Clear or ColumnAccessLevel.Mask)
+            {
+                result[col.ColumnName] = granted;
+            }
+            else if (col.Role is null || col.Role == MetricViewColumnRole.Measure)
             {
                 result[col.ColumnName] = ColumnAccessLevel.Deny;
             }

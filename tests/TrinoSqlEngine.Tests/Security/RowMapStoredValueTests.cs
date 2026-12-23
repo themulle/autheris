@@ -129,4 +129,29 @@ public class RowMapStoredValueTests
         InsertCheckPolicy.RequireExactStringForms(Bin(Col("department"), BinaryOperator.Equal, Str("HR")), IsText);
         InsertCheckPolicy.RequireExactStringForms(new InListExpression(Col("department"), new Expression[] { Str("HR") }, false), IsText);
     }
+
+    [Fact]
+    public void Boolean_column_is_compared_with_zero_and_one()
+    {
+        var types = Types(("flag", "bit"));
+        var predicate = Bin(Col("flag"), BinaryOperator.Equal, Num(1));
+        Check(predicate, Row(("flag", true)), types);
+        Check(predicate, Row(("flag", 1)), types);
+        Assert.Throws<DmlCheckOptionViolationException>(() => Check(predicate, Row(("flag", false)), types));
+        Assert.Throws<DmlCheckOptionViolationException>(() => Check(predicate, Row(("flag", 0)), types));
+    }
+
+    [Fact]
+    public void Temporal_value_with_an_ambiguous_offset_or_time_is_refused()
+    {
+        var offset = "2026-01-01T00:30:00+02:00";
+        var notNull = new UnaryExpression(UnaryOperator.IsNotNull, Col("t"));
+        Assert.Throws<DmlCheckOptionViolationException>(() => Check(notNull, Row(("t", offset)), Types(("t", "date"))));
+        Assert.Throws<DmlCheckOptionViolationException>(() => Check(notNull, Row(("t", "2026-01-01T10:00:00")), Types(("t", "date"))));
+        Check(notNull, Row(("t", "2026-01-01")), Types(("t", "date")));
+        Assert.Throws<DmlCheckOptionViolationException>(() => Check(notNull, Row(("t", offset)), Types(("t", "timestamp without time zone"))));
+        Check(notNull, Row(("t", offset)), Types(("t", "timestamp with time zone")));
+        Check(notNull, Row(("t", offset)), Types(("t", "datetimeoffset")));
+        Check(notNull, Row(("t", "2026-01-01T00:30:00Z")), Types(("t", "datetime2")));
+    }
 }

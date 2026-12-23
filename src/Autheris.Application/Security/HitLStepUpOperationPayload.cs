@@ -51,9 +51,44 @@ public static class HitLStepUpOperationPayload
         return sb.ToString();
     }
 
+    /// <summary>The surface every other HTTP request is bound to (an entry point may replace it with a more specific operation).</summary>
+    public const string HttpSurface = "http:request";
+
+    /// <summary>
+    /// The payload of one HTTP request: method, path, the query parameters (sorted by name and value) and the digest of the body. Every
+    /// read the request performs, however many layers it runs through, is covered by the approval of exactly this request.
+    /// </summary>
+    public static string ForHttp(string method, string path, IEnumerable<KeyValuePair<string, string>> query, string? bodyDigest)
+    {
+        var sorted = new List<KeyValuePair<string, string>>(query);
+        sorted.Sort(static (x, y) =>
+        {
+            var c = StringComparer.Ordinal.Compare(x.Key, y.Key);
+            return c != 0 ? c : StringComparer.Ordinal.Compare(x.Value, y.Value);
+        });
+        var sb = new StringBuilder(path.Length + 96);
+        sb.Append("http1|m=");
+        StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, method.ToUpperInvariant());
+        sb.Append("|p=");
+        StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, path);
+        sb.Append("|q=").Append(sorted.Count).Append(':');
+        foreach (var (name, value) in sorted)
+        {
+            StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, name);
+            sb.Append('=');
+            StepUpPayloadCanonicalizer.AppendLengthPrefixed(sb, value);
+            sb.Append(';');
+        }
+
+        sb.Append("|b=");
+        StepUpPayloadCanonicalizer.AppendLengthPrefixedOrNull(sb, bodyDigest);
+        return sb.ToString();
+    }
+
     /// <summary>
     /// The payload of one SQL statement: the text, the client parameters and the gateway-generated parameters (sorted by name, values
-    /// type-tagged), the data source, the transport and the output kind.
+    /// type-tagged), the data source, the transport and the output kind. A job also states the row limit it runs with
+    /// (<paramref name="rowLimit"/>), so an approval does not cover the same statement under another limit.
     /// </summary>
     public static string ForSql(
         string sql,
@@ -61,7 +96,8 @@ public static class HitLStepUpOperationPayload
         IReadOnlyDictionary<string, object?>? gatewayParameters,
         string? dataSource,
         string? transport,
-        string? outputKind)
+        string? outputKind,
+        long? rowLimit = null)
     {
         ArgumentNullException.ThrowIfNull(sql);
         var sb = new StringBuilder(sql.Length + 128);
@@ -77,6 +113,11 @@ public static class HitLStepUpOperationPayload
         StepUpPayloadCanonicalizer.AppendSortedTaggedMap(sb, parameters);
         sb.Append("|gp=");
         StepUpPayloadCanonicalizer.AppendSortedTaggedMap(sb, gatewayParameters);
+        if (rowLimit is { } rows)
+        {
+            sb.Append("|rows=").Append(rows.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         return sb.ToString();
     }
 }

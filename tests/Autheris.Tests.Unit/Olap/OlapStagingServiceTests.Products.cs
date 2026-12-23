@@ -106,7 +106,7 @@ public sealed partial class OlapStagingServiceTests
                 Engine, meta, Registry, Resolver, StubColumnMaskingProvider.Asterisks, options,
                 new InMemoryAuditWriter(), NullLogger<OlapStagingService>.Instance,
                 new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options), Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance,
-                costQuota: Cost, productRouter: Router, productCache: Store);
+                costQuota: Cost, productRouter: Router, productCache: Store, usageRecorder: new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
         }
 
         public Task<OlapStagingOutcome> RunAsync(ClaimsPrincipal user, string sql, params TableIdentifier[] tables) =>
@@ -507,6 +507,7 @@ public sealed partial class OlapStagingServiceTests
         services.AddSingleton<TrinoSqlEngine.ISqlEngine>(TrinoSqlEngine.FastSqlEngine.Default);
         services.AddSingleton<IOlapRequestLimiter>(new OlapRequestLimiter(f.GatewayOptions));
         services.AddSingleton<IFederatedStagingService>(NoFederatedStaging.Instance);
+        services.AddSingleton<Autheris.Application.Usage.IUsageRecorder>(new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
         services.AddSingleton<IProductResultRouter>(f.Router!);
         services.AddSingleton(f.Store);
         services.AddSingleton<IProductReadAudit>(new NoReadAudit());

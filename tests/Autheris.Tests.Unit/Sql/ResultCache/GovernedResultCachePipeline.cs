@@ -171,7 +171,8 @@ internal sealed class GovernedResultCachePipeline : IDisposable
             costQuota: costQuota,
             resultCache: Spy,
             concurrencyGate: gate,
-            scopeGuard: scopeGuard);
+            scopeGuard: scopeGuard,
+            usageRecorder: Usage);
     }
 
     public int Rows { get; }
@@ -198,6 +199,9 @@ internal sealed class GovernedResultCachePipeline : IDisposable
     public CapturingAuditWriter Audit { get; }
 
     public GovernedSqlExecutionService Service { get; }
+
+    /// <summary>The usage facts the pipeline recorded.</summary>
+    public RecordingUsageRecorder Usage { get; } = new();
 
     public Func<DbDataReader> Source { get; set; }
 

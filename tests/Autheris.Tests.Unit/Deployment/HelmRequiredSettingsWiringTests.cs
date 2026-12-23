@@ -129,6 +129,26 @@ public sealed class HelmRequiredSettingsWiringTests
         set.Output.ShouldContain("Gateway__ReverseProxy__KnownNetworks__0: \"10.244.0.0/16\"");
     }
 
+    [Fact]
+    public void Template_ReadsTheReverseProxyMapOnlyWithADefault_SoReuseValuesFromAnOlderChartRenders()
+    {
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Chart(), "templates")))
+        {
+            File.ReadAllText(file).ShouldNotContain(".Values.gateway.reverseProxy.", Case.Sensitive, file);
+        }
+
+        Read("templates/_helpers.tpl").ShouldContain("(.Values.gateway.reverseProxy | default dict).knownNetworks");
+    }
+
+    [RequiresHelmFact]
+    public void Render_WithoutTheReverseProxyMap_Succeeds()
+    {
+        var result = RunHelm("template rel " + Chart() + BaseSet + " --set gateway.reverseProxy=null");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        result.Output.ShouldNotContain("Gateway__ReverseProxy__KnownNetworks");
+    }
+
     [Theory]
     [InlineData("http://+:5000", "8080", "http://127.0.0.1:5000/health/live")]
     [InlineData("http://*:5000;https://+:5001", null, "http://127.0.0.1:5000/health/live")]

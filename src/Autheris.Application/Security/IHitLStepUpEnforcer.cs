@@ -20,7 +20,7 @@ public sealed record HitLStepUpTableTarget(
 /// runs). Only such a pre-check may pass false, so a ticket is never left reusable.</param>
 /// <param name="CanonicalPayloadFactory">Builds the payload only when a restricted table is actually read (it can be costly or reject a value);
 /// used when <paramref name="CanonicalPayload"/> is null.</param>
-/// <param name="ReplaceScopeBinding">Binds the request scope to this operation, replacing an earlier binding, before the check: a tool call that
+/// <param name="ReplaceOperationBinding">Binds the request scope to this operation, replacing an earlier binding, before the check: a tool call that
 /// shares its scope with other calls (a JSON-RPC batch) covers only its own reads. Every read it performs afterwards uses this binding.</param>
 public sealed record HitLStepUpRequest(
     string Surface,
@@ -32,7 +32,7 @@ public sealed record HitLStepUpRequest(
     bool ThrowOnDeny = true,
     bool ConsumeTickets = true,
     Func<string>? CanonicalPayloadFactory = null,
-    bool ReplaceScopeBinding = false);
+    bool ReplaceOperationBinding = false);
 
 public sealed record HitLStepUpOutcome(
     bool Allowed,

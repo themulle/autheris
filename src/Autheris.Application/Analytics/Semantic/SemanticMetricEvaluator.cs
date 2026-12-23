@@ -526,7 +526,7 @@ public static class SemanticMetricEvaluator
         return EvaluateArithmeticExpression(metric.TypeParams, scope, astCache);
     }
 
-    internal static string? FindTimeDimensionInGroupBy(IReadOnlyList<string>? groupByDimensions, IReadOnlyList<DbtSemanticModel> involvedModels)
+    private static string? FindTimeDimensionInGroupBy(IReadOnlyList<string>? groupByDimensions, IReadOnlyList<DbtSemanticModel> involvedModels)
     {
         if (groupByDimensions is not { Count: > 0 }) return null;
         var timeDims = involvedModels
@@ -650,7 +650,7 @@ public static class SemanticMetricEvaluator
 
     private sealed record CumulativeWindow(int Amount, string Unit);
 
-    internal static string? TryResolveGrainToDate(DbtMetric metric)
+    private static string? TryResolveGrainToDate(DbtMetric metric)
     {
         var raw = !string.IsNullOrWhiteSpace(metric.CumulativeGrainToDate)
             ? metric.CumulativeGrainToDate.Trim()
@@ -661,9 +661,6 @@ public static class SemanticMetricEvaluator
             ? SemanticTimeGrainHelper.NormalizeGranularity(raw!)
             : null;
     }
-
-    internal static (int Amount, string Unit)? TryParseCumulativeWindowSpec(DbtMetric metric) =>
-        TryParseCumulativeWindow(metric) is { } w ? (w.Amount, w.Unit) : null;
 
     private static CumulativeWindow? TryParseCumulativeWindow(DbtMetric metric)
     {

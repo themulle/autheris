@@ -44,9 +44,8 @@ public sealed partial class SemanticMetricQueryService
         var prepared = new List<PreparedFilterGroup>(filterGroupPlans.Count);
         var mvDiscoveryCache = new MetricViewDiscoveryCache();
 
-        foreach (var (fg, plannedJoin) in filterGroupPlans)
+        foreach (var (fg, fgJoin) in filterGroupPlans)
         {
-            var fgJoin = fg.TimeDimension is { } legTime ? ApplyLegTimeDimension(plannedJoin, legTime) : plannedJoin;
             var fgWhere = CombineRawFiltersWithWhere(
                 fg.RawFilters,
                 requestWhere,
@@ -254,22 +253,6 @@ public sealed partial class SemanticMetricQueryService
                 : SemanticEnforcementMode.AutherisGateway;
 
         return new SemanticBackendResult(mergedGroups, mergedTotals, mergedMeta, reportedBackend, reportedEnforcement);
-    }
-
-    /// <summary>A leg that buckets by its own time dimension plans with that dimension as the default time dimension of its models.</summary>
-    internal static SemanticJoinPlan ApplyLegTimeDimension(SemanticJoinPlan join, string timeDimension)
-    {
-        DbtSemanticModel Map(DbtSemanticModel model) => SemanticTimeGrainHelper.WithDefaultTimeDimension(model, timeDimension);
-
-        return join with
-        {
-            AnchorModel = Map(join.AnchorModel),
-            InvolvedModels = join.InvolvedModels.Select(Map).ToList(),
-            RequiredMeasures = join.RequiredMeasures.ToDictionary(
-                kv => kv.Key,
-                kv => kv.Value with { Model = Map(kv.Value.Model) },
-                StringComparer.OrdinalIgnoreCase)
-        };
     }
 
     private static SemanticQueryPlan BuildSemanticQueryPlan(

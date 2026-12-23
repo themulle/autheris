@@ -569,15 +569,14 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var semanticWebSql = new SemanticWebSqlExecutionService(semanticCatalog, metricService, optsWrap);
 
         var rewriteDeps = new GovernedSqlRewriteDependencies(resolution, tables, null, consents, FastSqlEngine.Default, GovernedTestSupport.PolicyFactory(tables, optsWrap), AccessDecisionPoint: pdp);
-        var execDeps = new GovernedSqlExecutionDependencies(new TabularConnectionFactory([], []));
+        var execDeps = new GovernedSqlExecutionDependencies(new TabularConnectionFactory([], []), SemanticWebSql: new Lazy<ISemanticWebSqlExecutionService>(() => semanticWebSql));
         var sqlService = new GovernedSqlExecutionService(
             optsWrap,
             new AuditWriter(new InMemoryAuditLogRepository(), NullLogger<AuditWriter>.Instance),
             GovernedTestSupport.Guard,
             rewriteDeps,
             execDeps,
-            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
-            semanticWebSql: new Lazy<ISemanticWebSqlExecutionService>(() => semanticWebSql));
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
 
         int callsBeforeSecondHttp = 0;
         foreach (var tableRef in new[] { "semantic.orders", "semantic.metrics" })

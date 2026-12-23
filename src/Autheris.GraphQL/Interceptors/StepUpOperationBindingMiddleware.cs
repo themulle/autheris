@@ -43,7 +43,7 @@ public sealed class StepUpOperationBindingMiddleware
 
             if (payload is not null)
             {
-                ticketContext.BindOperationIfUnbound(HitLStepUpOperationPayload.GraphQlSurface, payload);
+                ticketContext.BindOperation(HitLStepUpOperationPayload.GraphQlSurface, payload);
             }
         }
 

@@ -145,11 +145,14 @@ public sealed record GovernedSqlQueryRequest(
     public string? StepUpOutputKind { get; init; }
 
     /// <summary>
-    /// The canonical step-up payload of this statement: text, client and gateway parameters, data source, transport and output kind.
+    /// The canonical step-up payload of this statement: text, client and gateway parameters, data source, transport and output kind (and the
+    /// row limit of a job).
     /// Every surface that enforces step-up for a SQL statement uses it, so an approval covers exactly this statement and its output.
     /// </summary>
     public string StepUpPayload() =>
-        Autheris.Application.Security.HitLStepUpOperationPayload.ForSql(Sql, Parameters, GatewayParameters, DataSourceName, Transport, StepUpOutputKind);
+        Autheris.Application.Security.HitLStepUpOperationPayload.ForSql(
+            Sql, Parameters, GatewayParameters, DataSourceName, Transport, StepUpOutputKind,
+            string.Equals(Transport, SqlTransports.AsyncJob, StringComparison.Ordinal) ? RowLimit?.DefaultMaxRows : null);
 
     /// <summary>
     /// Binds the request scope to this statement, so every execution of the request (the page and the count query of a structured view
@@ -173,7 +176,7 @@ public sealed record GovernedSqlQueryRequest(
             return;
         }
 
-        ticketContext.BindOperationIfUnbound(Autheris.Application.Security.HitLStepUpEnforcer.SqlSurface, payload);
+        ticketContext.BindOperation(Autheris.Application.Security.HitLStepUpEnforcer.SqlSurface, payload);
     }
 
     /// <summary>

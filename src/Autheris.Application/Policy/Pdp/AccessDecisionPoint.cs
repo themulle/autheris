@@ -478,6 +478,9 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         return results;
     }
 
+    public ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct = default) =>
+        _policy is null || tables.Count == 0 ? default : _policy.PrefetchColumnRowsAsync(tables, ct);
+
     /// <summary>Objects decided with one prefetch (issue #1043): bounds the prefetched rows per request and their age.</summary>
     internal const int PrefetchBlockSize = 500;
 

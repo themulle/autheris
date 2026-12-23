@@ -203,7 +203,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         restrictedTables.Sort(static (left, right) => string.Compare(left.ToQualifiedName(), right.ToQualifiedName(), StringComparison.OrdinalIgnoreCase));
 
-        if (request.ReplaceScopeBinding && _ticketContext is not null)
+        if (request.ReplaceOperationBinding && _ticketContext is not null)
         {
             _ticketContext.BindOperation(request.Surface, request.CanonicalPayload ?? request.CanonicalPayloadFactory?.Invoke());
         }
@@ -360,10 +360,6 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         {
             _ticketContext?.MarkSatisfiedInScope(requesterSid, state.Justification);
         }
-
-        // The layers this read runs through (a data service that plans a SQL read, say) belong to the same read: they carry the same
-        // approval, so the scope is bound to this operation unless an entry point bound it already.
-        _ticketContext?.BindOperationIfUnbound(surface, payload);
 
         return HitLStepUpOutcome.Allow;
     }

@@ -47,6 +47,44 @@ public sealed class InMemoryColumnMaskTests
             };
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("n/a")]
+    public void Typed_date_mask_redacts_a_malformed_source_value(string raw)
+    {
+        var spec = new TrinoSqlEngine.Governance.MaskSpec(
+            TrinoSqlEngine.Governance.MaskKind.TruncateDate,
+            new TrinoSqlEngine.Governance.MaskArguments(TruncateUnit: TrinoSqlEngine.Governance.MaskDateTruncateUnit.Month),
+            System.Collections.Frozen.FrozenDictionary<string, TrinoSqlEngine.Governance.PolicyValue>.Empty);
+        var decision = Masked(null) with
+        {
+            ColumnMasks = new ColumnMaskPolicy(new Dictionary<string, TrinoSqlEngine.Governance.MaskSpec> { ["iban"] = spec })
+        };
+
+        InMemoryColumnMask.Apply(decision, Metadata(), "iban", raw, new ColumnMaskingProvider()).ShouldBe("***");
+    }
+
+    [Fact]
+    public void Redacting_typed_mask_keeps_the_replacement_text_of_the_catalog_redact_rule()
+    {
+        var decision = Masked(new MaskingRule { RuleType = "REDACT" });
+        var metadata = Metadata(new MaskingRule { RuleType = "REDACT", Replacement = "[REDACTED-IBAN]" });
+        var provider = new ColumnMaskingProvider();
+
+        InMemoryColumnMask.Apply(decision, metadata, "iban", "DE89", provider).ShouldBe("[REDACTED-IBAN]");
+        InMemoryDecisionApplier.MaskValueIfRequired("iban", "DE89", decision, metadata, provider).ShouldBe("[REDACTED-IBAN]");
+        InMemoryColumnMask.EffectiveRule(decision, metadata, "iban").Replacement.ShouldBe("[REDACTED-IBAN]");
+    }
+
+    [Fact]
+    public void Redacting_typed_mask_is_not_replaced_by_a_looser_catalog_rule_of_another_kind()
+    {
+        var decision = Masked(new MaskingRule { RuleType = "REDACT" });
+        var metadata = Metadata(new MaskingRule { RuleType = "PARTIAL_MASK", KeepSuffix = 4 });
+
+        InMemoryColumnMask.Apply(decision, metadata, "iban", "DE89370400440532013000", new ColumnMaskingProvider()).ShouldBe("***");
+    }
+
     [Fact]
     public void Typed_mask_of_the_decision_wins_over_the_catalog_rule()
     {

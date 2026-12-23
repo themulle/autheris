@@ -324,4 +324,61 @@ public sealed class DatabricksStatementProtocolTests
         await Should.ThrowAsync<TimeoutException>(() => gated.Cancelled.Task.WaitAsync(TimeSpan.FromMilliseconds(300)));
         gated.Seen.ShouldNotContain(x => x.Path == Cancel);
     }
+
+    private sealed class InstantPostHandler : HttpMessageHandler
+    {
+        private int _answered;
+        private int _cancelled;
+
+        public int Answered => Volatile.Read(ref _answered);
+
+        public int Cancelled => Volatile.Read(ref _cancelled);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/oidc/v1/token")
+            {
+                return Task.FromResult(TokenOk());
+            }
+
+            if (path == "/api/2.0/sql/statements/")
+            {
+                Interlocked.Increment(ref _answered);
+                return Task.FromResult(Ok(State(StatementId, "RUNNING")));
+            }
+
+            if (path == Cancel)
+            {
+                Interlocked.Increment(ref _cancelled);
+                return Task.FromResult(Ok("{}"));
+            }
+
+            return Task.FromResult(Ok(State(StatementId, "RUNNING")));
+        }
+    }
+
+    [Fact]
+    public async Task A_caller_that_gives_up_at_any_moment_leaves_no_started_statement_running()
+    {
+        var handler = new InstantPostHandler();
+        var client = Client(new FakeDatabricksHandler(_ => throw new InvalidOperationException()), outer: handler);
+
+        for (var i = 0; i < 150; i++)
+        {
+            using var cts = new CancellationTokenSource();
+            var run = client.ExecuteAsync(Request(), cts.Token);
+            for (var spin = i % 25; spin > 0; spin--)
+            {
+                await Task.Yield();
+            }
+
+            cts.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => run).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        await Autheris.Tests.Common.WaitHelper.WaitUntil(() => handler.Cancelled >= handler.Answered, TimeSpan.FromSeconds(15));
+
+        handler.Cancelled.ShouldBe(handler.Answered);
+    }
 }

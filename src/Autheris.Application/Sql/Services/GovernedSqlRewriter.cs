@@ -277,6 +277,10 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         }
     }
 
+    /// <summary>The dependency scan reads the column rows of each catalog page once (active tables only).</summary>
+    private ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchActiveColumnRowsAsync(IReadOnlyList<TableMetadata> items, CancellationToken ct) =>
+        _readAuthorizer.PrefetchColumnRowsAsync(items.Where(static t => t.Table.IsActive).ToList(), ct);
+
     internal async Task<GovernedRewrite> RewriteCoreAsync(
         string rawSql,
         ClaimsPrincipal user,
@@ -406,10 +410,9 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         var clientIp = ResolveClientIp();
 
-        async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList) =>
-            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, IngressChannels.DecisionTransportOf(IngressChannels.FromTransportName(transport)), colList, ct).ConfigureAwait(false);
-
         DmlDependencyScan? dependencyScan = null;
+        async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList) =>
+            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, IngressChannels.DecisionTransportOf(IngressChannels.FromTransportName(transport)), colList, ct, dependencyScan?.ColumnRows).ConfigureAwait(false);
 
         var distinctCatalogs = metadata.ReferencedTables
             .Where(t => !string.IsNullOrWhiteSpace(t.Catalog))
@@ -642,7 +645,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             {
                 if (executableSqlTable)
                 {
-                    dependencyScan ??= new DmlDependencyScan(_tableRepository!, DecideTableAsync, effectiveDataSourceName);
+                    dependencyScan ??= new DmlDependencyScan(_tableRepository!, DecideTableAsync, effectiveDataSourceName, PrefetchActiveColumnRowsAsync);
                     bool isReadByPolicy;
                     try
                     {

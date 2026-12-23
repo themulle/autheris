@@ -79,12 +79,22 @@ public sealed class ContainerOwnerGrantReconciler
     /// longer assigned to the domain, or that a data product decides, is left alone.
     /// </summary>
     /// <returns>The number of grants revoked or created.</returns>
-    public async Task<int> ReconcileDomainAsync(
+    public Task<int> ReconcileDomainAsync(
         GovernanceDomain domain,
         Sid? desiredOwner,
         Sid actor,
         OwnerGrantCreation creation,
         string revokeReason,
+        CancellationToken ct) =>
+        ReconcileDomainAsync(domain, desiredOwner, actor, creation, revokeReason, 0, ct);
+
+    private async Task<int> ReconcileDomainAsync(
+        GovernanceDomain domain,
+        Sid? desiredOwner,
+        Sid actor,
+        OwnerGrantCreation creation,
+        string revokeReason,
+        int attempt,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(domain);
@@ -111,6 +121,15 @@ public sealed class ContainerOwnerGrantReconciler
         }
 
         await RecordAsync("domain", domain.Id, domain.Name, desiredOwner, tableCount, changed, actor, ct).ConfigureAwait(false);
+
+        // An owner change that committed while the tables were converged is applied once more (the domain is read again after the pass).
+        var current = await _domains.GetAsync(domain.Id, ct).ConfigureAwait(false);
+        if (current is not null && attempt < 2 && !OwnerGrantSynchronizer.SameOwner(EffectiveOwner(current), desiredOwner))
+        {
+            changed += await ReconcileDomainAsync(
+                current, EffectiveOwner(current), actor, OwnerGrantCreation.Always, OwnerGrantSynchronizer.OwnershipChangedReason, attempt + 1, ct).ConfigureAwait(false);
+        }
+
         return changed;
     }
 
@@ -177,17 +196,27 @@ public sealed class ContainerOwnerGrantReconciler
                 containersSeen++;
                 try
                 {
-                    if (!domainCache.TryGetValue(candidate.DomainId, out var domain))
+                    // The owner is read right before the table is converged and compared again afterwards, so a transfer that commits in
+                    // between is applied to this table too and never undone by a stale owner.
+                    GovernanceDomain? domain;
+                    var done = 0;
+                    Sid? owner;
+                    for (var attempt = 0; ; attempt++)
                     {
                         domain = await _domains.GetAsync(candidate.DomainId, ct).ConfigureAwait(false);
                         domainCache[candidate.DomainId] = domain;
+                        owner = EffectiveOwner(domain);
+                        var reason = owner is null ? OwnerGrantSynchronizer.OwnershipRemovedReason : OwnerGrantSynchronizer.OwnershipChangedReason;
+                        done += await ConvergeDomainTableAsync(
+                            candidate.DomainId, candidate.Identifier, owner, actor,
+                            OwnerGrantSynchronizer.BuildDomainGrantDescription(domain?.Name ?? string.Empty), reason, OwnerGrantCreation.UnlessRevokedOnPurpose, ct).ConfigureAwait(false);
+                        var current = await _domains.GetAsync(candidate.DomainId, ct).ConfigureAwait(false);
+                        if (OwnerGrantSynchronizer.SameOwner(owner, EffectiveOwner(current)) || attempt == 2)
+                        {
+                            break;
+                        }
                     }
 
-                    var owner = domain is null || domain.IsSystemUnassigned ? null : domain.OwnerGroupSid;
-                    var reason = owner is null ? OwnerGrantSynchronizer.OwnershipRemovedReason : OwnerGrantSynchronizer.OwnershipChangedReason;
-                    var done = await ConvergeDomainTableAsync(
-                        candidate.DomainId, candidate.Identifier, owner, actor,
-                        OwnerGrantSynchronizer.BuildDomainGrantDescription(domain?.Name ?? string.Empty), reason, OwnerGrantCreation.UnlessRevokedOnPurpose, ct).ConfigureAwait(false);
                     changed += done;
                     perDomain.TryGetValue(candidate.DomainId, out var sum);
                     perDomain[candidate.DomainId] = (sum.Tables + 1, sum.Changed + done);
@@ -211,7 +240,7 @@ public sealed class ContainerOwnerGrantReconciler
         {
             var domain = domainCache[domainId];
             await RecordAsync(
-                "domain", domainId, domain?.Name ?? string.Empty, domain is null || domain.IsSystemUnassigned ? null : domain.OwnerGroupSid,
+                "domain", domainId, domain?.Name ?? string.Empty, EffectiveOwner(domain),
                 sum.Tables, sum.Changed, actor, ct).ConfigureAwait(false);
         }
 
@@ -245,6 +274,39 @@ public sealed class ContainerOwnerGrantReconciler
         }
 
         return new OwnerGrantSweepResult(containersSeen, failed, changed);
+    }
+
+    private static Sid? EffectiveOwner(GovernanceDomain? domain) => domain is null || domain.IsSystemUnassigned ? null : domain.OwnerGroupSid;
+
+    /// <summary>The identifiers of all tables assigned to <paramref name="domainId"/>.</summary>
+    public async Task<IReadOnlyList<TableIdentifier>> ListTablesAsync(Guid domainId, CancellationToken ct)
+    {
+        var all = new List<TableIdentifier>();
+        Guid? after = null;
+        while (true)
+        {
+            var page = await _domains.ListDomainTablesPageAsync(domainId, after, TablePageSize, ct).ConfigureAwait(false);
+            all.AddRange(page.Select(static t => t.Identifier));
+            if (page.Count < TablePageSize || page[^1].TableId == Guid.Empty)
+            {
+                return all;
+            }
+
+            after = page[^1].TableId;
+        }
+    }
+
+    /// <summary>Removes the owner grants of tables that just lost their domain; a table that has a container again is left to it.</summary>
+    public async Task<int> ReconcileDetachedTablesAsync(IReadOnlyList<TableIdentifier> detached, Sid actor, string revokeReason, CancellationToken ct)
+    {
+        var changed = 0;
+        foreach (var table in detached)
+        {
+            changed += await ConvergeDomainTableAsync(
+                Guid.Empty, table, null, actor, string.Empty, revokeReason, OwnerGrantCreation.UnlessRevokedOnPurpose, ct).ConfigureAwait(false);
+        }
+
+        return changed;
     }
 
     private async Task<int> ConvergeDomainTableAsync(

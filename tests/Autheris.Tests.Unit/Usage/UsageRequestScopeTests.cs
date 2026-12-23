@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.Usage;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Application.Usage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options.DataSources;
@@ -39,6 +40,30 @@ public sealed class UsageRequestScopeTests
         }
 
         UsageRequestScope.Current.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Fact_recorded_after_the_request_completed_is_still_booked_for_the_user()
+    {
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user1"), new HashSet<Sid>());
+        var aggregator = new UsageAggregator();
+        var recorder = new UsageRecorder(aggregator);
+
+        using (var scope = UsageRequestScope.Begin(identity, DataSourceTransportFlags.Rest, null, aggregator))
+        {
+            scope.Complete(1, 0, 200);
+
+            // a statement that outlives its request reports through the scope it inherited
+            recorder.Record(
+                new UsageFact(new TableIdentifier("db", "sch", "late"), "ds1", UsageOutcome.Allow, 7, true, 0, [], default),
+                identity.UserSid);
+
+            scope.FactCount.ShouldBe(0);
+        }
+
+        var snap = aggregator.Swap();
+        snap.Series.Values.Sum(c => c.Rows).ShouldBe(7);
+        snap.Series.Values.Sum(c => c.Queries).ShouldBe(1);
     }
 
     [Fact]

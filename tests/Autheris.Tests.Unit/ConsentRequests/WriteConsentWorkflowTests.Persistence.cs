@@ -64,7 +64,7 @@ public sealed partial class WriteConsentWorkflowTests
             TargetColumns = includeReadAccess ? ["id", "status"] : null
         };
 
-        var applier = new DataGrantApplier(grantWriter, extrasWriter, metaRepo);
+        var applier = new DataGrantApplier(grantWriter, extrasWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), metaRepo);
         await using var conn = new FakeGovernanceDbConnection(store);
         conn.Open();
 
@@ -159,6 +159,7 @@ public sealed partial class WriteConsentWorkflowTests
         var applier = new DataGrantApplier(
             new DirectConsentGrantWriter(new GrantRecordStore(dialect)),
             extrasWriter: permissionStore,
+            classificationRepository: Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(),
             metadataRepository: NullFake.Create<ITableMetadataRepository>((m, _) =>
                 m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
                     ? Task.FromResult<TableMetadata?>(CreateOrdersMetadata())

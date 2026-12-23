@@ -61,8 +61,8 @@ internal static class ConsentSqlCore
     public const string InsertRejectedStepSql = "INSERT INTO APPROVAL_STEPS (id, consent_request_id, step_number, approver_sid, decision, rejection_reason, decided_at) VALUES (@id, @reqId, (SELECT COALESCE(MAX(step_number), 0) + 1 FROM APPROVAL_STEPS WHERE consent_request_id = @reqId), @sid, 'REJECTED', @reason, @now)";
 
     public const string SelectColumnSnapshotSql = @"SELECT c.id, c.column_name,
-                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = c.id AND cc.scope = '*' AND cc.code <> 'PUBLIC') THEN 1 ELSE 0 END AS is_classified,
-                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_MASK_OVERRIDES m WHERE m.table_column_id = c.id AND m.scope = '*' AND m.code IS NULL) THEN 1 ELSE 0 END AS has_mask
+                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = c.id AND cc.code <> 'PUBLIC') THEN 1 ELSE 0 END AS is_classified,
+                                       CASE WHEN EXISTS (SELECT 1 FROM COLUMN_MASK_OVERRIDES m WHERE m.table_column_id = c.id AND m.code IS NULL) THEN 1 ELSE 0 END AS has_mask
                                        FROM TABLE_COLUMNS c WHERE c.table_id = @tid";
 
     public static void ReadSubjectConsentRows(DbDataReader reader, TableIdentifier table, DateTimeOffset atTime, HashSet<Sid> subjectSet, HashSet<Guid> seen, List<Consent> consents) =>

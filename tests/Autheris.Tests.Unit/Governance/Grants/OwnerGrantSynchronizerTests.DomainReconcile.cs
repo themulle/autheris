@@ -278,6 +278,50 @@ public sealed partial class OwnerGrantSynchronizerTests
     }
 
     [Fact]
+    public async Task FailedDomainDelete_KeepsTheOwnerGrants()
+    {
+        var (service, domains, tables, consents, _, _, _) = BuildReconcileHarness();
+        var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
+        var domainId = await CreateDomainWithTablesAsync(service, tables, gov, GroupA, 2);
+        var version = (await domains.GetAsync(domainId))!.Version;
+        domains.BeforeDelete = () =>
+        {
+            domains.BeforeDelete = null;
+            var stored = domains.GetAsync(domainId).GetAwaiter().GetResult()!;
+            domains.UpsertAsync(stored with { Description = "changed" }, stored.Version, GovAdminSid).GetAwaiter().GetResult();
+        };
+
+        var deleted = await service.DeleteDomainAsync(gov, domainId, version);
+
+        deleted.Status.ShouldBe(DomainServiceStatus.VersionMismatch);
+        consents.Active.Count.ShouldBe(2);
+        consents.Active.ShouldAllBe(c => c.GranteeSid == GroupA);
+    }
+
+    [Fact]
+    public async Task Sweep_ReadsTheOwnerAgainForEveryTable_AndAppliesAConcurrentTransfer()
+    {
+        var (service, domains, tables, consents, _, _, reconciler) = BuildReconcileHarness();
+        var gov = MakeCaller(GovAdminSid, "GovernanceAdmin");
+        var domainId = await CreateDomainWithTablesAsync(service, tables, gov, GroupC, 2);
+        var stored = (await domains.GetAsync(domainId))!;
+        await domains.UpsertAsync(stored with { OwnerGroupSid = GroupA }, stored.Version, GovAdminSid);
+
+        // The sweep converges the first table to A; a transfer to B commits right after that grant is created.
+        consents.AfterCreate = _ =>
+        {
+            consents.AfterCreate = null;
+            var current = domains.GetAsync(domainId).GetAwaiter().GetResult()!;
+            domains.UpsertAsync(current with { OwnerGroupSid = GroupB }, current.Version, GovAdminSid).GetAwaiter().GetResult();
+        };
+
+        await reconciler.ReconcileAllAsync(ContainerOwnerGrantReconciler.SystemActor, CancellationToken.None);
+
+        consents.Active.Count.ShouldBe(2);
+        consents.Active.ShouldAllBe(c => c.GranteeSid == GroupB);
+    }
+
+    [Fact]
     public async Task IdleSweep_CostsOneSetBasedQueryPerContainerKind()
     {
         var time = new FakeTimeProvider(T0);

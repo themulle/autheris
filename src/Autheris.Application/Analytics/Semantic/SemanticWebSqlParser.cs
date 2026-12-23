@@ -18,8 +18,6 @@ using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
-using TrinoSqlEngine.Ast.Visitors;
-using TrinoSqlEngine.Governance;
 
 /// <summary>
 /// Parsed representation of a WebSQL query targeting the semantic layer (<c>semantic.metrics</c>,
@@ -117,7 +115,7 @@ public static partial class SemanticWebSqlParser
         SqlStatement statement;
         try
         {
-            var (tree, _) = FastSqlEngine.Default.Parse(normalizedSql.AsMemory(), Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis, default);
+            var (tree, _) = FastSqlEngine.Default.Parse(normalizedSql.AsMemory(), null, default);
             statement = new SqlAstBuilder(new AstBuilderOptions { EnforceFunctionPolicy = false, EnforceReadOnlyQueries = true }).BuildStatement(tree);
         }
         catch (WebSqlPolicyException)
@@ -164,7 +162,7 @@ public static partial class SemanticWebSqlParser
 
             isOuterView = true;
             isOuterTotalCount = IsTotalCountWrapper(topSpec);
-            outerWhere = SemanticPostProcessorSupport.Checked(ReduceOptionalFilters(topSpec.Where, mergedParameters), "view filter");
+            outerWhere = ReduceOptionalFilters(topSpec.Where, mergedParameters);
             outerOrderBy = topSelect.OrderBy;
             (outerLimit, outerOffset) = ExtractPagination(topSelect.Pagination);
 
@@ -215,10 +213,9 @@ public static partial class SemanticWebSqlParser
 
             if (item is not ColumnSelectItem colItem)
             {
-                throw new WebSqlPolicyException("This select item is not supported against the semantic layer; select explicit metrics and dimensions.");
+                continue;
             }
 
-            SemanticPostProcessorSupport.EnsureSupported(colItem.Expression, "select list");
             autoColIndex++;
             var outputName = ResolveProjectionName(colItem, autoColIndex);
             var exprMetrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -246,11 +243,13 @@ public static partial class SemanticWebSqlParser
         {
             foreach (var gExpr in innerSpec.GroupBy.GroupingExpressions)
             {
-                SemanticPostProcessorSupport.EnsureGroupingItemIsColumn(gExpr);
-                var name = ((ColumnReference)gExpr).Name.SimpleName;
-                if (!groupByDims.Contains(name, StringComparer.OrdinalIgnoreCase))
+                if (gExpr is ColumnReference gCol)
                 {
-                    groupByDims.Add(name);
+                    var name = gCol.Name.SimpleName;
+                    if (!groupByDims.Contains(name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        groupByDims.Add(name);
+                    }
                 }
             }
         }
@@ -279,8 +278,7 @@ public static partial class SemanticWebSqlParser
         }
 
         var (innerLimit, innerOffset) = ExtractPagination(innerPagination);
-        var reducedHaving = SemanticPostProcessorSupport.Checked(ReduceOptionalFilters(innerSpec.Having, mergedParameters), "HAVING clause");
-        SemanticPostProcessorSupport.EnsureHavingAndOrderBy(reducedHaving, innerOrderBy, projections);
+        var reducedHaving = ReduceOptionalFilters(innerSpec.Having, mergedParameters);
         var timeGranularity = ValidateAndResolveTimeGrain(
             groupByDims,
             projections,
@@ -624,88 +622,110 @@ public static partial class SemanticWebSqlParser
         };
     }
 
-    /// <summary>
-    /// Renders a semantic WHERE predicate through the ANSI generator that <see cref="ClientFilterPredicate"/> uses, so precedence,
-    /// quoting and LIKE ... ESCAPE come from the syntax tree. Parameters are bound by name and never rendered into the text; columns
-    /// are reduced to their leaf name and collected.
-    /// </summary>
     private static string RenderExpressionAsSql(
         Expression expr,
         IReadOnlyDictionary<string, object?> parameters,
         HashSet<string> referencedCols,
         Dictionary<string, object?> usedParams)
     {
-        var values = new Dictionary<string, PolicyValue>(StringComparer.Ordinal);
-        var rewritten = (Expression)new WhereRewriter(parameters, referencedCols, usedParams, values).Visit(expr);
-        return ClientFilterPredicate.Emit(rewritten, values);
-    }
-
-    private sealed class WhereRewriter(
-        IReadOnlyDictionary<string, object?> parameters,
-        HashSet<string> referencedCols,
-        Dictionary<string, object?> usedParams,
-        Dictionary<string, PolicyValue> values) : SqlAstRewriter
-    {
-        public override SqlNode Visit(SqlNode node)
+        switch (expr)
         {
-            switch (node)
-            {
-                case ColumnReference col:
-                {
-                    var leaf = col.Name.SimpleName;
-                    if (leaf.StartsWith("__param_", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return BindMarker(LookupParameterValue(parameters, leaf["__param_".Length..]));
-                    }
+            case ParenthesizedExpression p:
+                return $"({RenderExpressionAsSql(p.Expression, parameters, referencedCols, usedParams)})";
 
-                    referencedCols.Add(leaf);
-                    return new ColumnReference(new SqlQualifiedName(new List<SqlIdentifier> { col.Name.Parts[^1] }));
+            case ColumnReference col:
+            {
+                var leaf = col.Name.SimpleName;
+                if (leaf.StartsWith("__param_", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BindParameter(LookupParameterValue(parameters, leaf["__param_".Length..]), usedParams);
                 }
 
-                case ParameterReference pr:
-                    return BindMarker(LookupParameterValue(parameters, pr.Name));
-
-                case BinaryExpression bin when bin.Operator is not (
-                    BinaryOperator.And or BinaryOperator.Or or BinaryOperator.Equal or BinaryOperator.NotEqual or
-                    BinaryOperator.LessThan or BinaryOperator.LessThanOrEqual or BinaryOperator.GreaterThan or BinaryOperator.GreaterThanOrEqual or
-                    BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply or BinaryOperator.Divide):
-                    throw new WebSqlPolicyException("Unsupported operator in semantic WHERE predicate.");
-
-                case ParenthesizedExpression or LiteralExpression or BinaryExpression or UnaryExpression or InListExpression or BetweenExpression or LikeExpression:
-                    return base.Visit(node);
-
-                case Expression:
-                    throw new WebSqlPolicyException("Unsupported expression in semantic WHERE predicate.");
-
-                default:
-                    return base.Visit(node);
+                referencedCols.Add(leaf);
+                return leaf;
             }
-        }
 
-        private Expression BindMarker(object? value)
-        {
-            var bound = BindParameter(value, usedParams);
-            if (string.Equals(bound, "NULL", StringComparison.Ordinal))
+            case ParameterReference pr:
+                return BindParameter(LookupParameterValue(parameters, pr.Name), usedParams);
+
+            case LiteralExpression lit:
+                return lit.Type == LiteralType.Null ? "NULL" : RenderLiteral(lit.Value);
+
+            case BinaryExpression bin:
             {
-                return new LiteralExpression(null, LiteralType.Null);
+                var op = bin.Operator switch
+                {
+                    BinaryOperator.And => "AND",
+                    BinaryOperator.Or => "OR",
+                    BinaryOperator.Equal => "=",
+                    BinaryOperator.NotEqual => "<>",
+                    BinaryOperator.LessThan => "<",
+                    BinaryOperator.LessThanOrEqual => "<=",
+                    BinaryOperator.GreaterThan => ">",
+                    BinaryOperator.GreaterThanOrEqual => ">=",
+                    BinaryOperator.Add => "+",
+                    BinaryOperator.Subtract => "-",
+                    BinaryOperator.Multiply => "*",
+                    BinaryOperator.Divide => "/",
+                    _ => throw new WebSqlPolicyException("Unsupported operator in semantic WHERE predicate.")
+                };
+                return $"{RenderExpressionAsSql(bin.Left, parameters, referencedCols, usedParams)} {op} {RenderExpressionAsSql(bin.Right, parameters, referencedCols, usedParams)}";
             }
 
-            // The value is bound by name through the policy predicate renderer (the only creator of bind markers); it never enters the text.
-            var type = ParameterTypeOf(value);
-            values[bound[1..]] = new PolicyValue(value, type);
-            return new PolicyParameterExpression(bound[1..], type);
-        }
+            case UnaryExpression un:
+            {
+                var operand = RenderExpressionAsSql(un.Operand, parameters, referencedCols, usedParams);
+                return un.Operator switch
+                {
+                    UnaryOperator.IsNull => $"{operand} IS NULL",
+                    UnaryOperator.IsNotNull => $"{operand} IS NOT NULL",
+                    UnaryOperator.Not => $"NOT ({operand})",
+                    UnaryOperator.Negate => $"-({operand})",
+                    _ => operand
+                };
+            }
 
-        private static SqlParameterType ParameterTypeOf(object? value) => value switch
-        {
-            bool => SqlParameterType.Boolean,
-            int or long or short or byte => SqlParameterType.Int64,
-            decimal => SqlParameterType.Decimal,
-            double or float => SqlParameterType.Double,
-            DateTime or DateTimeOffset => SqlParameterType.Timestamp,
-            _ => SqlParameterType.String
-        };
+            case InListExpression inList:
+            {
+                var op = RenderExpressionAsSql(inList.Operand, parameters, referencedCols, usedParams);
+                var items = inList.Items.Select(i => RenderExpressionAsSql(i, parameters, referencedCols, usedParams));
+                var kw = inList.IsNotIn ? "NOT IN" : "IN";
+                return $"{op} {kw} ({string.Join(", ", items)})";
+            }
+
+            case BetweenExpression between:
+            {
+                var op = RenderExpressionAsSql(between.Operand, parameters, referencedCols, usedParams);
+                var lo = RenderExpressionAsSql(between.Lower, parameters, referencedCols, usedParams);
+                var hi = RenderExpressionAsSql(between.Upper, parameters, referencedCols, usedParams);
+                var kw = between.IsNotBetween ? "NOT BETWEEN" : "BETWEEN";
+                return $"{op} {kw} {lo} AND {hi}";
+            }
+
+            case LikeExpression like:
+            {
+                var op = RenderExpressionAsSql(like.Operand, parameters, referencedCols, usedParams);
+                var pat = RenderExpressionAsSql(like.Pattern, parameters, referencedCols, usedParams);
+                var kw = like.IsNotLike ? "NOT LIKE" : "LIKE";
+                return $"{op} {kw} {pat}";
+            }
+
+            default:
+                throw new WebSqlPolicyException("Unsupported expression in semantic WHERE predicate.");
+        }
     }
+
+    private static string RenderLiteral(object? value) => value switch
+    {
+        null => "NULL",
+        bool b => b ? "TRUE" : "FALSE",
+        byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal =>
+            Convert.ToString(value, CultureInfo.InvariantCulture) ?? "0",
+        DateTimeOffset dto => $"'{dto.UtcDateTime:yyyy-MM-dd HH:mm:ss}'",
+        DateTime dt => $"'{dt:yyyy-MM-dd HH:mm:ss}'",
+        DateOnly d => $"'{d:yyyy-MM-dd}'",
+        _ => "'" + (Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty).Replace("'", "''", StringComparison.Ordinal) + "'"
+    };
 
     private static HashSet<string> ExtractReferencedParameterNames(string sql)
     {
