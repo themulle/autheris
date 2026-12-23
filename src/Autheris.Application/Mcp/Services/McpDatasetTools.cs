@@ -245,6 +245,24 @@ public static class McpDatasetTools
     public static bool IsHiddenFromReadOnlySession(string? toolName) =>
         string.Equals(toolName, RequestAccess, StringComparison.OrdinalIgnoreCase);
 
+    private static McpToolDefinition AnalyzeQueryDefinition() =>
+        new McpToolDefinition(
+            Name: AnalyzeQuery,
+            Description: "Statically checks whether a read-only SQL statement would be allowed, its estimated cost against the applicable limit, and execution index hints without executing against the database or returning values. Optionally evaluates under an allowlisted read-only targetScope for the same verified person." + McpErrorCodes.ErrorsSentence("INVALID_TARGET_SCOPE", "SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_METHOD_NOT_ALLOWED", "QUERY_COST_QUOTA_EXCEEDED"),
+            InputJsonSchema: """
+            {
+              "type": "object",
+              "required": ["sql"],
+              "properties": {
+                "sql": { "type": "string", "description": "Read-only SQL SELECT query to check statically." },
+                "dataSource": { "type": "string", "description": "Optional data source name; default is the gateway's default source." },
+                "targetScope": { "type": "string", "description": "Optional allowlisted read-only target scope under which to check access for the same verified person." },
+                "maskedAggregates": { "type": ["string", "null"], "enum": ["null", null], "description": "Optional. The option you will send with query_sql, so the verdict is the same." }
+              }
+            }
+            """,
+            TargetGraphQLOperation: AnalyzeQuery);
+
     /// <summary>The switch-independent part of the <c>search_catalog</c> description.</summary>
     internal const string SearchCatalogLead =
         "Finds the datasets (tables) you may see. With query: hybrid semantic and keyword search for natural language intentions (e.g. 'monthly revenue by customer') or exact table codes; returns ranked tables with relevance score, matching columns, your accessStatus per table (GRANTED: you can read it) and, with includeJoins, the declared join conditions. Without query: lists the catalog page by page (offset, limit), as a domain overview (overview: true) or in the compact format.";
@@ -341,22 +359,7 @@ public static class McpDatasetTools
             """,
             TargetGraphQLOperation: DescribeMyAccess);
 
-        yield return new McpToolDefinition(
-            Name: AnalyzeQuery,
-            Description: "Statically checks whether a read-only SQL statement would be allowed, its estimated cost against the applicable limit, and execution index hints without executing against the database or returning values. Optionally evaluates under an allowlisted read-only targetScope for the same verified person." + McpErrorCodes.ErrorsSentence("INVALID_TARGET_SCOPE", "SQL_SYNTAX_ERROR", "SQL_POLICY_DENIED", "SQL_METHOD_NOT_ALLOWED", "QUERY_COST_QUOTA_EXCEEDED"),
-            InputJsonSchema: """
-            {
-              "type": "object",
-              "required": ["sql"],
-              "properties": {
-                "sql": { "type": "string", "description": "Read-only SQL SELECT query to check statically." },
-                "dataSource": { "type": "string", "description": "Optional data source name; default is the gateway's default source." },
-                "targetScope": { "type": "string", "description": "Optional allowlisted read-only target scope under which to check access for the same verified person." },
-                "maskedAggregates": { "type": ["string", "null"], "enum": ["null", null], "description": "Optional. The option you will send with query_sql, so the verdict is the same." }
-              }
-            }
-            """,
-            TargetGraphQLOperation: AnalyzeQuery);
+        yield return AnalyzeQueryDefinition();
 
         yield return new McpToolDefinition(
             Name: QuerySql,

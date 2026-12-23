@@ -353,7 +353,7 @@ public interface IGovernedSqlExecutionService
     /// <summary>
     /// The dry run of <see cref="ValidateWithHintsAsync(string, ClaimsPrincipal, string?, bool, CancellationToken)"/> with the request option
     /// <c>maskedAggregates</c>, so its verdict is the one of the execution with the same option. An implementation that does not know the option
-    /// fails closed.
+    /// refuses it.
     /// </summary>
     Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
         string rawSql,
@@ -361,10 +361,11 @@ public interface IGovernedSqlExecutionService
         string? dataSourceName,
         TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
         bool readOnlyRequired = false,
-        CancellationToken ct = default) =>
-        maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Refuse
-            ? ValidateWithHintsAsync(rawSql, user, dataSourceName, readOnlyRequired, ct)
-            : throw new NotSupportedException("This SQL execution service cannot validate a statement with maskedAggregates.");
+        CancellationToken ct = default)
+    {
+        MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);
+        return ValidateWithHintsAsync(rawSql, user, dataSourceName, readOnlyRequired, ct);
+    }
 
     /// <summary>
     /// Dry run of the governed SQL pipeline with optional data source, client parameters, and transport parity.

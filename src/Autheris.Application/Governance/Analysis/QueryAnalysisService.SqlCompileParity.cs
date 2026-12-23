@@ -85,6 +85,13 @@ public sealed partial class QueryAnalysisService
             sqlCost: compileOutcome is { Failure: null, IndexHints.Count: > 0 } ? sqlCost with { IndexHints = compileOutcome.IndexHints } : sqlCost,
             ct).ConfigureAwait(false);
 
+        if (maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Null && compileOutcome is { Failure: null })
+        {
+            // The caller asked for the shape and the execution accepts the statement: a masked output column needs no clear access then. The
+            // output columns still say which ones are masked.
+            outcome.MissingConsents.RemoveAll(static c => c.Column is not null);
+        }
+
         if (compileOutcome?.Failure is { } failure)
         {
             if (!outcome.Diagnostics.Exists(d => string.Equals(d.Code, failure.Code, StringComparison.Ordinal)))

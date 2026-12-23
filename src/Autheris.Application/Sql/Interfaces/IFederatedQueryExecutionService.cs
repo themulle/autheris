@@ -52,7 +52,7 @@ public interface IFederatedQueryExecutionService
 
     /// <summary>
     /// The dry run with the request option <c>maskedAggregates</c>. The federated path does not support the option and refuses it once every
-    /// table is authorized; an implementation that does not know it fails closed.
+    /// table is authorized; an implementation that does not know it refuses it too.
     /// </summary>
     Task ValidateAsync(
         string rawSql,
@@ -62,8 +62,9 @@ public interface IFederatedQueryExecutionService
         string? transport,
         bool readOnlyRequired,
         TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
-        CancellationToken ct = default) =>
-        maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Refuse
-            ? ValidateAsync(rawSql, user, dataSourceName, parameters, transport, readOnlyRequired, ct)
-            : throw new NotSupportedException("This federated SQL execution service cannot validate a statement with maskedAggregates.");
+        CancellationToken ct = default)
+    {
+        MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);
+        return ValidateAsync(rawSql, user, dataSourceName, parameters, transport, readOnlyRequired, ct);
+    }
 }

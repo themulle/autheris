@@ -49,7 +49,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- **HTTP:** `POST /api/v1/sql` with a JSON body `{ \"sql\", \"parameters\", \"dataSource\", \"view\", \"page\", \"next\", \"resultCache\" }` (`resultCache` accepts `{ \"maxAgeSeconds\"?: <int >= 0>, \"store\"?: <bool> }`, `\"default\"`, or deprecated `\"bypass\"` alias for `{ \"maxAgeSeconds\": 0 }`), or the statement alone as `text/plain` or `application/sql`. The OpenAPI document is `GET /api/v1/sql/openapi.json`.");
         if (Tool(switches, McpDatasetTools.QuerySql))
         {
-            sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes the same fields as the HTTP body (`sql`, `parameters`, `dataSource`, `page.size`, `next`, `maskedAggregates`; no `resultCache`) and returns the same body. While a `next` is returned, call it again with that `next` and the same statement and parameters.");
+            sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes the same fields as the HTTP body (`sql`, `parameters`, `dataSource`, `page.size`, `next`; no `resultCache`), also `maskedAggregates`, and returns the same body. While a `next` is returned, call it again with that `next` and the same statement and parameters.");
         }
 
         if (Tool(switches, McpDatasetTools.AnalyzeQuery))

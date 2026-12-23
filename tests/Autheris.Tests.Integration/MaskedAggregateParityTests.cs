@@ -65,7 +65,6 @@ public sealed class MaskedAggregateOracleTests(AstCompilerOracleFixture fixture)
         ["NUMBER(10)", "VARCHAR2(20)", "NUMBER(18,2)", "NUMBER(10)", "NUMBER(19)", "NUMBER(5)", "BINARY_DOUBLE", "BINARY_FLOAT", "VARCHAR2(200)", "DATE", "TIMESTAMP(6)"];
 
     [Fact]
-    [Trait("Category", "Security")]
     public async Task MaskedAggregates_KeepTheShapeOfTheResult()
     {
         var options = new DataSourceConnectionOptions { Provider = "Oracle", ConnectionString = fixture.AppConnectionString, DefaultSchema = AstCompilerOracleFixture.AppUser };
@@ -98,7 +97,6 @@ public sealed class MaskedAggregateSparkFixture : SparkProxyFixture
 public sealed class MaskedAggregateSparkTests(MaskedAggregateSparkFixture spark) : IClassFixture<MaskedAggregateSparkFixture>
 {
     [SparkFact]
-    [Trait("Category", "Security")]
     public async Task MaskedAggregates_KeepTheShapeOfTheResult()
     {
         if (!spark.IsAvailable) throw new InvalidOperationException("The Spark proxy did not start: " + spark.StartupError);
