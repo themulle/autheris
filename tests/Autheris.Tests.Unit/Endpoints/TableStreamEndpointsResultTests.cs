@@ -13,6 +13,7 @@ using Autheris.Api.Endpoints;
 using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.DataSources.Services;
 using Autheris.Application.Sql;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;

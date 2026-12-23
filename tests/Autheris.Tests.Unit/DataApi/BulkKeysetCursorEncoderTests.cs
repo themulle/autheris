@@ -86,7 +86,7 @@ public sealed class BulkKeysetCursorEncoderTests
                 new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
                 new TableColumn { ColumnName = "created_at", DataType = "timestamp" },
                 new TableColumn { ColumnName = "id", DataType = "integer" },
-                new TableColumn { ColumnName = "uuid", DataType = "uuid", Meta = uuidNotNull ? new Dictionary<string, string> { ["nullable"] = "false" } : null },
+                new TableColumn { ColumnName = "uuid", DataType = "uuid", Meta = uuidNotNull ? new Dictionary<string, string> { ["nullable"] = "false" } : new Dictionary<string, string>() },
                 new TableColumn { ColumnName = "amount", DataType = "numeric" }
             ]
         };

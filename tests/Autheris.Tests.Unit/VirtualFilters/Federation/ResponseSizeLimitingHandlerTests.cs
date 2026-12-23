@@ -172,8 +172,11 @@ public sealed class ResponseSizeLimitingHandlerTests
         {
             Table = metadata.Table with
             {
-                HttpEndpoint = metadata.Table.HttpEndpoint! with
+                HttpEndpoint = new Autheris.Domain.Model.HttpEndpointDescriptor
                 {
+                    BaseUrl = metadata.Table.HttpEndpoint!.BaseUrl,
+                    PathTemplate = metadata.Table.HttpEndpoint.PathTemplate,
+                    CompleteResponse = true,
                     Pagination = new Autheris.Domain.Model.HttpPaginationConfig(Autheris.Domain.Model.HttpPaginationStrategy.PageNumber, DefaultPageSize: 2, MaxPages: 1)
                 }
             }

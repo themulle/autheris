@@ -56,7 +56,6 @@ public sealed partial class GovernedTreeQueryService
             Autheris.Application.Plugins.PluginTableDefinition.EnsureRelationFederated(_options.WebSql?.CrossSource, rootAccess.Metadata, childAccess.Metadata);
 
             CrossSourceRelationTargetRule.EnsureSupported(cr, childAccess.Metadata);
-
             foreach (var parentCol in cr.ParentColumns)
             {
                 var col = rootAccess.Metadata.GetColumn(parentCol);

@@ -22,7 +22,7 @@ public sealed class KeysetKeyRuleTests
     {
         ColumnName = name,
         DataType = type,
-        Meta = nullable is null ? null : new Dictionary<string, string> { ["nullable"] = nullable },
+        Meta = nullable is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["nullable"] = nullable },
     };
 
     private static TableMetadata Table(IReadOnlyList<TableColumn> columns, params TableIndexDefinition[] indexes) => new()
