@@ -240,6 +240,10 @@ public sealed partial class ODataHandler : IODataHandler
             {
                 writer.Write(col.ColumnName);
                 writer.Write('\0');
+                writer.Write(col.Description);
+                writer.Write('\0');
+                writer.Write(col.LongDescription);
+                writer.Write('\0');
             }
 
             foreach (var pk in t.PrimaryKeyColumns)
@@ -368,8 +372,13 @@ public sealed partial class ODataHandler : IODataHandler
             }
 
             // SEC EX-05: filter columns based on caller's effective permissions (omit Deny columns).
+            // The texts the decision withholds from the caller are not published either.
             var allowedColumns = tableMeta.Columns
-                .Where(c => decision.GetEffectiveColumnAccess(c.ColumnName, tableMeta) != ColumnAccessLevel.Deny).ToList();
+                .Where(c => decision.GetEffectiveColumnAccess(c.ColumnName, tableMeta) != ColumnAccessLevel.Deny)
+                .Select(c => Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.HidesColumnText(tableMeta, decision, c.ColumnName, hideMaskedTextForRestrictedScopes: false)
+                    ? WithoutTexts(c)
+                    : c)
+                .ToList();
 
             if (allowedColumns.Count == 0 && tableMeta.Columns.Count > 0)
             {
@@ -386,6 +395,24 @@ public sealed partial class ODataHandler : IODataHandler
             return (null, false);
         }
     }
+
+    private static Autheris.Domain.Model.TableColumn WithoutTexts(Autheris.Domain.Model.TableColumn c) => new()
+    {
+        Id = c.Id,
+        TableId = c.TableId,
+        ColumnName = c.ColumnName,
+        DisplayName = c.DisplayName,
+        DataType = c.DataType,
+        Collation = c.Collation,
+        LengthSemantics = c.LengthSemantics,
+        WriteProtected = c.WriteProtected,
+        DiscoveryHidden = c.DiscoveryHidden,
+        Role = c.Role,
+        Description = null,
+        LongDescription = null,
+        DocumentationSource = c.DocumentationSource,
+        Meta = c.Meta
+    };
 
     /// <summary>
     /// Resolves a flat entity set name through the caller's authorized table set (the cached set <c>$metadata</c> is built from, so the
