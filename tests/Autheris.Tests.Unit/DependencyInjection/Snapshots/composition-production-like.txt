@@ -423,7 +423,7 @@
 0422 Autheris.Application.Catalog.External.ICatalogChangedSignal Singleton key=- type:Autheris.Application.Catalog.External.CatalogChangedSignal
 0423 Autheris.Application.Catalog.External.ExternalCatalogReader Scoped key=- factory:Autheris.Application.Catalog.External.ExternalCatalogReader
 0424 Microsoft.Extensions.Hosting.IHostedService Singleton key=- type:Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService
-0425 Autheris.Application.Governance.Interfaces.ISchemaSunsettingService Singleton key=- type:Autheris.Application.Governance.Services.SchemaSunsettingService
+0425 Autheris.Application.Governance.Interfaces.ISchemaSunsettingService Singleton key=- factory:Autheris.Application.Governance.Interfaces.ISchemaSunsettingService
 0426 Autheris.Application.Policy.Pdp.IExplainSubjectResolver Singleton key=- type:Autheris.Application.Policy.Pdp.DegradedExplainSubjectResolver
 0427 Autheris.Application.Policy.Explain.IDecisionTraceAudienceResolver Scoped key=- type:Autheris.Application.Policy.Explain.DecisionTraceAudienceResolver
 0428 Autheris.Application.Policy.Explain.IDecisionTraceBuilder Scoped key=- type:Autheris.Application.Policy.Explain.DecisionTraceBuilder
