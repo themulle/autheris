@@ -1,5 +1,7 @@
 namespace Autheris.Tests.Unit.Catalog.Discovery;
 
+using Autheris.Application.Services;
+using Autheris.Application.Governance.Contracts;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;

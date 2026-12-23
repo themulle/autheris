@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.Governance.Ownership;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;

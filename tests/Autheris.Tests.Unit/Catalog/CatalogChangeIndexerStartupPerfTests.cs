@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Catalog;
 
+using Autheris.Application.Catalog.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
