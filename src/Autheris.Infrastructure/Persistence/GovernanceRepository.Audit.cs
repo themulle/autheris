@@ -1,5 +1,6 @@
 namespace Autheris.Infrastructure.Persistence;
 
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -669,17 +670,32 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             return false;
         }
 
+        // A retention purge publishes its checkpoint and then deletes in batches. A scan that started before the checkpoint was visible,
+        // or that a delete batch overtook, can report a gap the checkpoint explains. A first failure is therefore not latched: the
+        // checkpoint and the rows are read again and the chain is scanned once more; only a failure that repeats is a violation.
+        string? firstFailure = null;
+        if (await VerifyAuditHashChainOnceAsync(reason => firstFailure ??= reason, ct).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        _logger?.LogWarning("The audit chain scan reported a failure and is repeated once before it is treated as a violation: {Reason}", firstFailure);
+        return await VerifyAuditHashChainOnceAsync(FlagAuditChainViolation, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> VerifyAuditHashChainOnceAsync(Action<string> flagViolation, CancellationToken ct)
+    {
         var checkpoint = AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditKeyRing, _logger, out bool checkpointInvalid, out var checkpointKey);
         if (checkpointInvalid)
         {
-            FlagAuditChainViolation("External audit purge checkpoint has an invalid signature or format.");
+            flagViolation("External audit purge checkpoint has an invalid signature or format.");
             return false;
         }
 
         AuditChainAnchor? anchor = AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditKeyRing, _logger, out bool anchorInvalid, out var anchorKey);
         if (anchorInvalid)
         {
-            FlagAuditChainViolation("External audit chain anchor has an invalid signature or format.");
+            flagViolation("External audit chain anchor has an invalid signature or format.");
             return false;
         }
 
@@ -712,7 +728,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             knownSeq,
             knownHash,
             _auditKeyRing,
-            FlagAuditChainViolation,
+            flagViolation,
             ct,
             rebase, anchorKey, checkpointKey).ConfigureAwait(false);
 

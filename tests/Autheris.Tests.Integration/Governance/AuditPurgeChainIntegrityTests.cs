@@ -45,7 +45,30 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
         }
     }
 
-    private (PostgreSqlGovernanceRepository Repo, FileAuditChainAnchorStore Store) CreateRepository()
+    /// <summary>Hides the purge checkpoint from the next load, as a scan does that starts before a purge has published it.</summary>
+    private sealed class LateCheckpointStore(FileAuditChainAnchorStore inner) : IAuditChainAnchorStore
+    {
+        public bool HideNextCheckpointLoad { get; set; }
+
+        public AuditChainAnchor? Load() => inner.Load();
+
+        public void Save(AuditChainAnchor anchor) => inner.Save(anchor);
+
+        public AuditPurgeCheckpoint? LoadPurgeCheckpoint()
+        {
+            if (HideNextCheckpointLoad)
+            {
+                HideNextCheckpointLoad = false;
+                return null;
+            }
+
+            return inner.LoadPurgeCheckpoint();
+        }
+
+        public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint) => inner.SavePurgeCheckpoint(checkpoint);
+    }
+
+    private (PostgreSqlGovernanceRepository Repo, FileAuditChainAnchorStore Store) CreateRepository(Func<FileAuditChainAnchorStore, IAuditChainAnchorStore>? wrap = null)
     {
         var options = Options.Create(new GatewayOptions
         {
@@ -61,7 +84,7 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
             out _connectionString,
             options,
             env,
-            auditAnchorStore: store);
+            auditAnchorStore: wrap?.Invoke(store) ?? store);
 
         return (repo, store);
     }
@@ -140,6 +163,33 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
             // Verification must pass starting from checkpoint sequence
             var verified = await repo.VerifyAuditHashChainAsync();
             verified.ShouldBeTrue("Audit hash chain should verify successfully from purge checkpoint.");
+            repo.IsAuditPipelineFaulted.ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task VerifyAuditHashChain_CheckpointPublishedAfterTheScanStarted_IsNotLatchedAsViolation()
+    {
+        LateCheckpointStore? late = null;
+        var (repo, _) = CreateRepository(inner => late = new LateCheckpointStore(inner));
+        using (repo)
+        {
+            var baseTime = DateTimeOffset.UtcNow.AddDays(-100);
+            for (int i = 1; i <= 10; i++)
+            {
+                await repo.RecordAuditEventAsync(CreateEntry(i, baseTime.AddDays(i)));
+            }
+
+            var thresholdUtc = baseTime.AddDays(5.5);
+            var (maxEligibleSeq, firstSurvivingSeq, survivingPrevHash, purgeCount) = (await repo.PlanPurgePrefixAsync(thresholdUtc))!.Value;
+            var hmacKey = new GovernanceAuditPurgeKeyProvider(repo).GetAuditHmacKey()!;
+            var unsigned = new AuditPurgeCheckpoint(firstSurvivingSeq, survivingPrevHash, purgeCount, thresholdUtc, DateTimeOffset.UtcNow, string.Empty, null);
+            await repo.SavePurgeCheckpointAsync(unsigned with { Signature = AuditChainEngine.ComputePurgeCheckpointSignature(hmacKey, unsigned) });
+            (await repo.ExecutePurgeBatchAsync(maxEligibleSeq, 100)).ShouldBe(5);
+
+            late!.HideNextCheckpointLoad = true;
+
+            (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
             repo.IsAuditPipelineFaulted.ShouldBeFalse();
         }
     }

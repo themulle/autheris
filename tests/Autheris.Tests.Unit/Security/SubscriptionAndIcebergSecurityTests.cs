@@ -314,6 +314,37 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         new WormDirectoryAuditChainAnchorStore(_dir).Load()!.Sequence.ShouldBe(-1);
     }
 
+    [Fact]
+    public void Worm_UnchangedDirectory_IsListedOnceAcrossLoads()
+    {
+        var worm = new WormDirectoryAuditChainAnchorStore(_dir);
+        worm.Save(new AuditChainAnchor(1, "h1", DateTimeOffset.UtcNow.AddMinutes(-2), "sig1"));
+        Directory.SetLastWriteTimeUtc(_dir, DateTime.UtcNow.AddHours(-1));
+
+        for (var i = 0; i < 5; i++)
+        {
+            worm.Load()!.Sequence.ShouldBe(1);
+        }
+
+        worm.DirectoryListings.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Worm_FileAddedToAnUnchangedLookingDirectory_IsSeenByTheNextLoad()
+    {
+        var worm = new WormDirectoryAuditChainAnchorStore(_dir, a => a.Signature == "good");
+        worm.Save(new AuditChainAnchor(1, "h1", DateTimeOffset.UtcNow.AddMinutes(-2), "good"));
+        Directory.SetLastWriteTimeUtc(_dir, DateTime.UtcNow.AddHours(-1));
+        worm.Load()!.Sequence.ShouldBe(1);
+
+        // another replica adds a newer anchor: the load must not keep answering from its earlier listing
+        new WormDirectoryAuditChainAnchorStore(_dir).Save(new AuditChainAnchor(2, "h2", DateTimeOffset.UtcNow, "good"));
+
+        worm.Load()!.Sequence.ShouldBe(2);
+        worm.DirectoryListings.ShouldBe(2);
+    }
+
     // ---------------------------------------------------------------- Iceberg guard
 
     private static readonly TableIdentifier OrdersId = new("tenant-1", "raw", "orders");

@@ -385,6 +385,13 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
     private readonly Func<AuditChainAnchor, bool>? _isValidlySigned;
     private readonly ILogger? _logger;
     private readonly Func<AuditPurgeCheckpoint, bool>? _isValidlySignedPurge;
+    private const int LoadWindow = 8;
+    private static readonly TimeSpan StampSettleTime = TimeSpan.FromSeconds(3);
+    private readonly object _listLock = new();
+    private string[]? _cachedNewest;
+    private DateTime _cachedStamp;
+    private DateTime _cachedListedAt;
+    private int _directoryListings;
 
     /// <param name="directory">Append-only anchor directory.</param>
     /// <param name="isValidlySigned">
@@ -415,17 +422,15 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
             return null;
         }
 
-        // File names start with the zero padded sequence, so the ordinal order is the chain order.
-        var files = Directory.GetFiles(_directory, "anchor-*.json");
-        if (files.Length == 0)
+        var newest = NewestAnchorFiles();
+        if (newest.Length == 0)
         {
             return null;
         }
 
-        Array.Sort(files, StringComparer.Ordinal);
         var window = new List<AuditChainAnchor>(8);
         var skipped = 0;
-        foreach (var file in files.Reverse().Take(8))
+        foreach (var file in newest)
         {
             // Review G5: an invalid newest file (planted or corrupted) is skipped with a critical alert; the newest
             // valid anchor is used instead of failing permanently.
@@ -464,6 +469,53 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
         }
 
         return HasMissingLink(window) ? Invalid : window[0];
+    }
+
+    /// <summary>Number of times the whole directory was listed; a load that finds the directory unchanged does not list it again.</summary>
+    internal int DirectoryListings => Volatile.Read(ref _directoryListings);
+
+    /// <summary>
+    /// The newest <see cref="LoadWindow"/> anchor files, newest first. File names start with the zero padded sequence, so the ordinal
+    /// order is the chain order. The directory only grows, so listing all of it on every commit would slow every audited write: the list
+    /// is reused while the directory's last-write time is unchanged and old enough that a later change cannot share its timestamp.
+    /// Any file created, planted or removed changes that time and forces a new listing.
+    /// </summary>
+    private string[] NewestAnchorFiles()
+    {
+        var stamp = Directory.GetLastWriteTimeUtc(_directory);
+        var listedAt = DateTime.UtcNow;
+        lock (_listLock)
+        {
+            if (_cachedNewest is not null && _cachedStamp == stamp && _cachedListedAt - stamp > StampSettleTime)
+            {
+                return _cachedNewest;
+            }
+
+            var newest = new List<string>(LoadWindow + 1);
+            foreach (var file in Directory.EnumerateFiles(_directory, "anchor-*.json"))
+            {
+                var at = newest.Count;
+                while (at > 0 && string.CompareOrdinal(file, newest[at - 1]) > 0)
+                {
+                    at--;
+                }
+
+                if (at < LoadWindow)
+                {
+                    newest.Insert(at, file);
+                    if (newest.Count > LoadWindow)
+                    {
+                        newest.RemoveAt(LoadWindow);
+                    }
+                }
+            }
+
+            Interlocked.Increment(ref _directoryListings);
+            _cachedNewest = [.. newest];
+            _cachedStamp = stamp;
+            _cachedListedAt = listedAt;
+            return _cachedNewest;
+        }
     }
 
     /// <summary>
