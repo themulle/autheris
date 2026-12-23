@@ -440,7 +440,8 @@ public partial class GovernanceRepository
     {
         owner.EnsureDefined();
         var grantWriter = RequireGrantWriter();
-        TableIdentifier? tableId = null;
+        TableIdentifier tableId;
+        Autheris.Application.Catalog.CatalogVersion? patternVersion = null;
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -454,7 +455,7 @@ public partial class GovernanceRepository
                 return false;
             }
 
-            tableId = foundTable;
+            tableId = foundTable.Value;
 
             var now = TimeProvider.System.GetUtcNow();
             var updated = await ConsentSqlCore.ExecuteSystemRevokeUpdateAsync(
@@ -465,7 +466,7 @@ public partial class GovernanceRepository
                 return false;
             }
 
-            var scopeLabel = targetConsent.IsPatternGrant ? targetConsent.ObjectPattern! : tableId.Value.ToString();
+            var scopeLabel = targetConsent.IsPatternGrant ? targetConsent.ObjectPattern! : tableId.ToString();
             var revokeInput = BuildConsentGrantInput(
                 targetConsent,
                 revokedBySid.Value,
@@ -494,8 +495,10 @@ public partial class GovernanceRepository
             };
             await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
 
+            if (targetConsent.IsPatternGrant) patternVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
+
             // The revocation appends its grant.revoked itself, as its last write (the event lock is the last lock before the audit chain lock of the commit).
-            await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tableId.Value, now)], ct)
+            await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tableId, now)], ct)
                 .ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
         }
@@ -505,12 +508,9 @@ public partial class GovernanceRepository
             throw;
         }
 
-        if (tableId.HasValue)
-        {
-            await (string.IsNullOrWhiteSpace(tableId.Value.TableName)
-                ? _writeInvalidator.InvalidateWideAsync(ct: ct)
-                : _writeInvalidator.InvalidateTablesAsync([tableId.Value], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
-        }
+        await (patternVersion is { } v
+            ? _writeInvalidator.InvalidateWideAsync(v, ct: ct)
+            : _writeInvalidator.InvalidateTablesAsync([tableId], metadataInvalidator: InvalidateTableMetadata, ct: ct)).ConfigureAwait(false);
 
         return true;
     }
