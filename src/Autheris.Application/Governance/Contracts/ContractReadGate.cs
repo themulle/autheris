@@ -38,6 +38,8 @@ public sealed record ContractGateDecision(ContractGateOutcome Outcome, string? R
 /// <summary>
 /// Decides whether the contract of a table lets a read through. It is the one place that applies the contract state rules, and it lives in the
 /// core, so a contract in <see cref="ContractEnforcement.Block"/> mode stays enforced when no module is loaded. A host-only port.
+/// Nothing calls the gate yet, so no contract affects a read: enforcement stays off until the owner agrees, and the decision point then gets its single
+/// call, off by default.
 /// </summary>
 public interface IContractReadGate
 {

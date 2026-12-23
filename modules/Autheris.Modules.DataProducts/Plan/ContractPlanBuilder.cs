@@ -34,16 +34,17 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
     {
         ArgumentNullException.ThrowIfNull(contracts);
         var items = new List<PlanItem>();
+        var targets = new List<ContractTarget>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 0; index < contracts.Count; index++)
         {
-            await PlanDocumentAsync(contracts[index], index, environment, seen, items, ct).ConfigureAwait(false);
+            await PlanDocumentAsync(contracts[index], index, environment, seen, items, targets, ct).ConfigureAwait(false);
         }
 
-        return new ContractPlan(items, contracts.Count);
+        return new ContractPlan(items, contracts.Count, [.. targets]);
     }
 
-    private async Task PlanDocumentAsync(OdcsContract contract, int index, string environment, HashSet<string> seen, List<PlanItem> items, CancellationToken ct)
+    private async Task PlanDocumentAsync(OdcsContract contract, int index, string environment, HashSet<string> seen, List<PlanItem> items, List<ContractTarget> targets, CancellationToken ct)
     {
         var label = $"document[{index.ToString(CultureInfo.InvariantCulture)}]";
         var matches = string.IsNullOrEmpty(environment)
@@ -84,13 +85,14 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
             }
 
             var existing = await _state.FindContractAsync(key, ct).ConfigureAwait(false);
-            PlanContract(contract, obj, key, existing, items);
+            var assertions = PlanContract(contract, obj, key, existing, items);
+            targets.Add(new ContractTarget(contract, obj, table, key, existing, assertions));
             PlanTableControls(obj.Controls, table, key, items);
             PlanColumns(obj, table, key, items);
         }
     }
 
-    private static void PlanContract(OdcsContract contract, OdcsSchemaObject obj, string key, StoredContract? existing, List<PlanItem> items)
+    private static Dictionary<string, StoredAssertion> PlanContract(OdcsContract contract, OdcsSchemaObject obj, string key, StoredContract? existing, List<PlanItem> items)
     {
         var status = contract.Status ?? DocumentStatus.Draft;
         var statusCode = status switch
@@ -141,10 +143,10 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
                 : Direction(key, null, "contract.resultMaxAgeMinutes", Number(current.Value), Number(minutes), current.Value.CompareTo(minutes)));
         }
 
-        PlanAssertions(obj, key, existing, items);
+        return PlanAssertions(obj, key, existing, items);
     }
 
-    private static void PlanAssertions(OdcsSchemaObject obj, string key, StoredContract? existing, List<PlanItem> items)
+    private static Dictionary<string, StoredAssertion> PlanAssertions(OdcsSchemaObject obj, string key, StoredContract? existing, List<PlanItem> items)
     {
         var stored = existing?.Assertions.ToDictionary(a => a.AssertionId, StringComparer.Ordinal) ?? [];
         var rules = new List<(OdcsQualityRule Rule, string? Column, int Index)>();
@@ -154,6 +156,7 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
             rules.AddRange(property.Quality.Select((r, i) => (Rule: r, Column: (string?)(property.PhysicalName ?? property.Name), Index: i)));
         }
 
+        var planned = new Dictionary<string, StoredAssertion>(StringComparer.Ordinal);
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (rule, column, index) in rules)
         {
@@ -165,6 +168,7 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
             }
 
             var assertion = ToAssertion(id, rule, column);
+            planned[id] = assertion;
             var field = "assertion." + id;
             if (!stored.TryGetValue(id, out var current))
             {
@@ -181,6 +185,8 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
                     lowered ? PlanReasons.SeverityLowered : PlanReasons.Changed));
             }
         }
+
+        return planned;
     }
 
     /// <summary>The assertion an ODCS quality rule stands for. The text of a <c>sql</c> or <c>custom</c> rule is stored as documentation only.</summary>

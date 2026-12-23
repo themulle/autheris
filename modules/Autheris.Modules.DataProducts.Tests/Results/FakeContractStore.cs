@@ -33,8 +33,26 @@ internal sealed class FakeContractStore : IDataContractStore
     public Task<StoredContract?> FindByTableKeyAsync(string tableKey, CancellationToken ct = default) =>
         Task.FromResult(_contracts.Values.FirstOrDefault(c => c.TableKey == tableKey));
 
-    public Task<ContractWriteResult> UpsertAsync(StoredContract contract, long? expectedRowVersion, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    public int Upserts { get; private set; }
+
+    public Task<ContractWriteResult> UpsertAsync(StoredContract contract, long? expectedRowVersion, CancellationToken ct = default)
+    {
+        var existing = _contracts.Values.FirstOrDefault(c => c.TableKey == contract.TableKey);
+        if ((existing?.RowVersion ?? 0) != (expectedRowVersion ?? 0))
+        {
+            return Task.FromResult(new ContractWriteResult(ContractWriteStatus.Conflict, 1, existing?.RowVersion ?? 0));
+        }
+
+        Upserts++;
+        var version = (existing?.RowVersion ?? 0) + 1;
+        if (existing is not null && existing.Id != contract.Id)
+        {
+            _contracts.Remove(existing.Id);
+        }
+
+        _contracts[contract.Id] = contract with { RowVersion = version };
+        return Task.FromResult(new ContractWriteResult(existing is null ? ContractWriteStatus.Created : ContractWriteStatus.Updated, 1, version));
+    }
 
     public Task<ContractResultOutcome> RecordResultAsync(ContractAssertionResult result, CancellationToken ct = default)
     {

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Common;
+using Autheris.Modules.DataProducts.Odcs;
 
 /// <summary>What the plan does with one item. <see cref="Propose"/> needs a second person; <see cref="Reject"/> refuses the request.</summary>
 public enum PlanAction
@@ -55,8 +56,9 @@ public sealed class ContractPlan
 {
     public const string FormatVersion = "contract-plan-v1";
 
-    public ContractPlan(IEnumerable<PlanItem> items, int documentCount)
+    public ContractPlan(IEnumerable<PlanItem> items, int documentCount, ContractTarget[]? targets = null)
     {
+        Targets = [.. targets ?? []];
         Items = [.. items
             .OrderBy(i => i.Table, StringComparer.Ordinal)
             .ThenBy(i => i.Column ?? string.Empty, StringComparer.Ordinal)
@@ -69,6 +71,12 @@ public sealed class ContractPlan
     }
 
     public IReadOnlyList<PlanItem> Items { get; }
+
+    /// <summary>What the apply needs besides the items: the documents, the tables and the stored contracts the plan was built from. Not part of the text or the hash.</summary>
+    public IReadOnlyList<ContractTarget> Targets { get; }
+
+    /// <summary>The items of one table (the table key as the items name it).</summary>
+    public IReadOnlyList<PlanItem> ItemsOf(string tableKey) => [.. Items.Where(i => string.Equals(i.Table, tableKey, StringComparison.Ordinal))];
 
     public int DocumentCount { get; }
 
@@ -104,6 +112,15 @@ public sealed class ContractPlan
         : value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("|", "\\|", StringComparison.Ordinal)
             .Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).Replace("~", "\\~", StringComparison.Ordinal);
 }
+
+/// <summary>The inputs of one table of the plan: the document and its object, the resolved table, the stored contract and the assertions the rules stand for.</summary>
+public sealed record ContractTarget(
+    OdcsContract Document,
+    OdcsSchemaObject SchemaObject,
+    ResolvedTable Table,
+    string Key,
+    StoredContract? Existing,
+    IReadOnlyDictionary<string, StoredAssertion> Assertions);
 
 /// <summary>A column of a catalog table with the controls an import compares against. A null value means "not known".</summary>
 public sealed record ResolvedColumn(string Name, string? Classification, bool ClassificationIsManual, string? MaskingRule);
