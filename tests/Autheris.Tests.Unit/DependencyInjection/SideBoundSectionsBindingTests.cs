@@ -11,7 +11,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -36,9 +35,7 @@ public sealed class SideBoundSectionsBindingTests
     [Fact]
     public void EverySideBoundSection_IsBound()
     {
-        var environment = Substitute.For<IHostEnvironment>();
-        environment.EnvironmentName.Returns(Environments.Development);
-        environment.ContentRootPath.Returns(System.IO.Path.GetTempPath());
+        var environment = new Autheris.Tests.Common.TestHostEnvironment(Environments.Development);
         var configuration = new ConfigurationManager();
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {

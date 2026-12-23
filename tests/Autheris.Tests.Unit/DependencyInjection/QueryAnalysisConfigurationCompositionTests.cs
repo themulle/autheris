@@ -15,7 +15,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -36,8 +35,8 @@ public sealed class QueryAnalysisConfigurationCompositionTests
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddAutherisCatalog();
-        services.Replace(ServiceDescriptor.Scoped(_ => Substitute.For<ISqlCompileParityCheck>()));
-        services.Replace(ServiceDescriptor.Scoped(_ => Substitute.For<IGraphQlCostAnalysisEngine>()));
+        services.Replace(ServiceDescriptor.Scoped(_ => InertDependency.Of<ISqlCompileParityCheck>()));
+        services.Replace(ServiceDescriptor.Scoped(_ => InertDependency.Of<IGraphQlCostAnalysisEngine>()));
         services.AddSingleton<ITableMetadataRepository>(new InMemoryTableMetadataRepository());
         services.AddSingleton<IConsentRepository>(new InMemoryConsentRepository());
         services.AddSingleton<IAuditLogRepository>(new InMemoryAuditLogRepository());
@@ -65,7 +64,7 @@ public sealed class QueryAnalysisConfigurationCompositionTests
         using var provider = Compose("Apps.Read");
         using var scope = provider.CreateScope();
 
-        // The scope check comes first; the substituted cost engine of this host slice may fail afterwards, which is not a refusal.
+        // The scope check comes first; the inert cost engine of this host slice may fail afterwards, which is not a refusal.
         var accepted = await Record.ExceptionAsync(() => AnalyzeAsync(scope.ServiceProvider, "Apps.Read"));
         accepted.ShouldNotBeOfType<ArgumentException>();
         var refused = await Should.ThrowAsync<ArgumentException>(() => AnalyzeAsync(scope.ServiceProvider, "Admin.All"));
