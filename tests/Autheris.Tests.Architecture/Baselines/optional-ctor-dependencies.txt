@@ -150,7 +150,7 @@ Autheris.Application.Federation.Services.SubgraphContextPropagationService|1
 Autheris.Application.Federation.Services.SubgraphResultMasker|1
 Autheris.Application.Governance.Analysis.BundledConsentRequestService|6
 Autheris.Application.Governance.Analysis.QueryAnalysisItem|1
-Autheris.Application.Governance.Analysis.QueryAnalysisService|15
+Autheris.Application.Governance.Analysis.QueryAnalysisService|14
 Autheris.Application.Governance.Analysis.QueryAnalysisService.StatementCost|1
 Autheris.Application.Governance.Analysis.QueryCostEstimate|2
 Autheris.Application.Governance.Analysis.QueryFederationAnalysis|3

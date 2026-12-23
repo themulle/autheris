@@ -324,11 +324,6 @@ public sealed partial class QueryAnalysisService
     private static async Task ExtractSqlDatasetNamesAsync(string sql, HashSet<string> names, CancellationToken ct)
     {
         var trimmed = sql.Trim();
-        if (!IsBalancedSqlSyntax(trimmed))
-        {
-            return;
-        }
-
         try
         {
             var normalizedSql = SqlParameterExtractor.NormalizeForAst(trimmed);
