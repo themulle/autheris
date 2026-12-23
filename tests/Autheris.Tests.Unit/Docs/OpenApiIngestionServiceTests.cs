@@ -137,6 +137,12 @@ public sealed class OpenApiIngestionServiceTests
         // SG-11: Newly discovered tables must be created with IsActive = false
         paymentTable.Table.IsActive.ShouldBeFalse();
         refundTable.Table.IsActive.ShouldBeFalse();
+
+        // An explicit base URL of the operator wins over the server the document names.
+        upsertedTables.Clear();
+        await service.IngestOpenApiJsonAsync(SampleOpenApiJson, domain: "payments", defaultBaseUrl: "https://api.partner.example");
+        upsertedTables.ShouldNotBeEmpty();
+        upsertedTables.ShouldAllBe(t => t.HttpEndpoint!.BaseUrl == "https://api.partner.example");
     }
 
     [Fact]
