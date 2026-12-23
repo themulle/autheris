@@ -51,10 +51,7 @@ public static partial class UntrustedMarkdownSanitizer
         var text = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
         // Rule 2: Unicode NFC normalisation
-        if (!text.IsNormalized(NormalizationForm.FormC))
-        {
-            text = text.Normalize(NormalizationForm.FormC);
-        }
+        text = UntrustedTextRunes.Normalize(text, NormalizationForm.FormC);
 
         // Rules 3, 4, 5: Remove C0/C1 controls (except \n and \t), bidi controls, zero-width/invisible, tags, and cap combining marks at 4
         text = UntrustedTextRunes.FilterRunes(text, allowNewlinesAndTabs: true);
@@ -94,10 +91,7 @@ public static partial class UntrustedMarkdownSanitizer
         }
 
         var text = title.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ');
-        if (!text.IsNormalized(NormalizationForm.FormC))
-        {
-            text = text.Normalize(NormalizationForm.FormC);
-        }
+        text = UntrustedTextRunes.Normalize(text, NormalizationForm.FormC);
 
         text = UntrustedTextRunes.FilterRunes(text, allowNewlinesAndTabs: false).Trim();
 
@@ -124,10 +118,7 @@ public static partial class UntrustedMarkdownSanitizer
             }
 
             var text = tag.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ');
-            if (!text.IsNormalized(NormalizationForm.FormC))
-            {
-                text = text.Normalize(NormalizationForm.FormC);
-            }
+            text = UntrustedTextRunes.Normalize(text, NormalizationForm.FormC);
 
             text = UntrustedTextRunes.FilterRunes(text, allowNewlinesAndTabs: false).Trim();
             text = TruncateRunes(text, maxTagLength);
