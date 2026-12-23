@@ -576,6 +576,11 @@ internal static partial class AuditSqlCore
         bool genesisSeen = false;
         bool scannedBefore = false;
 
+        // A purge publishes its checkpoint before it deletes: rows below the checkpoint that are not deleted yet (purge in progress, or
+        // interrupted) form a contiguous prefix at the start of the scan. They are verified like any other rows (links, hashes, keys) and
+        // must end in the link the signed checkpoint carries; rows above the checkpoint are checked exactly as before.
+        bool inPrefix = false;
+
         var bindings = new AuditChainBindings(anchor, anchorKey, checkpoint, checkpointKey, legacyThroughSeq);
         if (bindings.AtEntry(position, expectedPrevHash) is { } boundaryViolation)
         {
@@ -585,24 +590,22 @@ internal static partial class AuditSqlCore
 
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
+            var readAnyRowsBefore = readAnyRows;
             readAnyRows = true;
             position++;
 
-            var id = reader.GetString(0);
-            var occurredAt = DateTimeOffset.Parse(reader.GetString(1));
-            var eventType = reader.GetString(2);
-            var actorSid = reader.GetString(3);
-            var targetTable = reader.GetString(4);
-            var targetColumn = reader.IsDBNull(5) ? null : reader.GetString(5);
-            var decision = reader.GetString(6);
-            var traceId = reader.GetString(7);
-            var detailsJson = reader.GetString(8);
-            var prevHash = reader.GetString(9);
-            var entryHash = reader.GetString(10);
-            long? sequence = reader.IsDBNull(11) ? null : reader.GetInt64(11);
-            string? keyId = hasKeyIdColumn && !reader.IsDBNull(12) ? reader.GetString(12) : null;
+            var (id, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson, prevHash, entryHash, sequence, keyId) =
+                ReadVerifyRow(reader, hasKeyIdColumn);
 
-            if (CheckRowSequence(sequence, position, id, checkpoint) is { } sequenceViolation)
+            if (StartsPurgePrefix(checkpoint, readAnyRowsBefore, sequence))
+            {
+                // The first undeleted row starts the prefix; its own link is the trusted start of the prefix chain.
+                inPrefix = true;
+                position = sequence!.Value;
+                expectedPrevHash = prevHash;
+            }
+
+            if (CheckRowSequence(sequence, position, id, inPrefix ? null : checkpoint) is { } sequenceViolation)
             {
                 flagViolation(sequenceViolation);
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
@@ -664,6 +667,17 @@ internal static partial class AuditSqlCore
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
+            if (inPrefix && position == checkpoint!.FirstSurvivingSequence - 1)
+            {
+                if (!FixedTimeEqualsString(entryHash, checkpoint.SurvivingPrevHash))
+                {
+                    flagViolation($"Audit entries below the purge checkpoint do not end in the signed checkpoint link at sequence {position}.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+
+                inPrefix = false;
+            }
+
             if (position == knownSeq)
             {
                 hashAtKnownSeq = entryHash;
@@ -673,27 +687,9 @@ internal static partial class AuditSqlCore
             scannedBefore = true;
         }
 
-        if (rebase != null && !genesisSeen && (rebase.GenesisSeq is null || checkpoint == null || checkpoint.FirstSurvivingSequence <= rebase.GenesisSeq))
-        {
-            flagViolation("The audit chain rebase genesis entry is missing.");
-            return new AuditChainVerificationResult(false, position, expectedPrevHash);
-        }
-
-        if (checkpoint != null && (!readAnyRows || position < checkpoint.FirstSurvivingSequence))
-        {
-            flagViolation($"Audit chain missing surviving rows: checkpoint expected seq {checkpoint.FirstSurvivingSequence} but DB has none.");
-            return new AuditChainVerificationResult(false, position, expectedPrevHash);
-        }
-
-        if (bindings.AtEnd(position) is { } endViolation)
+        if (CheckScanEnd(rebase, genesisSeen, checkpoint, readAnyRows, position, bindings, knownSeq, knownHash, hashAtKnownSeq) is { } endViolation)
         {
             flagViolation(endViolation);
-            return new AuditChainVerificationResult(false, position, expectedPrevHash);
-        }
-
-        if (knownSeq > 0 && knownSeq >= (checkpoint?.FirstSurvivingSequence ?? 1) && (position < knownSeq || !FixedTimeEqualsString(hashAtKnownSeq, knownHash)))
-        {
-            flagViolation($"Tail divergence: last known (seq {knownSeq}, hash {knownHash}) vs scanned chain (seq {position}, hash at known seq {hashAtKnownSeq ?? "n/a"}).");
             return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 

@@ -4,6 +4,7 @@ using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.DataSources.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Connectors;
@@ -99,15 +100,32 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
 
         if (context.Items.TryGetValue("SubtreePlan", out var stObj) && stObj is Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan subtreePlan)
         {
+            // The subtree statement runs on its own source, bounded by the staging row limit of the read (never the WebSQL default).
+            var subtreeLimit = context.Limit;
+            if (subtreeLimit <= 0)
+            {
+                throw new GatewaySecurityException(
+                    "The subtree read requires a positive row limit.", "ROW_LIMIT_EXCEEDED");
+            }
+
             var subtreeService = _executionService();
             var subtreeResult = await subtreeService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(
                     subtreePlan.Sql,
                     subtreePlan.Parameters,
+                    DataSourceName: subtreePlan.SourceName,
+                    RowLimit: new SqlRowLimit(subtreeLimit, subtreeLimit),
                     Transport: FederationTransport(SqlTransports.WebSql),
                     PlannedTableRead: true),
                 context.Principal,
                 ct).ConfigureAwait(false);
+
+            // Fail closed: a row cap below the requested limit must never surface as a short subtree.
+            if (subtreeResult.Truncated && subtreeResult.Rows.Count < subtreeLimit)
+            {
+                throw new GatewaySecurityException(
+                    "The read exceeds the row limit of this data source; reduce the page size.", "ROW_LIMIT_EXCEEDED");
+            }
 
             context.Attestation = new ConnectorSecurityAttestation(
                 RlsPushdownExecuted: true,

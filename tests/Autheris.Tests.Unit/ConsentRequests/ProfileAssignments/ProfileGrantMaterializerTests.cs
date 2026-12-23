@@ -4,14 +4,21 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.ProfileAssignments;
+using Autheris.Application.Governance.Requests;
 using Autheris.Application.Governance.Grants.Records;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.Security;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
@@ -23,103 +30,101 @@ public sealed class ProfileGrantMaterializerTests
     private static readonly Sid Owner = new("S-1-5-21-OWNER-A");
 
     [Fact]
-    public async Task MaterializeApprovedAsync_FutureRequestedValidFrom_IsPreservedOnConsentAndGrantRecord()
+    public async Task MaterializeProfileAsync_FutureValidFrom_IsPreservedOnConsentAndGrantRecord()
     {
         var fx = new MaterializerFixture();
         var futureStart = FixedNow.AddDays(4);
-        var validTo = FixedNow.AddDays(20);
-        var req = fx.CreateRequest(futureStart, validTo);
 
-        var consents = await fx.Materializer.MaterializeApprovedAsync(
-            new DummyTransaction(),
-            req,
-            fx.Context,
-            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
-            [fx.Table],
-            Owner,
-            [],
-            validTo,
-            FixedNow,
-            description: null,
-            narrowedWriteRules: null,
-            approvedItemNos: null,
-            approvedClearColumns: null);
+        await fx.MaterializeAsync(fx.Profile(), validFrom: futureStart);
 
-        var consent = consents.ShouldHaveSingleItem();
+        var consent = fx.Inserted.ShouldHaveSingleItem();
         consent.ValidFrom.ShouldBe(futureStart);
         consent.IsActive(FixedNow.AddDays(3), IndividualGrantLimits.Unbounded).ShouldBeFalse();
         consent.IsActive(futureStart, IndividualGrantLimits.Unbounded).ShouldBeTrue();
-        fx.LastGrantInput.ShouldNotBeNull();
         fx.LastGrantInput!.ValidFrom.ShouldBe(futureStart);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task MaterializeApprovedAsync_GrantRecordInput_GranteeType_StaysPascalCase()
+    public async Task MaterializeProfileAsync_GrantRecordInput_GranteeType_StaysPascalCase()
     {
         // SEC-1627-6: the wire spelling (USER) never reaches the persisted grant record.
         var fx = new MaterializerFixture();
-        var validTo = FixedNow.AddDays(20);
-        var req = fx.CreateRequest(null, validTo);
 
-        await fx.Materializer.MaterializeApprovedAsync(
-            new DummyTransaction(), req, fx.Context,
-            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
-            [fx.Table], Owner, [], validTo, FixedNow,
-            description: null, narrowedWriteRules: null, approvedItemNos: null, approvedClearColumns: null);
+        await fx.MaterializeAsync(fx.Profile());
 
-        fx.LastGrantInput.ShouldNotBeNull();
         fx.LastGrantInput!.GranteeType.ShouldBe("User");
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task MaterializeApprovedAsync_bumps_the_governance_epoch_inside_the_transaction()
+    public async Task MaterializeProfileAsync_bumps_the_governance_epoch_inside_the_transaction()
     {
         // Other replicas observe an owner grant from the database even when the writer dies before its post-commit invalidation.
         var fx = new MaterializerFixture();
-        var validTo = FixedNow.AddDays(20);
-        var req = fx.CreateRequest(null, validTo);
 
-        await fx.Materializer.MaterializeApprovedAsync(
-            new DummyTransaction(), req, fx.Context,
-            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
-            [fx.Table], Owner, [], validTo, FixedNow,
-            description: null, narrowedWriteRules: null, approvedItemNos: null, approvedClearColumns: null);
+        await fx.MaterializeAsync(fx.Profile());
 
         fx.EpochBumps.ShouldHaveSingleItem().ShouldBe(fx.Table.Identifier);
     }
 
     [Fact]
-    public async Task MaterializeApprovedAsync_PastOrNullRequestedValidFrom_FallsBackToDecidedAt()
+    [Trait("Category", "Security")]
+    public async Task MaterializeProfileAsync_persists_the_row_scope_of_a_profile_without_write_rules()
     {
         var fx = new MaterializerFixture();
-        var validTo = FixedNow.AddDays(20);
-        var req = fx.CreateRequest(FixedNow.AddHours(-2), validTo);
+        var scope = new GrantRowScopeEntry("region_match", new Dictionary<string, JsonElement>(StringComparer.Ordinal));
 
-        var consents = await fx.Materializer.MaterializeApprovedAsync(
-            new DummyTransaction(),
-            req,
-            fx.Context,
-            [new ProfileAssignmentItemRow(req.Id, 0, "sales.dbo.orders", Owner.Value, "APPROVED")],
-            [fx.Table],
-            Owner,
-            [],
-            validTo,
-            FixedNow,
-            description: null,
-            narrowedWriteRules: null,
-            approvedItemNos: null,
-            approvedClearColumns: null);
+        await fx.MaterializeAsync(fx.Profile(rowScope: [scope]));
 
-        var consent = consents.ShouldHaveSingleItem();
-        consent.ValidFrom.ShouldBe(FixedNow);
-        fx.LastGrantInput!.ValidFrom.ShouldBe(FixedNow);
+        var persisted = fx.PersistedExtras.ShouldHaveSingleItem();
+        persisted.RowScope.ShouldHaveSingleItem().PolicyName.ShouldBe("region_match");
+        persisted.ShouldBeSameAs(fx.Inserted.Single());
     }
 
-    private sealed class MaterializerFixture : IGrantWriter, IProfileAssignmentStore
+    [Fact]
+    public async Task MaterializeProfileAsync_writes_no_extras_for_an_unrestricted_default_profile()
     {
-        public TableMetadata Table { get; } = new()
+        var fx = new MaterializerFixture();
+
+        await fx.MaterializeAsync(fx.Profile());
+
+        fx.PersistedExtras.ShouldBeEmpty();
+        fx.Inserted.Single().ColumnRules.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(MaskingPolicyMode.Strict, "sales.dbo.orders")]
+    [InlineData(MaskingPolicyMode.Strict, "sales.dbo.*")]
+    [InlineData(MaskingPolicyMode.Unmasked, "sales.dbo.orders")]
+    [InlineData(MaskingPolicyMode.Unmasked, "sales.dbo.*")]
+    [InlineData((MaskingPolicyMode)7, "sales.dbo.orders")]
+    public async Task MaterializeProfileAsync_refuses_a_masking_mode_a_grant_cannot_carry(MaskingPolicyMode mode, string target)
+    {
+        var fx = new MaterializerFixture();
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => fx.MaterializeAsync(fx.Profile(mode, target: target)));
+
+        ex.StatusCode.ShouldBe(422);
+        fx.Inserted.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task MaterializeProfileAsync_default_masking_on_a_pattern_target_creates_a_pattern_grant()
+    {
+        var fx = new MaterializerFixture();
+
+        await fx.MaterializeAsync(fx.Profile(target: "sales.dbo.*"));
+
+        var consent = fx.Inserted.ShouldHaveSingleItem();
+        consent.IsPatternGrant.ShouldBeTrue();
+        consent.ColumnSetMode.ShouldBe(ColumnSetMode.AllNonHidden);
+    }
+
+    private sealed class MaterializerFixture : IGrantWriter, IProfileAssignmentStore, IConsentExtrasWriter
+    {
+        public TableMetadata Table { get; } = new TableMetadata
         {
             Identifier = new TableIdentifier("sales", "dbo", "orders"),
             Table = new Table
@@ -130,44 +135,74 @@ public sealed class ProfileGrantMaterializerTests
                 TableName = "orders",
                 IsActive = true
             },
-            Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "id", DataType = "int" }]
-        };
-
-        public ProfileAssignmentRequestContext Context { get; } = new(
-            Guid.NewGuid(),
-            "analytics-base",
-            MaskingPolicyMode.Default,
-            [],
-            [new ProfileAssignmentSnapshotItem(0, "sales.dbo.orders", false, "sales", [])],
-            false);
+            Columns =
+            [
+                new TableColumn { Id = Guid.NewGuid(), ColumnName = "id", DataType = "int" },
+                new TableColumn { Id = Guid.NewGuid(), ColumnName = "ssn", DataType = "varchar" },
+                new TableColumn { Id = Guid.NewGuid(), ColumnName = "hidden_col", DataType = "varchar", DiscoveryHidden = true }
+            ]
+        }.WithPii("ssn");
 
         public ProfileGrantMaterializer Materializer { get; }
         public GrantRecordInput? LastGrantInput { get; private set; }
+        public List<Consent> Inserted { get; } = [];
+        public List<Consent> PersistedExtras { get; } = [];
 
         public MaterializerFixture()
         {
-            Materializer = new ProfileGrantMaterializer(this, this, new FakeTimeProvider(FixedNow));
+            var metadata = NullFake.Create<ITableMetadataRepository>((m, _) =>
+                m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
+                    ? Task.FromResult<TableMetadata?>(Table)
+                    : NullFake.UseDefault);
+            Materializer = new ProfileGrantMaterializer(this, this, metadata, this, new FakeTimeProvider(FixedNow));
         }
 
-        public ConsentRequest CreateRequest(DateTimeOffset? validFrom, DateTimeOffset validTo) => new()
+        public AccessProfile Profile(
+            MaskingPolicyMode mode = MaskingPolicyMode.Default,
+            string target = "sales.dbo.orders",
+            IReadOnlyList<GrantRowScopeEntry>? rowScope = null) => new()
         {
-            Id = Guid.NewGuid(),
-            TableId = Table.Table.Id,
-            TableIdentifier = Table.Identifier,
-            RequesterSid = Requester,
-            RequestedGranteeType = GranteeType.User,
-            RequestedGranteeRef = Requester.Value,
-            BusinessJustification = "Profile validity window",
-            RequestedValidFrom = validFrom,
-            RequestedValidTo = validTo,
-            RequestKind = ConsentRequestKind.ProfileAssignment,
-            ProfileId = Context.ProfileId,
-            Status = "PENDING"
+            ProfileId = Guid.NewGuid().ToString("D"),
+            Name = "analytics-base",
+            MaskingMode = mode,
+            TargetTables = [target],
+            RowScope = rowScope ?? []
         };
+
+        public Task<IReadOnlyList<GrantRef>> MaterializeAsync(AccessProfile profile, DateTimeOffset? validFrom = null)
+        {
+            var req = new ConsentRequest
+            {
+                Id = Guid.NewGuid(),
+                TableId = Table.Table.Id,
+                TableIdentifier = Table.Identifier,
+                RequesterSid = Requester,
+                RequestedGranteeType = GranteeType.User,
+                RequestedGranteeRef = Requester.Value,
+                BusinessJustification = "Profile validity window",
+                RequestedValidTo = FixedNow.AddDays(20),
+                RequestKind = ConsentRequestKind.ProfileAssignment,
+                ProfileId = Guid.Parse(profile.ProfileId),
+                Status = "APPROVED"
+            };
+            var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
+                m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? new DummyTransaction() : NullFake.UseDefault);
+            return Materializer.MaterializeProfileAsync(
+                tx,
+                new ApprovedPermission(req, Owner, ApproverCapacity.Governance, false, FixedNow, validFrom ?? FixedNow, FixedNow.AddDays(20)),
+                profile);
+        }
+
+        public Task PersistDataGrantExtrasAsync(IGovernanceTransaction transaction, Consent consent, CancellationToken ct = default)
+        {
+            PersistedExtras.Add(consent);
+            return Task.CompletedTask;
+        }
 
         public Task<GrantRecord> InsertAndGrantAsync(DbTransaction transaction, Consent consent, GrantRecordInput input, CancellationToken ct = default)
         {
             LastGrantInput = input;
+            Inserted.Add(consent);
             return Task.FromResult(new GrantRecord(
 1, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, input.RequestId,
                 consent.GrantSource, consent.ProfileAssignmentId, input.GranteeType ?? "User",

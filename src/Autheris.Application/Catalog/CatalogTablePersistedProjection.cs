@@ -472,7 +472,7 @@ public sealed class CatalogTablePersistedProjection
             ["TableMetadata.EnforcementMode"] = derived, ["TableMetadata.IsDelegatedSource"] = derived,
             ["TableMetadata.CatalogView"] = "set by the consent filter at read time", ["TableMetadata.CatalogTags"] = overlay,
             ["TableMetadata.SemanticMetrics"] = "search text read from the semantic catalog in memory, never persisted",
-            ["TableMetadata.ReplaceKeyDefinition"] = "write intent, not persisted", ["TableMetadata.ReplaceColumns"] = "write intent, not persisted",
+            ["TableMetadata.ReplaceKeyDefinition"] = "write intent, not persisted", ["TableMetadata.ReplaceColumns"] = "write intent, not persisted", ["TableMetadata.WriteIntent"] = "write intent, not persisted",
             ["TableMetadata.EstimatedRowCount"] = notWritten,
             ["TableMetadata.ExpectedRows"] = notWritten, ["TableMetadata.IngestedAt"] = notWritten, ["TableMetadata.AsOf"] = notWritten,
             ["TableMetadata.EffectiveExpectedRows"] = derived, ["TableMetadata.MinGroupSize"] = notWritten, ["TableMetadata.NonPersonal"] = notWritten,

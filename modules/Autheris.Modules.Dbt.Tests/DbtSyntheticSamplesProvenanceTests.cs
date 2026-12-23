@@ -288,8 +288,9 @@ public sealed class DbtSyntheticSamplesProvenanceTests
 
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            _tables[metadata.Identifier.ToString()] = metadata;
-            return Task.FromResult(metadata);
+            var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, _tables.GetValueOrDefault(metadata.Identifier.ToString()));
+            _tables[metadata.Identifier.ToString()] = stored;
+            return Task.FromResult(stored);
         }
 
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes, IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null, CancellationToken ct = default)

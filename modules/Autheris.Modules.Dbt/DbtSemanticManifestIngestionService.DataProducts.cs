@@ -725,20 +725,13 @@ public sealed partial class DbtSemanticManifestIngestionService
                 PrimaryKeyColumns = primaryKeys
             };
 
-            var existingMeta = await _tableRepository.GetTableMetadataAsync(tableMeta.Identifier, cancellationToken).ConfigureAwait(false);
-            if (productState.Reactivate && existingMeta is { Table.IsActive: false } && SemanticVirtualTables.BelongsToDomain(existingMeta))
+            // The upsert merges with the stored state in its transaction. Only a model that is back after this import deactivated it lifts
+            // the deactivation (an entry deactivated by anyone else stays inactive), and a newly onboarded visible model becomes visible.
+            var intent = productState.Reactivate ? DbtCatalogWriteIntents.SemanticImport : CatalogWriteIntent.Preserve;
+            pendingTables.Add(tableMeta with
             {
-                // Only an entry this import path deactivated (its product was invalidated with it) comes back; a deactivation by anyone else
-                // stays, since the merge keeps an inactive entry inactive.
-                existingMeta = existingMeta with { Table = existingMeta.Table with { IsActive = true } };
-            }
-
-            if (existingMeta is not null && productState.NewlyOnboarded && !productState.DiscoveryHidden)
-            {
-                existingMeta = existingMeta with { Table = existingMeta.Table with { DiscoveryHidden = false } };
-            }
-
-            pendingTables.Add(CatalogGovernanceRatchet.Merge(tableMeta, existingMeta));
+                WriteIntent = productState.NewlyOnboarded && !productState.DiscoveryHidden ? intent with { IncomingOwnsDiscoveryVisibility = true } : intent
+            });
         }
 
         if (pendingTables.Count > 0)

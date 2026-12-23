@@ -96,9 +96,8 @@ public sealed class VirtualFilterSingleApprovalTests
             Bindings = [new FilterBinding { FilterName = "active_cranes_sql" }]
         };
         return new MandatoryRowFilterResolver(
-            new RepoSnapshotProvider(repo, profile),
-            new StructuredFilterSqlBuilder(),
-            ownership: ownership);
+            new RepoSnapshotProvider(repo, profile, ownership),
+            new StructuredFilterSqlBuilder());
     }
 
     private static HttpContext HttpCtx(Sid sid, string role, object? body = null, IGovernanceCapabilities? capabilities = null)
@@ -546,7 +545,7 @@ public sealed class VirtualFilterSingleApprovalTests
             (CraneTable.ToString(), "container-1")
         ]);
 
-        var resolver = new MandatoryRowFilterResolver(new SnapshotRepoProvider(repo), new StructuredFilterSqlBuilder(), ownership: owners);
+        var resolver = new MandatoryRowFilterResolver(new SnapshotRepoProvider(repo, owners), new StructuredFilterSqlBuilder());
         var outcome = await resolver.ResolveAsync(OrdersQuery);
         outcome.IsDenied.ShouldBeFalse();
         outcome.AppliedFilters.ShouldBe(["active_cranes_sql"]);
@@ -623,8 +622,10 @@ public sealed class VirtualFilterSingleApprovalTests
             .Code.ShouldBe("SelfWideningUnverifiable");
     }
 
-    private sealed class SnapshotRepoProvider(InMemoryFilterRepo repo) : IVirtualFilterSnapshotProvider
+    private sealed class SnapshotRepoProvider(InMemoryFilterRepo repo, Autheris.Application.Governance.Ownership.IContainerOwnership? ownership = null) : IVirtualFilterSnapshotProvider, IEnforceableVirtualFilterSnapshots
     {
+        public async ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(CancellationToken ct = default) =>
+            ownership is null ? await GetAsync(ct).ConfigureAwait(false) : await StaleSqlFilterGuard.ApplyAsync(await GetAsync(ct).ConfigureAwait(false), ownership, ct).ConfigureAwait(false);
         public async ValueTask<VirtualFilterSnapshot> GetAsync(CancellationToken ct = default) =>
             await repo.LoadSnapshotAsync(ct).ConfigureAwait(false);
         public void Invalidate() { }
@@ -693,8 +694,10 @@ public sealed class VirtualFilterSingleApprovalTests
         }
     }
 
-    private sealed class RepoSnapshotProvider(InMemoryFilterRepo repo, VirtualFilterAccessProfile profile) : IVirtualFilterSnapshotProvider
+    private sealed class RepoSnapshotProvider(InMemoryFilterRepo repo, VirtualFilterAccessProfile profile, IContainerOwnership? ownership = null) : IVirtualFilterSnapshotProvider, IEnforceableVirtualFilterSnapshots
     {
+        public async ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(CancellationToken ct = default) =>
+            ownership is null ? await GetAsync(ct).ConfigureAwait(false) : await StaleSqlFilterGuard.ApplyAsync(await GetAsync(ct).ConfigureAwait(false), ownership, ct).ConfigureAwait(false);
         public async ValueTask<VirtualFilterSnapshot> GetAsync(CancellationToken ct = default)
         {
             var snap = await repo.LoadSnapshotAsync(ct).ConfigureAwait(false);

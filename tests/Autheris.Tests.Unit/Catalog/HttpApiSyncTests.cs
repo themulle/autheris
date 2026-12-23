@@ -663,9 +663,11 @@ public sealed partial class HttpApiSyncTests
 
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            Tables[metadata.Identifier] = metadata;
+            // The repository merges the write with the stored state inside its write transaction.
+            var stored = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(metadata, Tables.GetValueOrDefault(metadata.Identifier));
+            Tables[metadata.Identifier] = stored;
             UpsertCount++;
-            return Task.FromResult(metadata);
+            return Task.FromResult(stored);
         }
 
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(

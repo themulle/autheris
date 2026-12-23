@@ -162,6 +162,8 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
 
         var thresholdUtc = now - TimeSpan.FromDays(effectiveRetentionDays);
 
+        await ResumeInterruptedPurgeAsync(repo, hmacKey, options, ct).ConfigureAwait(false);
+
         var plan = await repo.PlanPurgePrefixAsync(thresholdUtc, ct).ConfigureAwait(false);
         if (plan == null || plan.Value.PurgeCount <= 0)
         {
@@ -191,40 +193,27 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
             checkpoint = checkpoint with { ExternalSignature = extSig };
         }
 
-        // Save purge checkpoint anchor prior to batch deletion (AC-161-04)
-        _anchorStore.SavePurgeCheckpoint(checkpoint);
-        var storedCheckpoint = _anchorStore.LoadPurgeCheckpoint() ?? checkpoint;
-        await repo.SavePurgeCheckpointAsync(storedCheckpoint, ct).ConfigureAwait(false);
+        // The repository anchors the checkpoint externally before it stores the row, and does so exactly once (AC-161-04):
+        // nothing is deleted until both exist.
+        await repo.SavePurgeCheckpointAsync(checkpoint, ct).ConfigureAwait(false);
 
         var stopwatch = Stopwatch.StartNew();
-        int batchSize = options.BatchSize <= 0 ? 5000 : options.BatchSize;
-        long totalPurged = 0;
-
-        while (totalPurged < totalEligibleCount && !ct.IsCancellationRequested)
-        {
-            int deleted = await repo.ExecutePurgeBatchAsync(maxEligibleSeq, batchSize, ct).ConfigureAwait(false);
-            if (deleted <= 0)
-            {
-                break;
-            }
-            totalPurged += deleted;
-
-            if (options.InterBatchDelay > TimeSpan.Zero)
-            {
-                try
-                {
-                    await Task.Delay(options.InterBatchDelay, _timeProvider, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    break;
-                }
-            }
-        }
+        var batchSize = options.BatchSize <= 0 ? 5000 : options.BatchSize;
+        var totalPurged = await DeletePrefixAsync(repo, maxEligibleSeq, batchSize, options.InterBatchDelay, totalEligibleCount, ct).ConfigureAwait(false);
 
         stopwatch.Stop();
 
-        // Write Tier A fail-closed audit entry with strict Zero-Payload rule (AC-161-07, AC-161-08)
+        await RecordPurgeAsync(totalPurged, firstSurvivingSeq, maxEligibleSeq, thresholdUtc, stopwatch.ElapsedMilliseconds, resumed: false).ConfigureAwait(false);
+
+        _logger.LogInformation(
+            "Audit retention purge completed: {PurgedCount} rows purged in {DurationMs}ms (first surviving seq {FirstSeq}).",
+            totalPurged, stopwatch.ElapsedMilliseconds, firstSurvivingSeq);
+    }
+
+    /// <summary>Writes the Tier A fail-closed audit entry of a purge with the strict zero-payload rule (AC-161-07, AC-161-08).</summary>
+    private async Task RecordPurgeAsync(
+        long purgedCount, long firstSurvivingSeq, long lastPurgedSeq, DateTimeOffset thresholdUtc, long durationMs, bool resumed)
+    {
         var auditEntry = new AuditLogEntry
         {
             EventType = AuditEventTypes.AuditRetentionPurge,
@@ -233,11 +222,12 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
             ActorSid = new Sid("S-1-5-18"),
             DetailsJson = JsonSerializer.Serialize(new
             {
-                purgedCount = totalPurged,
+                purgedCount,
                 firstSurvivingSequence = firstSurvivingSeq,
-                lastPurgedSequence = maxEligibleSeq,
+                lastPurgedSequence = lastPurgedSeq,
                 thresholdUtc = thresholdUtc.ToString("O"),
-                durationMs = stopwatch.ElapsedMilliseconds
+                durationMs,
+                resumed
             })
         };
 
@@ -250,10 +240,67 @@ public sealed class AuditRetentionPurgeWorker : BackgroundService
             _logger.LogError(ex, "Failed to record Tier A self-audit entry for audit retention purge.");
             throw;
         }
+    }
 
-        _logger.LogInformation(
-            "Audit retention purge completed: {PurgedCount} rows purged in {DurationMs}ms (first surviving seq {FirstSeq}).",
-            totalPurged, stopwatch.ElapsedMilliseconds, firstSurvivingSeq);
+    /// <summary>
+    /// Deletes the rows below an already signed checkpoint that an earlier cycle could not delete (crash, lost lease, failed batch).
+    /// Only rows below a checkpoint whose signature verifies are touched, so this never widens a purge.
+    /// </summary>
+    private async Task ResumeInterruptedPurgeAsync(IAuditLogRepository repo, byte[] hmacKey, AuditRetentionOptions options, CancellationToken ct)
+    {
+        var persisted = await repo.GetLatestPurgeCheckpointAsync(ct).ConfigureAwait(false);
+        var signed = _anchorStore.LoadPurgeCheckpoint() ?? persisted;
+        if (signed == null || signed.FirstSurvivingSequence <= 1 || !AuditChainEngine.VerifyPurgeCheckpointSignature(hmacKey, signed))
+        {
+            return;
+        }
+
+        if (persisted == null || persisted.FirstSurvivingSequence < signed.FirstSurvivingSequence)
+        {
+            // The earlier cycle ended between the external save and the database row; the database deletes nothing without that row.
+            await repo.SavePurgeCheckpointAsync(signed, ct).ConfigureAwait(false);
+        }
+
+        var batchSize = options.BatchSize <= 0 ? 5000 : options.BatchSize;
+        var stopwatch = Stopwatch.StartNew();
+        var resumed = await DeletePrefixAsync(repo, signed.FirstSurvivingSequence - 1, batchSize, options.InterBatchDelay, long.MaxValue, ct).ConfigureAwait(false);
+        if (resumed > 0)
+        {
+            _logger.LogWarning(
+                "Resumed an interrupted audit retention purge: {PurgedCount} rows below the signed checkpoint (first surviving seq {FirstSeq}) were deleted.",
+                resumed, signed.FirstSurvivingSequence);
+            await RecordPurgeAsync(
+                resumed, signed.FirstSurvivingSequence, signed.FirstSurvivingSequence - 1, signed.PurgedThroughUtc, stopwatch.ElapsedMilliseconds, resumed: true).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<long> DeletePrefixAsync(
+        IAuditLogRepository repo, long maxSequenceInclusive, int batchSize, TimeSpan interBatchDelay, long limit, CancellationToken ct)
+    {
+        long totalPurged = 0;
+        while (totalPurged < limit && !ct.IsCancellationRequested)
+        {
+            var deleted = await repo.ExecutePurgeBatchAsync(maxSequenceInclusive, batchSize, ct).ConfigureAwait(false);
+            if (deleted <= 0)
+            {
+                break;
+            }
+
+            totalPurged += deleted;
+            if (interBatchDelay > TimeSpan.Zero)
+            {
+                try
+                {
+                    await Task.Delay(interBatchDelay, _timeProvider, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+
+        return totalPurged;
     }
 
     internal static (int EffectiveDays, IReadOnlyList<string> ShorterHorizons) AnalyzeRetentionFloors(

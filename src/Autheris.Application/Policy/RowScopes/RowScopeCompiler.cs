@@ -126,7 +126,7 @@ public sealed partial class RowScopeCompiler
 
             try
             {
-                snapshot = await _snapshots.GetAsync(ct).ConfigureAwait(false);
+                snapshot = await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -139,7 +139,7 @@ public sealed partial class RowScopeCompiler
         var dialect = request.TargetDialect ?? PolicyParameterNamer.ToTargetDialect(request.Metadata.Dialect);
         var predicatesToAnd = new List<PolicyPredicate>();
         bool isUnfilteredGrantUnion = true;
-        int paramSeq = 0;
+        int paramSeq = request.ParameterSequenceStart;
 
         if (includeGrants)
         {

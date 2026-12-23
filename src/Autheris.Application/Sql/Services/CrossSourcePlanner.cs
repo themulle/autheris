@@ -274,7 +274,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         // Issue #123: AST Subtree Graph Partitioning
         var partitionResult = SubtreeGraphPartitioner.Partition(
             statement, tables, options.MaxTablesPerSubtree,
-            t => !multiReference.Contains(DecisionKey(t)) && SubtreeCompiler.IsPushdownEligible(t, RequireDecision(decisions, t)));
+            t => SubtreeCompiler.IsPushdownCandidate(t, RequireDecision(decisions, t), multiReference));
         var subtreePlans = new List<SubtreeExecutionPlan>();
 
         var singleIds = new HashSet<TableIdentifier>(partitionResult.RemainingSingleTables.Select(DecisionKey));
@@ -602,7 +602,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
     }
 
     /// <summary>The identities that the statement reads more than once (self-join, a second reference in a subquery).</summary>
-    private static HashSet<TableIdentifier> MultiReferenceTables(IReadOnlyList<ResolvedSourceTable> tables) =>
+    internal static HashSet<TableIdentifier> MultiReferenceTables(IReadOnlyList<ResolvedSourceTable> tables) =>
         tables.GroupBy(DecisionKey).Where(static g => g.Count() > 1).Select(static g => g.Key).ToHashSet();
 
     /// <summary>

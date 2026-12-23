@@ -516,6 +516,7 @@ public sealed partial class ProductSyncService(
                                 existing.Limits != planned.Limits ||
                                 visibilityChanged ||
                                 classify.Count > 0 ||
+                                ColumnClassesDiffer(existing, planned) ||
                                 procedureChanged ||
                                 repositoryBackfillNeeded;
         var unchanged = !needsProductWrite && !domainChanged;
@@ -532,6 +533,12 @@ public sealed partial class ProductSyncService(
             DomainChanged: domainChanged,
             NeedsProductWrite: needsProductWrite);
     }
+
+    /// <summary>True when the planned product classifies a column differently than the stored one (a base column was classified since).</summary>
+    private static bool ColumnClassesDiffer(DataProduct? existing, DataProduct planned) =>
+        existing is not null &&
+        (existing.Columns.Count != planned.Columns.Count ||
+         planned.Columns.Any(c => existing.Columns.FirstOrDefault(e => string.Equals(e.Name, c.Name, StringComparison.OrdinalIgnoreCase)) is not { } e || e.Class != c.Class));
 
     private static string? TryGetSourceMetaValue(IReadOnlyDictionary<string, string>? meta, string key) =>
         meta is not null && meta.TryGetValue(key, out var value) ? value : null;

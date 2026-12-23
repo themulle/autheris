@@ -394,21 +394,9 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
     private async Task Case_hw85_cwxx_2()
     {
-        var realm = new IdentityRealm(
-            "realm-entra",
-            IdentityRealmKind.EntraWorkforce,
-            groupSource: RealmGroupSource.Resolver,
-            allowedClientIds: ["authorized-client-1", "authorized-client-2"]);
+        var (transformation, resolver) = RealmWithAllowedClients(out _);
 
-        var registry = Substitute.For<IIdentityRealmRegistry>();
-        registry.GetDefaultRealm().Returns(realm);
-        registry.GetRealm("realm-entra").Returns(realm);
-        registry.ResolveRealmForScheme(Arg.Any<string?>(), Arg.Any<string?>()).Returns(realm);
-
-        var resolver = Substitute.For<IRoleResolver>();
-        var transformation = TestIdentityPipeline.Transformation(registry, resolver);
-
-        // Client ID not in realm allowed clients -> marked Degraded
+        // Client ID not in realm allowed clients -> not authenticated
         var unlistedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim("oid", "user-1"),
@@ -418,7 +406,8 @@ public sealed class Batch5SecurityTestsB : IDisposable
             "Bearer"));
 
         var result = await transformation.TransformAsync(unlistedPrincipal);
-        result.HasClaim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded).ShouldBeTrue();
+        result.Identity?.IsAuthenticated.ShouldNotBe(true);
+        result.HasClaim("roles", "GovernanceAdmin").ShouldBeFalse();
 
         // Allowed client -> not degraded by client allowlist check
         TestIdentityPipeline.StubResolution(resolver, new RoleResolution(
@@ -435,6 +424,45 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         var listedResult = await transformation.TransformAsync(listedPrincipal);
         listedResult.Claims.Any(c => c.Type == RoleResolutionClaims.ClaimType && c.Value == RoleResolutionClaims.Degraded).ShouldBeFalse();
+    }
+
+    private static (EnterpriseClaimsTransformation, IRoleResolver) RealmWithAllowedClients(out IIdentityRealmRegistry registry)
+    {
+        var realm = new IdentityRealm(
+            "realm-entra",
+            IdentityRealmKind.EntraWorkforce,
+            groupSource: RealmGroupSource.Resolver,
+            allowedClientIds: ["authorized-client-1"]);
+        registry = Substitute.For<IIdentityRealmRegistry>();
+        registry.GetDefaultRealm().Returns(realm);
+        registry.GetRealm("realm-entra").Returns(realm);
+        registry.ResolveRealmForScheme(Arg.Any<string?>(), Arg.Any<string?>()).Returns(realm);
+        var resolver = Substitute.For<IRoleResolver>();
+        return (TestIdentityPipeline.Transformation(registry, resolver), resolver);
+    }
+
+    [Fact]
+    public async Task RealmClientAllowlist_TokenWithoutClientId_IsNotAuthenticated()
+    {
+        var (transformation, _) = RealmWithAllowedClients(out _);
+        var token = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("oid", "user-1"), new Claim("iss", "https://issuer.example/"), new Claim("roles", "GovernanceAdmin")], "Bearer"));
+
+        var result = await transformation.TransformAsync(token);
+
+        result.Identity?.IsAuthenticated.ShouldNotBe(true);
+    }
+
+    [Fact]
+    public async Task RealmClientAllowlist_PrincipalWithoutTokenOrClientId_IsDegradedNotRejected()
+    {
+        var (transformation, _) = RealmWithAllowedClients(out _);
+        var basic = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "user-1")], "Basic"));
+
+        var result = await transformation.TransformAsync(basic);
+
+        result.Identity?.IsAuthenticated.ShouldBeTrue();
+        result.HasClaim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded).ShouldBeTrue();
     }
 
     // =========================================================================

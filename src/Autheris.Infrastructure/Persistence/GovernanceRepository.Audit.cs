@@ -762,7 +762,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        _auditAnchorStore?.SavePurgeCheckpoint(checkpoint);
+        checkpoint = AuditSqlCore.AnchorPurgeCheckpoint(_auditAnchorStore, checkpoint);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         var sql = IsPostgreSql ? AuditSql.InsertPurgeCheckpointPg : AuditSql.InsertPurgeCheckpointSs;

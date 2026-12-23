@@ -423,7 +423,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
         sqlService.CapturedSqls.ShouldAllBe(sql =>
             Regex.IsMatch(
                 sql,
-                @"JOIN ""sqlsrv""\.""dbo""\.""customers""\s+(m\d+)\s+ON\s+m\d+\.""customer_id""\s*=\s*\1\.""customer_id"".*WHERE\s+\1\.""region""\s*=\s*'EU'",
+                @"JOIN ""sqlsrv""\.""dbo""\.""customers""\s+(m\d+)\s+ON\s+m\d+\.""customer_id""\s*=\s*\1\.""customer_id"".*WHERE\s+\(\1\.""region""\s*=\s*'EU'",
                 RegexOptions.IgnoreCase));
         backendResult.Groups.ShouldHaveSingleItem();
         backendResult.Groups[0].Aggregates["revenue"].ShouldBe(100m);

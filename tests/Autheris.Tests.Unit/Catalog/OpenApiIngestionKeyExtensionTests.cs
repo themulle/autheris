@@ -106,13 +106,14 @@ public sealed class OpenApiIngestionKeyExtensionTests
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         var id = new TableIdentifier("svc", "api", "order");
-        repo.GetTableMetadataAsync(id, Arg.Any<CancellationToken>()).Returns(new TableMetadata
+        var existing = new TableMetadata
         {
             Identifier = id,
             Table = new Table { SchemaName = "api", TableName = "order", IsActive = true, DataSourceType = DataSourceType.HttpDeclarative },
             Columns = [new TableColumn { ColumnName = "id" }],
             PrimaryKeyColumns = ["id"]
-        });
+        };
+        repo.GetTableMetadataAsync(id, Arg.Any<CancellationToken>()).Returns(existing);
         TableMetadata? saved = null;
         repo.UpsertTableMetadataAsync(Arg.Do<TableMetadata>(m => saved = m), Arg.Any<CancellationToken>()).Returns(c => Task.FromResult(c.Arg<TableMetadata>()));
         var service = new OpenApiIngestionService(repo, NullLogger<OpenApiIngestionService>.Instance);
@@ -121,6 +122,6 @@ public sealed class OpenApiIngestionKeyExtensionTests
 
         saved.ShouldNotBeNull();
         saved!.ReplaceKeyDefinition.ShouldBeFalse();
-        saved.PrimaryKeyColumns.ShouldBe(["id"]);
+        CatalogGovernanceRatchet.Merge(saved, existing).PrimaryKeyColumns.ShouldBe(["id"]);
     }
 }

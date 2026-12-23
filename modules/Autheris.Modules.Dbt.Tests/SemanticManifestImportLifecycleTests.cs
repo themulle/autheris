@@ -125,6 +125,43 @@ public sealed class SemanticManifestImportLifecycleTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task RemovedModel_CarriesTheImportOriginMarker_AndTheMarkerIsGoneAfterReactivation()
+    {
+        var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
+        harness.AddBaseTable("analytics", "public", "orders");
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+        await harness.Service.ImportAsync(OneModel, Admin, dryRun: false);
+
+        (await VirtualTableAsync(harness, "values_by_day"))!.Table.SourceMeta![Autheris.Application.Catalog.Services.CatalogActivationOrigins.MetaKey]
+            .ShouldBe(Autheris.Application.Catalog.Services.CatalogActivationOrigins.SemanticImport);
+
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+
+        var table = await VirtualTableAsync(harness, "values_by_day");
+        table!.Table.IsActive.ShouldBeTrue();
+        (table.Table.SourceMeta?.ContainsKey(Autheris.Application.Catalog.Services.CatalogActivationOrigins.MetaKey) ?? false).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ReAddedModel_DeactivatedByAnEarlierImportWithoutMarker_IsReactivated()
+    {
+        var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
+        harness.AddBaseTable("analytics", "public", "orders");
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+        await harness.Service.ImportAsync(OneModel, Admin, dryRun: false);
+        var table = await VirtualTableAsync(harness, "values_by_day");
+        var withoutMarker = table!.Table.SourceMeta!.Where(static m => m.Key != Autheris.Application.Catalog.Services.CatalogActivationOrigins.MetaKey)
+            .ToDictionary(static m => m.Key, static m => m.Value);
+        harness.ForceStore(table with { Table = table.Table with { SourceMeta = withoutMarker.Count == 0 ? null : withoutMarker } });
+
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+
+        (await VirtualTableAsync(harness, "values_by_day"))!.Table.IsActive.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task ReImport_DoesNotReactivateAnEntryDeactivatedOutsideTheImport()
     {
         var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();

@@ -242,6 +242,23 @@ public sealed class DbtUniqueIdRebindTests
         return node;
     }
 
+    [Fact]
+    public async Task Sync_HealsAnUnparsableSourceType_AndSetsTheDbtUniqueIdOfAnEntryWithoutOne()
+    {
+        var seeded = SeedExistingEntry(Guid.NewGuid(), "orders_v2", dbtUniqueId: null);
+        seeded = seeded with { Table = seeded.Table with { SourceType = "Legacy" } };
+        var (service, repo, _) = CreateHarness(seeded: seeded);
+
+        using var manifest = BuildManifest(nodes: new Dictionary<string, object?> { ["model.pkg.orders_v2"] = ModelNode("orders_v2") });
+
+        var result = await service.IngestManifestStreamAsync(manifest, MakeCaller());
+
+        result.Success.ShouldBeTrue();
+        var persisted = (await repo.GetTableMetadataAsync(TableId("orders_v2")))!;
+        persisted.Table.SourceType.ShouldBe("PostgreSql");
+        persisted.Table.DbtUniqueId.ShouldBe("model.pkg.orders_v2");
+    }
+
     // ------------------------------------------------------------------ Proposal 1: Explicit rebind via previous_unique_ids
 
     [Fact]

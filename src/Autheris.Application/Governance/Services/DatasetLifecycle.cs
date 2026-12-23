@@ -57,25 +57,42 @@ public static class DatasetLifecycle
         return table.IsActive ? "active" : "inactive";
     }
 
+    /// <summary>
+    /// True when the stored state disables the dataset on purpose (<c>quarantined</c> or <c>inactive</c>, written by a governance decision).
+    /// Such a state is never lifted by a catalog write of another origin, whatever <c>deactivated_by</c> says.
+    /// </summary>
+    public static bool HasDenyingState(Table table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return !table.IsActive &&
+               table.SourceMeta is not null &&
+               table.SourceMeta.TryGetValue(StateSourceMetaKey, out var stored) &&
+               stored?.Trim().ToLowerInvariant() is "quarantined" or "inactive";
+    }
+
     public static Table Apply(Table table, string newState)
     {
         ArgumentNullException.ThrowIfNull(table);
-        // Deprecated datasets stay queryable (IsActive = true) and retain their lifecycle marker in reserved SourceMeta;
-        // quarantined and inactive datasets are disabled (IsActive = false) with distinct persisted lifecycle markers.
+        // Deprecated datasets stay queryable (IsActive = true); quarantined and inactive datasets are disabled (IsActive = false).
+        // Every state except active keeps a lifecycle marker in the reserved SourceMeta, so a disabling decision can be told from a
+        // deactivation that another origin (sync, product freshness) wrote. An explicit state change ends such an origin marker.
         var isActive = newState is "active" or "deprecated";
         IReadOnlyDictionary<string, string>? updatedMeta = table.SourceMeta;
-        if (newState is "quarantined" or "deprecated")
+        if (table.SourceMeta is not null || newState is "quarantined" or "deprecated" or "inactive")
         {
             var copy = table.SourceMeta is not null
                 ? new Dictionary<string, string>(table.SourceMeta, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            copy[StateSourceMetaKey] = newState;
-            updatedMeta = copy;
-        }
-        else if (table.SourceMeta is not null && table.SourceMeta.ContainsKey(StateSourceMetaKey))
-        {
-            var copy = new Dictionary<string, string>(table.SourceMeta, StringComparer.OrdinalIgnoreCase);
-            copy.Remove(StateSourceMetaKey);
+            copy.Remove(Autheris.Application.Catalog.Services.CatalogActivationOrigins.MetaKey);
+            if (newState is "quarantined" or "deprecated" or "inactive")
+            {
+                copy[StateSourceMetaKey] = newState;
+            }
+            else
+            {
+                copy.Remove(StateSourceMetaKey);
+            }
+
             updatedMeta = copy.Count > 0 ? copy : null;
         }
 

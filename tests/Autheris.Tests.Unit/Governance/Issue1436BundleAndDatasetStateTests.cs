@@ -128,7 +128,8 @@ public sealed class Issue1436BundleAndDatasetStateTests
     {
         var existing = tables.Peek(id)!;
         var previous = DatasetLifecycle.Resolve(existing.Table);
-        tables.UpsertTableMetadataAsync(existing with { Table = DatasetLifecycle.Apply(existing.Table, state) }).GetAwaiter().GetResult();
+        // The settings store writes the state directly, not through a catalog upsert.
+        tables.Add(existing with { Table = DatasetLifecycle.Apply(existing.Table, state) });
         return (previous, state);
     }
 

@@ -164,7 +164,9 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
             ReplaceKeyDefinition = true,
             Columns = columns.Select(c => new TableColumn { ColumnName = c.Name, DataType = c.DataType }).ToList(),
             ColumnClassifications = masking == null ? new Dictionary<string, IReadOnlyList<ColumnClassification>>() : TableMetadataClassificationTestExtensions.PiiFor(masking.Keys.ToArray()),
-            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
+            ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),
+            // every registration starts from the given state, whatever an earlier test left behind
+            WriteIntent = new CatalogWriteIntent { Mode = CatalogWriteMode.Replace }
         });
     }
 

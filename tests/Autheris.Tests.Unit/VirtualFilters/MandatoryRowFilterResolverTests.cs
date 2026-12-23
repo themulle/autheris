@@ -22,10 +22,12 @@ public sealed class MandatoryRowFilterResolverTests
 {
     internal static readonly Sid David = new("S-1-5-21-LWE-DAVID");
 
-    internal sealed class FixedSnapshot(VirtualFilterSnapshot snapshot) : IVirtualFilterSnapshotProvider
+    internal sealed class FixedSnapshot(VirtualFilterSnapshot snapshot, Autheris.Application.Governance.Ownership.IContainerOwnership? ownership = null) : IVirtualFilterSnapshotProvider, IEnforceableVirtualFilterSnapshots
     {
         public VirtualFilterSnapshot Snapshot { get; set; } = snapshot;
         public ValueTask<VirtualFilterSnapshot> GetAsync(CancellationToken ct = default) => ValueTask.FromResult(Snapshot);
+        public ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(CancellationToken ct = default) =>
+            ownership is null ? GetAsync(ct) : StaleSqlFilterGuard.ApplyAsync(Snapshot, ownership, ct);
         public void Invalidate() { }
     }
 
@@ -379,9 +381,8 @@ public sealed class MandatoryRowFilterResolverTests
         };
         var profile = Profile(UncoveredPolicy.Deny, new FilterBinding { FilterName = "stale_sql" });
         var resolver = new MandatoryRowFilterResolver(
-            new FixedSnapshot(Snapshot([sqlFilter], profile)),
-            new StructuredFilterSqlBuilder(),
-            ownership: new FixedContainerOwnership());
+            new FixedSnapshot(Snapshot([sqlFilter], profile), new FixedContainerOwnership()),
+            new StructuredFilterSqlBuilder());
 
         var query = Query(Table("fms", "air1", "client_id"));
         var outcome = await resolver.ResolveAsync(query);

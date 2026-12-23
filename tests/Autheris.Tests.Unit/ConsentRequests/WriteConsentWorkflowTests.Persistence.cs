@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.ConsentRequests.ProfileAssignments;
 using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -199,6 +200,67 @@ public sealed partial class WriteConsentWorkflowTests
 
     [Trait("Category", "Security")]
     [Fact]
+    public async Task ProfileAssignmentApplier_WithPermissionRequestStore_PersistsTheRowScopeOfAReadOnlyProfile()
+    {
+        var meta = CreateOrdersMetadata();
+        var tableId = meta.Table.Id;
+        var profileId = Guid.NewGuid();
+        var store = new FakeGovernanceStore(tableId);
+        var dialect = new PostgreSqlGovernanceDialect(() => new FakeGovernanceDbConnection(store));
+        var permissionStore = new PermissionRequestStore(dialect);
+        var grantWriter = new DirectConsentGrantWriter(new GrantRecordStore(dialect));
+
+        var profile = new AccessProfile
+        {
+            ProfileId = profileId.ToString("D"),
+            Name = "OrdersReader",
+            TargetTables = [OrdersId.ToString()],
+            RowScope = [new GrantRowScopeEntry("tenant_match", new Dictionary<string, JsonElement>(StringComparer.Ordinal))]
+        };
+        var profileRepo = NullFake.Create<IAccessProfileRepository>((m, _) =>
+            m.Name == nameof(IAccessProfileRepository.GetProfileAsync)
+                ? Task.FromResult<AccessProfile?>(profile)
+                : NullFake.UseDefault);
+
+        var metaRepo = NullFake.Create<ITableMetadataRepository>((m, _) =>
+            m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
+                ? Task.FromResult<TableMetadata?>(meta)
+                : NullFake.UseDefault);
+
+        var request = new ConsentRequest
+        {
+            Id = Guid.NewGuid(),
+            RequesterSid = Requester,
+            RequestedGranteeType = GranteeType.User,
+            RequestedGranteeRef = Requester.Value,
+            BusinessJustification = "Profile write rule persistence check",
+            Status = "APPROVED",
+            RequestKind = ConsentRequestKind.ProfileAssignment,
+            GrantKind = PermissionGrantKind.Data,
+            ProfileId = profileId
+        };
+
+        var applier = new ProfileAssignmentApplier(profileRepo, new ProfileGrantMaterializer(grantWriter, NullFake.Create<IProfileAssignmentStore>(), metaRepo, permissionStore));
+        await using var conn = new FakeGovernanceDbConnection(store);
+        conn.Open();
+
+        IReadOnlyList<GrantRef> grants;
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            var approved = new ApprovedPermission(
+                request, Approver, ApproverCapacity.Governance, SelfGrant: false,
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(30));
+            grants = await applier.ApplyAsync(new FakeGovernanceTx(conn, tx), approved, CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        grants.ShouldHaveSingleItem();
+        store.RowScopes.ShouldHaveSingleItem().PolicyName.ShouldBe("tenant_match");
+        store.WriteRuleInsertCommandCount.ShouldBe(0);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
     public async Task ProfileAssignmentApplier_WithPermissionRequestStore_PersistsWriteRulesOnce()
     {
         var meta = CreateOrdersMetadata();
@@ -244,7 +306,7 @@ public sealed partial class WriteConsentWorkflowTests
             ProfileId = profileId
         };
 
-        var applier = new ProfileAssignmentApplier(profileRepo, metaRepo, grantWriter, permissionStore);
+        var applier = new ProfileAssignmentApplier(profileRepo, new ProfileGrantMaterializer(grantWriter, NullFake.Create<IProfileAssignmentStore>(), metaRepo, permissionStore));
         await using var conn = new FakeGovernanceDbConnection(store);
         conn.Open();
 

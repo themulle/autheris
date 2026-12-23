@@ -18,7 +18,7 @@ using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;
 
-internal static class CatalogBatchUpsertHelper
+internal static partial class CatalogBatchUpsertHelper
 {
     private const int MaxBatchChunkAttempts = 3;
 
@@ -180,10 +180,12 @@ internal static class CatalogBatchUpsertHelper
 
     private static async Task<ChunkItemOutcome[]> ExecuteChunkAsync(
         IGovernanceDbSession repo,
-        IReadOnlyList<TableMetadata> chunk,
+        IReadOnlyList<TableMetadata> requested,
         CatalogWriteScope? writeScope,
         CancellationToken ct)
     {
+        // From the locked read on, the chunk holds the requested writes merged with the stored state (see MergeWithStoredState).
+        var chunk = requested;
         var count = chunk.Count;
         var outcomes = new ChunkItemOutcome[count];
         var tableIds = new Guid[count];
@@ -220,6 +222,8 @@ internal static class CatalogBatchUpsertHelper
             }
 
             var before = await LoadChunkDetailsAsync(repo, conn, tx, existingTableIds, ct).ConfigureAwait(false);
+            chunk = MergeWithStoredState(requested, existingTables, before);
+            var storedMasks = await LoadGlobalMaskOverridesAsync(repo, conn, tx, existingTableIds, ct).ConfigureAwait(false);
             var precedence = repo.OptionsSnapshot?.Catalog?.DocumentationSourcePrecedence;
             var anyStoredBefore = false;
 
@@ -383,10 +387,12 @@ internal static class CatalogBatchUpsertHelper
                         existingClassifications.TryGetValue(col.ColumnName, out var existingColClassifs);
                         foreach (var classification in incomingClassifs.Where(static c => ClassificationScopes.IsGlobal(c.Scope)))
                         {
-                            if (existingColClassifs == null || !existingColClassifs.Any(ec => string.Equals(ec.Code, classification.Code, StringComparison.OrdinalIgnoreCase)))
+                            if (existingColClassifs != null && existingColClassifs.Any(ec => string.Equals(ec.Code, classification.Code, StringComparison.OrdinalIgnoreCase)))
                             {
-                                structuralChanges[i] = true;
+                                continue;
                             }
+
+                            structuralChanges[i] = true;
 
                             classificationRows.Add(new CatalogBatchSqlBuilder.ClassificationInsertRow(
                                 colId,
@@ -396,21 +402,7 @@ internal static class CatalogBatchUpsertHelper
                         }
                     }
 
-                    var hadMask = existingMaskingRules.ContainsKey(col.ColumnName);
-                    if (incoming.ColumnMaskingRules.TryGetValue(col.ColumnName, out var rule))
-                    {
-                        if (hadMask)
-                        {
-                            maskDeleteColIds.Add(colId);
-                        }
-
-                        var (functionCode, paramsJson, keyRef) = MaskingRuleOverrideMapper.FromRule(rule);
-                        maskInsertRows.Add(new CatalogBatchSqlBuilder.MaskOverrideInsertRow(colId, functionCode, paramsJson, keyRef));
-                    }
-                    else if (hadMask)
-                    {
-                        maskDeleteColIds.Add(colId);
-                    }
+                    PlanMaskOverride(colId, col.ColumnName, incoming, requested[i], storedMasks, maskDeleteColIds, maskInsertRows);
                 }
 
                 if (incoming.ReplaceKeyDefinition)

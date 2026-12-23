@@ -319,8 +319,9 @@ public sealed class PluginTableDefinitionEndpointTests
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
             UpsertCalls++;
-            Stored = metadata;
-            return Task.FromResult(metadata);
+            // The repository merges the write with the stored state inside its write transaction.
+            Stored = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(metadata, Stored);
+            return Task.FromResult(Stored);
         }
 
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(

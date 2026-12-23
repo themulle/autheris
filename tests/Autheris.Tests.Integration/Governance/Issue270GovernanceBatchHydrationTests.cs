@@ -167,7 +167,9 @@ public sealed class Issue270GovernanceBatchHydrationTests : IDisposable
             Columns = initialMetadata.Columns,
             ColumnClassifications = initialMetadata.ColumnClassifications,
             PrimaryKeyColumns = ["id"],
-            ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
+            ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase),
+            // removing a mask is a restore of a previous state, not a plain write
+            WriteIntent = new CatalogWriteIntent { Mode = CatalogWriteMode.Replace }
         };
 
         await _repository.UpsertTableMetadataAsync(unmaskedMetadata);

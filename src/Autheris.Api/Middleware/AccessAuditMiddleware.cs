@@ -456,14 +456,9 @@ public sealed class AccessAuditMiddleware
     {
         if (context.User?.Identity?.IsAuthenticated == true)
         {
-            var sidClaim = context.User.FindFirst("sid")?.Value
-                ?? context.User.FindFirst(ClaimTypes.PrimarySid)?.Value
-                ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? context.User.FindFirst("sub")?.Value;
-
-            if (!string.IsNullOrWhiteSpace(sidClaim))
+            if (context.User.GetUserSid() is { } actor)
             {
-                auditContext.ActorSid = new Sid(sidClaim);
+                auditContext.ActorSid = actor;
             }
         }
     }

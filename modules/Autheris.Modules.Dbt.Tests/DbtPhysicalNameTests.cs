@@ -152,8 +152,9 @@ public sealed class DbtPhysicalNameTests : IDisposable
             public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
             {
                 upserts.Add(metadata);
-                store[metadata.Identifier.ToString()] = metadata;
-                return Task.FromResult(metadata);
+                var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, store.GetValueOrDefault(metadata.Identifier.ToString()));
+                store[metadata.Identifier.ToString()] = stored;
+                return Task.FromResult(stored);
             }
 
             public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(

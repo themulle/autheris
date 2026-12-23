@@ -353,6 +353,10 @@ public sealed record TableMetadata
     /// <summary>Write intent: the upsert replaces stored columns atomically (deleting columns not in Columns) when true.</summary>
     public bool ReplaceColumns { get; init; }
 
+    /// <summary>Write intent: how the upsert treats the governance state that is already stored. Never persisted; defaults to preserving it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CatalogWriteIntent WriteIntent { get; init; } = CatalogWriteIntent.Preserve;
+
     /// <summary>Issue #80: Optional estimated row count of the table used for small-table privacy coarsening.</summary>
     public long? EstimatedRowCount { get; init; }
 

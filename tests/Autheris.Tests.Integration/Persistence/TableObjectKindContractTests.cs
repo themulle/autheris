@@ -66,7 +66,7 @@ public abstract class TableObjectKindContractBase
             await governance.UpsertTableMetadataAsync(Metadata(id, DiscoveryObjectKind.View));
             (await StoredAsync(governance)).ShouldBe(DiscoveryObjectKind.View);
 
-            await governance.UpsertTableMetadataAsync(Metadata(id, DiscoveryObjectKind.Table));
+            await governance.UpsertTableMetadataAsync(Metadata(id, DiscoveryObjectKind.Table) with { WriteIntent = new CatalogWriteIntent { Mode = CatalogWriteMode.Replace } });
             (await StoredAsync(governance)).ShouldBe(DiscoveryObjectKind.Table);
 
             var mv = new TableMetadata
