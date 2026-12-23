@@ -142,7 +142,9 @@ public sealed partial class GovernedTreeQueryService
             return;
         }
 
-        if (rootArray.Count > maxRows)
+        // The root read carries one probe row beyond the page (ExecutionLimit = Limit + 1) to tell whether more rows exist.
+        var parentCap = root.ExecutionLimit is { } executionLimit ? Math.Max(maxRows, executionLimit) : maxRows;
+        if (rootArray.Count > parentCap)
         {
             throw new RowLimitExceededException($"Cross-source parent row count of {rootArray.Count} exceeds the maximum allowed limit of {maxRows}.");
         }

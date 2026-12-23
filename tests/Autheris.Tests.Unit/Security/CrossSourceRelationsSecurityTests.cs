@@ -335,6 +335,23 @@ public sealed class CrossSourceRelationsSecurityTests
     }
 
     [Fact]
+    public async Task CrossSourceRelation_PageAtTheResponseCap_IncludingItsProbeRow_IsServed()
+    {
+        var accessResolver = new StubTableAccessResolver(AllowedAccess(CreateOrdersMetadata()), AllowedAccess(CreateCustomersMetadata()));
+        var relation = CustomerRelation();
+        var customer = new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" };
+        var resolver = new StubCrossSourceRelationResolver(_ => new CrossSourceRelationResult(
+            relation, ManyToOneByParentIndex: [customer, customer], OneToManyByParentIndex: [[], []], BatchesExecuted: 1, TargetRowsMaterialized: 1, QueryCost: 1.0));
+        var service = CreateService(
+            accessResolver, DefaultOptions(maxResponseRows: 1), relation, resolver,
+            json: """[{"order_id":1,"customer_id":10,"total":1},{"order_id":2,"customer_id":10,"total":2}]""");
+
+        using var doc = await service.ExecuteAsync(CreatePrincipal(), RootNode(limit: 1) with { ExecutionLimit = 2 }, null, "op-xs-probe");
+
+        doc.ShouldNotBeNull();
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public async Task T_SEC_DATA75_04_PrincipalIsolation_PreservedAcrossBoundary()
     {
