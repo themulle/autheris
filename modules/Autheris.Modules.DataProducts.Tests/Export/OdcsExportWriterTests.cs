@@ -147,6 +147,6 @@ public sealed class OdcsExportWriterTests
         var deprecated = OdcsExportWriter.Write(Contract() with { Status = DataContractStatus.Deprecated }, "orders", [], false);
 
         deprecated.ShouldContain("status: deprecated");
-        deprecated.ShouldNotContain("properties:");
+        deprecated.ShouldNotContain("    properties:");
     }
 }

@@ -1,0 +1,18 @@
+contract-plan-v1 documents=1 items=16
+acme.sales.orders|~|APPLY|assertion.no-nulls|~|CRITICAL|ADDED
+acme.sales.orders|~|APPLY|contract.create|~|2.0.0|NEW
+acme.sales.orders|~|APPLY|contract.enforcement|~|BLOCK|NEW
+acme.sales.orders|~|APPLY|contract.resultMaxAgeMinutes|~|60|NEW
+acme.sales.orders|~|APPLY|table.minGroupSize|5|10|RAISED
+acme.sales.orders|~|PROPOSE|table.nonPersonal|false|true|ALWAYS_REVIEWED
+acme.sales.orders|~|APPLY|table.protectionClass|CONFIDENTIAL|SECRET|RAISED
+acme.sales.orders|~|APPLY|table.requiredFilterColumns|region,tenant_id|country,region,tenant_id|ADDED
+acme.sales.orders|amount|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
+acme.sales.orders|email|APPLY|column.classification|~|PII|ADDED
+acme.sales.orders|email|APPLY|column.maskingRule|~|PARTIAL_MASK|ADDED
+acme.sales.orders|ghost|IGNORED|column|~|~|COLUMN_NOT_IN_TABLE
+acme.sales.orders|id|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
+acme.sales.orders|name|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
+acme.sales.orders|note|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
+acme.sales.orders|ssn|IGNORED|column.classification|PII|FINANCIAL|MANUAL_WINS
+hash=2f4ad442eb800505e5436f1bbb221899fafed2af747bb2428d54459924a82309

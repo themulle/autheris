@@ -205,7 +205,7 @@ public sealed class ContractPlanBuilderTests
 
         var plan = await Plan(
             new FakeState(unknown),
-            Document(ObjectProperty("autheris_protectionClass", "secret") + ObjectProperty("autheris_minGroupSize", "50") + ObjectProperty("autheris_requiredFilterColumns", "[a]")));
+            Document("  customProperties:\n    - property: autheris_protectionClass\n      value: secret\n    - property: autheris_minGroupSize\n      value: 50\n    - property: autheris_requiredFilterColumns\n      value: [a]\n"));
 
         Item(plan, "table.protectionClass").ReasonCode.ShouldBe(PlanReasons.StateUnknown);
         Item(plan, "table.minGroupSize").Action.ShouldBe(PlanAction.Propose);
