@@ -188,6 +188,29 @@ public abstract class ProductLifecycleStoreContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Load_runs_are_summed_per_product_inside_the_window()
+    {
+        if (!Store.IsAvailable) return;
+
+        var a = await CreateAsync();
+        var b = await CreateAsync();
+        await Runs.RecordAsync(new ProductLoadRun(Guid.NewGuid(), a.Id, "n1", "SCHEDULE", T0.AddDays(300), 10, 1, 1, true, null, 5));
+        await Runs.RecordAsync(new ProductLoadRun(Guid.NewGuid(), a.Id, "n2", "SCHEDULE", T0.AddDays(301), 30, null, null, false, "X", null));
+        await Runs.RecordAsync(new ProductLoadRun(Guid.NewGuid(), a.Id, "n1", "SCHEDULE", T0.AddDays(10), 99, 1, 1, true, null, 99));
+        await Runs.RecordAsync(new ProductLoadRun(Guid.NewGuid(), b.Id, "n1", "REFRESH", T0.AddDays(300), 7, 1, 1, true, null, 2));
+
+        var one = (await Runs.SummarizeAsync(T0.AddDays(200), a.Id, 10)).Single();
+        one.Runs.ShouldBe(2);
+        one.Failed.ShouldBe(1);
+        one.TotalDurationMs.ShouldBe(40);
+        one.TotalCostMicros.ShouldBe(5);
+        one.LastStartedAt.ShouldBe(T0.AddDays(301));
+        var all = (await Runs.SummarizeAsync(T0.AddDays(200), null, 1000)).Where(s => s.ProductId == a.Id || s.ProductId == b.Id).ToList();
+        all.Count.ShouldBe(2);
+        (await Runs.SummarizeAsync(T0.AddDays(400), a.Id, 10)).ShouldBeEmpty();
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Refresh_requests_merge_per_product_and_complete_only_when_unchanged()
     {
         if (!Store.IsAvailable) return;

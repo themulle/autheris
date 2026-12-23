@@ -23,6 +23,9 @@ public sealed record ProductLoadRun(
     string? ErrorCode,
     long? CostMicros);
 
+/// <summary>The loads of one product in a window, summed by the store. No timestamps of single runs, no node names.</summary>
+public sealed record ProductLoadSummary(Guid ProductId, long Runs, long Failed, DateTimeOffset LastStartedAt, long TotalDurationMs, long TotalCostMicros);
+
 /// <summary>A request to load a product again. There is at most one per product: later requests merge into it.</summary>
 public sealed record ProductRefreshRequest(Guid ProductId, string? Reason, string RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset? NotBefore);
 
@@ -54,6 +57,12 @@ public interface IProductLoadRunStore
 
     /// <summary>The runs of a product, newest first.</summary>
     Task<IReadOnlyList<ProductLoadRun>> ListAsync(Guid productId, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    /// The runs started at or after <paramref name="since"/>, summed per product and ordered by product id; <paramref name="productId"/> narrows to one
+    /// product. At most <paramref name="limit"/> products.
+    /// </summary>
+    Task<IReadOnlyList<ProductLoadSummary>> SummarizeAsync(DateTimeOffset since, Guid? productId, int limit, CancellationToken ct = default);
 
     /// <summary>Deletes runs started before <paramref name="olderThan"/>.</summary>
     Task<int> PurgeAsync(DateTimeOffset olderThan, CancellationToken ct = default);

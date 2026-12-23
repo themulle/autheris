@@ -111,6 +111,8 @@ GET /api/v1/governance/virtual-filters
 GET /api/v1/grants
 GET /api/v1/integrations/data-products/contracts/{contractId}/evaluations
 GET /api/v1/integrations/data-products/contracts/{datasetId}/export
+GET /api/v1/integrations/data-products/products/kpis
+GET /api/v1/integrations/data-products/products/{productId:guid}/kpis
 GET /api/v1/integrations/dbt/exposures
 GET /api/v1/integrations/dbt/health
 GET /api/v1/integrations/dbt/proposals

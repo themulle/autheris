@@ -16,7 +16,7 @@ public sealed partial class StoreSqlColumnsMatchStepsTests
     private static readonly HashSet<string> Words = new(StringComparer.OrdinalIgnoreCase)
     {
         "select", "from", "where", "and", "or", "insert", "into", "values", "update", "set", "delete", "order", "by", "desc", "asc", "limit", "top",
-        "is", "null", "not", "exists", "in", "on", "as", "count", "distinct", "dbo", "like", "between", "join", "max", "min",
+        "is", "null", "not", "exists", "in", "on", "as", "count", "distinct", "dbo", "like", "between", "join", "max", "min", "sum", "case", "when", "then", "else", "end", "group", "coalesce",
     };
 
     private static IEnumerable<Type> Stores()

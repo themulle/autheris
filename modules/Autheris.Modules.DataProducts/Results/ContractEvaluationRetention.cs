@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Contracts;
+using Autheris.Application.Governance.ProductLifecycle;
 using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.State;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,8 +26,8 @@ public sealed class ContractEvaluationRetentionService(
         new(Enabled: true, Interval: Interval, InitialDelay: TimeSpan.FromMinutes(5), LeaseTtl: TimeSpan.FromMinutes(15), MaxJitter: TimeSpan.FromMinutes(5));
 }
 
-/// <summary>One retention sweep. The latest result of every assertion is not history and stays.</summary>
-public sealed class ContractEvaluationRetentionJob(IDataContractStore store, ILogger<ContractEvaluationRetentionJob> logger, TimeProvider? timeProvider = null) : IClusterScheduledJob
+/// <summary>One retention sweep of contract evaluations and product load runs. The latest result of every assertion is not history and stays.</summary>
+public sealed class ContractEvaluationRetentionJob(IDataContractStore store, IProductLoadRunStore loadRuns, ILogger<ContractEvaluationRetentionJob> logger, TimeProvider? timeProvider = null) : IClusterScheduledJob
 {
     /// <summary>How long evaluation history is kept.</summary>
     public static readonly TimeSpan Retention = TimeSpan.FromDays(90);
@@ -35,7 +36,9 @@ public sealed class ContractEvaluationRetentionJob(IDataContractStore store, ILo
 
     public async Task ExecuteAsync(ClusterJobContext context, CancellationToken ct)
     {
-        var purged = await store.PurgeEvaluationsAsync(_time.GetUtcNow() - Retention, ct).ConfigureAwait(false);
-        logger.LogInformation("Contract evaluation retention removed {Count} rows older than {Days} days.", purged, Retention.TotalDays);
+        var cutoff = _time.GetUtcNow() - Retention;
+        var purged = await store.PurgeEvaluationsAsync(cutoff, ct).ConfigureAwait(false);
+        var runs = await loadRuns.PurgeAsync(cutoff, ct).ConfigureAwait(false);
+        logger.LogInformation("Retention removed {Evaluations} contract evaluations and {Runs} product load runs older than {Days} days.", purged, runs, Retention.TotalDays);
     }
 }

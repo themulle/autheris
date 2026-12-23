@@ -173,7 +173,7 @@ public sealed class ContractResultIntakeTests
         var time = new FakeTimeProvider(T0.AddDays(200));
         var intake = new ContractResultIntake(store, new FakeTimeProvider(T0));
         await intake.RecordAsync(Batch(), "S-1", false);
-        var job = new ContractEvaluationRetentionJob(store, NullLogger<ContractEvaluationRetentionJob>.Instance, time);
+        var job = new ContractEvaluationRetentionJob(store, new Kpi.NoRuns(), NullLogger<ContractEvaluationRetentionJob>.Instance, time);
 
         await job.ExecuteAsync(null!, default);
 

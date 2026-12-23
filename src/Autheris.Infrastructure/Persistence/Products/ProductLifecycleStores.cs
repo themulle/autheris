@@ -91,6 +91,16 @@ public sealed class ProductLoadRunStore(IGovernanceSqlDialect dialect) : IProduc
 
     internal const string PurgeSql = "DELETE FROM data_product_load_runs WHERE started_at < @before";
 
+    private const string SummaryColumns =
+        "product_id, COUNT(*), SUM(CASE WHEN succeeded = @ok THEN 0 ELSE 1 END), MAX(started_at), SUM(duration_ms), SUM(COALESCE(cost_micros, 0))";
+    private const string SummaryFrom = " FROM data_product_load_runs WHERE started_at >= @since";
+    private const string SummaryProduct = " AND product_id = @productId";
+    private const string SummaryGroup = " GROUP BY product_id ORDER BY product_id";
+    private const string SummaryPgSql = "SELECT " + SummaryColumns + SummaryFrom + SummaryGroup + " LIMIT @limit";
+    private const string SummarySqlServerSql = "SELECT TOP (@limit) " + SummaryColumns + SummaryFrom + SummaryGroup;
+    private const string SummaryOneProductPgSql = "SELECT " + SummaryColumns + SummaryFrom + SummaryProduct + SummaryGroup + " LIMIT @limit";
+    private const string SummaryOneProductSqlServerSql = "SELECT TOP (@limit) " + SummaryColumns + SummaryFrom + SummaryProduct + SummaryGroup;
+
     private const string Columns = "id, product_id, node_id, trigger_kind, started_at, duration_ms, row_count, byte_count, succeeded, error_code, cost_micros";
     private const string From = " FROM data_product_load_runs WHERE product_id = @productId ORDER BY started_at DESC, id";
     private const string ListPgSql = "SELECT " + Columns + From + " LIMIT @limit";
@@ -146,6 +156,38 @@ public sealed class ProductLoadRunStore(IGovernanceSqlDialect dialect) : IProduc
                 Convert.ToBoolean(r.GetValue(8), CultureInfo.InvariantCulture),
                 r.IsDBNull(9) ? null : r.GetString(9),
                 r.IsDBNull(10) ? null : Convert.ToInt64(r.GetValue(10), CultureInfo.InvariantCulture)));
+        }
+
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<ProductLoadSummary>> SummarizeAsync(DateTimeOffset since, Guid? productId, int limit, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        var sql = productId is null
+            ? _dialect.SelectSql(SummaryPgSql, SummarySqlServerSql)
+            : _dialect.SelectSql(SummaryOneProductPgSql, SummaryOneProductSqlServerSql);
+        await using var conn = await ProductStoreConnections.OpenAsync(_dialect, ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
+        cmd.AddBound("@ok", true, DbType.Boolean);
+        cmd.AddBoundTimestamp("@since", since);
+        if (productId is { } id)
+        {
+            cmd.AddBound("@productId", id.ToString("D"));
+        }
+
+        cmd.AddBound("@limit", Math.Min(limit, 1000), DbType.Int32);
+        var rows = new List<ProductLoadSummary>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rows.Add(new ProductLoadSummary(
+                Guid.Parse(r.GetString(0)),
+                Convert.ToInt64(r.GetValue(1), CultureInfo.InvariantCulture),
+                Convert.ToInt64(r.GetValue(2), CultureInfo.InvariantCulture),
+                UtcTimestamp.Read(r, 3),
+                Convert.ToInt64(r.GetValue(4), CultureInfo.InvariantCulture),
+                Convert.ToInt64(r.GetValue(5), CultureInfo.InvariantCulture)));
         }
 
         return rows;

@@ -13,7 +13,10 @@ using HttpResults = Microsoft.AspNetCore.Http.Results;
 /// <summary>A host request context for endpoint tests: problems are plain status results, nothing else is used by the data products routes.</summary>
 internal sealed class FakeRequestContext : IModuleRequestContext
 {
-    public SecurityPrincipalContext GetSecurityContext(HttpContext context) => throw new NotSupportedException();
+    /// <summary>The security context the route sees; unset means a test that does not need one.</summary>
+    public SecurityPrincipalContext? Context { get; init; }
+
+    public SecurityPrincipalContext GetSecurityContext(HttpContext context) => Context ?? throw new NotSupportedException();
 
     public string? GetCallerIdentity(HttpContext context) => null;
 
