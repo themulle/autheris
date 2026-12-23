@@ -228,14 +228,15 @@ public class RequiredFilterScopeMutationTests
     }
 
     [Fact]
-    public void GroupsTakePrecedenceOverTheFlatColumns()
+    public void GroupsAndFlatColumns_AreBothRequired()
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(Grp, Cols("id", "a", "b"), ImmutableArray.Create("a"), 1,
                 ImmutableArray.Create(ImmutableArray.Create("b")))
         }, "dbo");
-        Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM grp WHERE b = 'x'", catalog).Sql));
+        Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM grp WHERE a = 'x' AND b = 'x'", catalog).Sql));
+        Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE b = 'x'", catalog)));
         Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE a = 'x'", catalog)));
     }
 

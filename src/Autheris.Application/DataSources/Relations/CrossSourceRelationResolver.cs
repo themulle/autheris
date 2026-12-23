@@ -161,6 +161,9 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
 
         ValidateJoinKeysClear(relation, parentMetadata, parentDecision, childMetadata, childDecision);
 
+        // The child is read by its join keys; they satisfy a required filter column like they do in the SQL tree.
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(childMetadata, childDecision, relation.JoinKeysChild);
+
         // Extract distinct non-null join keys from the parent page
         var parentKeysByIndex = new CompositeKey?[request.ParentRows.Count];
         var distinctKeys = new List<CompositeKey>();
