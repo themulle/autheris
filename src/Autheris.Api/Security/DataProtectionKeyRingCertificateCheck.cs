@@ -14,12 +14,13 @@ namespace Autheris.Api.Security;
 /// <summary>
 /// Start-time check of a certificate-encrypted Data Protection key ring. Data Protection finds the decryption certificate by the thumbprint of
 /// the certificate embedded in each key file and silently skips keys it cannot unwrap (it then creates a new default key, and every value sealed
-/// with the old keys becomes unreadable). This check reads every non-expired encrypted key and:
+/// with the old keys becomes unreadable). This check reads every encrypted key (expired ones too, because long-lived sealed values still need them) and:
 /// <list type="bullet">
 /// <item>accepts it when a configured certificate has the embedded thumbprint;</item>
 /// <item>adds an alias (the embedded certificate joined to the configured private key) when a configured certificate has the same RSA public key
 /// under a new thumbprint, so a renewal that keeps the key (cert-manager <c>rotationPolicy: Never</c>) stays transparent;</item>
-/// <item>fails the start otherwise, naming the key ids and the missing certificate thumbprints only.</item>
+/// <item>fails the start otherwise for a non-expired key, naming the key ids and the missing certificate thumbprints only; an expired key
+/// that no configured certificate can open does not stop the start.</item>
 /// </list>
 /// </summary>
 public static class DataProtectionKeyRingCertificateCheck
@@ -58,7 +59,7 @@ public static class DataProtectionKeyRingCertificateCheck
                 continue;
             }
 
-            if (!Resolve(key.Value, configured, aliases))
+            if (!Resolve(key.Value, configured, aliases) && !key.Value.Expired)
             {
                 missing.Add($"key {key.Value.Id} needs certificate {string.Join(" or ", key.Value.Certificates.Select(c => c.Thumbprint))}");
             }
@@ -82,9 +83,10 @@ public static class DataProtectionKeyRingCertificateCheck
         return [.. aliases.Values];
     }
 
-    private readonly record struct EncryptedKey(string Id, IReadOnlyList<X509Certificate2> Certificates);
+    private readonly record struct EncryptedKey(string Id, IReadOnlyList<X509Certificate2> Certificates, bool Expired);
 
-    // true with a null key for a key that needs no check (expired or not encrypted); false when the file cannot be checked (fail closed).
+    // true with a null key for a key that needs no check (not encrypted, or an expired key that cannot be examined); false when a non-expired key
+    // file cannot be checked (fail closed).
     private static bool TryReadKey(string file, DateTimeOffset now, out EncryptedKey? key)
     {
         key = null;
@@ -114,11 +116,9 @@ public static class DataProtectionKeyRingCertificateCheck
             return false;
         }
 
-        if (expiresAt <= now)
-        {
-            return true;
-        }
-
+        // An expired key no longer seals new values but is still needed to open the long-lived ones sealed with it, so it is resolved too;
+        // when no configured certificate can open it, the start continues (only values sealed with that key are affected).
+        var expired = expiresAt <= now;
         var encryptedSecret = root.Descendants().FirstOrDefault(e => e.Name.LocalName == "encryptedSecret");
         if (encryptedSecret is null)
         {
@@ -128,7 +128,7 @@ public static class DataProtectionKeyRingCertificateCheck
 
         if (((string?)encryptedSecret.Attribute("decryptorType"))?.Contains("EncryptedXmlDecryptor", StringComparison.Ordinal) != true)
         {
-            return false;
+            return expired;
         }
 
         var certificates = new List<X509Certificate2>();
@@ -147,15 +147,15 @@ public static class DataProtectionKeyRingCertificateCheck
                 certificate.Dispose();
             }
 
-            return false;
+            return expired;
         }
 
         if (certificates.Count == 0)
         {
-            return false;
+            return expired;
         }
 
-        key = new EncryptedKey(keyId.ToString("D"), certificates);
+        key = new EncryptedKey(keyId.ToString("D"), certificates, expired);
         return true;
     }
 
