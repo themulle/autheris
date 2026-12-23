@@ -103,6 +103,11 @@ VALUES (@id, @name, @clientId, @webhookUrl, @secret, @enabled, @createdBy, @crea
 SET enabled = @enabled, disabled_at = COALESCE(disabled_at, @disabledAt), row_version = row_version + 1
 WHERE id = @id";
 
+    // A route never names a system that cannot act: disabling the system turns its routes into internal ones.
+    private const string RerouteRoutesOfSystemToInternalSql = @"UPDATE CONSENT_WORKFLOW_ROUTES
+SET mode = @mode, external_system_id = NULL, updated_by = @updatedBy, updated_at = @updatedAt, row_version = row_version + 1
+WHERE external_system_id = @id";
+
     private const string UpdateReroutedRequestSql = @"UPDATE CONSENT_REQUESTS
 SET workflow_mode = @targetMode,
     external_system_id = @targetSystemId,
@@ -328,6 +333,11 @@ WHERE id = @id AND status = @expectedStatus";
                 }
             }
 
+            if (!system.Enabled)
+            {
+                await SwitchRoutesOfSystemToInternalAsync(conn, tx, system.Id, system.CreatedBy, TimeProvider.System.GetUtcNow(), ct).ConfigureAwait(false);
+            }
+
             var storedSystemVersion = await ReadStoredRowVersionAsync(
                 conn, tx, "SELECT row_version FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id", ct,
                 ("@id", system.Id.ToString("D"))).ConfigureAwait(false);
@@ -358,6 +368,17 @@ WHERE id = @id AND status = @expectedStatus";
             await _session.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static async Task SwitchRoutesOfSystemToInternalAsync(
+        DbConnection conn, DbTransaction tx, Guid systemId, string actorSid, DateTimeOffset at, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(tx, RerouteRoutesOfSystemToInternalSql);
+        cmd.AddBound("@mode", ConsentWorkflowMode.Internal.ToSqlString());
+        cmd.AddBound("@updatedBy", actorSid);
+        cmd.AddBound("@updatedAt", at.ToUniversalTime(), DbType.DateTimeOffset);
+        cmd.AddBound("@id", systemId.ToString("D"));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
@@ -406,6 +427,8 @@ WHERE id = @id AND status = @expectedStatus";
                 rejectInternalWithStep: false,
                 ct: ct,
                 disablingSystemId: systemId).ConfigureAwait(false);
+
+            await SwitchRoutesOfSystemToInternalAsync(conn, tx, systemId, actorSid, disabledAt, ct).ConfigureAwait(false);
 
             await using (var disableCmd = conn.CreateGovernanceCommand(tx, DisableExternalSystemSql))
             {
