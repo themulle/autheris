@@ -130,6 +130,9 @@ public sealed class CdcWebhookDeliveryPartitioningTests
         var deliveredSubIds = cluster.Values.SelectMany(n => n.Outbox.Rows).Select(r => r.SubscriptionId).ToList();
         deliveredSubIds.Count.ShouldBe(60);
         deliveredSubIds.GroupBy(id => id, StringComparer.Ordinal).ShouldAllBe(g => g.Count() == 2);
+        // The dedupe key (source, subscription, event id) is the same on both replicas, so the outbox keeps one row per subscription.
+        cluster.Values.SelectMany(n => n.Outbox.Rows).GroupBy(r => (r.Source, r.SubscriptionId, r.EventId))
+            .Count().ShouldBe(30);
         foreach (var dead in Nodes)
         {
             cluster.Where(n => n.Key != dead).SelectMany(n => n.Value.Outbox.Rows).Select(r => r.SubscriptionId)

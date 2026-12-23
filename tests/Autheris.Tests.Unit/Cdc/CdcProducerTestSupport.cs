@@ -413,11 +413,12 @@ internal sealed class CdcProducerHarness
         string sourceType = "SqlServer",
         string sourceName = "erp",
         bool active = true,
-        string? owner = null) => new()
+        string? owner = null,
+        string? columnType = null) => new()
     {
         Table = new Table { SourceType = sourceType, SourceName = sourceName, SchemaName = "dbo", TableName = "invoices", IsActive = active },
         Identifier = TableId,
-        Columns = (columns ?? ["Id", "Name"]).Select(c => new TableColumn { ColumnName = c }).ToList(),
+        Columns = (columns ?? ["Id", "Name"]).Select(c => new TableColumn { ColumnName = c, DataType = columnType is not null && c != "Id" ? columnType : "varchar" }).ToList(),
         PrimaryKeyColumns = (pk ?? ["Id"]).ToList()
     };
 
