@@ -11,7 +11,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Services;
 using Autheris.Domain.Exceptions;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -130,8 +129,7 @@ public sealed class ResponseSizeLimitingHandlerTests
             content.Headers.ContentType = new("application/json");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         });
-        var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(client);
+        var factory = new SingleClientFactory(client);
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
         var executor = new DeclarativeHttpDataSourceExecutor(
             factory, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, environment: env);
@@ -162,8 +160,7 @@ public sealed class ResponseSizeLimitingHandlerTests
             Content = new StringContent(
                 "[" + string.Join(",", Enumerable.Range(1, rowsPerPage).Select(i => "{\"id\":" + i + "}")) + "]", Encoding.UTF8, "application/json")
         });
-        var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(client);
+        var factory = new SingleClientFactory(client);
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
         var executor = new DeclarativeHttpDataSourceExecutor(
             factory, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, environment: env);
@@ -243,5 +240,10 @@ public sealed class ResponseSizeLimitingHandlerTests
     public void BytesRead_OfANonSeekableStreamThatDoesNotCount_FailsClosed()
     {
         Should.Throw<InvalidOperationException>(() => ResponseSizeLimitingHandler.BytesRead(new EndlessStream()));
+    }
+
+    private sealed class SingleClientFactory(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
     }
 }
