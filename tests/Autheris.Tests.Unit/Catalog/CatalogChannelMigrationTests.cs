@@ -78,6 +78,27 @@ public sealed class CatalogChannelMigrationTests
         (await rest.GetDatasetDetailAsync(Ok.Identifier, forged)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task RestDetail_ListsNoDiscoveryHiddenColumn_EvenWhenGranted()
+    {
+        var withHidden = Ok with
+        {
+            Columns =
+            [
+                new TableColumn { ColumnName = "id", DataType = "int" },
+                new TableColumn { ColumnName = "fraud_score", DataType = "int", DiscoveryHidden = true }
+            ]
+        };
+        var tables = Wp0.Tables(withHidden);
+        var consents = Wp0.Consents(Wp0.Allow(withHidden.Identifier, "S-USER", "id", "fraud_score"));
+        var (_, rest, _) = Channels(tables, consents, Opts());
+
+        var detail = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-USER"), User: Wp0.User("S-USER")));
+
+        detail.ShouldNotBeNull();
+        detail.Columns.Select(c => c.Name).ShouldBe(["id"]);
+    }
+
     // ------------------------------------------------------------------------------------------------------------------------------
     // T-CAT138-10 / SEC-CAT138-15 (Summary: no columns, no samples)
     // ------------------------------------------------------------------------------------------------------------------------------
