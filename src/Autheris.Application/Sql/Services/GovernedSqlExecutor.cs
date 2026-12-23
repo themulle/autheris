@@ -223,6 +223,12 @@ public sealed partial class GovernedSqlExecutor
         };
     }
 
+    private static void NotifyAccessFacts(GovernedSqlQueryRequest request, GovernedRewrite rewrite)
+    {
+        request.OnDatasetFacts?.Invoke(rewrite.DatasetFacts ?? []);
+        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables);
+    }
+
     public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
@@ -421,8 +427,7 @@ public sealed partial class GovernedSqlExecutor
             throw;
         }
 
-        request.OnDatasetFacts?.Invoke(rewrite.DatasetFacts ?? []);
-        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables);
+        NotifyAccessFacts(request, rewrite);
 
         var cachePlan = await PlanResultCacheAsync(request, user, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, ct, nullShapes).ConfigureAwait(false);
         var result = await ExecuteRewrittenAsync(request, user, rewrite, dmlContext, clientValues, rowWriter, ct, cachePlan).ConfigureAwait(false);

@@ -667,7 +667,7 @@ public sealed class CatalogAccessViewHeapEstimateTests
 
         estimated.Distinct().Count().ShouldBe(1);
         var estimate = estimated[0];
-        var reference = retained.OrderBy(static v => v).ElementAt(1);
+        var reference = retained.OrderBy(static v => v).ElementAt(rounds / 2);
         var message = $"populateAllowed={populateAllowed} estimate={estimate} reference={reference} samples=[{string.Join(",", retained)}]";
         estimate.ShouldBeGreaterThanOrEqualTo((long)(reference * 0.95), message);
         estimate.ShouldBeLessThanOrEqualTo((long)(reference * 1.35), message);

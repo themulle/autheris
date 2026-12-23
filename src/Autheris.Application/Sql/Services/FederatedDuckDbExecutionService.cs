@@ -301,6 +301,14 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             MaskedColumns: MaskedColumnFlags(duckDbResult, plan));
     }
 
+    private static void ReportPolicySnapshots(IReadOnlyList<ResolvedSourceTable> tables, IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions) =>
+        TablePolicySnapshots.Report(
+            () => tables
+                .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
+                .DistinctBy(resolved => resolved.Metadata.Identifier)
+                .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
+            tables.Select(resolved => resolved.Metadata.Identifier));
+
     private async Task<(OlapQueryResult Result, CrossSourcePlan Plan, bool Truncated)> ExecuteFederatedInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
@@ -533,15 +541,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             deliveredRows = duckDbResult.Rows.Count;
             NotifyStatementRead(definer, request, routing.Tables, decisions, admission, deliveredRows);
-            if (definer is null)
-            {
-                TablePolicySnapshots.Report(() => routing.Tables
-                    .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
-                    .DistinctBy(resolved => resolved.Metadata.Identifier)
-                    .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
-                    routing.Tables.Select(resolved => resolved.Metadata.Identifier));
-            }
-
+            if (definer is null) ReportPolicySnapshots(routing.Tables, decisions);
             if (definer is null && request.OnDatasetFacts is not null)
             {
                 var datasetFacts = new List<Autheris.Application.Sql.Tree.DatasetAccessFacts>(routing.Tables.Count);
