@@ -10,6 +10,7 @@ using Autheris.Application.Services;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Tests.Common;
+using Autheris.Tests.Unit.Sql;
 using Microsoft.Data.SqlClient;
 using Npgsql;
 using TrinoSqlEngine;
@@ -19,9 +20,6 @@ using Xunit;
 /// <summary>Issue #2022 on PostgreSQL: see <see cref="MaskedAggregateParity"/>.</summary>
 public sealed class MaskedAggregatePostgreSqlTests
 {
-    private static readonly string[] Types =
-        ["integer", "character varying(20)", "numeric(18,2)", "integer", "bigint", "smallint", "double precision", "real", "character varying(200)", "date", "timestamp without time zone"];
-
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public async Task MaskedAggregates_KeepTheShapeOfTheResult()
@@ -30,18 +28,15 @@ public sealed class MaskedAggregatePostgreSqlTests
         if (!db.IsAvailable) return;
         await using var connection = new NpgsqlConnection(db.ConnectionString);
         await connection.OpenAsync();
-        await MaskedAggregateSetup.SeedAsync(connection, "public.", Types, d => $"DATE '{d}'", t => $"TIMESTAMP '{t}'");
+        await MaskedAggregateSetup.SeedAsync(connection, "public.", MaskedAggregateStatementSet.Types(TargetSqlDialect.PostgreSql), d => $"DATE '{d}'", t => $"TIMESTAMP '{t}'");
 
-        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.PostgreSql, "public", null, Types, c => MaskedAggregateParity.ReadAsync(connection, c));
+        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.PostgreSql, "public", null, c => MaskedAggregateParity.ReadAsync(connection, c));
     }
 }
 
 /// <summary>Issue #2022 on SQL Server: see <see cref="MaskedAggregateParity"/>.</summary>
 public sealed class MaskedAggregateSqlServerTests
 {
-    private static readonly string[] Types =
-        ["int", "nvarchar(20)", "decimal(18,2)", "int", "bigint", "smallint", "float", "real", "nvarchar(200)", "date", "datetime2(3)"];
-
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public async Task MaskedAggregates_KeepTheShapeOfTheResult()
@@ -50,9 +45,9 @@ public sealed class MaskedAggregateSqlServerTests
         if (!db.IsAvailable) return;
         await using var connection = new SqlConnection(db.ConnectionString);
         await connection.OpenAsync();
-        await MaskedAggregateSetup.SeedAsync(connection, "dbo.", Types, d => $"'{d}'", t => $"'{t}'");
+        await MaskedAggregateSetup.SeedAsync(connection, "dbo.", MaskedAggregateStatementSet.Types(TargetSqlDialect.SqlServer), d => $"'{d}'", t => $"'{t}'");
 
-        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.SqlServer, "dbo", null, Types, c => MaskedAggregateParity.ReadAsync(connection, c));
+        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.SqlServer, "dbo", null, c => MaskedAggregateParity.ReadAsync(connection, c));
     }
 }
 
@@ -61,9 +56,6 @@ public sealed class MaskedAggregateSqlServerTests
 [Trait("Category", "Oracle")]
 public sealed class MaskedAggregateOracleTests(AstCompilerOracleFixture fixture)
 {
-    private static readonly string[] Types =
-        ["NUMBER(10)", "VARCHAR2(20)", "NUMBER(18,2)", "NUMBER(10)", "NUMBER(19)", "NUMBER(5)", "BINARY_DOUBLE", "BINARY_FLOAT", "VARCHAR2(200)", "DATE", "TIMESTAMP(6)"];
-
     [Fact]
     public async Task MaskedAggregates_KeepTheShapeOfTheResult()
     {
@@ -71,24 +63,21 @@ public sealed class MaskedAggregateOracleTests(AstCompilerOracleFixture fixture)
         await using var connection = await new SqlConnectionFactory(new DevelopmentEnvironment()).CreateOpenConnectionAsync(options);
         await new DbSessionContextInitializer().InitializeSessionAsync(connection, "Oracle", requireTransaction: false);
 
-        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.Oracle, AstCompilerOracleFixture.AppUser, null, Types, c => MaskedAggregateParity.ReadAsync(connection, c));
+        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.Oracle, AstCompilerOracleFixture.AppUser, null, c => MaskedAggregateParity.ReadAsync(connection, c));
     }
 }
 
 /// <summary>The Spark stand-in for Databricks with the tables of <see cref="MaskedAggregateParity"/>.</summary>
 public sealed class MaskedAggregateSparkFixture : SparkProxyFixture
 {
-    internal static readonly string[] Types =
-        ["INT", "STRING", "DECIMAL(18,2)", "INT", "BIGINT", "SMALLINT", "DOUBLE", "FLOAT", "STRING", "DATE", "TIMESTAMP_NTZ"];
-
     protected override async Task SeedAsync()
     {
-        foreach (var table in new[] { MaskedAggregateParity.Filled, MaskedAggregateParity.Empty })
+        foreach (var table in new[] { MaskedAggregateStatementSet.Filled, MaskedAggregateStatementSet.Empty })
         {
-            await Ddl(MaskedAggregateParity.Create("default." + table, Types) + " USING parquet");
+            await Ddl(MaskedAggregateStatementSet.Create("default." + table, MaskedAggregateStatementSet.Types(TargetSqlDialect.Databricks)) + " USING parquet");
         }
 
-        await Ddl(MaskedAggregateParity.Insert("default." + MaskedAggregateParity.Filled, d => $"DATE '{d}'", t => $"TIMESTAMP_NTZ '{t}'"));
+        await Ddl(MaskedAggregateStatementSet.Insert("default." + MaskedAggregateStatementSet.Filled, d => $"DATE '{d}'", t => $"TIMESTAMP_NTZ '{t}'"));
     }
 }
 
@@ -101,7 +90,7 @@ public sealed class MaskedAggregateSparkTests(MaskedAggregateSparkFixture spark)
     {
         if (!spark.IsAvailable) throw new InvalidOperationException("The Spark proxy did not start: " + spark.StartupError);
 
-        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.Databricks, "default", "spark_catalog", MaskedAggregateSparkFixture.Types, RunAsync);
+        await MaskedAggregateParity.AssertSameShapeAsync(TargetSqlDialect.Databricks, "default", "spark_catalog", RunAsync);
     }
 
     private async Task<MaskedAggregateParity.Result> RunAsync(CompiledSql compiled)
@@ -135,9 +124,9 @@ internal static class MaskedAggregateSetup
     {
         foreach (var statement in new[]
         {
-            MaskedAggregateParity.Create(prefix + MaskedAggregateParity.Filled, types),
-            MaskedAggregateParity.Create(prefix + MaskedAggregateParity.Empty, types),
-            MaskedAggregateParity.Insert(prefix + MaskedAggregateParity.Filled, date, timestamp)
+            MaskedAggregateStatementSet.Create(prefix + MaskedAggregateStatementSet.Filled, types),
+            MaskedAggregateStatementSet.Create(prefix + MaskedAggregateStatementSet.Empty, types),
+            MaskedAggregateStatementSet.Insert(prefix + MaskedAggregateStatementSet.Filled, date, timestamp)
         })
         {
             await using var command = connection.CreateCommand();
