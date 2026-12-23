@@ -266,6 +266,11 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("POST", "/api/v1/olap/query")]
     [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers/samples")]
     [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers/sample-rows")]
+    [InlineData("GET", "/api/v1/catalog/objects")]
+    [InlineData("GET", "/api/v1/catalog/objects/sales.public.customers")]
+    [InlineData("GET", "/api/v1/catalog/datasets")]
+    [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers")]
+    [InlineData("GET", "/api/v1/catalog/search")]
     [InlineData("GET", "/odata/v4/sales/public/customers")]
     [InlineData("GET", "/api/v1/jobs/job-1/result")]
     public async Task AgentToken_RestDataProceduresChangesAndAnalytics_AreScrubbedAndInjectionWithheld(string method, string path)
@@ -349,7 +354,6 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("GET", "/api/v1/queries/openapi.json", null, "application/json")]
     [InlineData("GET", "/api/v1/procedures/openapi.json", null, "application/json")]
     [InlineData("GET", "/odata/v4/$metadata", null, "application/xml")]
-    [InlineData("GET", "/api/v1/catalog/datasets", null, "application/json")]
     [InlineData("POST", "/mcp", "application/json, text/event-stream", "text/event-stream")]
     public async Task AgentToken_AllowListedNonDataRoutes_PassThrough(string method, string path, string? accept, string contentType)
     {
