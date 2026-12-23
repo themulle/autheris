@@ -45,13 +45,8 @@ public static partial class TrinoMetadataQueryHandler
         RegexTimeout);
 
     private static readonly Regex InfoSchemaRegex = new(
-        @"^SELECT\s+.+?\s+FROM\s+(?:[A-Za-z0-9_""]+\.)?information_schema\.(columns|tables|schemata)\b(.*)$",
+        @"^SELECT\s+(.+?)\s+FROM\s+(?:[A-Za-z0-9_""]+\.)?information_schema\.(columns|tables|schemata)\b(.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled,
-        RegexTimeout);
-
-    private static readonly Regex WhereEqualityRegex = new(
-        @"\b(table_catalog|table_schema|table_name|catalog_name|schema_name)\s*=\s*'([^']*)'",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled,
         RegexTimeout);
 
     /// <summary>
@@ -116,10 +111,7 @@ public static partial class TrinoMetadataQueryHandler
             return null;
         }
 
-        if (infoSchemaMatch.Success)
-        {
-            TrinoJdbcMetadataShapes.EnsureNotMixed(normalized[6..]);
-        }
+        var infoShape = infoSchemaMatch.Success ? InfoSchemaShape.Parse(infoSchemaMatch, normalized) : null;
 
         var sw = Stopwatch.StartNew();
         var catalogQuery = BuildCatalogQuery(showSchemasMatch, showTablesMatch);
@@ -210,9 +202,8 @@ public static partial class TrinoMetadataQueryHandler
             return BuildResult(rawSql, ["Table"], rows, sw.ElapsedMilliseconds, rowLimit);
         }
 
-        var viewName = infoSchemaMatch.Groups[1].Value.ToLowerInvariant();
-        var trailingSql = infoSchemaMatch.Groups[2].Success ? infoSchemaMatch.Groups[2].Value : string.Empty;
-        var filters = ParseWhereFilters(trailingSql);
+        var viewName = infoSchemaMatch.Groups[2].Value.ToLowerInvariant();
+        var filters = infoShape!.Filters;
 
         if (viewName == "schemata")
         {
@@ -233,7 +224,7 @@ public static partial class TrinoMetadataQueryHandler
                 })
                 .ToList();
 
-            return BuildResult(rawSql, ["catalog_name", "schema_name"], rows, sw.ElapsedMilliseconds, rowLimit);
+            return BuildResult(rawSql, infoShape.Columns(["catalog_name", "schema_name"]), infoShape.Apply(rows), sw.ElapsedMilliseconds, rowLimit);
         }
 
         if (viewName == "tables")
@@ -258,7 +249,7 @@ public static partial class TrinoMetadataQueryHandler
                 })
                 .ToList();
 
-            return BuildResult(rawSql, ["table_catalog", "table_schema", "table_name", "table_type"], rows, sw.ElapsedMilliseconds, rowLimit);
+            return BuildResult(rawSql, infoShape.Columns(["table_catalog", "table_schema", "table_name", "table_type"]), infoShape.Apply(rows), sw.ElapsedMilliseconds, rowLimit);
         }
 
         // information_schema.columns
@@ -335,7 +326,7 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         string[] colNames = ["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"];
-        return BuildResult(rawSql, colNames, colRows, sw.ElapsedMilliseconds, rowLimit);
+        return BuildResult(rawSql, infoShape.Columns(colNames), infoShape.Apply(colRows), sw.ElapsedMilliseconds, rowLimit);
     }
 
     /// <summary>
@@ -488,22 +479,6 @@ public static partial class TrinoMetadataQueryHandler
 
         var regexPattern = "^" + Regex.Escape(likePattern).Replace("%", ".*", StringComparison.Ordinal).Replace("_", ".", StringComparison.Ordinal) + "$";
         return Regex.IsMatch(value, regexPattern, RegexOptions.IgnoreCase, RegexTimeout);
-    }
-
-    private static Dictionary<string, string> ParseWhereFilters(string trailingSql)
-    {
-        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(trailingSql))
-        {
-            return dict;
-        }
-
-        foreach (Match m in WhereEqualityRegex.Matches(trailingSql))
-        {
-            dict[m.Groups[1].Value] = m.Groups[2].Value;
-        }
-
-        return dict;
     }
 
     private static bool MatchesFilter(IReadOnlyDictionary<string, string> filters, string key, string candidate) =>

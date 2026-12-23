@@ -634,20 +634,9 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
     private static TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException RequiredFilterMissing() => new();
 
-    /// <summary>MISC-04: every required filter column is satisfied by the decision or by <paramref name="clientConstrainedColumns"/>.</summary>
-    private static bool RequiredFiltersSatisfied(ResolvedSourceTable t, TableAccessDecision dec, IEnumerable<string>? clientConstrainedColumns)
-    {
-        foreach (var reqCol in t.Metadata.RequiredFilterColumns)
-        {
-            if (!Autheris.Application.DataSources.Services.RequiredFilterColumnRule.IsColumnSatisfied(
-                    reqCol, t.Metadata, dec, clientConstrainedColumns))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    /// <summary>MISC-04: every required filter column and group is satisfied by the decision or by <paramref name="clientConstrainedColumns"/>.</summary>
+    private static bool RequiredFiltersSatisfied(ResolvedSourceTable t, TableAccessDecision dec, IEnumerable<string>? clientConstrainedColumns) =>
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.IsSatisfied(t.Metadata, dec, clientConstrainedColumns);
 
     /// <summary>
     /// Whether the statement reads <paramref name="colName"/> of <paramref name="target"/>: a qualified reference is attributed through

@@ -347,6 +347,29 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task GraphQlQuery_RowPolicyColumnNotEchoedByUpstream_DeniesTheRowEvenWhenTheArgumentMatches()
+    {
+        var tasks = CreateTasksHttpTable(includeJobIdColumn: true);
+        var (executor, _) = BuildGraphQlPipeline(
+            [tasks],
+            [],
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":"t-1","title":"No job column","status":"open"}]""", Encoding.UTF8, "application/json")
+            },
+            decide: id => TableAccessDecision.Allowed(
+                id,
+                tasks.Columns.ToDictionary(c => c.ColumnName, _ => ColumnAccessLevel.Clear, StringComparer.OrdinalIgnoreCase),
+                rowFilterSql: "jobId = 'j-99'",
+                hasUnconstrainedColumnAllow: true));
+
+        var result = await executor.ExecuteAsync("""query { jobs_api_tasks(jobId: "j-99") { id } }""");
+
+        result.ToJson().ShouldNotContain("t-1");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task GraphQlQuery_MissingRequiredArgument_ReturnsNamedCode_AndDeniedCallerNeverSeesArgOracle()
     {
         var tasks = CreateTasksHttpTable();

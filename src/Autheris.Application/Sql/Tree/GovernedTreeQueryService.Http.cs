@@ -341,8 +341,8 @@ public sealed partial class GovernedTreeQueryService
             ct).ConfigureAwait(false);
         sw.Stop();
 
-        var enrichedRows = EnrichOmittedOperationColumns(rawRows, root.OperationArguments, metadata, decision);
-        var policyFiltered = Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(enrichedRows, decision, metadata);
+        var policyFiltered = EnrichOmittedOperationColumns(
+            Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rawRows.ToList(), decision, metadata), root.OperationArguments, metadata, decision);
         var whereFiltered = root.Where is null
             ? policyFiltered
             : policyFiltered.Where(r => EvaluateTreeFilter(r, root.Where, metadata)).ToList();
@@ -400,7 +400,7 @@ public sealed partial class GovernedTreeQueryService
         return JsonDocument.Parse(stream);
     }
 
-    private static void ValidateHttpRootQuery(TreeQueryNode root, TableMetadata metadata, TableAccessDecision decision)
+    internal static void ValidateHttpRootQuery(TreeQueryNode root, TableMetadata metadata, TableAccessDecision decision)
     {
         var effectiveLimit = root.ExecutionLimit ?? root.Limit;
         if (effectiveLimit < 0 || effectiveLimit > TreeSqlCompiler.MaxLimit)
@@ -426,6 +426,7 @@ public sealed partial class GovernedTreeQueryService
         {
             RequireClearColumnForFilterOrOrder(order.Column, metadata, decision);
         }
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(metadata, decision, TreeFilterClauseBuilder.ExtractConstrainedColumns(root.Where));
     }
 
     private static void ValidateFilterColumns(TreeFilter filter, TableMetadata metadata, TableAccessDecision decision)

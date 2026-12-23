@@ -556,7 +556,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             metadataBudget.EnsureWithinBudget(metadataResult);
-            return PrepareStatementResult(metadataResult);
+            return Retain(scope.ServiceProvider, PrepareStatementResult(metadataResult));
         }
 
         var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
@@ -565,7 +565,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
             var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             budget.EnsureWithinBudget(result);
-            return PrepareStatementResult(result);
+            return Retain(scope.ServiceProvider, PrepareStatementResult(result));
         }
         finally
         {
@@ -649,6 +649,38 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         var data = ConvertRowsTo2DArray(columns, result.Rows);
         var columnTypes = EncodeTrinoTypes(result.ColumnDescriptions, columns, data);
         return new PreparedStatementResult(columns, data, columnTypes, result.Truncated);
+    }
+
+    /// <summary>A finished result stays in memory until its session is removed; it is charged to the process-wide byte budget for that time.</summary>
+    private static PreparedStatementResult Retain(IServiceProvider services, PreparedStatementResult prepared)
+    {
+        var budget = services.GetService<Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget>();
+        if (budget is null)
+        {
+            return prepared;
+        }
+
+        var reservation = budget.OpenReservation();
+        try
+        {
+            foreach (var row in prepared.Data) { foreach (var cell in row) reservation.ChargeValue(cell); }
+        }
+        catch
+        {
+            reservation.Dispose();
+            throw;
+        }
+
+        return prepared with { Retained = reservation };
+    }
+
+    private static void ReleaseSession(StatementSession session)
+    {
+        try { session.Cts.Dispose(); } catch (ObjectDisposedException) { }
+        if (session.ExecutionTask.IsCompletedSuccessfully)
+        {
+            session.ExecutionTask.Result.Retained?.Dispose();
+        }
     }
 
     private static IReadOnlyList<TrinoColumnType> EncodeTrinoTypes(
@@ -752,7 +784,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 {
                     if (_sessions.TryRemove(old.StatementId, out var removed))
                     {
-                        try { removed.Cts.Dispose(); } catch { }
+                        ReleaseSession(removed);
                     }
                 }
             }
@@ -769,7 +801,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 {
                     if (_sessions.TryRemove(old.StatementId, out var removed))
                     {
-                        try { removed.Cts.Dispose(); } catch { }
+                        ReleaseSession(removed);
                     }
                 }
 
@@ -825,7 +857,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         {
             if (session.CreatedAt < cutoff && session.ExecutionTask.IsCompleted && _sessions.TryRemove(id, out var removed))
             {
-                try { removed.Cts.Dispose(); } catch (ObjectDisposedException) { }
+                ReleaseSession(removed);
             }
         }
     }
@@ -845,7 +877,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         foreach (var (_, session) in _sessions)
         {
             try { session.Cts.Cancel(); } catch { }
-            try { session.Cts.Dispose(); } catch { }
+            ReleaseSession(session);
         }
         _sessions.Clear();
     }
@@ -883,7 +915,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         IReadOnlyList<string> Columns,
         IReadOnlyList<IReadOnlyList<object?>> Data,
         IReadOnlyList<TrinoColumnType> ColumnTypes,
-        bool Truncated);
+        bool Truncated,
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget.InFlightByteReservation? Retained = null);
 
     private sealed class StatementSession(
         string statementId,

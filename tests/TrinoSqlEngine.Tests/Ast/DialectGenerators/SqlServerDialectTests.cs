@@ -204,7 +204,8 @@ public sealed class SqlServerDialectTests
             Pagination: null);
 
         string sql = _generator.GenerateSql(stmt);
-        Assert.Contains("CASE WHEN [a] = [b] THEN 1 ELSE 0 END AS [is_equal]", sql, StringComparison.Ordinal);
+        Assert.Contains("CASE WHEN [a] = [b] THEN 1 WHEN NOT ([a] = [b]) THEN 0 END AS [is_equal]", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ELSE 0", sql, StringComparison.Ordinal);   // NULL operands fall through to NULL
     }
 
     [Fact]
