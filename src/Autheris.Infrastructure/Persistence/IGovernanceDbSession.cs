@@ -128,10 +128,7 @@ public interface IGovernanceDbSession
     internal Task InvalidateTableEpochsAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct);
 
     /// <summary>Reads active table rows for the supplied command.</summary>
-    internal Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(DbCommand cmd, CancellationToken ct);
-
-    /// <summary>Reads active table rows and the key of every raw row read (including rows skipped as invalid).</summary>
-    internal Task<(List<(Guid Id, TableIdentifier Identifier, Table Table)> Tables, List<TableIdentifier?> RawKeys)> LoadActiveTableRowsAsync(DbCommand cmd, CancellationToken ct);
+    internal Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(DbCommand cmd, CancellationToken ct, List<TableIdentifier?>? rawKeys = null);
 
     /// <summary>Reads columns, masking rules and corrupted table ids for the supplied batch command.</summary>
     internal Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)> LoadBatchTableColumnsAsync(DbCommand cmd, CancellationToken ct);

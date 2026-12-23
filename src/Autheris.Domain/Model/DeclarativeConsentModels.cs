@@ -78,5 +78,8 @@ public sealed record DeclarativeApplyResult(
     IReadOnlyList<string> Details,
     int Updated = 0,
     int PrunedCount = 0,
-    IReadOnlyList<DeclarativePrunedConsentDto>? Pruned = null,
-    IReadOnlyList<Guid>? CreatedConsentIds = null);
+    IReadOnlyList<DeclarativePrunedConsentDto>? Pruned = null)
+{
+    /// <summary>The ids of the consents the apply created; null for a plan or a dry run.</summary>
+    public IReadOnlyList<Guid>? CreatedConsentIds { get; init; }
+}

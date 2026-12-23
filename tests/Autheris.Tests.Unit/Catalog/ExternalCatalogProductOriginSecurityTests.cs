@@ -342,7 +342,9 @@ public sealed class ExternalCatalogProductOriginSecurityTests
 
         // The origin of an output names only a base table the caller can discover.
         harness.Tables.Tables.Remove(employees);
-        var withoutBase = await reader.GetObjectAsync(DelegatedUser(), projected.Identifier.ToString());
+        // A caller that has not read the object yet: the discovery service memoizes the mapped object per caller and catalog version.
+        var otherUser = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-900-100-43", scopes: ExternalApiPermissions.CatalogRead);
+        var withoutBase = await reader.GetObjectAsync(otherUser, projected.Identifier.ToString());
         withoutBase.IsSuccess.ShouldBeTrue();
         withoutBase.Value!.Outputs!.Select(static o => o.Name).ShouldBe(["emp_id", "ssn"]);
         withoutBase.Value.Outputs!.ShouldAllBe(static o => o.Source == null);

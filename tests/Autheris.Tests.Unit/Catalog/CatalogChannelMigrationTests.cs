@@ -93,7 +93,7 @@ public sealed class CatalogChannelMigrationTests
         var consents = Wp0.Consents(Wp0.Allow(withHidden.Identifier, "S-USER", "id", "fraud_score"));
         var (_, rest, _) = Channels(tables, consents, Opts());
 
-        var detail = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-USER"), User: Wp0.User("S-USER")));
+        var detail = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-ADMIN"), User: Wp0.User("S-ADMIN", ["GovernanceAdmin"])));
 
         detail.ShouldNotBeNull();
         detail.Columns.Select(c => c.Name).ShouldBe(["id"]);

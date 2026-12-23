@@ -12,6 +12,20 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static partial class CatalogRowHydrator
 {
+    /// <summary>The key of a raw TABLES row, or null when it cannot be read (the row is judged by the hydrator).</summary>
+    internal static Autheris.Domain.Common.TableIdentifier? TryReadKey(System.Data.Common.DbDataReader reader)
+    {
+        try
+        {
+            return new Autheris.Domain.Common.TableIdentifier(
+                reader.GetString(reader.GetOrdinal("source_name")), reader.GetString(reader.GetOrdinal("schema_name")), reader.GetString(reader.GetOrdinal("table_name")));
+        }
+        catch (Exception ex) when (ex is InvalidCastException or ArgumentException or IndexOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     internal static void SeedSensitiveColumn(DbConnection conn, DbTransaction trans, string colId, string ruleType, string replacement)
     {
         using (var cc = conn.CreateCommand())

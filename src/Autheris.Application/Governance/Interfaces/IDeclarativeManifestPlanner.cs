@@ -42,6 +42,5 @@ public interface IDeclarativeManifestPlanner
     /// Revokes the consents an earlier <see cref="ApplyAsync"/> created (<see cref="DeclarativeApplyResult.CreatedConsentIds"/>) when the
     /// operation they belong to is undone. Returns the number of consents that could not be revoked.
     /// </summary>
-    Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, ClaimsPrincipal caller, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, ClaimsPrincipal caller, CancellationToken ct = default);
 }

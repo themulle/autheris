@@ -622,7 +622,7 @@ public sealed partial class ExternalCatalogReader(
             : ProtectionClass.Confidential.ToCanonicalName();
     }
 
-    private static string ResolveColumnProtectionClass(string columnName, bool isPii, EffectiveProtection? protection)
+    internal static string ResolveColumnProtectionClass(string columnName, bool isPii, EffectiveProtection? protection)
     {
         if (protection is not null && protection.Columns.TryGetValue(columnName, out var cp))
         {
@@ -779,7 +779,7 @@ public sealed partial class ExternalCatalogReader(
         }
     }
 
-    private static string DefaultMaskingState(TableMetadata table, TableColumn column)
+    internal static string DefaultMaskingState(TableMetadata table, TableColumn column)
     {
         if (table.ColumnMaskingRules.TryGetValue(column.ColumnName, out var rule))
         {
@@ -817,7 +817,7 @@ public sealed partial class ExternalCatalogReader(
     };
 
     /// <summary>The lowercase kind token of the object hash input; the wire form is <c>ToWire()</c> (UPPER_SNAKE).</summary>
-    private static string KindName(DiscoveryObjectKind kind) => kind switch
+    internal static string KindName(DiscoveryObjectKind kind) => kind switch
     {
         DiscoveryObjectKind.Table => "table",
         DiscoveryObjectKind.View => "view",

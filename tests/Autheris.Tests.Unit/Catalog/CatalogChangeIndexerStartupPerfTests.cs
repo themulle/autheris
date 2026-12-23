@@ -155,7 +155,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
                         : (c.ColumnName == "clear_id" ? "clear" : "masked"),
                     columnProtectionClass = (ClassificationMetadata.IsColumnSensitive(table, c) || CatalogPiiDetector.IsPii(c.ColumnName, ClassificationMetadata.IsColumnSensitive(table, c)) ? ProtectionClass.Confidential : ProtectionClass.Secret).ToCanonicalName(),
                     role = (string?)null,
-                    classificationCodes = c.ColumnName == "AlphaSecret" ? new[] { "Global:SECRET" } : Array.Empty<string>()
+                    columnMaskCategory = (string?)null
                 })
                 .ToArray(),
             artifactsHash = artifacts.ContentSha256
@@ -382,7 +382,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
         public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
     }
     [Fact]
-    public void ComputeAdminRepresentationHash_ChangesWithContainerColumnClassAndClassificationCode()
+    public void ComputeAdminRepresentationHash_ChangesWithContainerColumnClassAndMaskCategory()
     {
         var table = DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("email", false, false)]);
         var owners = new List<ContainerOwnerEntry>();
@@ -396,13 +396,10 @@ public sealed class CatalogChangeIndexerStartupPerfTests
         ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, Protection(new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), ProtectionClass.Confidential)).ShouldNotBe(baseline);
         ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, Protection(first, ProtectionClass.Secret)).ShouldNotBe(baseline);
 
-        var reclassified = table with
+        var withMask = Protection(first, ProtectionClass.Confidential) with
         {
-            ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["email"] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = Guid.NewGuid().ToString(), Code = "CREDENTIALS", Source = "admin", AssignedBy = "a", AssignedAt = DateTimeOffset.UtcNow }]
-            }
+            Columns = new Dictionary<string, ColumnProtection> { ["email"] = new(ProtectionClass.Confidential, "EMAIL") }
         };
-        ExternalCatalogReader.ComputeAdminRepresentationHash(reclassified, owners, null, Protection(first, ProtectionClass.Confidential)).ShouldNotBe(baseline);
+        ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, withMask).ShouldNotBe(baseline);
     }
 }

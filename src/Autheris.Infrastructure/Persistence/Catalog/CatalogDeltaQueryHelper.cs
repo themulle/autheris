@@ -215,7 +215,8 @@ internal static class CatalogDeltaQueryHelper
         cmd.AddBound("@take", limit + 1, DbType.Int32);
         cmd.CommandText = sb.ToString();
 
-        var (fetched, rawKeys) = await repo.LoadActiveTableRowsAsync(cmd, ct).ConfigureAwait(false);
+        var rawKeys = new List<TableIdentifier?>();
+        var fetched = await repo.LoadActiveTablesAsync(cmd, ct, rawKeys).ConfigureAwait(false);
         // More rows follow when the database returned more than a page, also if some of them were skipped as invalid.
         var hasMore = rawKeys.Count > limit;
         TableIdentifier? lastRawKey = null;

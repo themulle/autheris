@@ -37,7 +37,8 @@ public sealed class CatalogUnknownObjectKindLoadTests
         var repo = new GovernanceRepository(new PostgreSqlGovernanceDialect("Host=unused"), logger: new ListCapturingLogger<GovernanceRepository>());
         using var cmd = new StubCommand(() => ThreeRows());
 
-        var (tables, rawKeys) = await repo.LoadActiveTableRowsAsync(cmd, CancellationToken.None);
+        var rawKeys = new List<TableIdentifier?>();
+        var tables = await repo.LoadActiveTablesAsync(cmd, CancellationToken.None, rawKeys);
 
         tables.Count.ShouldBe(2);
         rawKeys.Count.ShouldBe(3);

@@ -157,7 +157,7 @@ public sealed partial class HttpApiSyncGovernanceTests
             Applied.Add(plan.Manifest);
             var ids = plan.Diff.Select(static _ => Guid.NewGuid()).ToList();
             Created.AddRange(ids);
-            return Task.FromResult(new DeclarativeApplyResult(plan.Diff.Count, plan.Diff.Count, 0, 0, false, [], CreatedConsentIds: ids));
+            return Task.FromResult(new DeclarativeApplyResult(plan.Diff.Count, plan.Diff.Count, 0, 0, false, []) { CreatedConsentIds = ids });
         }
 
         public List<Guid> Created { get; } = [];
