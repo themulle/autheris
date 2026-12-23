@@ -45,7 +45,10 @@ public static class DebeziumCdcParser
 
         if (root.TryGetProperty("source", out var sourceElem) && sourceElem.ValueKind == JsonValueKind.Object)
         {
-            if (sourceElem.TryGetProperty("schema", out var sProp)) schemaName = sProp.GetString() ?? schemaName;
+            // A MySQL event has a database (db) and no schema: the database takes the schema's place, so two databases of one connector
+            // never share a table identity.
+            if (sourceElem.TryGetProperty("db", out var dbProp) && !string.IsNullOrWhiteSpace(dbProp.GetString())) schemaName = dbProp.GetString()!;
+            if (sourceElem.TryGetProperty("schema", out var sProp) && !string.IsNullOrWhiteSpace(sProp.GetString())) schemaName = sProp.GetString()!;
             if (sourceElem.TryGetProperty("table", out var tProp)) tableName = tProp.GetString() ?? tableName;
             if (sourceElem.TryGetProperty("name", out var nProp)) serverName = nProp.GetString() ?? serverName;
             if (sourceElem.TryGetProperty("ts_ms", out var tsProp) && tsProp.TryGetInt64(out var ts)) tsMs = ts;

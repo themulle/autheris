@@ -55,4 +55,23 @@ public sealed class FederatedGatewayParametersTests
         ex.Message.ShouldContain("reserved gateway parameter name");
         erp.UpstreamCalls.ShouldBe(0);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Security")]
+    public async Task UnlistedGraphQlTransport_WithOrWithoutPlannerComposedFlag_NeverReadsANonProductTable(bool plannerComposed)
+    {
+        // The internal flag only lets a planner-composed read pass the data product exemption; a table of another source stays refused.
+        var erp = new StubTableConnector("erp", [Row(("id", "10"), ("customer_id", "999"))]);
+        var pipeline = Build([(ErpOrders, erp)], null);
+        var request = new GovernedSqlQueryRequest("SELECT id FROM erp.public.orders", Parameters: null, Transport: "graphql", PlannedTableRead: true)
+        {
+            PlannerComposedRead = plannerComposed,
+        };
+
+        await Should.ThrowAsync<WebSqlPolicyException>(() => pipeline.Service.ExecuteQueryBufferedAsync(request, User()));
+
+        erp.UpstreamCalls.ShouldBe(0);
+    }
 }

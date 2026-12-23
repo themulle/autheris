@@ -197,7 +197,7 @@ public sealed partial class Query
 
         var acceptLanguage = httpContext?.Request?.Headers.AcceptLanguage.ToString();
         var requestedLang = !string.IsNullOrWhiteSpace(language) ? language : (!string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage : null);
-        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.SupportedLanguages, localizationOptions?.Value.DefaultLanguage);
+        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.GetEffectiveSupportedLanguages(), localizationOptions?.Value.DefaultLanguage);
 
         if (string.IsNullOrWhiteSpace(domain))
         {
@@ -382,7 +382,7 @@ public sealed partial class Query
 
         var acceptLanguage = httpContext?.Request?.Headers.AcceptLanguage.ToString();
         var requestedLang = !string.IsNullOrWhiteSpace(language) ? language : (!string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage : null);
-        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.SupportedLanguages, localizationOptions?.Value.DefaultLanguage);
+        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.GetEffectiveSupportedLanguages(), localizationOptions?.Value.DefaultLanguage);
         var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
 
         try

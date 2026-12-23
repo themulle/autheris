@@ -117,6 +117,13 @@ public sealed record GovernedSqlQueryRequest(
     internal bool StructuredViewRead { get; init; }
 
     /// <summary>
+    /// True when the planner composed this read from a table or data product query that entered through GraphQL (internal; never from
+    /// client input). It lets the read pass the data product exemption of the federated transport gate while <see cref="Transport"/>
+    /// keeps the name the quota, cost and audit paths see.
+    /// </summary>
+    internal bool PlannerComposedRead { get; init; }
+
+    /// <summary>
     /// Pre-evaluated PDP access decisions for gateway-planned semantic queries (including metric-scoped or semantic-object consents).
     /// Internal to <c>Autheris.Application</c>; honored only when <see cref="PlannedTableRead"/> is true and every decision carries PDP provenance.
     /// </summary>

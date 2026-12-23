@@ -214,16 +214,16 @@ public sealed class Issues220To227GovernanceRefinementsTests
     public void Issue226_EntraIdAuthOptions_HasConfiguredSelfServiceAndReviewScopes()
     {
         var options = new EntraIdAuthOptions();
-        options.ReadOnlySelfServiceScopes.ShouldContain("data.access.request");
-        options.AccessReviewScopes.ShouldContain("data.access.review");
+        options.GetEffectiveReadOnlySelfServiceScopes().ShouldContain("data.access.request");
+        options.GetEffectiveAccessReviewScopes().ShouldContain("data.access.review");
 
         var custom = new EntraIdAuthOptions
         {
             ReadOnlySelfServiceScopes = ["custom.request"],
             AccessReviewScopes = ["custom.review"]
         };
-        custom.ReadOnlySelfServiceScopes.ShouldContain("custom.request");
-        custom.AccessReviewScopes.ShouldContain("custom.review");
+        custom.GetEffectiveReadOnlySelfServiceScopes().ShouldContain("custom.request");
+        custom.GetEffectiveAccessReviewScopes().ShouldContain("custom.review");
     }
 
     // =========================================================================

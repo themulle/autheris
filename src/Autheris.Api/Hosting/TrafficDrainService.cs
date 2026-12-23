@@ -55,7 +55,11 @@ public sealed class TrafficDrainController : ITrafficDrainController
     }
 }
 
-public sealed class TrafficDrainHostedService : IHostedService
+/// <summary>
+/// Draining starts in <see cref="StoppingAsync"/>, which runs before any hosted service (the web server included) is stopped, so
+/// <c>/health/ready</c> answers 503 and the drain delay elapses while the listener still accepts connections.
+/// </summary>
+public sealed class TrafficDrainHostedService : IHostedService, IHostedLifecycleService
 {
     private readonly ITrafficDrainController _controller;
     private readonly HighAvailabilityOptions _haOptions;
@@ -80,7 +84,13 @@ public sealed class TrafficDrainHostedService : IHostedService
         return Task.CompletedTask;
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public async Task StoppingAsync(CancellationToken cancellationToken)
     {
         _logger.LogWarning("NF-HA-01 Graceful shutdown initiated. Phase 1: status set to Draining.");
         _controller.InitiateGracefulShutdown();
@@ -98,7 +108,10 @@ public sealed class TrafficDrainHostedService : IHostedService
         {
             _logger.LogWarning("Drain buffer canceled by CancellationToken.");
         }
+    }
 
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
         _logger.LogInformation("NF-HA-01 Phase 4 & 5: Kestrel is closing keep-alive connections and waiting for in-flight GraphQL queries (timeout: {Timeout}s).", _haOptions.QueryTimeoutSeconds);
 
         var queryTimeout = TimeSpan.FromSeconds(_haOptions.ShutdownTimeoutSeconds > 0 ? _haOptions.ShutdownTimeoutSeconds : _haOptions.QueryTimeoutSeconds);

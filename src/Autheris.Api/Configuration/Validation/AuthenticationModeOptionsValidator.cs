@@ -105,7 +105,7 @@ public sealed class AuthenticationModeOptionsValidator(
         return registered && realms?.Value.Realms.Values.Any(r =>
             r.Kind == Autheris.Domain.Identity.IdentityRealmKind.Kerberos
             && r.GroupSource == Autheris.Domain.Identity.RealmGroupSource.Resolver
-            && r.ResolverChain.Contains(Autheris.Application.Identity.Providers.LdapsRoleProvider.Id, StringComparer.Ordinal)) == true;
+            && r.GetEffectiveResolverChain().Contains(Autheris.Application.Identity.Providers.LdapsRoleProvider.Id, StringComparer.Ordinal)) == true;
     }
 
     private static void ValidateHeaderNames(ForwardAuthOptions fwd, List<string> failures)

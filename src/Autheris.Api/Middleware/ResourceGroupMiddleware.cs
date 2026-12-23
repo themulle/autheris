@@ -112,9 +112,9 @@ public sealed class ResourceGroupMiddleware
     }
 
     /// <summary>
-    /// Detects requests that open a long-lived connection from server-verified upgrade features or
-    /// matched endpoint metadata (explicit persistent-connection metadata or MCP GET transport metadata).
-    /// Client-supplied Accept and Upgrade headers are never used for classification.
+    /// Detects requests that open a long-lived connection: a server-verified upgrade on an endpoint that accepts upgrades, or matched
+    /// endpoint metadata (explicit persistent-connection metadata or MCP GET transport metadata). Client-supplied Accept and Upgrade
+    /// headers are never used for classification, and an upgrade request to any other endpoint is an ordinary request.
     /// </summary>
     internal static bool IsPersistentConnectionRequest(HttpContext context, GatewayOptions? options = null)
     {
@@ -123,17 +123,18 @@ public sealed class ResourceGroupMiddleware
                                    HttpMethods.IsGet(method) ||
                                    HttpMethods.IsConnect(method);
 
-        if (isUpgradeSafeMethod &&
-            (context.Features.Get<IHttpUpgradeFeature>()?.IsUpgradableRequest == true ||
-             context.Features.Get<IHttpExtendedConnectFeature>()?.IsExtendedConnect == true))
-        {
-            return true;
-        }
-
         var endpoint = context.GetEndpoint();
         if (endpoint is null)
         {
             return false;
+        }
+
+        if (isUpgradeSafeMethod &&
+            endpoint.Metadata.GetMetadata<UpgradeAcceptingMetadata>() is not null &&
+            (context.Features.Get<IHttpUpgradeFeature>()?.IsUpgradableRequest == true ||
+             context.Features.Get<IHttpExtendedConnectFeature>()?.IsExtendedConnect == true))
+        {
+            return true;
         }
 
         var persistentMetadata = endpoint.Metadata.GetMetadata<PersistentConnectionMetadata>();

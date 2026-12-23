@@ -656,22 +656,22 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
     public async Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        if (_auditChainViolation != null)
-        {
-            return false;
-        }
+        return _auditChainViolation == null && await AuditChainScanRetry.RunAsync(flag => VerifyAuditHashChainOnceAsync(flag, ct), FlagAuditChainViolation, _logger).ConfigureAwait(false);
+    }
 
+    private async Task<bool> VerifyAuditHashChainOnceAsync(Action<string> flagViolation, CancellationToken ct)
+    {
         var checkpoint = AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditKeyRing, _logger, out bool checkpointInvalid, out var checkpointKey);
         if (checkpointInvalid)
         {
-            FlagAuditChainViolation("External audit purge checkpoint has an invalid signature or format.");
+            flagViolation("External audit purge checkpoint has an invalid signature or format.");
             return false;
         }
 
         AuditChainAnchor? anchor = AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditKeyRing, _logger, out bool anchorInvalid, out var anchorKey);
         if (anchorInvalid)
         {
-            FlagAuditChainViolation("External audit chain anchor has an invalid signature or format.");
+            flagViolation("External audit chain anchor has an invalid signature or format.");
             return false;
         }
 
@@ -704,7 +704,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             knownSeq,
             knownHash,
             _auditKeyRing,
-            FlagAuditChainViolation,
+            flagViolation,
             ct,
             rebase, anchorKey, checkpointKey).ConfigureAwait(false);
 

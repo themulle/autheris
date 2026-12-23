@@ -175,6 +175,32 @@ public sealed class DataProtectionKeyRingCertificateCheckTests : IDisposable
 
     [Trait("Category", "Security")]
     [Fact]
+    public void ExpiredKeyOfARenewedCertificateWithTheSameKey_GetsAnAlias_SoLongLivedValuesStayReadable()
+    {
+        var dir = Path.Combine(_root, "expired-renewal");
+        using var rsa = RSA.Create(2048);
+        using var original = Issue(rsa, "dp", 10);
+        string sealedValue;
+        using (var before = Host(Options(dir, WriteSecret("expired-renewal-secret", rsa, original))))
+        {
+            sealedValue = Seal(before);
+        }
+
+        // long after the key expired, the certificate is renewed with the same RSA key
+        using var renewed = Issue(rsa, "dp", 0);
+        var aliases = DataProtectionKeyRingCertificateCheck.Verify(dir, [renewed], DateTimeOffset.UtcNow.AddYears(1));
+
+        aliases.Count.ShouldBe(1);
+        aliases[0].Thumbprint.ShouldBe(original.Thumbprint);
+        sealedValue.ShouldNotBeNull();
+        foreach (var alias in aliases)
+        {
+            alias.Dispose();
+        }
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
     public void PlaintextKeys_NeedNoCertificate()
     {
         var dir = Path.Combine(_root, "plaintext");

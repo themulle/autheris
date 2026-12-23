@@ -1,7 +1,6 @@
 namespace Autheris.Application.DataSources.Relations;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -83,29 +82,19 @@ public sealed partial class CrossSourceRelationResolver
             {
                 var maxConcurrency = Math.Max(1, descriptor.MaxConcurrentRequests);
                 using var throttle = new SemaphoreSlim(maxConcurrency, maxConcurrency);
-                var collected = new ConcurrentBag<IReadOnlyDictionary<string, object?>>();
+                // one slot per requested key, so the rows keep the order in which the keys and the API delivered them
+                var collected = new List<IReadOnlyDictionary<string, object?>>?[distinctKeys.Count];
 
-                var tasks = distinctKeys.Select(async key =>
+                var tasks = distinctKeys.Select(async (key, keyIndex) =>
                 {
                     await throttle.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
-                        var perKeyArgs = request.OperationArguments is { Count: > 0 }
-                            ? new Dictionary<string, object?>(request.OperationArguments, StringComparer.OrdinalIgnoreCase)
-                            : new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-
-                        foreach (var (joinIndex, _, paramName) in mappedJoinIndices)
+                        // an explicit child operation argument that conflicts with the parent join key fails closed to zero rows for this key
+                        var perKeyArgs = BindKeyArguments(request.OperationArguments, mappedJoinIndices, key);
+                        if (perKeyArgs is null)
                         {
-                            var keyVal = key.Values[joinIndex];
-                            if (perKeyArgs.TryGetValue(paramName, out var existingVal) &&
-                                existingVal is not null &&
-                                !HttpKeyValuesEqual(existingVal, keyVal))
-                            {
-                                // Explicit child operation argument conflicts with parent join key; fail closed to zero rows for this parent key.
-                                return;
-                            }
-
-                            perKeyArgs[paramName] = keyVal;
+                            return;
                         }
 
                         var rows = await executionService.ExecuteDeclarativeHttpReadAsync(
@@ -117,14 +106,17 @@ public sealed partial class CrossSourceRelationResolver
                             requestHeaders: null,
                             ct).ConfigureAwait(false);
 
+                        var keyRows = new List<IReadOnlyDictionary<string, object?>>();
                         foreach (var row in rows)
                         {
                             var verified = VerifyAndEnrichMappedHttpKeys(row, mappedJoinIndices, key);
                             if (verified != null)
                             {
-                                collected.Add(verified);
+                                keyRows.Add(verified);
                             }
                         }
+
+                        collected[keyIndex] = keyRows;
                     }
                     finally
                     {
@@ -134,7 +126,7 @@ public sealed partial class CrossSourceRelationResolver
 
                 await Task.WhenAll(tasks).ConfigureAwait(false);
                 batchesExecuted = distinctKeys.Count;
-                rawRows = collected.ToList();
+                rawRows = collected.Where(r => r is not null).SelectMany(r => r!).ToList();
             }
 
             foreach (var rawRow in rawRows)
@@ -208,7 +200,30 @@ public sealed partial class CrossSourceRelationResolver
             QueryCost: queryCost);
     }
 
-    private static IReadOnlyDictionary<string, object?>? VerifyAndEnrichMappedHttpKeys(
+    /// <summary>The operation arguments of one key-bound request: the explicit ones plus the parent key; null when an explicit argument conflicts with the key.</summary>
+    private static Dictionary<string, object?>? BindKeyArguments(
+        IReadOnlyDictionary<string, object?>? operationArguments,
+        List<(int JoinIndex, string JoinColumn, string ParamName)> mappedJoinIndices,
+        CompositeKey key)
+    {
+        var args = operationArguments is { Count: > 0 }
+            ? new Dictionary<string, object?>(operationArguments, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (joinIndex, _, paramName) in mappedJoinIndices)
+        {
+            var keyVal = key.Values[joinIndex];
+            if (args.TryGetValue(paramName, out var existingVal) && existingVal is not null && !HttpKeyValuesEqual(existingVal, keyVal))
+            {
+                return null;
+            }
+
+            args[paramName] = keyVal;
+        }
+
+        return args;
+    }
+
+    internal static IReadOnlyDictionary<string, object?>? VerifyAndEnrichMappedHttpKeys(
         IReadOnlyDictionary<string, object?> row,
         IReadOnlyList<(int JoinIndex, string JoinColumn, string ParamName)> mappedJoinIndices,
         CompositeKey key)
@@ -222,6 +237,14 @@ public sealed partial class CrossSourceRelationResolver
                 if (!HttpKeyValuesEqual(actual, expected))
                 {
                     return null;
+                }
+
+                // The row is grouped under the parent key that caused the request: a key that only matched as text (42 and "42", a GUID in
+                // another letter case) takes the typed value of that key, so the grouping finds its parent.
+                if (!Equals(actual, expected))
+                {
+                    copy ??= new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase);
+                    copy[joinColumn] = expected;
                 }
             }
             else
@@ -264,6 +287,13 @@ public sealed partial class CrossSourceRelationResolver
         if (Equals(left, right))
         {
             return true;
+        }
+
+        if (left is Guid || right is Guid)
+        {
+            return Guid.TryParse(Convert.ToString(left, CultureInfo.InvariantCulture), out var leftGuid)
+                && Guid.TryParse(Convert.ToString(right, CultureInfo.InvariantCulture), out var rightGuid)
+                && leftGuid == rightGuid;
         }
 
         return string.Equals(

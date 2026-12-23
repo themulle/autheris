@@ -801,6 +801,7 @@ public sealed partial class GovernedTreeQueryService
         if (node is JsonValue val)
         {
             if (val.TryGetValue<long>(out var l)) return l;
+            if (val.TryGetValue<decimal>(out var big) && val.ToJsonString().AsSpan().IndexOfAny('.', 'e', 'E') < 0) return big; // an integer beyond Int64 keeps every digit
             if (val.TryGetValue<double>(out var d)) return d;
             if (val.TryGetValue<bool>(out var b)) return b;
             if (val.TryGetValue<string>(out var s)) return s;

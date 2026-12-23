@@ -13,6 +13,14 @@ using Xunit;
 
 public sealed partial class AdvisoryRegressionTests
 {
+    private static string HashTag(StackExchange.Redis.RedisKey key)
+    {
+        var text = (string)key!;
+        var open = text.IndexOf('{', StringComparison.Ordinal);
+        var close = open < 0 ? -1 : text.IndexOf('}', open + 1);
+        return close > open + 1 ? text[(open + 1)..close] : text;
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task Ghsa_62qg_cw52_regression()
@@ -52,6 +60,9 @@ public sealed partial class AdvisoryRegressionTests
                 {
                     keys.Length.ShouldBe(2);
                     values.Length.ShouldBe(3);
+                    // Redis Cluster: a script may only touch keys of one slot, so both keys carry the same hash tag.
+                    HashTag(keys[0]).ShouldBe(HashTag(keys[1]));
+                    HashTag(keys[0]).ShouldNotBe((string)keys[0]!);
                     return Task.FromResult(StackExchange.Redis.RedisResult.Create(new StackExchange.Redis.RedisValue[] { 1L, 100L }));
                 }
 

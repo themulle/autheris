@@ -191,7 +191,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             Limit: canOrderAtMeasureStage ? plan.Limit : null,
             MinGroupSizeOverride: plan.MinGroupSizeOverride,
             SmallGroupStrategyOverride: plan.SmallGroupStrategyOverride,
-            Transport: "SemanticMetrics",
+            Transport: SqlTransports.WebSql,
             BypassTableConsent: plan.HasMetricScopedConsent,
             PreEvaluatedDecision: decision,
             TimeBuckets: timeBuckets.Count > 0 ? timeBuckets : null)

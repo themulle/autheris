@@ -6,8 +6,10 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Sql;
+using NSubstitute;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
+using Autheris.Domain.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
@@ -148,6 +150,74 @@ public sealed partial class WebSqlStatementManagerTests
         cache.Count.ShouldBe(1);
     }
 
+    private async Task<(string StatementId, StubEpochStore Store, Autheris.Application.Governance.Caching.GovernanceEpochProvider Provider)> SubmitRunningStatementAsync(
+        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots = null,
+        string sql = "SELECT * FROM default.dbo.big_table", IEnumerable<TableIdentifier>? resolved = null)
+    {
+        var store = new StubEpochStore();
+        var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
+        _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
+        var id = await SubmitStatementAsync(tcs, snapshots, sql, resolved);
+        return (id, store, provider);
+    }
+
+    private async Task<string> SubmitStatementAsync(
+        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots, string sql, IEnumerable<TableIdentifier>? resolved)
+    {
+        _serviceProvider.GetService(typeof(TrinoSqlEngine.ISqlEngine)).Returns(TrinoSqlEngine.FastSqlEngine.Default);
+        var request = new GovernedSqlQueryRequest(sql);
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots, resolved ?? snapshots.Keys);
+            return tcs.Task;
+        });
+
+        var running = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(50));
+        running.State.ShouldBe("RUNNING");
+        tcs.SetResult(new GovernedSqlResult(request.Sql, ["val"], [new Dictionary<string, object?> { ["val"] = 42 }], 1, 5));
+        return running.StatementId;
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FinishedStatement_IsNotServedAfterTheGovernanceEpochChanged()
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
+
+        store.Epoch = 2;
+        provider.InvalidateAll();
+        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FAILED");
+        status.Data.ShouldBeNull();
+        status.Failure!.Kind.ShouldBe(Autheris.Application.Sql.Errors.SqlFailureKind.PolicyDenied);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FinishedStatement_IsNotServedToTheSameUserWithOtherRolesOrScopes()
+    {
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
+        var narrowed = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.PrimarySid, "user-abc"), new Claim(ClaimTypes.Name, "Alice"), new Claim("scope", "read:orders")], "TestAuth"));
+
+        var status = await _manager.GetStatusOrWaitAsync(id, narrowed, TestOwner, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FAILED");
+        status.Data.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task FinishedStatement_IsServedWhileEpochAndPrivilegesAreUnchanged()
+    {
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
+
+        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));
+
+        status.State.ShouldBe("FINISHED");
+        status.Data![0][0].ShouldBe(42);
+    }
+
     private sealed class CountingQueryCostQuota(Action? onAdmit = null) : Autheris.Application.Common.Quota.IQueryCostQuota
     {
         private int _admitted;
@@ -178,5 +248,14 @@ public sealed partial class WebSqlStatementManagerTests
         }
 
         public Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class StubEpochStore : Autheris.Application.Governance.Caching.IGovernanceEpochStore
+    {
+        public long Epoch { get; set; } = 1;
+
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Epoch);
+
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(++Epoch);
     }
 }

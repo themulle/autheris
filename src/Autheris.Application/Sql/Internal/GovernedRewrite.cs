@@ -32,6 +32,9 @@ internal sealed record GovernedRewrite(
 {
     /// <summary>The grants that contributed to the decision of each accessed table, keyed by schema and table (audit and usage only).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<Autheris.Domain.Interfaces.DecisionGrantRef>>? AccessedTableGrants { get; init; }
+
+    /// <summary>Builds the policy snapshot of each accessed table from the decisions this rewrite used; evaluated only when a caller asks for it.</summary>
+    public Func<IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>>? PolicySnapshots { get; init; }
 }
 
 /// <summary>
