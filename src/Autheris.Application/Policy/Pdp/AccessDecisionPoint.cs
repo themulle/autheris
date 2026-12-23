@@ -13,6 +13,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Application.Plugins.Auth;
 using Autheris.Application.Policy;
+using Autheris.Application.Policy.Classification;
 using Autheris.Application.Policy.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Application.Services;
@@ -116,7 +117,8 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         _ownershipRepository = ownershipRepository;
         _productRepository = productRepository;
         _unmaskResolver = unmaskResolver;
-        _writeGrantEvaluator = writeGrantEvaluator ?? (_consentRepository != null
+        // Without a dependency index no evaluator is built: writes are then denied (the evaluator is unavailable), never allowed unchecked.
+        _writeGrantEvaluator = writeGrantEvaluator ?? (_consentRepository != null && policyDependencyIndex != null
             ? new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(_consentRepository, policyDependencyIndex, _timeProvider, individualGrantLimits: _grantLimits)
             : null);
 
@@ -208,9 +210,24 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 : PreconditionDenied(table, "EXECUTE_WRITE_NOT_PRODUCT", "Product", null, "Access denied: write execution is only available on data products.");
         }
 
+        // The effective classifications and mask overrides (global and local scope) are resolved once here; every later stage and every
+        // consumer of the decision sees the same facts. An allow-only decision does not carry column states, so it does not read them.
+        EffectiveColumnPolicy? columnPolicy = null;
+        if (!request.AllowOnly)
+        {
+            (columnPolicy, var columnPolicyFailed) = await TryResolveColumnPolicyAsync(request, ct).ConfigureAwait(false);
+            if (columnPolicyFailed)
+            {
+                return PreconditionDenied(table, "COLUMN_POLICY_UNAVAILABLE", "Classification", null, "Access denied: the column classifications are unavailable (fail-closed).") with { IsTransientFailure = true };
+            }
+
+            metadata = columnPolicy!.ApplyTo(metadata);
+            request = request with { Object = metadata, ColumnPolicy = columnPolicy };
+        }
+
         if (request.Operation is AccessOperation.Insert or AccessOperation.Update or AccessOperation.Delete)
         {
-            return await DecideWriteAsync(request, ct).ConfigureAwait(false);
+            return (await DecideWriteAsync(request, ct).ConfigureAwait(false)) with { ColumnPolicy = columnPolicy };
         }
 
         var roles = subject.Roles;
@@ -246,7 +263,8 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 ColumnRowPrefetch = request.ColumnRowPrefetch,
                 ConsentPrefetch = request.ConsentPrefetch,
                 AccessPolicyPrefetch = request.AccessPolicyPrefetch,
-                AllowOnly = request.AllowOnly
+                AllowOnly = request.AllowOnly,
+                ColumnPolicy = columnPolicy
             };
 
             var decision = await _policy.DecideAsync(query, ct).ConfigureAwait(false);
@@ -266,64 +284,13 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 decision = decision with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(decision, metadata, decision.ColumnMasks) };
             }
 
-            return decision with { EvaluatedByPdp = true, MaskingDisabled = decision.IsAllowed && _options.Value.IsColumnMaskingDisabled };
+            return decision with { EvaluatedByPdp = true, MaskingDisabled = decision.IsAllowed && _options.Value.IsColumnMaskingDisabled, ColumnPolicy = columnPolicy, ColumnStatesUnavailable = request.AllowOnly };
         }
 
         if (consentBypassed)
         {
-            var allowed = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true);
-            if (_rowScopeCompiler is { CanResolveHardPolicies: true } &&
-                _mandatoryFilters is NullMandatoryRowFilterResolver or MandatoryRowFilterResolver)
-            {
-                var hardQuery = new TableAccessQuery(
-                    subject.UserSid,
-                    subject.GroupSids,
-                    roles,
-                    metadata,
-                    Claims: subject.Claims,
-                    RequestedColumns: request.Columns,
-                    ObjectKind: request.Transport == AccessTransport.Procedure ? FilterObjectKinds.ProcedureResult : FilterObjectKinds.Relation,
-                    AllUserSids: subject.Principal?.GetAllUserSids() ?? [subject.UserSid],
-                    Principal: subject.Principal);
-                allowed = await TableAccessPolicy.ApplyCompiledHardRowPoliciesAsync(
-                    allowed,
-                    hardQuery,
-                    _rowScopeCompiler,
-                    _typedPolicies?.CallerAttributes,
-                    ct).ConfigureAwait(false);
-                if (!allowed.IsAllowed)
-                {
-                    return allowed with { EvaluatedByPdp = true, MaskingDisabled = allowed.IsAllowed && _options.Value.IsColumnMaskingDisabled };
-                }
-            }
-            else
-            {
-                var mandatory = await _mandatoryFilters.ResolveAsync(
-                    new MandatoryFilterQuery(subject.UserSid, subject.GroupSids, roles, metadata),
-                    ct).ConfigureAwait(false);
-                if (mandatory.IsDenied)
-                {
-                    return TableAccessDecision.Denied(table, mandatory.DenyReason ?? "Denied by virtual filters.") with { EvaluatedByPdp = true };
-                }
-                if (mandatory.PredicateSql != null)
-                {
-                    allowed = allowed.WithMandatoryPredicate(mandatory.PredicateSql, mandatory.AppliedFilters, mandatory.AppliedBindings);
-                }
-            }
-            if (isProduct)
-            {
-                allowed = await ApplyProductColumnClassesAsync(allowed, ct).ConfigureAwait(false);
-            }
-            if (metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView)
-            {
-                allowed = ApplyMetricViewMeasureDefaults(allowed, metadata);
-            }
-            if (_typedPolicies?.MaskPolicies != null && allowed.IsAllowed)
-            {
-                allowed = allowed with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(allowed, metadata) };
-            }
-
-            return allowed with { EvaluatedByPdp = true, MaskingDisabled = allowed.IsAllowed && _options.Value.IsColumnMaskingDisabled };
+            return await ConsentBypassDecision.DecideAsync(
+                request, isProduct, columnPolicy, _rowScopeCompiler, _mandatoryFilters, _typedPolicies, _options.Value.IsColumnMaskingDisabled, ApplyProductColumnClassesAsync, ct).ConfigureAwait(false);
         }
 
         return TableAccessDecision.Denied(table, $"Access to table '{table.ToQualifiedName()}' denied by policy (policy services unavailable).") with
@@ -764,13 +731,13 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return spec.Kind.ToString();
         }
 
-        if (metadata.ColumnMaskingRules.TryGetValue(columnName, out var rule)
-            && !string.IsNullOrWhiteSpace(rule.RuleType))
+        var rules = decision.ColumnPolicy?.MaskingRules ?? metadata.ColumnMaskingRules;
+        if (rules.TryGetValue(columnName, out var rule) && !string.IsNullOrWhiteSpace(rule.RuleType))
         {
             return rule.RuleType;
         }
 
-        foreach (var (key, value) in metadata.ColumnMaskingRules)
+        foreach (var (key, value) in rules)
         {
             if (string.Equals(key, columnName, StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(value.RuleType))

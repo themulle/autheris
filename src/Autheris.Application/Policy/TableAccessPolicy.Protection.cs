@@ -119,21 +119,20 @@ public sealed partial class TableAccessPolicy
 
         if (baselineSatisfied)
         {
-            var columnAccess = consentDecision.ExplicitRestrictions.ToColumnAccess();
+            IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess = consentDecision.ExplicitRestrictions.ToColumnAccess();
             var (denyRowFilterSql, denyOnlyRecipe) = BuildBaselineDenyRowFilter(consentDecision, query.Metadata);
-            var baselineDecision = TableAccessDecision.Allowed(
-                table,
-                columnAccess,
-                rowFilterSql: denyRowFilterSql,
-                hasUnconstrainedColumnAllow: true) with
+            if (query.Metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView)
             {
-                ConsentFilterRecipe = denyOnlyRecipe,
-                ExplicitRestrictions = consentDecision.ExplicitRestrictions,
-                PolicyEpoch = consentDecision.PolicyEpoch,
-                CatalogEpoch = consentDecision.CatalogEpoch,
-                Grants = consentDecision.IsAllowed ? consentDecision.Grants : [],
-                Reasons = BuildBaselineReasons(effectiveTableClass, consentDecision)
-            };
+                // The baseline never grants a measure of a metric view: only a column rule of a consent does.
+                columnAccess = WithClosedMetricViewMeasures(columnAccess, consentDecision, query.Metadata);
+            }
+
+            var baselineDecision = consentDecision.AsBaselineAllow(
+                columnAccess,
+                denyRowFilterSql,
+                denyOnlyRecipe,
+                BuildBaselineReasons(effectiveTableClass, consentDecision),
+                BaselineScopeClearance(consentDecision, query));
 
             if (denyOnlyRecipe is not null)
             {
@@ -174,6 +173,44 @@ public sealed partial class TableAccessPolicy
                 .. consentDecision.Reasons
             ]
         };
+    }
+
+    /// <summary>
+    /// The restricted-scope clearance of a baseline decision: the one the consent stage computed, else (no grant at all) a clearance that
+    /// clears no column for a caller who holds a restricted scope, so a sensitive column is never in clear for such a caller on a baseline table.
+    /// </summary>
+    private RestrictedScopeClearance? BaselineScopeClearance(TableAccessDecision consentDecision, TableAccessQuery query)
+    {
+        if (consentDecision.ScopeClearance is { } computed)
+        {
+            return computed;
+        }
+
+        var held = _restrictedScopes.HeldBy(Autheris.Domain.Security.TokenAccessScope.GetScopeSet(query.Claims));
+        return held.Count == 0
+            ? null
+            : new RestrictedScopeClearance(new HashSet<string>(held, StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The metric-view rule (D-MV-6) for a decision that the baseline admits: a measure column is open only where a column rule of a
+    /// consent grants it explicitly; every other measure, and a column without a declared role, is denied.
+    /// </summary>
+    private static IReadOnlyDictionary<string, ColumnAccessLevel> WithClosedMetricViewMeasures(
+        IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
+        TableAccessDecision consentDecision,
+        TableMetadata metadata)
+    {
+        var result = new Dictionary<string, ColumnAccessLevel>(columnAccess, StringComparer.OrdinalIgnoreCase);
+        foreach (var col in metadata.Columns)
+        {
+            if (col.Role is null || (col.Role == MetricViewColumnRole.Measure && !(consentDecision.IsAllowed && consentDecision.HasExplicitClear(col.ColumnName))))
+            {
+                result[col.ColumnName] = ColumnAccessLevel.Deny;
+            }
+        }
+
+        return result;
     }
 
     private static ProtectionClass RollupEffectiveTableClass(EffectiveProtection protection)

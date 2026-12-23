@@ -90,7 +90,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
     }
 
     [Fact]
-    public async Task DeprovisionAndLockSubjectAsync_CrossRealmAmbiguousUserKey_SkipsBareUserKey_ButStillRevokesObjectSidAndRealmQualifiedEntraId()
+    public async Task DeprovisionAndLockSubjectAsync_CrossRealmAmbiguousUserKey_RevokesOnlyRealmQualifiedForms()
     {
         var user = new ScimUser(
             Id: UserKey,
@@ -110,11 +110,11 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
 
         await sut.DeprovisionAndLockSubjectAsync(Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PUT");
 
-        revocation.Subjects.ShouldNotContain(new Sid(UserKey));
-        revocation.Subjects.ShouldContain(new Sid($"{Realm}|{UserKey}"));
-        revocation.Subjects.ShouldContain(new Sid(ObjectSid));
-        revocation.Subjects.ShouldContain(new Sid($"{Realm}|{EntraObjectId}"));
-        revocation.Subjects.ShouldContain(new Sid(EntraObjectId));
+        revocation.Subjects.ShouldBe(
+        [
+            new Sid($"{Realm}|{UserKey}"),
+            new Sid($"{Realm}|{EntraObjectId}")
+        ], ignoreOrder: true);
     }
 
     [Fact]

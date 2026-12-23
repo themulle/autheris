@@ -355,7 +355,7 @@ public partial class GovernanceRepository
 
         // Container owners revoke through the grant revoke authority (verified authority); there is no per-table owner fallback here.
         var isAuthorized = isAdmin
-                           || (!requireDeclarativeForPrune && found.IsGranteeSelf)
+                           || (!requireDeclarativeForPrune && found.GranteeMayRevoke)
                            || (isPattern && await IsAuthorizedApproverForPatternConsentAsync(conn, tx, consentId, actor, ct).ConfigureAwait(false));
         if (!isAuthorized)
         {
@@ -393,7 +393,7 @@ public partial class GovernanceRepository
             {
                 ConsentId = consentId,
                 Reason = reason,
-                Capacity = effectiveAuthority.DescribeCapacity(isAdmin, found.IsGranteeSelf)
+                Capacity = effectiveAuthority.DescribeCapacity(isAdmin, found.GranteeMayRevoke)
             })
         }, tx, ct).ConfigureAwait(false);
 
@@ -536,7 +536,11 @@ internal readonly record struct RevokeTarget(
     Guid TableId = default,
     string? RawEffect = null,
     string? ObjectPattern = null,
-    string? DataSource = null);
+    string? DataSource = null)
+{
+    /// <summary>The caller is the grantee and the consent may be given up by them: never a restriction directed at them; an unreadable effect never qualifies.</summary>
+    public bool GranteeMayRevoke => IsGranteeSelf && PersistedVocabularies.ConsentEffect.TryFromStored(RawEffect, out var effect) && GranteeRevocationRule.Permits(effect);
+}
 
 internal static class ConsentGrantSqlCore
 {

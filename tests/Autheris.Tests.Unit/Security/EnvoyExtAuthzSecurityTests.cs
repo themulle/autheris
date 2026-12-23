@@ -612,6 +612,28 @@ public sealed class EnvoyExtAuthzSecurityTests
 
     [Trait("Category", "Security")]
     [Fact]
+    public async Task Unclassified_column_with_a_masking_rule_denies_raw_access()
+    {
+        // The column carries a masking rule but no classification: it is masked on every governed channel, so a proxy that hands out the data
+        // unprocessed must refuse it, although the decision lists no column level.
+        var table = new TableIdentifier("default", "public", "orders");
+        var metadata = MetadataOf(table) with
+        {
+            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "iban", DataType = "text" }],
+            ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["iban"] = new MaskingRule { RuleType = "REDACT" } }
+        };
+        _tableRepository.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(metadata);
+        _policyService.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>()).Returns(new TableAccessDecision(
+            table, true, new Dictionary<string, ColumnAccessLevel>(), null, Array.Empty<string>(), HasUnconstrainedColumnAllow: true));
+
+        var response = await CheckAsync(_service, CompleteSubject());
+
+        Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
+        Assert.Equal(EnvoyExtAuthzService.RestrictedMessage, response.HttpResponse.DeniedResponse.Body);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
     public async Task Decision_point_exception_denies()
     {
         _policyService.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())

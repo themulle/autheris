@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using System.Security;
+using TrinoSqlEngine.Ast.Buffer;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
@@ -53,7 +54,7 @@ public static class RowPolicyErrorGuard
                 return true;
             });
 
-            var coercion = new RowPolicyCoercionGuard(catalog, evaluationFenced);
+            var coercion = new RowPolicyCoercionGuard(catalog, evaluationFenced, dialect);
             coercion.Visit(userTree);
             return coercion.Requirements;
         }
@@ -320,6 +321,11 @@ public static class RowPolicyErrorGuard
 
     private static bool IsAllowed(Expression expression, bool evaluationFenced, DialectCapabilities? caps)
     {
+        if (!evaluationFenced && RaisesOnRowDataWithoutFence(expression))
+        {
+            return false;
+        }
+
         if (IsAllowedStrict(expression, caps))
         {
             return true;
@@ -327,6 +333,36 @@ public static class RowPolicyErrorGuard
 
         return evaluationFenced && (HasColumn(expression) || IsAllowedConstantUnderFence(expression));
     }
+
+    /// <summary>
+    /// Forms that the dialects judge only when a row reaches them, so without an evaluation fence the error would depend on hidden rows:
+    /// a LIKE pattern that ends in an unpaired escape character or has an escape character before an ordinary character, a LIKE pattern
+    /// that is not a literal together with an ESCAPE clause (a bind pattern without ESCAPE is checked when the value is bound), and a
+    /// text literal that does not parse as the type of the uuid, json, xml, spatial or interval column it is compared with.
+    /// </summary>
+    private static bool RaisesOnRowDataWithoutFence(Expression expression) => expression switch
+    {
+        LikeExpression { Escape: { } escape } like => !(Unwrap(escape) is LiteralExpression { Type: LiteralType.String, Value: string { Length: 1 } e }
+            && Unwrap(like.Pattern) is LiteralExpression { Type: LiteralType.String, Value: string text } && LikePatternEscaper.IsWellFormed(text, e[0])),
+        LiteralExpression { Type: LiteralType.String, Value: string text, ColumnType: { } columnType } => !ParsesAsColumnType(text, columnType),
+        _ => false
+    };
+
+    private static bool ParsesAsColumnType(string text, string columnType)
+    {
+        if (AggregateTypeClasses.Classify(columnType) != AggregateTypeClass.Text || IsPlainTextType(columnType))
+        {
+            return true;
+        }
+
+        var lower = columnType.Trim().ToLowerInvariant();
+        return (lower.Contains("uuid", StringComparison.Ordinal) || lower.Contains("guid", StringComparison.Ordinal))
+            && Guid.TryParseExact(text, "D", out _);
+    }
+
+    private static bool IsPlainTextType(string columnType) =>
+        columnType.Trim().ToLowerInvariant().Split('(', '[', ' ')[0].Trim() is "char" or "nchar" or "varchar" or "nvarchar" or "character" or "text"
+            or "ntext" or "string" or "clob" or "nclob" or "citext" or "varchar2" or "nvarchar2" or "bpchar" or "name" or "tinytext" or "mediumtext" or "longtext";
 
     private static bool IsAllowedConstantUnderFence(Expression expression) => expression switch
     {
@@ -362,7 +398,7 @@ public static class RowPolicyErrorGuard
         UnaryExpression unary => unary.Operator != UnaryOperator.Negate || TryEvaluate(unary, out _),
         LikeExpression like => IsConstant(like.Pattern) && (like.Escape is null || IsConstant(like.Escape)),
         FunctionCallExpression call => IsAllowedFunction(call, caps),
-        SubstringExpression sub => IsNonNegativeIntegerLiteral(sub.Start, allowNegative: true) && (sub.Length is null || IsNonNegativeIntegerLiteral(sub.Length, allowNegative: false)),
+        SubstringExpression sub => IsInt32Literal(sub.Start, allowNegative: true) && (sub.Length is null || IsInt32Literal(sub.Length, allowNegative: false)),
         TrimExpression trim => trim.Characters is null || IsConstant(trim.Characters),
         CastExpression { IsTryCast: true } tryCast => IsNonRaisingTryCast(tryCast, caps),
         CastExpression => true,   // judged by the coercion stage (target family against operand family)
@@ -494,8 +530,8 @@ public static class RowPolicyErrorGuard
 
         if (call.Name.Parts.Count == 1 && call.Window is null && call.Name.Parts[0].Value.ToLowerInvariant() is "substring" or "substr")
         {
-            return call.Arguments.Count is 2 or 3 && IsNonNegativeIntegerLiteral(call.Arguments[1], allowNegative: true)
-                && (call.Arguments.Count == 2 || IsNonNegativeIntegerLiteral(call.Arguments[2], allowNegative: false));
+            return call.Arguments.Count is 2 or 3 && IsInt32Literal(call.Arguments[1], allowNegative: true)
+                && (call.Arguments.Count == 2 || IsInt32Literal(call.Arguments[2], allowNegative: false));
         }
 
         // Zone conversion with literal zone names does not fail on valid values; timestamps at the extremes of the type range could
@@ -744,6 +780,8 @@ public static class RowPolicyErrorGuard
             or "clob" or "nclob" or "varchar2" or "nvarchar2" or "bpchar";
     }
 
-    private static bool IsNonNegativeIntegerLiteral(Expression expression, bool allowNegative) =>
-        TryNumber(expression, out var value) && (allowNegative || value >= 0m);
+    /// <summary>An integer literal within the 32-bit range: a larger bound is an overflow that only the rows reaching it would raise.</summary>
+    private static bool IsInt32Literal(Expression expression, bool allowNegative) =>
+        Unwrap(expression) is LiteralExpression { Type: LiteralType.Integer } && TryNumber(expression, out var value)
+        && value >= (allowNegative ? int.MinValue : 0m) && value <= int.MaxValue;
 }

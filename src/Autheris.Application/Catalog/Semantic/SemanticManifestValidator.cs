@@ -275,7 +275,7 @@ public sealed partial class SemanticManifestValidator
             CheckText(metric.Format, FailMetric, required: false);
             CheckMinGroupSize(metric.MinGroupSize, FailMetric);
             CheckGranularities(metric.AllowedTimeGranularities, FailMetric);
-            CheckCumulativeParams(metric, FailMetric);
+            CheckCumulative(manifest, metric, FailMetric);
 
             if (metric.AggregationParams is { } aggParams)
             {
@@ -463,6 +463,28 @@ public sealed partial class SemanticManifestValidator
         if (hasGrainToDate && !StandardGranularities.Contains(metric.CumulativeGrainToDate!.Trim()))
         {
             fail("CUMULATIVE_INVALID");
+        }
+    }
+
+    private static void CheckCumulative(DbtSemanticManifest manifest, DbtMetric metric, Action<string> fail)
+    {
+        CheckCumulativeParams(metric, fail);
+        CheckCumulativeAdditive(manifest, metric, fail);
+    }
+
+    private static void CheckCumulativeAdditive(DbtSemanticManifest manifest, DbtMetric metric, Action<string> fail)
+    {
+        if (!string.Equals(metric.Type, "cumulative", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var measures = manifest.SemanticModels
+            .SelectMany(static m => m.Measures)
+            .Where(m => metric.Measures.Contains(m.Name, StringComparer.OrdinalIgnoreCase));
+        if (SemanticCumulativeRules.FindNonAdditiveAggregation(metric, measures) is not null)
+        {
+            fail("CUMULATIVE_NON_ADDITIVE");
         }
     }
 

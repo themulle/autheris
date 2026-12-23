@@ -296,7 +296,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? plannedTableDecisions = null,
         int? plannedMinGroupSize = null,
         bool plannedMetricViewRowReadEquivalent = false,
-        bool enforceStepUp = true)
+        bool enforceStepUp = true,
+        Func<string>? stepUpPayload = null)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -774,7 +775,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             }
         }
 
-        await EnforceSqlReadStepUpAsync(enforceStepUp, user, stepUpTargets, rawSql, ct).ConfigureAwait(false);
+        await EnforceSqlReadStepUpAsync(enforceStepUp, user, stepUpTargets, stepUpPayload ?? (() => rawSql), ct).ConfigureAwait(false);
 
         // -------------------------------------------------------------
         // Stage 4: RewriteOptions Setup
@@ -937,6 +938,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var maskedAudit = decisions.Values.SelectMany(d => d.MaskedColumnsAudit).ToList();
         return new GovernedRewrite(compiled, accessedTables, effectiveDataSourceName, deliveredRowLimit, virtualFilters, callerAttributes, metadata, pagingUnavailable, bindPageOffset, indexHints, dmlMaxRowsCap, maskedAudit, mvGuard.HiddenCountColumnAlias, mvGuard.EffectiveMinGroupSize, datasetFacts,
             BuildColumnProbe(rawSql, metadata.StatementType == SqlStatementType.Select && !isDml, distinctCatalogs.Count, decisions, decidedTableMetadata), keysetPage,
-            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled)));
+            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled))) { AccessedTableGrants = StatementTableFacts.GrantsOf(decisions) };
     }
 }

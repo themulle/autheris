@@ -164,9 +164,18 @@ public sealed class McpResourceProvider : IMcpResourceProvider
     }
 
     /// <summary>
+    /// The full OpenAPI document lists every table and is not filtered per caller: as over REST (GET /api/v1/openapi) it is for gateway
+    /// administrators only. Everyone else gets the static specification of the endpoints.
+    /// </summary>
+    private async Task<string> ReadOpenApiAsync(McpSessionContext session, CancellationToken ct) =>
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(McpProtocolHandler.BuildPrincipalFromSession(session, _timeProvider))
+            ? await _dispatcher.GetOpenApiJsonAsync(ct).ConfigureAwait(false)
+            : await _dispatcher.GetStaticOpenApiJsonAsync(ct).ConfigureAwait(false);
+
+    /// <summary>
     /// The static API documentation resources (OpenAPI document, endpoint and tool references, and query guide skill files).
-    /// They carry no catalog data, so the token budget, which would cut a JSON document in half, does not apply to them;
-    /// ABAC, PII scrubbing and audit do.
+    /// They carry no catalog data for ordinary callers, so the token budget, which would cut a JSON document in half, does not apply to
+    /// them; ABAC, PII scrubbing and audit do. The full OpenAPI document (every table's schema) is read only by a gateway administrator.
     /// </summary>
     public static bool IsStaticDocumentation(string uri) =>
         Is(uri, OpenApiUri) ||
@@ -288,7 +297,7 @@ public sealed class McpResourceProvider : IMcpResourceProvider
 
         if (Is(uri, OpenApiUri))
         {
-            return new McpResourceContent(uri, Json, await _dispatcher.GetOpenApiJsonAsync(ct).ConfigureAwait(false));
+            return new McpResourceContent(uri, Json, await ReadOpenApiAsync(session, ct).ConfigureAwait(false));
         }
 
         if (Is(uri, EndpointsDocUri))

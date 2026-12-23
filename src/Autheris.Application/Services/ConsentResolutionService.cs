@@ -226,7 +226,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                 }
             }
 
-            bool requireExplicitRule = isMetricView && metaCol?.Role == MetricViewColumnRole.Measure;
+            bool requireExplicitRule = RequiresExplicitColumnRule(tableMetadata, metaCol);
             var level = ResolveColumnLevel(column, unconstrainedConsents, rowConstrainedGroups, callerScopes, requireExplicitRule);
 
             if (maskedOnlyColumns.Contains(column) && level == ColumnAccessLevel.Clear)
@@ -667,8 +667,15 @@ public sealed class ConsentResolutionService : IConsentResolutionService
     /// Shared column level semantics for one consent (issue #116): base rules apply to all callers and scope rules can only
     /// tighten them; a column with only scope rules is Deny for callers that hold none of the listed scopes.
     /// </summary>
-    internal static ColumnAccessLevel ResolveConsentColumnLevel(Consent consent, string? column, IReadOnlySet<string>? callerScopes = null)
-        => GetConsentColumnLevel(consent, column, callerScopes);
+    internal static ColumnAccessLevel ResolveConsentColumnLevel(Consent consent, string? column, IReadOnlySet<string>? callerScopes = null, bool requireExplicitRule = false)
+        => GetConsentColumnLevel(consent, column, callerScopes, requireExplicitRule);
+
+    /// <summary>
+    /// True for a column that only an explicit column rule of a consent opens: a measure of a metric view (an object grant exposes the
+    /// dimensions only, D-MV-6).
+    /// </summary>
+    internal static bool RequiresExplicitColumnRule(TableMetadata? metadata, TableColumn? column) =>
+        metadata?.Table.ObjectKind == DiscoveryObjectKind.MetricView && column?.Role == MetricViewColumnRole.Measure;
 
     /// <summary>
     /// True when the rule applies to a caller with <paramref name="callerScopes"/>: an unscoped rule always, a scope-specific rule

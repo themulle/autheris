@@ -116,7 +116,7 @@ public sealed partial class TableAccessPolicy
         var withAccess = decision with { ColumnAccess = updatedAccess };
         if (toMaskColumns is not null)
         {
-            withAccess = NarrowPerCellDecision(withAccess, toMaskColumns);
+            withAccess = NarrowColumns(withAccess, toMaskColumns);
         }
 
         return await WithCategoryMaskSpecsCoreAsync(withAccess, query, toMask, classificationResolver, ct).ConfigureAwait(false);

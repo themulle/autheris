@@ -141,4 +141,17 @@ public sealed class RequiredConstructorCompositionTests
     {
         public GatewayOptions Value => null!;
     }
+
+    [Theory]
+    [InlineData(typeof(Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator), typeof(Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex))]
+    [InlineData(typeof(Autheris.Application.Governance.Writes.TableWritePolicyService), typeof(Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex))]
+    [InlineData(typeof(VirtualFilterAdministrationService), typeof(IRowPolicyUsageReader))]
+    public void SecurityCheckDependency_IsARequiredNonNullableConstructorParameter(Type service, Type dependency)
+    {
+        var ctor = service.GetConstructors(BindingFlags.Public | BindingFlags.Instance).ShouldHaveSingleItem();
+        var param = System.Linq.Enumerable.Single(ctor.GetParameters(), p => p.ParameterType == dependency);
+        param.IsOptional.ShouldBeFalse($"{service.Name} must require {dependency.Name}: a missing registration must not disable the check.");
+        param.HasDefaultValue.ShouldBeFalse();
+        new NullabilityInfoContext().Create(param).ReadState.ShouldBe(NullabilityState.NotNull);
+    }
 }

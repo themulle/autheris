@@ -122,7 +122,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
         int? metricOrMeasureMinGroupSize = null;
         foreach (var metric in resolvedMetrics.Values)
         {
-            ValidateTimeGranularities(metric, request.TimeGranularity, request.GroupBy, request.Where, allModels);
+            SemanticTimeConditionRules.ValidateTimeGranularities(metric, request.TimeGranularity, request.GroupBy, request.Where, allModels);
             ValidateRequestedDimensions(metric, request.GroupBy, allModels);
 
             if (metric.MinGroupSize.HasValue)
@@ -136,9 +136,11 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
         var evalPlan = SemanticMetricUnitPlanner.Plan(
             resolvedMetrics.Values.ToList(),
             allModels,
-            catalogMetrics);
+            catalogMetrics,
+            splitByTimeDimension: UsesMetricTime(request, allModels));
 
-        EnsureTimeDimensionForOffsets(evalPlan, request.GroupBy, allModels);
+        SemanticTimeConditionRules.EnsureTimeDimensionForOffsets(evalPlan, request.GroupBy, allModels);
+        SemanticTimeConditionRules.EnsureCumulativeMetricsComputable(evalPlan, request.GroupBy, allModels, request.TimeGranularity);
 
         var filterColumns = request.Where?.ReferencedColumns;
         var filterGroupPlans = new List<(SemanticFilterExecutionGroup Group, SemanticJoinPlan JoinPlan)>(evalPlan.FilterGroups.Count);
@@ -163,7 +165,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
 
         var allInvolvedModels = allInvolvedModelsByName.Values.ToList();
 
-        ValidateInvolvedModelTimeGranularities(
+        SemanticTimeConditionRules.ValidateInvolvedModelTimeGranularities(
             evalPlan.AllDependencyMetrics.Values,
             allInvolvedModels,
             request.TimeGranularity,
@@ -196,5 +198,20 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
             allInvolvedModels,
             inputMetrics,
             metricOrMeasureMinGroupSize);
+    }
+
+    private static bool UsesMetricTime(MetricQueryRequest request, IReadOnlyList<DbtSemanticModel> allModels)
+    {
+        IEnumerable<string> names = request.GroupBy ?? [];
+        if (request.Where is { } where)
+        {
+            names = names.Concat(where.ReferencedColumns);
+            if (!string.IsNullOrWhiteSpace(where.SqlPredicate))
+            {
+                names = names.Concat(SemanticSqlColumnQualifier.ExtractColumnIdentifiers(where.SqlPredicate));
+            }
+        }
+
+        return names.Any(n => SemanticTimeGrainHelper.TryParseDimensionRef(n, allModels, out var tr) && tr is { IsMetricTime: true });
     }
 }

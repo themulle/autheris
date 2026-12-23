@@ -468,6 +468,12 @@ internal sealed class CapturingAuditWriter(GovernedResultCachePipeline? pipeline
             throw new AuditUnavailableException();
         }
 
+        // the per-table entries of a statement are covered by GovernedSqlExecutorTableFactsTests; these tests observe the statement entry
+        if (entry.EventType == AuditEventTypes.TableQuery)
+        {
+            return Task.CompletedTask;
+        }
+
         lock (Entries)
         {
             Entries.Add(entry);

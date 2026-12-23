@@ -17,7 +17,8 @@ public sealed record SemanticFilterExecutionGroup(
     string FilterKey,
     IReadOnlyList<string> RawFilters,
     IReadOnlyList<SemanticAtomicMetricUnit> Units,
-    IReadOnlyList<string> FilterDimensionRefs);
+    IReadOnlyList<string> FilterDimensionRefs,
+    string? TimeDimension = null);
 
 public enum SemanticEvaluationKind
 {
@@ -73,7 +74,8 @@ public static class SemanticMetricUnitPlanner
     public static SemanticMetricEvaluationPlan Plan(
         IReadOnlyList<DbtMetric> requestedMetrics,
         IReadOnlyList<DbtSemanticModel> allModels,
-        IReadOnlyDictionary<string, DbtMetric> catalogMetrics)
+        IReadOnlyDictionary<string, DbtMetric> catalogMetrics,
+        bool splitByTimeDimension = false)
     {
         ArgumentNullException.ThrowIfNull(requestedMetrics);
         ArgumentNullException.ThrowIfNull(allModels);
@@ -95,7 +97,7 @@ public static class SemanticMetricUnitPlanner
             builder.ResolveMetric(metric, inheritedFilters: [], isTopLevel: true);
         }
 
-        return builder.Build(requestedMetrics);
+        return builder.Build(requestedMetrics, splitByTimeDimension);
     }
 
     internal static (DbtSemanticModel Model, DbtMeasure Measure) ResolveMeasureForSimpleMetric(
@@ -420,7 +422,7 @@ public static class SemanticMetricUnitPlanner
             return slotKey;
         }
 
-        public SemanticMetricEvaluationPlan Build(IReadOnlyList<DbtMetric> requestedMetrics)
+        public SemanticMetricEvaluationPlan Build(IReadOnlyList<DbtMetric> requestedMetrics, bool splitByTimeDimension)
         {
             if (_atomicUnits.Count == 0)
             {
@@ -429,7 +431,15 @@ public static class SemanticMetricUnitPlanner
             }
 
             var filterGroups = new List<SemanticFilterExecutionGroup>();
-            foreach (var grp in _atomicUnits.GroupBy(u => CanonicalFilterKey(u.EffectiveFilters), StringComparer.Ordinal))
+            // Measures of one model can be bucketed by different time dimensions. When a query groups or filters by metric_time and such
+            // measures meet, each time dimension gets its own leg (an own filter group); the legs are merged by group key.
+            var splitModels = splitByTimeDimension ? ModelsWithSeveralTimeDimensions() : [];
+            string TimeKeyOf(SemanticAtomicMetricUnit u) =>
+                splitModels.Contains(u.OwnerModel.Name)
+                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForMeasure(u.OwnerModel, u.Measure, u.SourceMetric)?.Name ?? string.Empty
+                    : string.Empty;
+
+            foreach (var grp in _atomicUnits.GroupBy(u => CanonicalFilterKey(u.EffectiveFilters) + (TimeKeyOf(u) is { Length: > 0 } t ? "\u001etime=" + t : string.Empty), StringComparer.Ordinal))
             {
                 var units = grp.ToList();
                 var rawFilters = units
@@ -449,7 +459,8 @@ public static class SemanticMetricUnitPlanner
                     }
                 }
 
-                filterGroups.Add(new SemanticFilterExecutionGroup(grp.Key, rawFilters, units, dimRefs));
+                var legTime = TimeKeyOf(units[0]);
+                filterGroups.Add(new SemanticFilterExecutionGroup(grp.Key, rawFilters, units, dimRefs, legTime.Length > 0 ? legTime : null));
             }
 
             var allRequiredMeasures = new Dictionary<string, ResolvedSemanticMeasure>(StringComparer.OrdinalIgnoreCase);
@@ -464,6 +475,23 @@ public static class SemanticMetricUnitPlanner
                 AllDependencyMetrics: _dependencyMetrics,
                 AllRequiredMeasures: allRequiredMeasures,
                 FilterValidations: _filterValidations);
+        }
+
+        private HashSet<string> ModelsWithSeveralTimeDimensions()
+        {
+            var timeDimensionsByModel = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var unit in _atomicUnits)
+            {
+                var name = SemanticTimeGrainHelper.ResolveTimeDimensionForMeasure(unit.OwnerModel, unit.Measure, unit.SourceMetric)?.Name ?? string.Empty;
+                if (!timeDimensionsByModel.TryGetValue(unit.OwnerModel.Name, out var set))
+                {
+                    timeDimensionsByModel[unit.OwnerModel.Name] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                }
+
+                set.Add(name);
+            }
+
+            return timeDimensionsByModel.Where(kv => kv.Value.Count > 1).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
 
         private static List<string> CombineFilters(IReadOnlyList<string> inherited, string? additional)

@@ -426,7 +426,7 @@ public sealed class Issue1098PolicyAndGrantsTests
             NullConsentCacheService.Instance,
             mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
             typedPolicies: typed,
-            writeGrantEvaluator: new WriteGrantEvaluator(consentStore, timeProvider: time),
+            writeGrantEvaluator: new WriteGrantEvaluator(consentStore, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, timeProvider: time),
             timeProvider: time,
             protectionProvider: new StubProtection(protection),
             accessPolicySettings: new StubPolicySettings(),

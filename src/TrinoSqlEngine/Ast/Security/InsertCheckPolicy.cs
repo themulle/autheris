@@ -21,19 +21,32 @@ internal static class InsertCheckPolicy
     internal sealed class UnsupportedStringPredicateException(string message) : Exception(message);
 
     public static Expression Rewrite(Expression policy, SqlIdentifier alias, Func<string, bool> isTextColumn, DialectCapabilities capabilities) =>
-        new Walker(alias, isTextColumn, capabilities, rewrite: true).Run(policy);
+        new Walker(alias, isTextColumn, capabilities, Mode.Rewrite).Run(policy);
+
+    /// <summary>
+    /// The same rule for a policy that is evaluated in memory over the written values (columns without a qualifier): a string column may appear
+    /// only in a non-negated equality or IN with a bound value, which an ordinal comparison of the stored text decides exactly.
+    /// Throws <see cref="UnsupportedStringPredicateException"/> for any other use.
+    /// </summary>
+    public static void RequireExactStringForms(Expression policy, Func<string, bool> isTextColumn) =>
+        new Walker(null, isTextColumn, null, Mode.Check).Run(policy);
 
     /// <summary>Throws <see cref="UnsupportedStringPredicateException"/> when a string column is not compared byte-exact (or is used otherwise).</summary>
     public static void Validate(Expression policy, SqlIdentifier alias, Func<string, bool> isTextColumn, DialectCapabilities capabilities) =>
-        new Walker(alias, isTextColumn, capabilities, rewrite: false).Run(policy);
+        new Walker(alias, isTextColumn, capabilities, Mode.Verify).Run(policy);
 
-    private sealed class Walker(SqlIdentifier alias, Func<string, bool> isTextColumn, DialectCapabilities capabilities, bool rewrite)
+    private enum Mode { Rewrite, Verify, Check }
+
+    private sealed class Walker(SqlIdentifier? alias, Func<string, bool> isTextColumn, DialectCapabilities? capabilities, Mode mode)
     {
+        private bool verify => mode == Mode.Verify;
+
         public Expression Run(Expression policy) => Visit(policy, negated: false);
 
-        private bool IsTextColumn(Expression? expression) =>
-            expression is ColumnReference { Name.Parts: { Count: 2 } parts } &&
-            string.Equals(parts[0].Value, alias.Value, StringComparison.Ordinal) && isTextColumn(parts[1].Value);
+        private bool IsTextColumn(Expression? expression) => alias is null
+            ? expression is ColumnReference unqualified && isTextColumn(unqualified.Name.SimpleName)
+            : expression is ColumnReference { Name.Parts: { Count: 2 } parts } &&
+              string.Equals(parts[0].Value, alias.Value, StringComparison.Ordinal) && isTextColumn(parts[1].Value);
 
         private static bool IsValue(Expression expression) => expression is PolicyParameterExpression or LiteralExpression;
 
@@ -57,6 +70,9 @@ internal static class InsertCheckPolicy
         {
             switch (e)
             {
+                case SecurityPredicateExpression sp when mode == Mode.Check:
+                    Visit(sp.Predicate, negated);
+                    return e;
                 case ParenthesizedExpression p:
                 {
                     var inner = Visit(p.Expression, negated);
@@ -64,7 +80,7 @@ internal static class InsertCheckPolicy
                 }
                 case BinaryExpression { Operator: BinaryOperator.And or BinaryOperator.Or } b:
                 {
-                    if (!rewrite && b.Operator == BinaryOperator.And && TouchesText(b) && TryExactEquals(b, out var expected) && AstReflection.StructurallyEqual(b, expected))
+                    if (verify && b.Operator == BinaryOperator.And && TouchesText(b) && TryExactEquals(b, out var expected) && AstReflection.StructurallyEqual(b, expected))
                     {
                         return negated ? throw Reject() : b;
                     }
@@ -84,7 +100,7 @@ internal static class InsertCheckPolicy
                     or BinaryOperator.GreaterThan or BinaryOperator.GreaterThanOrEqual } comparison when TouchesText(comparison):
                 {
                     if (negated) throw Reject();
-                    if (!rewrite)
+                    if (verify)
                     {
                         // a bare comparison that touches a string column is exactly what the verifier must not accept
                         throw Reject();
@@ -96,20 +112,21 @@ internal static class InsertCheckPolicy
                     var column = left ? comparison.Left : comparison.Right;
                     var value = left ? comparison.Right : comparison.Left;
                     if (!IsValue(value)) throw Reject();
-                    return new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities, column, value));
+                    return mode == Mode.Check ? comparison : new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities!, column, value));
                 }
                 case InListExpression list when TouchesText(list):
                 {
-                    if (negated || !rewrite || list.IsNotIn || !IsTextColumn(list.Operand) || list.Items.Count == 0) throw Reject();
+                    if (negated || verify || list.IsNotIn || !IsTextColumn(list.Operand) || list.Items.Count == 0) throw Reject();
                     Expression? result = null;
                     foreach (var item in list.Items)
                     {
                         if (!IsValue(item)) throw Reject();
-                        var equality = new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities, list.Operand, item));
+                        if (mode == Mode.Check) continue;
+                        var equality = new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities!, list.Operand, item));
                         result = result is null ? equality : new BinaryExpression(result, BinaryOperator.Or, equality);
                     }
 
-                    return new ParenthesizedExpression(result!);
+                    return mode == Mode.Check ? list : new ParenthesizedExpression(result!);
                 }
                 default:
                     if (TouchesText(e)) throw Reject();
@@ -129,7 +146,7 @@ internal static class InsertCheckPolicy
             var column = left ? leaf.Left : leaf.Right;
             var value = left ? leaf.Right : leaf.Left;
             if (!IsValue(value)) return false;
-            expected = ExactEqualityPredicateFactory.ExactEquals(capabilities, column, value);
+            expected = ExactEqualityPredicateFactory.ExactEquals(capabilities!, column, value);
             return true;
         }
     }

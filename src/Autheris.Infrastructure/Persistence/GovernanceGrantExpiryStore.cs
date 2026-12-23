@@ -318,7 +318,7 @@ WHERE id = @id
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            list.Add(ReadConsentRequestRow(reader));
+            list.Add(ConsentSqlCore.ReadFullConsentRequestRow(reader, tolerateUnreadablePayload: true));
         }
 
         return list;
@@ -421,32 +421,5 @@ WHERE id = @id
         }
 
         return results;
-    }
-
-    private static ConsentRequest ReadConsentRequestRow(DbDataReader reader)
-    {
-        var ids = reader.IsDBNull(12)
-            ? new List<string>()
-            : JsonSerializer.Deserialize<List<string>>(reader.GetString(12)) ?? new List<string>();
-        var writeRules = reader.IsDBNull(14)
-            ? Array.Empty<WriteRule>()
-            : (IReadOnlyList<WriteRule>)(JsonSerializer.Deserialize<List<WriteRule>>(reader.GetString(14)) ?? new List<WriteRule>());
-        return ConsentWorkflowSql.BuildConsentRequest(
-            reader,
-            Guid.Parse(reader.GetString(0)),
-            ConsentWorkflowSql.ReadOptionalGuid(reader, 1) ?? Guid.Empty,
-            new Sid(reader.GetString(2)),
-            PersistedVocabularies.GranteeType.FromStored(reader.GetString(3)),
-            reader.GetString(4),
-            reader.GetString(5),
-            reader.GetString(6),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.UnixEpoch,
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? DateTimeOffset.UnixEpoch,
-            reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
-            ids,
-            reader.IsDBNull(13) ? null : reader.GetString(13),
-            writeRules,
-            true,
-            15);
     }
 }

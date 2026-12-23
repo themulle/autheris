@@ -53,6 +53,17 @@ public class DmlGuardHelperTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void FieldAccessOnAMaskedColumn_IsAMaskedRead()
+    {
+        Assert.Equal(MaskedRead, DmlMaskedReadGuard.FindViolation(Masked, Targets, Eq(Col("Email", "Lat"), Int(1))));
+        Assert.Equal(MaskedRead, DmlMaskedReadGuard.FindViolation(Masked, Targets, Eq(Col("t", "Email", "Lat"), Int(1))));
+        Assert.Equal(MaskedRead, DmlMaskedReadGuard.FindViolation(Masked, Targets, Eq(Col("dbo", "Orders", "Email", "Lat"), Int(1))));
+        Assert.Null(DmlMaskedReadGuard.FindViolation(Masked, Targets, Eq(Col("src", "Email", "Lat"), Int(1))));
+        Assert.Null(DmlMaskedReadGuard.FindViolation(Masked, Targets, Eq(Col("t", "Id"), Int(1))));
+    }
+
+    [Fact]
     public void WholeRowReferenceOfTheTarget_IsReported()
     {
         Assert.Equal(WholeRow, DmlMaskedReadGuard.FindViolation(Masked, Targets, Eq(Col("ORDERS"), Int(1))));

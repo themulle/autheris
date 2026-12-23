@@ -324,7 +324,7 @@ public sealed class GovernedSqlWriteExecutionSecurityTests
         var auditRepo = new FakeAuditRepo(throwOnAuditEventType);
         var connFactory = new RecordingConnectionFactory(onExecuteNonQuery);
         var resolution = new ConsentResolutionService();
-        var evaluator = new WriteGrantEvaluator(consentRepo);
+        var evaluator = new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var typedPolicies = GovernedTestSupport.TypedPolicies(opts);
         var pdp = new AccessDecisionPoint(
             opts,

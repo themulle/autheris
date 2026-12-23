@@ -123,7 +123,8 @@ public sealed class HttpDelegationContextProviderTests
 
         capturedBody.ShouldNotBeNull();
         using var doc = JsonDocument.Parse(capturedBody);
-        var tagValue = doc.RootElement.GetProperty("query_tags").GetProperty("autheris_correlation_id").GetString();
+        var tagValue = doc.RootElement.GetProperty("query_tags").EnumerateArray()
+            .Single(t => t.GetProperty("key").GetString() == "autheris_correlation_id").GetProperty("value").GetString();
         tagValue.ShouldBe(Activity.Current?.TraceId.ToString() ?? "safe-trace-id-03");
         tagValue!.Length.ShouldBeLessThanOrEqualTo(128);
         tagValue.ShouldNotContain("\r");

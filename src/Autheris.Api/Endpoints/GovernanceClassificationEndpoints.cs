@@ -10,6 +10,9 @@ using System.Threading.Tasks;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Protection;
+using Autheris.Application.Products;
+using Microsoft.Extensions.DependencyInjection;
 using Autheris.Application.Governance.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
@@ -100,7 +103,7 @@ public static class GovernanceClassificationEndpoints
                 return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
             }
 
-            var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
+            var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, ContainerResolverFor(httpContext, domainRepository), tableMetadataRepository, ct).ConfigureAwait(false);
             if (identity.Error != null)
             {
                 return identity.Error;
@@ -152,7 +155,7 @@ public static class GovernanceClassificationEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The proposal was not found.", httpContext);
         }
 
-        var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, domainRepository, tableMetadataRepository, ct).ConfigureAwait(false);
+        var identity = await ResolveReviewerAsync(httpContext, proposal, capabilities, ContainerResolverFor(httpContext, domainRepository), tableMetadataRepository, ct).ConfigureAwait(false);
         if (identity.Error != null)
         {
             return identity.Error;
@@ -231,11 +234,17 @@ public static class GovernanceClassificationEndpoints
     /// A Data Governance member decides as <c>DATA_GOVERNANCE_REVIEWER</c>; an owner-capable caller decides as <c>DATA_OWNER</c> and
     /// needs an exact, non-empty <c>DataOwnerSid</c> match (fail closed: an unset owner denies every non-governance caller).
     /// </summary>
+    /// <summary>The product-aware container resolver over the request's domain repository (null without one: the table then counts as unassigned).</summary>
+    private static TableContainerResolver? ContainerResolverFor(HttpContext httpContext, IGovernanceDomainRepository? domainRepository) =>
+        domainRepository is null
+            ? null
+            : TableContainerResolver.Create(domainRepository, httpContext.RequestServices.GetService<IDataProductRepository>());
+
     internal static async Task<ReviewerIdentity> ResolveReviewerAsync(
         HttpContext httpContext,
         TableClassificationProposal proposal,
         IGovernanceCapabilities? capabilities,
-        IGovernanceDomainRepository? domainRepository,
+        TableContainerResolver? containerResolver,
         ITableMetadataRepository? tableMetadataRepository,
         CancellationToken ct)
     {
@@ -251,12 +260,12 @@ public static class GovernanceClassificationEndpoints
         if (!isOwnerCapable && capabilities is not null)
         {
             var containerRef = ContainerDefaults.Unassigned.Container;
-            if (tableMetadataRepository is not null && domainRepository is not null)
+            if (tableMetadataRepository is not null && containerResolver is not null)
             {
                 var tableMeta = await tableMetadataRepository.GetTableMetadataAsync(proposal.TableIdentifier, ct).ConfigureAwait(false);
                 if (tableMeta is not null)
                 {
-                    var defaults = await domainRepository.GetContainerForTableAsync(tableMeta.Table.Id, ct).ConfigureAwait(false);
+                    var defaults = await containerResolver.ResolveAsync(tableMeta, ct).ConfigureAwait(false);
                     if (defaults.IsValid)
                     {
                         containerRef = defaults.Container;

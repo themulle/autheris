@@ -42,7 +42,7 @@ public sealed class DataGrantApplier(
         }
 
         var consentId = Guid.NewGuid();
-        var columnRules = await BuildTargetColumnRulesAsync(consentId, req, ct).ConfigureAwait(false);
+        var columnRules = await BuildColumnRulesAsync(consentId, req, ct).ConfigureAwait(false);
         var grantSource = approved.SelfGrant ? ConsentGrantSource.SelfGrant : ConsentGrantSource.ConsentRequest;
         var granteeSid = new Sid(req.RequestedGranteeRef);
 
@@ -113,25 +113,31 @@ public sealed class DataGrantApplier(
         ];
     }
 
-    private async Task<IReadOnlyList<ConsentColumnRule>> BuildTargetColumnRulesAsync(
+    /// <summary>
+    /// The column rules of the consent, from the shared snapshot rule. Requested target columns open exactly those columns; an approved
+    /// read-and-write request without target columns snapshots every column, so that its consent is not write-only. A request for the
+    /// whole table without write rules keeps no column rules, and a write-only request keeps none either.
+    /// </summary>
+    private async Task<IReadOnlyList<ConsentColumnRule>> BuildColumnRulesAsync(
         Guid consentId,
         ConsentRequest req,
         CancellationToken ct)
     {
-        if (req.TargetColumns is null or { Count: 0 })
-        {
-            return Array.Empty<ConsentColumnRule>();
-        }
-
-        var normalizedRequested = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in req.TargetColumns)
+        var requested = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in req.TargetColumns ?? Array.Empty<string>())
         {
             if (string.IsNullOrWhiteSpace(raw))
             {
                 throw new ConsentDecisionException("VALIDATION_ERROR", "Target columns must not contain empty or whitespace entries.", 422);
             }
 
-            normalizedRequested.Add(raw.Trim());
+            requested.Add(raw.Trim());
+        }
+
+        var readAndWrite = req.ShouldGrantReadColumns && req.RequestedWriteRules.Count > 0;
+        if (requested.Count == 0 && !readAndWrite)
+        {
+            return Array.Empty<ConsentColumnRule>();
         }
 
         if (_metadataRepository is null || string.IsNullOrWhiteSpace(req.TableIdentifier.TableName))
@@ -152,7 +158,7 @@ public sealed class DataGrantApplier(
         }
 
         var knownCols = new HashSet<string>(metadata.Columns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
-        if (normalizedRequested.Any(c => !knownCols.Contains(c)))
+        if (requested.Any(c => !knownCols.Contains(c)))
         {
             throw new ConsentDecisionException(
                 "TARGET_NOT_FOUND",
@@ -160,22 +166,6 @@ public sealed class DataGrantApplier(
                 422);
         }
 
-        var rules = new List<ConsentColumnRule>();
-        foreach (var col in metadata.Columns)
-        {
-            if (!normalizedRequested.Contains(col.ColumnName))
-            {
-                rules.Add(new ConsentColumnRule
-                {
-                    Id = Guid.NewGuid(),
-                    ConsentId = consentId,
-                    TableColumnId = col.Id,
-                    ColumnName = col.ColumnName,
-                    AccessLevel = ColumnAccessLevel.Deny
-                });
-            }
-        }
-
-        return rules;
+        return ConsentColumnSnapshot.ForRequest(consentId, metadata, requested, req.ShouldGrantReadColumns);
     }
 }

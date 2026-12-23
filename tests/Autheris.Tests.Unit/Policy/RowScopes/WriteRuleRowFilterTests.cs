@@ -166,7 +166,7 @@ public sealed class WriteRuleRowFilterTests
             options,
             new ConsentResolutionService(),
             consentRepo,
-            writeGrantEvaluator: new WriteGrantEvaluator(consentRepo),
+            writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance),
             rowScopeCompiler: compiler);
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, UserSid.Value)], "Test"));
         var subject = new SecurityPrincipalContext

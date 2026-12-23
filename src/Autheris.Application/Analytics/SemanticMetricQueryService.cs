@@ -281,14 +281,14 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         // Re-validate every stored filter template (metric & input filters) against the live base tables so schema drift fails closed.
         EnsureStoredTemplatesStillParse(evalPlan.FilterValidations, allModels, resolvedTables);
 
-        var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where;
-        var (executionWhere, postTimeWhereAst) = PartitionWhereForTimeWindowedEvaluation(
+        var requestWhere = ValidateRequestNames(request, request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where, allModels, resolvedTables, resolvedMetrics, evalPlan);
+        var (executionWhere, postTimeWhereAst) = SemanticTimeConditionRules.PartitionWhereForTimeWindowedEvaluation(
             requestWhere,
             evalPlan,
             request.GroupBy,
             allInvolvedModels,
             resolvedTables,
-            tableDecisions);
+            tableDecisions, request.TimeGranularity);
         bool deferLimitToPostEval = postTimeWhereAst is not null || evalPlan.HasCumulativeMetrics || evalPlan.HasOffsetInputs;
 
         var preparedGroups = await BuildPreparedFilterGroupsAsync(
@@ -417,7 +417,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         if (postTimeWhereAst is not null)
         {
-            enrichedGroups = ApplyPostTimeWhereFilter(
+            enrichedGroups = SemanticTimeConditionRules.ApplyPostTimeWhereFilter(
                 enrichedGroups,
                 postTimeWhereAst,
                 requestWhere?.Parameters,
@@ -734,12 +734,33 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         return result;
     }
 
+    private static TableFilterClause? ValidateRequestNames(
+        MetricQueryRequest request,
+        TableFilterClause? requestWhere,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
+        SemanticMetricEvaluationPlan evalPlan)
+    {
+        var names = new SemanticRequestNames(allModels, resolvedTables.Values);
+        names.ValidateGroupBy(request.GroupBy);
+        SemanticRequestNames.ValidateOrderBy(
+            request.OrderBy,
+            request.GroupBy,
+            resolvedMetrics.Keys
+                .Concat(evalPlan.AllDependencyMetrics.Keys)
+                .Concat(evalPlan.AllRequiredMeasures.Keys)
+                .Concat(evalPlan.AllDependencyMetrics.Values.SelectMany(m => m.Measures)));
+        names.ValidateFilter(requestWhere);
+        return requestWhere;
+    }
+
     private static void ValidateRequestedDimensions(
         DbtMetric metric,
         IReadOnlyList<string>? groupBy,
         IReadOnlyList<DbtSemanticModel> allModels)
     {
-        if (groupBy is not { Count: > 0 } || metric.Dimensions.Count == 0)
+        if (groupBy is not { Count: > 0 })
         {
             return;
         }
@@ -773,7 +794,9 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 !modelDims.Contains(leaf))
             {
                 throw new ArgumentException(
-                    $"Dimension '{dim}' is not declared on metric '{metric.Name}'. Declared dimensions: {string.Join(", ", metric.Dimensions)}.",
+                    metric.Dimensions.Count == 0
+                        ? $"Dimension '{dim}' is not a declared dimension or entity of the semantic models of metric '{metric.Name}'."
+                        : $"Dimension '{dim}' is not declared on metric '{metric.Name}'. Declared dimensions: {string.Join(", ", metric.Dimensions)}.",
                     nameof(groupBy));
             }
         }

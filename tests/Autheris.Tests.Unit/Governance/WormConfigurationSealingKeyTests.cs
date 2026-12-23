@@ -34,8 +34,7 @@ public sealed class WormConfigurationSealingKeyTests
             Classification = new ClassificationOptions(),
             GovernanceDb = new GovernanceDbOptions { AuditHmacKeyVaultRef = auditRef }
         };
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(opts);
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(opts);
         return monitor;
     }
 

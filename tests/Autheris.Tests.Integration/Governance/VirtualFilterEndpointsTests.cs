@@ -41,7 +41,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     public VirtualFilterEndpointsTests()
     {
         _filters = new GovernanceVirtualFilterRepository(_repository);
-        _service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>());
+        _service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None);
     }
 
     public void Dispose() => _repository.Dispose();
@@ -341,7 +341,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         failingRepo.When(r => r.ApplyAsync(Arg.Any<VirtualFilterChangeSet>(), Arg.Any<CancellationToken>()))
             .Do(_ => throw new InvalidOperationException("internal database connection string or schema leak"));
 
-        var adminService = new VirtualFilterAdministrationService(failingRepo, Substitute.For<IAuditLogRepository>());
+        var adminService = new VirtualFilterAdministrationService(failingRepo, Substitute.For<IAuditLogRepository>(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None);
 
         var result = await VirtualFilterEndpoints.PutFilterAsync("test_filter", context, adminService);
         var status = await StatusAsync(result, context);
@@ -379,7 +379,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var provider = services.BuildServiceProvider();
         return new VirtualFilterAdministrationService(
             _filters,
-            Substitute.For<IAuditLogRepository>(),
+            Substitute.For<IAuditLogRepository>(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None,
             provider.GetService<IOptions<GatewayOptions>>(),
             snapshots: null,
             catalog: provider.GetService<ITableMetadataRepository>());

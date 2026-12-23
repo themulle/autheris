@@ -18,6 +18,8 @@ internal static class GovernedQueryAuditFields
             ["originalSqlHash"] = originalSqlHash,
             ["dataSource"] = dataSource,
             ["channel"] = IngressChannels.AuditName(request),
-            ["virtual_filters"] = virtualFilters
+            ["virtual_filters"] = virtualFilters,
+            // the statement's tables are attributed by the table entries of the executor or of the calling channel
+            [StatementTableFacts.AuditMarker] = true
         };
 }

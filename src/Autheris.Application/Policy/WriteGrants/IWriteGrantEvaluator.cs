@@ -45,7 +45,8 @@ public interface IWriteGrantEvaluator
     Task<WriteGrantDecision> EvaluateAsync(WriteGrantQuery query, CancellationToken ct = default);
 }
 
+/// <summary>Whether a table is read by a row policy (virtual filter); such a table must not be writable.</summary>
 public interface IRowPolicyDependencyIndex
 {
-    bool IsPolicyDependency(TableIdentifier table);
+    ValueTask<bool> IsPolicyDependencyAsync(TableIdentifier table, CancellationToken ct = default);
 }

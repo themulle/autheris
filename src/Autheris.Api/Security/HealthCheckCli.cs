@@ -20,17 +20,10 @@ public static class HealthCheckCli
         }
         else
         {
-            var urls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
-            var ports = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS");
-            if (!string.IsNullOrWhiteSpace(ports) && int.TryParse(ports.Split(';')[0], out var port))
-            {
-                targetUrl = $"http://127.0.0.1:{port}/health/live";
-            }
-            else if (!string.IsNullOrWhiteSpace(urls))
-            {
-                var firstUrl = urls.Split(';')[0].Replace("+", "127.0.0.1", StringComparison.Ordinal).Replace("*", "127.0.0.1", StringComparison.Ordinal).TrimEnd('/');
-                targetUrl = $"{firstUrl}/health/live";
-            }
+            targetUrl = ResolveTargetUrl(
+                Environment.GetEnvironmentVariable("ASPNETCORE_URLS"),
+                Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS"),
+                targetUrl);
         }
 
         try
@@ -51,5 +44,25 @@ public static class HealthCheckCli
             Console.Error.WriteLine($"[HealthCheck] Connection error to {targetUrl}: {ex.Message}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Resolves the liveness URL from the same sources Kestrel listens on: <c>ASPNETCORE_URLS</c> wins over <c>ASPNETCORE_HTTP_PORTS</c>,
+    /// and the first entry of each is probed.
+    /// </summary>
+    internal static string ResolveTargetUrl(string? urls, string? httpPorts, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(urls))
+        {
+            var firstUrl = urls.Split(';')[0].Trim().Replace("+", "127.0.0.1", StringComparison.Ordinal).Replace("*", "127.0.0.1", StringComparison.Ordinal).TrimEnd('/');
+            return $"{firstUrl}/health/live";
+        }
+
+        if (!string.IsNullOrWhiteSpace(httpPorts) && int.TryParse(httpPorts.Split(';')[0].Trim(), out var port))
+        {
+            return $"http://127.0.0.1:{port}/health/live";
+        }
+
+        return fallback;
     }
 }

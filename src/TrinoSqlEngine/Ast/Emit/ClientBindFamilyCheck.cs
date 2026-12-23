@@ -45,6 +45,9 @@ internal static class ClientBindFamilyCheck
             // A number bound against a text column makes SQL Server and Oracle convert the column, which raises on non-numeric text.
             case BindFamily.Text:
                 return value is string or Guid or char;
+            // A pattern the dialects can judge only when a row reaches the comparison: every backslash must escape %, _ or a backslash.
+            case BindFamily.LikePattern:
+                return value is string pattern && TrinoSqlEngine.Ast.Buffer.LikePatternEscaper.IsWellFormed(pattern, '\\');
             default:
                 return false;
         }

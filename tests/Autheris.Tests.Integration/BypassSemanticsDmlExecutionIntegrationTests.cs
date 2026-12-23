@@ -152,7 +152,7 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
                 NullConsentCacheService.Instance,
                 mandatoryFilters: TenantAVirtualFilter.Instance,
                 typedPolicies: typedPolicies,
-                writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, allowDeleteGrants: true));
+                writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: true));
 
             var rewriteDeps = new GovernedSqlRewriteDependencies(
                 consentResolution, tableRepo, null, consentRepo, FastSqlEngine.Default, policyFactory, null,
@@ -168,6 +168,7 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
                 PassThroughExecutionGuard.Instance,
                 rewriteDeps,
                 execDeps,
+                new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
                 logger: NullLogger<GovernedSqlExecutionService>.Instance);
 
             return new DmlPgFixture(db, service, auditRepo.Entries);

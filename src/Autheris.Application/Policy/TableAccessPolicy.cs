@@ -42,6 +42,12 @@ public sealed record TableAccessQuery(
     /// <summary>Issue #1043: batch-prefetched column classification and mask override rows (see <see cref="AccessRequest.ColumnRowPrefetch"/>).</summary>
     public Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch? ColumnRowPrefetch { get; init; }
 
+    /// <summary>
+    /// The effective column protection facts the decision point resolved for this decision; <see cref="Metadata"/> already carries them.
+    /// Null when the policy is asked directly: the classification stage then reads the persisted rows itself.
+    /// </summary>
+    public EffectiveColumnPolicy? ColumnPolicy { get; init; }
+
     /// <summary>Issue #1043: batch-prefetched consents (see <see cref="AccessRequest.ConsentPrefetch"/>).</summary>
     public ConsentBatchPrefetch? ConsentPrefetch { get; init; }
 
@@ -341,7 +347,7 @@ public sealed partial class TableAccessPolicy
 
                 if (restricted.Count > 0)
                 {
-                    decision = NarrowPerCellDecision(decision, restricted);
+                    decision = NarrowColumns(decision, restricted);
                 }
             }
         }
@@ -532,16 +538,10 @@ public sealed partial class TableAccessPolicy
 
         if (hookResult.Outcome == PluginAuthorizationOutcome.Restrict)
         {
-            var restrictedColumns = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
-            if (hookResult.DeniedColumns != null)
+            if (hookResult.DeniedColumns is { Count: > 0 } hookDenied)
             {
-                foreach (var col in hookResult.DeniedColumns)
-                {
-                    restrictedColumns[col] = ColumnAccessLevel.Deny;
-                }
+                decision = NarrowColumns(decision, restrictedToMask: null, new HashSet<string>(hookDenied, StringComparer.OrdinalIgnoreCase));
             }
-
-            decision = decision with { ColumnAccess = restrictedColumns };
 
             if (!string.IsNullOrWhiteSpace(hookResult.AdditionalRowFilterSql))
             {
@@ -564,8 +564,28 @@ public sealed partial class TableAccessPolicy
         return decision;
     }
 
-    private static TableAccessDecision NarrowPerCellDecision(TableAccessDecision decision, IReadOnlySet<string> restrictedToMask)
+    /// <summary>
+    /// The one place that narrows the column levels of a decision after the grants were resolved: the columns of <paramref name="denied"/>
+    /// become Deny and the columns of <paramref name="restrictedToMask"/> lose their Clear, in <see cref="TableAccessDecision.ColumnAccess"/>
+    /// and in every signature of the per-cell columns together.
+    /// </summary>
+    private static TableAccessDecision NarrowColumns(
+        TableAccessDecision decision,
+        IReadOnlySet<string>? restrictedToMask,
+        IReadOnlySet<string>? denied = null)
     {
+        restrictedToMask ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (denied is { Count: > 0 })
+        {
+            var access = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+            foreach (var column in denied)
+            {
+                access[column] = ColumnAccessLevel.Deny;
+            }
+
+            decision = decision with { ColumnAccess = access };
+        }
+
         if (decision.PerCellColumns is null)
         {
             return decision;

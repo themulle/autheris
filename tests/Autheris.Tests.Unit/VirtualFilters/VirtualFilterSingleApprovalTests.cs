@@ -81,7 +81,7 @@ public sealed class VirtualFilterSingleApprovalTests
         ]);
         var opts = Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions() });
         repo.AuditSink = audit ?? NullAuditLogRepository.Instance;
-        return new VirtualFilterAdministrationService(repo, audit ?? NullAuditLogRepository.Instance, opts, catalog: catalog, ownership: owners);
+        return new VirtualFilterAdministrationService(repo, audit ?? NullAuditLogRepository.Instance, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None, opts, catalog: catalog, ownership: owners);
     }
 
     private static MandatoryRowFilterResolver CreateResolver(InMemoryFilterRepo repo, IContainerOwnership? ownership = null)

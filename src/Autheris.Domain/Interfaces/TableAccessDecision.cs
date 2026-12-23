@@ -59,6 +59,14 @@ public sealed record TableAccessDecision(
     /// </summary>
     public Autheris.Domain.Model.RestrictedScopeClearance? ScopeClearance { get; init; }
 
+    /// <summary>
+    /// The effective column protection facts (global and local classifications, mask overrides and the resulting masking rules) that the
+    /// decision point resolved once for this decision. Every consumer that asks "is this column sensitive" for this decision answers from
+    /// it (see <see cref="IsColumnSensitive"/>); <c>null</c> on a decision that did not come from the decision point, which then answers
+    /// from the metadata it is given.
+    /// </summary>
+    public Autheris.Domain.Model.EffectiveColumnPolicy? ColumnPolicy { get; init; }
+
     /// <summary>MISC-06: why a denied decision was denied. <see cref="TableAccessDenialKind.None"/> on an allowed decision.</summary>
     public TableAccessDenialKind DenialKind { get; init; }
 
@@ -505,8 +513,19 @@ public sealed record TableAccessDecision(
     private static string? Compose(string? left, string? right) =>
         string.IsNullOrWhiteSpace(left) ? right : string.IsNullOrWhiteSpace(right) ? left : $"({left}) AND ({right})";
 
+    /// <summary>
+    /// True on an allow-only decision (see <c>AccessRequest.AllowOnly</c>): it carries no effective column facts, so every question about a
+    /// column level is answered with <see cref="ColumnAccessLevel.Deny"/> (fail closed) instead of a level that was never computed.
+    /// </summary>
+    public bool ColumnStatesUnavailable { get; init; }
+
     public ColumnAccessLevel GetColumnAccess(string columnName)
     {
+        if (ColumnStatesUnavailable)
+        {
+            return ColumnAccessLevel.Deny;
+        }
+
         if (TryGetColumnAccess(columnName, out var lvl))
         {
             return lvl;
@@ -602,7 +621,7 @@ public sealed record TableAccessDecision(
         // a restricted-scope caller also needs the scope-specific clearance, not only the base Clear.
         var explicitClear = HasExplicitClear(columnName)
             || (access == ColumnAccessLevel.Clear && Grants.Any(static g => g.Source == GrantSourceKind.Owner));
-        if (IsCatalogSensitive(columnName, metadata)
+        if (IsColumnSensitive(columnName, metadata)
             && (!explicitClear || (ScopeClearance is { } clearance && !clearance.Permits(columnName))))
         {
             return ColumnAccessLevel.Mask;
@@ -616,13 +635,71 @@ public sealed record TableAccessDecision(
         ClassificationMetadata.IsColumnSensitive(metadata, columnName);
 
     /// <summary>
+    /// Whether <paramref name="columnName"/> is sensitive for this decision: from the effective facts the decision point attached
+    /// (<see cref="ColumnPolicy"/>), else from <paramref name="metadata"/>.
+    /// </summary>
+    public bool IsColumnSensitive(string columnName, TableMetadata? metadata) =>
+        ColumnPolicy is { } policy ? policy.IsProtected(columnName) : IsCatalogSensitive(columnName, metadata);
+
+    /// <summary>
+    /// The one rule for a channel that hands out the data unprocessed (a proxy or a file catalog) and so can neither filter rows nor
+    /// mask or drop a column: true when the decision restricts rows (row filter, typed row policy, mandatory predicate, per-cell columns)
+    /// or any column of <paramref name="metadata"/> (including a column that only carries a masking rule) is not plainly in clear.
+    /// </summary>
+    public bool RestrictsRawAccess(TableMetadata metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        return !string.IsNullOrWhiteSpace(CombinedRowFilterSql)
+            || !string.IsNullOrWhiteSpace(MandatoryRowPredicateSql)
+            || RowPolicy is not null
+            || PerCellColumns is not null
+            || ColumnAccess.Values.Any(static level => level != ColumnAccessLevel.Clear)
+            || !HasUnconstrainedColumnAllow
+            || metadata.Columns.Any(column => GetEffectiveColumnAccess(column.ColumnName, metadata) != ColumnAccessLevel.Clear)
+            || (ColumnPolicy?.MaskingRules ?? metadata.ColumnMaskingRules).Keys.Any(column => GetEffectiveColumnAccess(column, metadata) != ColumnAccessLevel.Clear);
+    }
+
+    /// <summary>
+    /// The decision of a caller whom the table baseline already admits, derived from the consent-stage decision with <c>with</c> so that
+    /// every other member the consent stage set (epochs, restricted-scope clearance, explicit restrictions) is kept. Only the row and
+    /// column outcome of the grants is replaced: the baseline gives every row and every column, narrowed by the explicit restrictions.
+    /// </summary>
+    public TableAccessDecision AsBaselineAllow(
+        IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
+        string? rowFilterSql,
+        Autheris.Domain.Model.ConsentRowFilterRecipe? filterRecipe,
+        IReadOnlyList<DecisionReason> reasons,
+        Autheris.Domain.Model.RestrictedScopeClearance? scopeClearance) =>
+        this with
+        {
+            IsAllowed = true,
+            DeniedReasons = [],
+            DenialKind = TableAccessDenialKind.None,
+            IsTransientFailure = false,
+            ColumnAccess = columnAccess,
+            HasUnconstrainedColumnAllow = true,
+            CombinedRowFilterSql = rowFilterSql,
+            RowFilterParameters = null,
+            RowPolicy = null,
+            ConsentFilterRecipe = filterRecipe,
+            ColumnSignatures = null,
+            RowDependentColumns = null,
+            PerCellColumns = null,
+            ColumnMasks = null,
+            CallerAttributes = null,
+            Grants = IsAllowed ? Grants : [],
+            Reasons = reasons,
+            ScopeClearance = ScopeClearance ?? scopeClearance
+        };
+
+    /// <summary>
     /// true when the column is catalog-sensitive with an explicit<c>Clear</c> that the restricted-scope clearance does not
     /// permit, so the effective level is <c>Mask</c> only because of the scope restriction (used to tell a caller what to request).
     /// </summary>
     public bool IsMaskedByScopeRestriction(string columnName, TableMetadata? metadata) =>
         ScopeClearance is { } clearance
         && HasExplicitClear(columnName)
-        && IsCatalogSensitive(columnName, metadata)
+        && IsColumnSensitive(columnName, metadata)
         && !clearance.Permits(columnName);
 
     public static TableAccessDecision Denied(TableIdentifier table, params string[] reasons) =>

@@ -16,6 +16,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging;
 
 public sealed partial class ScimService : IScimService
 {
@@ -68,9 +69,15 @@ public sealed partial class ScimService : IScimService
     {
         ArgumentNullException.ThrowIfNull(user);
         ScimRequestValidator.ValidateUserCreate(user);
+        ScimRequestValidator.ValidateIdentifier(user.Id, "id");
+        ValidateUserObjectSid(realmId, user.ResolvedObjectSid);
 
         var now = _timeProvider.GetUtcNow();
         var userKey = string.IsNullOrWhiteSpace(user.Id) ? (user.ExternalId ?? Guid.NewGuid().ToString("N")) : user.Id;
+        if (await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false) is not null)
+        {
+            throw new ScimUniquenessConflictException("id", "A SCIM user with the same id already exists.");
+        }
 
         var entity = new ScimUser(
             Id: userKey,
@@ -104,6 +111,7 @@ public sealed partial class ScimService : IScimService
     {
         ArgumentNullException.ThrowIfNull(user);
         ScimRequestValidator.ValidateUserUpdate(user);
+        ValidateUserObjectSid(realmId, user.ResolvedObjectSid);
 
         var existing = await _repository.GetUserAsync(realmId, userKey, ct).ConfigureAwait(false);
         if (existing == null)
@@ -171,28 +179,17 @@ public sealed partial class ScimService : IScimService
         }
 
         var now = _timeProvider.GetUtcNow();
-        bool activeStatus = existing.Active;
-        string? displayName = existing.DisplayName;
-        string? email = existing.Email;
-        string? objectSid = existing.ObjectSid;
-        string? immutableId = existing.OnPremisesImmutableId;
-        string? upn = existing.UserPrincipalName;
-        string? entraObjectId = existing.EntraObjectId;
-
+        var state = new ScimUserPatchState(existing);
         foreach (var op in patch.Operations)
         {
-            ApplyUserPatchOperation(
-                op,
-                ref activeStatus,
-                ref displayName,
-                ref email,
-                ref objectSid,
-                ref immutableId,
-                ref upn,
-                ref entraObjectId);
+            ScimPatchInterpreter.ApplyUser(op, state);
         }
 
-        ScimRequestValidator.ValidateUserCorrelationFields(objectSid, immutableId, upn, entraObjectId);
+        var activeStatus = state.Active;
+        ScimRequestValidator.ValidateUserCore(
+            state.UserName, state.ExternalId, state.DisplayName, state.Email,
+            state.ObjectSid, state.ImmutableId, state.Upn, state.EntraObjectId);
+        ValidateUserObjectSid(realmId, state.ObjectSid);
 
         if (!activeStatus)
         {
@@ -217,12 +214,14 @@ public sealed partial class ScimService : IScimService
         var updated = existing with
         {
             Active = activeStatus,
-            DisplayName = displayName,
-            Email = email,
-            ObjectSid = objectSid,
-            OnPremisesImmutableId = immutableId,
-            UserPrincipalName = ScimRequestValidator.NormalizeUpn(upn),
-            EntraObjectId = ScimRequestValidator.NormalizeEntraObjectId(entraObjectId),
+            UserName = state.UserName,
+            ExternalId = state.ExternalId ?? existing.ExternalId,
+            DisplayName = state.DisplayName,
+            Email = state.Email,
+            ObjectSid = state.ObjectSid,
+            OnPremisesImmutableId = state.ImmutableId,
+            UserPrincipalName = ScimRequestValidator.NormalizeUpn(state.Upn),
+            EntraObjectId = ScimRequestValidator.NormalizeEntraObjectId(state.EntraObjectId),
             UpdatedAt = now
         };
 
@@ -266,8 +265,35 @@ public sealed partial class ScimService : IScimService
         return true;
     }
 
+    private void ValidateUserObjectSid(string realmId, string? objectSid)
+    {
+        if (_realmRegistry is not null)
+        {
+            ScimRequestValidator.ValidateUserObjectSidForRealm(_realmRegistry.GetRealm(realmId), objectSid);
+        }
+    }
+
+    /// <summary>A SID change detaches every member from the rights bound to the old SID, so all members count as removed.</summary>
+    private async Task GuardSidChangeAsync(string realmId, string groupId, string? newObjectSid, string? previousObjectSid, CancellationToken ct)
+    {
+        var members = (await _repository.GetGroupMembersAsync(realmId, groupId, ct).ConfigureAwait(false)).Count;
+        await GuardMemberRemovalAsync(realmId, groupId, members, members, newObjectSid, previousObjectSid, ct).ConfigureAwait(false);
+    }
+
+    private Task GuardMemberRemovalAsync(
+        string realmId, string groupId, int currentMemberCount, int removedCount, string? groupObjectSid, string? previousGroupObjectSid, CancellationToken ct) =>
+        _membershipValidator is not null && removedCount > 0
+            ? _membershipValidator.ValidateMembershipChangeAsync(realmId, groupId, currentMemberCount, removedCount, groupObjectSid, previousGroupObjectSid, ct)
+            : Task.CompletedTask;
+
     private Task EnsureMassChangeAllowedAsync(string realmId, string userKey, CancellationToken ct) =>
         _massChangeGuard?.EnsureAllowedAsync(realmId, userKey, ct) ?? Task.CompletedTask;
+
+    /// <summary>Largest page a list request may ask for; larger values are clamped (RFC 7644 section 3.4.2.4).</summary>
+    public const int MaxPageSize = 1000;
+
+    private static (int StartIndex, int Count) ClampPage(int startIndex, int count) =>
+        (Math.Max(1, startIndex), Math.Clamp(count, 0, MaxPageSize));
 
     private Task RecordReadContactAsync(string realmId, CancellationToken ct) =>
         _syncStateTracker?.RecordAuthenticatedContactAsync(realmId, isWrite: false, ct) ?? Task.CompletedTask;
@@ -279,9 +305,13 @@ public sealed partial class ScimService : IScimService
 
     public async Task<ScimListResponse<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
-        var users = await _repository.ListUsersAsync(realmId, startIndex, count, filter, ct).ConfigureAwait(false);
+        (startIndex, count) = ClampPage(startIndex, count);
+        IReadOnlyList<ScimUser> users = count == 0
+            ? []
+            : await _repository.ListUsersAsync(realmId, startIndex, count, filter, ct).ConfigureAwait(false);
+        var total = await _repository.CountUsersAsync(realmId, ct).ConfigureAwait(false) ?? startIndex - 1 + users.Count;
         await RecordReadContactAsync(realmId, ct).ConfigureAwait(false);
-        return new ScimListResponse<ScimUser>(users.Count, startIndex, count, users, [ScimSchemaUris.ListResponse]);
+        return new ScimListResponse<ScimUser>(total, startIndex, users.Count, users, [ScimSchemaUris.ListResponse]);
     }
 
     public async Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default)
@@ -319,7 +349,14 @@ public sealed partial class ScimService : IScimService
     {
         ArgumentNullException.ThrowIfNull(group);
         var realm = _realmRegistry?.GetRealm(realmId);
+        ScimRequestValidator.ValidateIdentifier(group.Id, "id");
         var groupId = string.IsNullOrWhiteSpace(group.Id) ? (group.ExternalId ?? Guid.NewGuid().ToString("N")) : group.Id;
+        ScimRequestValidator.ValidateIdentifier(groupId, "id");
+        if (await _repository.GetGroupAsync(realmId, groupId, ct).ConfigureAwait(false) is not null)
+        {
+            throw new ScimUniquenessConflictException("id", "A SCIM group with the same id already exists.");
+        }
+
         var resolvedObjectSid = ScimRequestValidator.ResolveAndValidateGroupObjectSid(realmId, groupId, group.ResolvedObjectSid, realm);
 
         var now = _timeProvider.GetUtcNow();
@@ -418,6 +455,7 @@ public sealed partial class ScimService : IScimService
             UpdatedAt: now,
             ObjectSid: resolvedObjectSid);
 
+        var sidChanged = !string.Equals(existing.ObjectSid, updated.ObjectSid, StringComparison.OrdinalIgnoreCase);
         List<string> usersToRemove = [];
         List<string> addedUsers = [];
         List<string> removedChildren = [];
@@ -442,11 +480,11 @@ public sealed partial class ScimService : IScimService
             removedChildren = currentChildren.Except(targetChildren, StringComparer.Ordinal).ToList();
             addedChildren = targetChildren.Except(currentChildren, StringComparer.Ordinal).ToList();
 
-            if (_membershipValidator != null && usersToRemove.Count > 0)
-            {
-                await _membershipValidator.ValidateMembershipChangeAsync(
-                    realmId, groupId, currentUsers.Count, usersToRemove.Count, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
-            }
+            await GuardMemberRemovalAsync(realmId, groupId, currentUsers.Count, sidChanged ? currentUsers.Count : usersToRemove.Count, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
+        }
+        else if (sidChanged)
+        {
+            await GuardSidChangeAsync(realmId, groupId, updated.ObjectSid, existing.ObjectSid, ct).ConfigureAwait(false);
         }
 
         var auditChanges = new List<ScimMembershipAuditItem>(usersToRemove.Count + removedChildren.Count + addedUsers.Count + addedChildren.Count);
@@ -455,7 +493,6 @@ public sealed partial class ScimService : IScimService
         auditChanges.AddRange(addedUsers.Select(u => new ScimMembershipAuditItem(u, ScimMemberTypes.User, "add")));
         auditChanges.AddRange(addedChildren.Select(g => new ScimMembershipAuditItem(g, ScimMemberTypes.Group, "add")));
 
-        var sidChanged = !string.Equals(existing.ObjectSid, updated.ObjectSid, StringComparison.OrdinalIgnoreCase);
         var privilegedClassification = (auditChanges.Count > 0 || sidChanged)
             ? await PreparePrivilegedGroupAuditAsync(
                 realmId,
@@ -573,65 +610,28 @@ public sealed partial class ScimService : IScimService
 
         var now = _timeProvider.GetUtcNow();
         var currentUserMembers = await _repository.GetGroupMembersAsync(realmId, groupId, ct).ConfigureAwait(false);
-        var membersToRemove = new List<(string Value, string? ExplicitType)>();
-        var membersToAdd = new List<(string Value, string Type)>();
-        string? newObjectSid = existing.ObjectSid;
-        string newDisplayName = existing.DisplayName;
-        bool metadataChanged = false;
-
+        var currentChildMembers = await _repository.GetChildGroupIdsAsync(realmId, groupId, ct).ConfigureAwait(false);
+        var state = new ScimGroupPatchState(existing, currentUserMembers, currentChildMembers);
         foreach (var op in patch.Operations)
         {
-            if (string.Equals(op.Op, "remove", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!string.IsNullOrWhiteSpace(op.Path) && op.Path.Contains("value eq", StringComparison.OrdinalIgnoreCase))
-                {
-                    var start = op.Path.IndexOf('"', StringComparison.Ordinal);
-                    var end = op.Path.LastIndexOf('"', StringComparison.Ordinal);
-                    if (start >= 0 && end > start)
-                    {
-                        var targetValue = op.Path.Substring(start + 1, end - start - 1);
-                        membersToRemove.Add((targetValue, null));
-                    }
-                }
-                else
-                {
-                    ExtractMembers(op.Value, defaultType: null, membersToRemove);
-                }
-            }
-            else if (string.Equals(op.Op, "add", StringComparison.OrdinalIgnoreCase))
-            {
-                if (IsGroupObjectSidPath(op.Path))
-                {
-                    newObjectSid = ExtractStringValue(op.Value);
-                    metadataChanged = true;
-                }
-                else
-                {
-                    ExtractMembersToAdd(op.Value, membersToAdd);
-                }
-            }
-            else if (string.Equals(op.Op, "replace", StringComparison.OrdinalIgnoreCase))
-            {
-                if (IsGroupObjectSidPath(op.Path))
-                {
-                    newObjectSid = ExtractStringValue(op.Value);
-                    metadataChanged = true;
-                }
-                else if (string.Equals(op.Path?.Trim(), "displayName", StringComparison.OrdinalIgnoreCase))
-                {
-                    var d = ExtractStringValue(op.Value);
-                    if (!string.IsNullOrWhiteSpace(d))
-                    {
-                        newDisplayName = d;
-                        metadataChanged = true;
-                    }
-                }
-            }
+            ScimPatchInterpreter.ApplyGroup(op, state);
         }
+
+
+        // The operations produce the target member sets; what differs from the stored sets is removed or added.
+        var membersToRemove = currentUserMembers.Where(u => !state.Users.Contains(u)).Select(u => (u, (string?)ScimMemberTypes.User))
+            .Concat(currentChildMembers.Where(g => !state.Children.Contains(g)).Select(g => (g, (string?)ScimMemberTypes.Group)))
+            .ToList();
+        var membersToAdd = state.Users.Except(currentUserMembers, StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(u => (u, ScimMemberTypes.User))
+            .Concat(state.Children.Except(currentChildMembers, StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(g => (g, ScimMemberTypes.Group)))
+            .ToList();
+        var newObjectSid = state.ObjectSid;
+        var newDisplayName = state.DisplayName;
+        var metadataChanged = state.MetadataChanged;
 
         foreach (var added in membersToAdd)
         {
-            if (added.Type == ScimMemberTypes.Group && string.Equals(added.Value, groupId, StringComparison.Ordinal))
+            if (added.Item2 == ScimMemberTypes.Group && string.Equals(added.Item1, groupId, StringComparison.Ordinal))
             {
                 throw new ValidationException("A group cannot be nested as a member of itself.");
             }
@@ -641,28 +641,20 @@ public sealed partial class ScimService : IScimService
         if (metadataChanged)
         {
             var resolvedSid = ScimRequestValidator.ResolveAndValidateGroupObjectSid(realmId, groupId, newObjectSid, realm);
-            updatedGroup = existing with { DisplayName = newDisplayName, ObjectSid = resolvedSid, UpdatedAt = now };
+            updatedGroup = existing with { DisplayName = newDisplayName, ExternalId = state.ExternalId, ObjectSid = resolvedSid, UpdatedAt = now };
             ScimRequestValidator.ValidateGroupUpdate(updatedGroup, allowRealmGroupKey);
         }
 
         var effectiveGroupSid = updatedGroup?.ObjectSid ?? existing.ObjectSid;
-        var userRemovals = membersToRemove
-            .Where(m => m.ExplicitType is null || m.ExplicitType == ScimMemberTypes.User)
-            .Select(m => m.Value)
-            .ToList();
+        var userRemovals = membersToRemove.Count(m => m.Item2 == ScimMemberTypes.User);
+        var sidChanged = !string.Equals(existing.ObjectSid, effectiveGroupSid, StringComparison.OrdinalIgnoreCase);
+        await GuardMemberRemovalAsync(
+            realmId, groupId, currentUserMembers.Count, sidChanged ? currentUserMembers.Count : userRemovals, effectiveGroupSid, existing.ObjectSid, ct).ConfigureAwait(false);
 
-        if (_membershipValidator != null && userRemovals.Count > 0)
-        {
-            await _membershipValidator.ValidateMembershipChangeAsync(
-                realmId, groupId, currentUserMembers.Count, userRemovals.Count, effectiveGroupSid, existing.ObjectSid, ct).ConfigureAwait(false);
-        }
-
-        var currentUserSet = currentUserMembers.ToHashSet(StringComparer.Ordinal);
         var patchAuditChanges = new List<ScimMembershipAuditItem>(membersToRemove.Count + membersToAdd.Count);
-        foreach (var (toRemove, explicitType) in membersToRemove)
+        foreach (var (toRemove, memberType) in membersToRemove)
         {
-            var memberType = explicitType ?? (currentUserSet.Contains(toRemove) ? ScimMemberTypes.User : ScimMemberTypes.Group);
-            patchAuditChanges.Add(new ScimMembershipAuditItem(toRemove, memberType, "remove"));
+            patchAuditChanges.Add(new ScimMembershipAuditItem(toRemove, memberType!, "remove"));
         }
 
         foreach (var (toAdd, memberType) in membersToAdd)
@@ -715,16 +707,9 @@ public sealed partial class ScimService : IScimService
                 invalidateAllRoles = true;
                 await _repository.RemoveGroupNestingEdgeAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
             }
-            else if (explicitType == ScimMemberTypes.User)
-            {
-                await _repository.RemoveGroupMemberAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
-                _roleCache?.Invalidate(realmId, toRemove);
-            }
             else
             {
-                invalidateAllRoles = true;
                 await _repository.RemoveGroupMemberAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
-                await _repository.RemoveGroupNestingEdgeAsync(realmId, groupId, toRemove, ct).ConfigureAwait(false);
                 _roleCache?.Invalidate(realmId, toRemove);
             }
         }
@@ -777,6 +762,9 @@ public sealed partial class ScimService : IScimService
         }
 
         var now = _timeProvider.GetUtcNow();
+        var currentMemberCount = (await _repository.GetGroupMembersAsync(realmId, groupId, ct).ConfigureAwait(false)).Count;
+        await GuardMemberRemovalAsync(
+            realmId, groupId, currentMemberCount, currentMemberCount, existing.ObjectSid, null, ct).ConfigureAwait(false);
         var privilegedDeleteClassification = await PreparePrivilegedGroupAuditAsync(
             realmId, groupId, existing.ObjectSid, null, [], "delete", now, ct).ConfigureAwait(false);
 
@@ -803,9 +791,13 @@ public sealed partial class ScimService : IScimService
 
     public async Task<ScimListResponse<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default)
     {
-        var groups = await _repository.ListGroupsAsync(realmId, startIndex, count, filter, ct).ConfigureAwait(false);
+        (startIndex, count) = ClampPage(startIndex, count);
+        IReadOnlyList<ScimGroup> groups = count == 0
+            ? []
+            : await _repository.ListGroupsAsync(realmId, startIndex, count, filter, ct).ConfigureAwait(false);
+        var total = await _repository.CountGroupsAsync(realmId, ct).ConfigureAwait(false) ?? startIndex - 1 + groups.Count;
         await RecordReadContactAsync(realmId, ct).ConfigureAwait(false);
-        return new ScimListResponse<ScimGroup>(groups.Count, startIndex, count, groups, [ScimSchemaUris.ListResponse]);
+        return new ScimListResponse<ScimGroup>(total, startIndex, groups.Count, groups, [ScimSchemaUris.ListResponse]);
     }
 
     public async Task EnsureJitUserProvisionedAsync(string realmId, ResolvedIdentity identity, CancellationToken ct = default)

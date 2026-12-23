@@ -570,6 +570,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         {
             var stored = domain with { Version = expectedVersion + 1, UpdatedAt = time.GetUtcNow() };
             _domains[domain.Id] = stored;
+            AfterUpsert?.Invoke(stored);
             return Task.FromResult(new GovernanceDomainUpsertResult(
                 expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated,
                 stored));
@@ -602,6 +603,14 @@ public sealed partial class OwnerGrantSynchronizerTests
             return Task.FromResult(unassigned);
         }
 
+        /// <summary>Runs right after the assignment is stored, before the caller continues: a concurrent request in the same window.</summary>
+        public Action? AfterAssignTables { get; set; }
+
+        /// <summary>Runs right after a domain row is stored.</summary>
+        public Action<GovernanceDomain>? AfterUpsert { get; set; }
+
+        public List<int> PageLimits { get; } = [];
+
         public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
             foreach (var id in tableIds)
@@ -609,7 +618,20 @@ public sealed partial class OwnerGrantSynchronizerTests
                 _tableToDomain[id] = domainId;
             }
 
+            AfterAssignTables?.Invoke();
             return Task.CompletedTask;
+        }
+
+        public async Task<IReadOnlyList<DomainTableRef>> ListDomainTablesPageAsync(Guid domainId, Guid? afterTableId, int limit, CancellationToken ct = default)
+        {
+            PageLimits.Add(limit);
+            var ids = _tableToDomain.Where(kv => kv.Value == domainId).Select(kv => kv.Key)
+                .Where(id => afterTableId is not { } after || id.CompareTo(after) > 0)
+                .OrderBy(id => id).Take(limit).ToList();
+            var all = await Autheris.Application.Catalog.CatalogTablePageReader.ReadAllAsync(
+                tables, new Autheris.Application.Catalog.CatalogTableQuery(IncludeInactive: true), ct: ct).ConfigureAwait(false);
+            var byId = all.ToDictionary(t => t.Table.Id, t => t.Identifier);
+            return ids.Where(byId.ContainsKey).Select(id => new DomainTableRef(id, byId[id])).ToList();
         }
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>

@@ -375,7 +375,7 @@ public static partial class TreeSqlCompiler
             var level = tableAccess.Decision.GetEffectiveColumnAccess(column, metadata);
             if (level == ColumnAccessLevel.Mask && !context.MaskingDisabled)
             {
-                var rule = metadata.ColumnMaskingRules.TryGetValue(column, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
+                var rule = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.EffectiveRule(tableAccess.Decision, metadata, column, scopeHmacKey: false);
                 if (IsHmacRule(rule))
                 {
                     context.HmacColumns.Add(new TreeHmacColumn(path, column, rule));

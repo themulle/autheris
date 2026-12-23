@@ -110,7 +110,7 @@ public sealed partial class PreExecutionRowCheckMutationTests
     {
         var predicate = Eq(Bin(Bool(true), BinaryOperator.And, Bool(true)), Bool(true));
         var ex = Assert.Throws<SecurityException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(predicate, Set(), NoPol, Row("c", 1), Dialect));
+            PreExecutionRowCheck.ValidateRowMap(predicate, Set(), NoPol, Row("c", 1), RowMapTestTypes.For(Row("c", 1)), Dialect));
         Assert.Equal("Unsupported expression in pre-execution row verification.", ex.Message);
     }
 
@@ -360,7 +360,8 @@ public sealed partial class PreExecutionRowCheckMutationTests
     {
         var p = Bin(Cast(Col("c"), "bigint"), BinaryOperator.NotEqual, Num(123456789));
         RowMapViolates(p, Row("c", ulong.MaxValue), "c");
-        RowMapViolates(p, Row("c", "abc"), "c");
+        Assert.Throws<DmlCheckOptionViolationException>(() =>
+            PreExecutionRowCheck.ValidateRowMap(p, Set("c"), NoPol, Row("c", "abc"), RowMapTestTypes.Of(("c", "double precision")), Dialect));
         RowMapViolates(p, Row("c", double.NaN), "c");
         RowMapPasses(p, Row("c", 7L), "c");
     }
@@ -395,7 +396,7 @@ public sealed partial class PreExecutionRowCheckMutationTests
     [Fact]
     public void Compare_StringsAreOrdinalAndBooleansOrderFalseBeforeTrue()
     {
-        RowMapPasses(Bin(Col("c"), BinaryOperator.LessThan, Str("b")), Row("c", "a"), "c");
+        Assert.Throws<SqlCompileNotSupportedException>(() => RowMapPasses(Bin(Col("c"), BinaryOperator.LessThan, Str("b")), Row("c", "a"), "c"));
         RowMapViolates(Eq(Col("c"), Str("a")), Row("c", "A"), "c");
         RowMapPasses(Bin(Col("c"), BinaryOperator.LessThan, Bool(true)), Row("c", false), "c");
         RowMapViolates(Eq(Col("c"), Bool(true)), Row("c", false), "c");
@@ -428,8 +429,10 @@ public sealed partial class PreExecutionRowCheckMutationTests
     public void Compare_GuidAndGuidStringCompareStructurally()
     {
         var g = Guid.Parse("11111111-2222-3333-4444-555555555555");
-        RowMapPasses(Eq(Col("c"), Col("d")), Pair(g, g.ToString().ToUpperInvariant()), "c", "d");
-        RowMapViolates(Eq(Col("c"), Col("d")), Pair(g, Guid.NewGuid().ToString()), "c", "d");
+        var types = RowMapTestTypes.Of(("c", "uuid"), ("d", "uuid"));
+        PreExecutionRowCheck.ValidateRowMap(Eq(Col("c"), Col("d")), Set("c", "d"), NoPol, Pair(g, g.ToString().ToUpperInvariant()), types, Dialect);
+        Assert.Throws<DmlCheckOptionViolationException>(() =>
+            PreExecutionRowCheck.ValidateRowMap(Eq(Col("c"), Col("d")), Set("c", "d"), NoPol, Pair(g, Guid.NewGuid().ToString()), types, Dialect));
     }
 
     private static Dictionary<string, object?> Pair(object? c, object? d) =>

@@ -307,7 +307,7 @@ public sealed class DiscoveryWriteStateTests
         bool allowDeleteGrants = false)
     {
         var options = Options.Create(new GatewayOptions { });
-        var evaluator = new WriteGrantEvaluator(consentRepo, policyDeps, allowDeleteGrants: allowDeleteGrants);
+        var evaluator = new WriteGrantEvaluator(consentRepo, policyDeps ?? Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: allowDeleteGrants);
         return new AccessDecisionPoint(
             options,
             new ConsentResolutionService(),
@@ -392,7 +392,7 @@ public sealed class DiscoveryWriteStateTests
     private sealed class InMemoryPolicyDepIndex : IRowPolicyDependencyIndex
     {
         public HashSet<TableIdentifier> PolicyTables { get; } = [];
-        public bool IsPolicyDependency(TableIdentifier table) => PolicyTables.Contains(table);
+        public ValueTask<bool> IsPolicyDependencyAsync(TableIdentifier table, CancellationToken ct = default) => ValueTask.FromResult(PolicyTables.Contains(table));
         public IReadOnlySet<TableIdentifier> GetPolicyDependencies() => PolicyTables;
     }
 

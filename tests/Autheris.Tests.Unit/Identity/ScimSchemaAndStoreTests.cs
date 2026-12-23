@@ -157,7 +157,7 @@ public sealed class ScimSchemaAndStoreTests
                     _ => FakeDbDataReader.Empty(),
                     onNonQuery: cmd =>
                     {
-                        if (cmd.CommandText.Contains("MERGE INTO dbo.IDENTITY_USERS", StringComparison.OrdinalIgnoreCase))
+                        if (cmd.CommandText.Contains("INSERT INTO dbo.IDENTITY_USERS", StringComparison.OrdinalIgnoreCase))
                         {
                             throw new FakeUniqueDbException("Violation of UNIQUE KEY constraint 'ix_identity_users_tenant_realm_entra_oid'.");
                         }

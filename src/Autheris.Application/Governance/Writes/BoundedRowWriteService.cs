@@ -342,8 +342,8 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 PreExecutionRowCheck.ValidateRowMap(
                     primaryPredicate.Expression,
                     primaryPredicate.ReferencedColumns,
-                    primaryPredicate.Parameters,
-                    effectiveValues,
+                    primaryPredicate.Parameters, effectiveValues,
+                    catalogByName.ToDictionary(static c => c.Key, static c => c.Value.DataType, StringComparer.OrdinalIgnoreCase),
                     targetDialect);
             }
             catch (DmlCheckOptionViolationException ex)

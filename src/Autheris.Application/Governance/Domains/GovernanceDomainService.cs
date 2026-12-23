@@ -10,6 +10,7 @@ using Autheris.Application.Governance.Paging;
 using Autheris.Application.Governance.Policy;
 using Autheris.Application.Governance.Protection;
 using Autheris.Application.Products;
+using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -99,9 +100,21 @@ public sealed partial class GovernanceDomainService(
         timeProvider: timeProvider);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly OwnerGrantSynchronizer _ownerGrants = new(consents, tables, timeProvider: timeProvider);
+    private ContainerOwnerGrantReconciler? _ownerGrantReconciler;
     private readonly IDataProductRepository? _products = products;
     private readonly GatewayOptions? _gatewayOptions = gatewayOptions?.Value;
     private readonly IColumnClassificationStore? _columnStore = columnStore ?? domains as IColumnClassificationStore;
+
+    private TableContainerResolver? _containerResolver;
+
+    /// <summary>The one product-aware answer to which container decides a table.</summary>
+    public TableContainerResolver ContainerResolver => _containerResolver ??= TableContainerResolver.Create(_domains, _products);
+
+    private ContainerOwnerGrantReconciler OwnerGrantReconciler => _ownerGrantReconciler ??= _products is null
+        ? new ContainerOwnerGrantReconciler(
+            _ownerGrants, _domains, _tables, ContainerResolver, _auditWriter, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContainerOwnerGrantReconciler>.Instance, _time)
+        : new ContainerOwnerGrantReconciler(
+            _ownerGrants, _domains, _tables, ContainerResolver, _products, _auditWriter, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContainerOwnerGrantReconciler>.Instance, _time);
 
     internal Task InvalidateWideAsync(CancellationToken ct) => _writeInvalidator.InvalidateWideAsync(ct: ct);
 
@@ -351,9 +364,10 @@ public sealed partial class GovernanceDomainService(
                 ErrorMessage: "Governance domain version does not match If-Match.");
         }
 
-        var tablesInDomain = before.OwnerGroupSid is not null
-            ? await _domains.ListDomainTablesAsync(domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? []
-            : [];
+        // Owner grants end before the domain row is removed, so an interrupted delete never leaves access with the former owner; a delete
+        // that then fails is repaired by the periodic owner grant reconcile.
+        await ReconcileDomainOwnerGrantsAsync(
+            before, null, caller.UserSid, OwnerGrantCreation.UnlessRevokedOnPurpose, OwnerGrantSynchronizer.DomainDeletedReason).ConfigureAwait(false);
 
         var outcome = await RunAtomicWriteAsync<bool>(async innerCt =>
         {
@@ -364,13 +378,7 @@ public sealed partial class GovernanceDomainService(
 
         if (outcome.Status == DomainServiceStatus.Deleted)
         {
-            if (before.OwnerGroupSid is not null && tablesInDomain.Count > 0)
-            {
-                await _ownerGrants.SyncDomainOwnerChangeAsync(
-before.Name, before.OwnerGroupSid, newOwner: null, tablesInDomain, caller.UserSid, OwnerGrantSynchronizer.DomainDeletedReason, ct).ConfigureAwait(false);
-            }
-
-            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: CancellationToken.None).ConfigureAwait(false);
         }
         return outcome;
     }
@@ -431,14 +439,15 @@ before.Name, before.OwnerGroupSid, newOwner: null, tablesInDomain, caller.UserSi
 
         if (outcome.Status == DomainServiceStatus.Ok)
         {
-            if (!OwnerGrantSynchronizer.SameOwner(before.OwnerGroupSid, ownerGroupSid))
-            {
-                var domainTables = await _domains.ListDomainTablesAsync(domainId, IGovernanceDomainRepository.MaxPageSize * 10, ct).ConfigureAwait(false) ?? [];
-                await _ownerGrants.SyncDomainOwnerChangeAsync(
-outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.UserSid, ct: ct).ConfigureAwait(false);
-            }
-
-            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
+            // Every call converges all tables of the domain to the stored owner, also when the owner did not change, so a call after an
+            // interrupted change finishes it.
+            await ReconcileDomainOwnerGrantsAsync(
+                outcome.Value!,
+                ownerGroupSid,
+                caller.UserSid,
+                OwnerGrantSynchronizer.SameOwner(before.OwnerGroupSid, ownerGroupSid) ? OwnerGrantCreation.UnlessRevokedOnPurpose : OwnerGrantCreation.Always,
+                ownerGroupSid is null ? OwnerGrantSynchronizer.OwnershipRemovedReason : OwnerGrantSynchronizer.OwnershipChangedReason).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: CancellationToken.None).ConfigureAwait(false);
         }
         return outcome;
     }
@@ -589,9 +598,6 @@ outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.U
             return Ok(distinct.Count);
         }
 
-        var previousContainers = distinct.Count > 0
-            ? await _domains.GetContainersForTablesAsync(distinct, ct).ConfigureAwait(false)
-            : null;
         await RunAtomicAsync(async innerCt =>
         {
             await _domains.AssignTablesAsync(domainId, distinct, caller.UserSid, innerCt).ConfigureAwait(false);
@@ -599,15 +605,10 @@ outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.U
         }, ct).ConfigureAwait(false);
         if (resolvedTables.Count > 0)
         {
-            await _ownerGrants.SyncTableAssignmentsAsync(
-                domain,
-                resolvedTables,
-                previousContainers,
-                caller.UserSid,
-                ct).ConfigureAwait(false);
+            await ReconcileAssignedTableGrantsAsync(domain.Id, resolvedTables, caller.UserSid).ConfigureAwait(false);
         }
 
-        await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(ct: CancellationToken.None).ConfigureAwait(false);
         return Ok(distinct.Count);
     }
 
@@ -857,4 +858,52 @@ outcome.Value!.Name, before.OwnerGroupSid, ownerGroupSid, domainTables, caller.U
     private static DomainServiceResult<T> Forbidden<T>(string message) => new(DomainServiceStatus.Forbidden, ErrorCode: "ACCESS_DENIED", ErrorMessage: message);
     private static DomainServiceResult<T> NotFound<T>(string code, string message) => new(DomainServiceStatus.NotFound, ErrorCode: code, ErrorMessage: message);
     private static DomainServiceResult<T> Invalid<T>(string code, string message) => new(DomainServiceStatus.Invalid, ErrorCode: code, ErrorMessage: message);
+
+    // The owner is committed at this point: the grant convergence does not depend on the request's cancellation token, and a failure is
+    // reported (log and audit) and rethrown; the periodic owner grant reconcile finishes what a failure leaves.
+    private async Task ReconcileDomainOwnerGrantsAsync(GovernanceDomain domain, Sid? desiredOwner, Sid actor, OwnerGrantCreation creation, string revokeReason)
+    {
+        try
+        {
+            await OwnerGrantReconciler.ReconcileDomainAsync(domain, desiredOwner, actor, creation, revokeReason, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReportOwnerGrantFailureAsync(domain.Id, actor, ex).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task ReconcileAssignedTableGrantsAsync(Guid domainId, IReadOnlyList<TableMetadata> tables, Sid actor)
+    {
+        try
+        {
+            await OwnerGrantReconciler.ReconcileAssignedTablesAsync(domainId, tables, actor, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReportOwnerGrantFailureAsync(domainId, actor, ex).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task ReportOwnerGrantFailureAsync(Guid domainId, Sid actor, Exception failure)
+    {
+        try
+        {
+            await _auditWriter.RecordBestEffortAsync(new AuditLogEntry
+            {
+                EventType = AuditEventTypes.OwnerGrantReconciliationFailed,
+                ActorSid = actor,
+                TargetTable = $"domain:{domainId:D}",
+                Decision = "ERROR",
+                DetailsJson = JsonSerializer.Serialize(new { domainId, exceptionType = failure.GetType().Name }),
+                OccurredAt = _time.GetUtcNow()
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The failure itself is rethrown by the caller; the periodic reconcile repairs the owner grants.
+        }
+    }
 }

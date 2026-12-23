@@ -576,6 +576,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             GovernedTestSupport.Guard,
             rewriteDeps,
             execDeps,
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
             semanticWebSql: new Lazy<ISemanticWebSqlExecutionService>(() => semanticWebSql));
 
         int callsBeforeSecondHttp = 0;

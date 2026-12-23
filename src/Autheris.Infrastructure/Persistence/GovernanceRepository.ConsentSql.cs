@@ -630,12 +630,19 @@ internal static class ConsentSqlCore
         }
     }
 
-    public static ConsentRequest ReadFullConsentRequestRow(DbDataReader reader)
+    /// <summary>Reads a full-order consent request row; with <paramref name="tolerateUnreadablePayload"/> an unparseable identifier or write-rule payload is left empty (for sweeps that only identify the request).</summary>
+    public static ConsentRequest ReadFullConsentRequestRow(DbDataReader reader, bool tolerateUnreadablePayload = false)
     {
-        var reqIdsJson = reader.IsDBNull(12) ? null : reader.GetString(12);
-        var reqIds = !string.IsNullOrWhiteSpace(reqIdsJson) ? JsonSerializer.Deserialize<List<string>>(reqIdsJson) : null;
-        var (writeRules, includeRead) = ConsentWriteRulesSql.DeserializeRequestedWriteRules(
-            reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
+        List<string>? reqIds = null;
+        IReadOnlyList<WriteRule> writeRules = [];
+        var includeRead = false;
+        try
+        {
+            var reqIdsJson = reader.IsDBNull(12) ? null : reader.GetString(12);
+            reqIds = !string.IsNullOrWhiteSpace(reqIdsJson) ? JsonSerializer.Deserialize<List<string>>(reqIdsJson) : null;
+            (writeRules, includeRead) = ConsentWriteRulesSql.DeserializeRequestedWriteRules(reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
+        }
+        catch (Exception ex) when (tolerateUnreadablePayload && ex is JsonException or InvalidOperationException) { }
 
         return ConsentWorkflowSql.BuildConsentRequest(
             reader,
@@ -873,7 +880,7 @@ internal static class ConsentSqlCore
                     var colName = reader.GetString(1);
                     var classified = Convert.ToInt32(reader.GetValue(2)) == 1;
                     var hasMask = Convert.ToInt32(reader.GetValue(3)) == 1;
-                    int accessLevel = (int)ConsentColumnSnapshot.AccessLevelFor(classified, hasMask);
+                    int accessLevel = (int)ConsentColumnSnapshot.AccessLevelFor(colName, classified, hasMask, req.TargetColumns);
                     columnRules.Add((Guid.NewGuid(), colId, colName, accessLevel));
                 }
             }

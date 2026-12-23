@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
@@ -17,6 +18,10 @@ public sealed record HitLStepUpTableTarget(
 /// <param name="ConsumeTickets">When false, approved tickets are validated but not consumed: a later execution of the same statement,
 /// which enforces step-up again for the same caller, binds and consumes them (an MCP <c>submit_query_job</c> checked before its job
 /// runs). Only such a pre-check may pass false, so a ticket is never left reusable.</param>
+/// <param name="CanonicalPayloadFactory">Builds the payload only when a restricted table is actually read (it can be costly or reject a value);
+/// used when <paramref name="CanonicalPayload"/> is null.</param>
+/// <param name="ReplaceScopeBinding">Binds the request scope to this operation, replacing an earlier binding, before the check: a tool call that
+/// shares its scope with other calls (a JSON-RPC batch) covers only its own reads. Every read it performs afterwards uses this binding.</param>
 public sealed record HitLStepUpRequest(
     string Surface,
     ClaimsPrincipal? Principal,
@@ -25,7 +30,9 @@ public sealed record HitLStepUpRequest(
     string? SuppliedTicketId = null,
     string? CanonicalPayload = null,
     bool ThrowOnDeny = true,
-    bool ConsumeTickets = true);
+    bool ConsumeTickets = true,
+    Func<string>? CanonicalPayloadFactory = null,
+    bool ReplaceScopeBinding = false);
 
 public sealed record HitLStepUpOutcome(
     bool Allowed,

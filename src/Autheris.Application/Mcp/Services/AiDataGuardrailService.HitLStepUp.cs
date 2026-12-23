@@ -146,7 +146,7 @@ public sealed partial class AiDataGuardrailService
                 RequesterSid: requesterSid,
                 Tables: targets,
                 SuppliedTicketId: suppliedTicketId,
-                CanonicalPayload: sql,
+                CanonicalPayload: HitLStepUpOperationPayload.ForSql(sql, null, null, null, Autheris.Application.Sql.Interfaces.SqlTransports.AsyncJob, null),
                 ThrowOnDeny: false,
                 ConsumeTickets: false);
         }
@@ -158,7 +158,9 @@ public sealed partial class AiDataGuardrailService
             Tables: targets,
             SuppliedTicketId: suppliedTicketId,
             CanonicalPayload: CanonicalizeJsonForDigest(strippedArgsJson),
-            ThrowOnDeny: false);
+            ThrowOnDeny: false,
+            // Every read the tool call performs afterwards is covered by the approval of this call, and only by it.
+            ReplaceScopeBinding: true);
     }
 
     private async ValueTask<McpToolCallResult> BlockForStepUpChallengeAsync(

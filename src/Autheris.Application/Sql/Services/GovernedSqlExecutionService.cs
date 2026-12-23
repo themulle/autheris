@@ -53,6 +53,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     private readonly Lazy<IFederatedQueryExecutionService>? _federatedExecution;
     private readonly Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? _semanticWebSql;
     private readonly Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>? _functionReference;
+    private readonly Autheris.Application.Usage.IUsageRecorder _usageRecorder;
 
     public IReadOnlyList<SqlRewriteStageOrder> StageOrder => _rewriter.StageOrder;
 
@@ -62,6 +63,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         IProviderExecutionGuard executionGuard,
         GovernedSqlRewriteDependencies rewrite,
         GovernedSqlExecutionDependencies execution,
+        Autheris.Application.Usage.IUsageRecorder usageRecorder,
         Lazy<IFederatedQueryExecutionService>? federatedExecution = null,
         ILogger<GovernedSqlExecutionService>? logger = null,
         Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? semanticWebSql = null)
@@ -69,6 +71,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         ArgumentNullException.ThrowIfNull(executionGuard);
         ArgumentNullException.ThrowIfNull(rewrite);
         ArgumentNullException.ThrowIfNull(execution);
+        _usageRecorder = usageRecorder ?? throw new ArgumentNullException(nameof(usageRecorder));
         _federatedExecution = federatedExecution;
         _semanticWebSql = semanticWebSql;
         _functionReference = execution.FunctionReference;
@@ -271,6 +274,22 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     internal Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
         _rewriter.CompileAsync(rawSql, user, ct);
 
+    /// <summary>
+    /// The usage facts of a read statement: one per accessed table, recorded when the statement completed, for every channel that does
+    /// not record its own (<see cref="CallerRecordedFacts.Usage"/>).
+    /// </summary>
+    private GovernedSqlQueryRequest WithUsageFacts(GovernedSqlQueryRequest request, ClaimsPrincipal user)
+    {
+        if (request.CallerRecords.HasFlag(CallerRecordedFacts.Usage) || request.OnStatementRead is not null)
+        {
+            return request;
+        }
+
+        var actor = user.GetUserSid() ?? new Sid("anonymous");
+        var recorder = _usageRecorder;
+        return request with { OnStatementRead = outcome => StatementTableFacts.RecordUsage(recorder, actor, outcome) };
+    }
+
     public async Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
@@ -290,6 +309,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             return;
         }
 
+        request = WithUsageFacts(request, user);
         try
         {
             await _executor.ExecuteGovernedQueryAsync(request, user, rowWriter, ct).ConfigureAwait(false);
@@ -324,6 +344,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             return await semantic.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
         }
 
+        request = WithUsageFacts(request, user);
         try
         {
             return await _executor.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);

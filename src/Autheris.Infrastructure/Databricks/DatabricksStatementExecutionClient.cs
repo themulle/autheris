@@ -42,6 +42,7 @@ public sealed partial class DatabricksStatementExecutionClient(
 
     private const int MaxParameters = 1000;
     private const int MaxChunks = 10_000;
+    private const int MaxQueryTags = 20;
     private const int MaxTokenResponseBytes = 64 * 1024;
     private static readonly TimeSpan MinWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(50);
@@ -96,7 +97,7 @@ public sealed partial class DatabricksStatementExecutionClient(
         try
         {
             var db = settings.Databricks;
-            using var firstDoc = await SendAsync(db, token, HttpMethod.Post, "/api/2.0/sql/statements/", BuildBody(request, db, settings.CommandTimeoutSeconds, externalLinks), request.Delegation, deadline.Token).ConfigureAwait(false);
+            using var firstDoc = await SubmitAsync(db, token, BuildBody(request, db, settings.CommandTimeoutSeconds, externalLinks), request.Delegation, settings.CommandTimeoutSeconds, deadline.Token).ConfigureAwait(false);
             statementId = ReadStatementId(firstDoc.RootElement);
             var current = firstDoc;
 
@@ -151,6 +152,57 @@ public sealed partial class DatabricksStatementExecutionClient(
         {
             await TryCancelAsync(settings.Databricks, token, statementId, request.Delegation).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Posts the statement. The statement id is only known once the POST returns, which can take the whole synchronous wait. The request
+    /// therefore runs on its own command-timeout token: when the caller gives up before it returned, the caller is released at once and
+    /// the request is left to finish in the background, where the statement it started is cancelled on the warehouse.
+    /// </summary>
+    private async Task<JsonDocument> SubmitAsync(DatabricksDataSourceOptions db, string token, string body, DelegationContext? delegation, int commandTimeoutSeconds, CancellationToken deadline)
+    {
+        var postCts = new CancellationTokenSource(TimeSpan.FromSeconds(commandTimeoutSeconds), _time);
+        var post = SendAsync(db, token, HttpMethod.Post, "/api/2.0/sql/statements/", body, delegation, postCts.Token);
+        var detached = false;
+        try
+        {
+            return await post.WaitAsync(deadline).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!post.IsCompleted)
+        {
+            _ = CancelStatementOfPendingPostAsync(post, postCts, db, token, delegation);
+            detached = true;
+            throw;
+        }
+        finally
+        {
+            if (!detached)
+            {
+                postCts.Dispose();
+            }
+        }
+    }
+
+    private async Task CancelStatementOfPendingPostAsync(Task<JsonDocument> post, CancellationTokenSource postCts, DatabricksDataSourceOptions db, string token, DelegationContext? delegation)
+    {
+        try
+        {
+            using var doc = await post.ConfigureAwait(false);
+            var statementId = ReadStatementId(doc.RootElement);
+            if (!IsTerminalState(ReadState(doc.RootElement)))
+            {
+                await TryCancelAsync(db, token, statementId, delegation).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The request failed or was cut by the command timeout: there is no statement to cancel.
+            logger?.LogDebug("The abandoned Databricks statement request ended without a statement ({ExceptionType}).", ex.GetType().Name);
+        }
+        finally
+        {
+            postCts.Dispose();
         }
     }
 
@@ -285,7 +337,6 @@ public sealed partial class DatabricksStatementExecutionClient(
                 _credentialProvider.EvictToken(db, delegation);
                 if (retryAllowed)
                 {
-                    _credentialProvider.InvalidateSecret(db);
                     var refreshedToken = await _credentialProvider.AcquireTokenAsync(db, delegation, ct).ConfigureAwait(false);
                     return await SendInternalAsync(db, refreshedToken, method, path, body, delegation, retryAllowed: false, ct).ConfigureAwait(false);
                 }
@@ -409,13 +460,17 @@ public sealed partial class DatabricksStatementExecutionClient(
 
             if (queryTags.Count > 0)
             {
-                w.WriteStartObject("query_tags");
-                foreach (var (k, v) in queryTags)
+                // The API takes an array of key/value objects with at most MaxQueryTags entries.
+                w.WriteStartArray("query_tags");
+                foreach (var (k, v) in queryTags.Take(MaxQueryTags))
                 {
-                    w.WriteString(k, v);
+                    w.WriteStartObject();
+                    w.WriteString("key", k);
+                    w.WriteString("value", v);
+                    w.WriteEndObject();
                 }
 
-                w.WriteEndObject();
+                w.WriteEndArray();
             }
 
             w.WriteEndObject();
@@ -578,12 +633,11 @@ public sealed partial class DatabricksStatementExecutionClient(
 
                 AppendRows(current, rows, ref dataBytes, db.ByteLimit);
 
-                if (!current.TryGetProperty("next_chunk_internal_link", out var next) || next.ValueKind == JsonValueKind.Null)
+                if (ReadNextChunkIndex(current, statementId) is not { } index)
                 {
                     break;
                 }
 
-                var index = ParseChunkLink(next, statementId);
                 if (index <= lastIndex || ++chunkCount > MaxChunks)
                 {
                     throw Protocol("The chunk sequence is invalid.");
@@ -601,22 +655,74 @@ public sealed partial class DatabricksStatementExecutionClient(
             chunkDoc?.Dispose();
         }
 
+        if (ReadAnnouncedRowCount(root) is { } total && rows.Count < total)
+        {
+            throw Protocol("The result ended before the announced number of rows.");
+        }
+
         return new DatabricksStatementResult(statementId, columns, rows);
+    }
+
+    /// <summary>The row total announced by the manifest, or null when the manifest does not carry one.</summary>
+    private static long? ReadAnnouncedRowCount(JsonElement root) =>
+        root.TryGetProperty("manifest", out var manifest) && manifest.ValueKind == JsonValueKind.Object &&
+        manifest.TryGetProperty("total_row_count", out var el) && el.ValueKind != JsonValueKind.Null
+            ? ReadOptionalCount(manifest, "total_row_count")
+            : null;
+
+    /// <summary>
+    /// The index of the chunk that follows <paramref name="owner"/> (a result or an external link), or null at the end. Both announced
+    /// forms are read: the relative link (with or without the <c>row_offset</c> query) and <c>next_chunk_index</c>; when both are present
+    /// they must name the same chunk. The request path is always rebuilt from the index, never taken from the link.
+    /// </summary>
+    private static int? ReadNextChunkIndex(JsonElement owner, string statementId)
+    {
+        int? fromLink = owner.TryGetProperty("next_chunk_internal_link", out var link) && link.ValueKind != JsonValueKind.Null
+            ? ParseChunkLink(link, statementId)
+            : null;
+        int? fromIndex = null;
+        if (owner.TryGetProperty("next_chunk_index", out var indexEl) && indexEl.ValueKind != JsonValueKind.Null)
+        {
+            fromIndex = indexEl.TryGetInt32(out var n) && n >= 0 ? n : throw Protocol("The next chunk index is invalid.");
+        }
+
+        if (fromLink is { } l && fromIndex is { } i && l != i)
+        {
+            throw Protocol("The next chunk link and index disagree.");
+        }
+
+        return fromLink ?? fromIndex;
     }
 
     private static int ParseChunkLink(JsonElement link, string statementId)
     {
-        // 09 item 1: only a relative link into this statement's own chunk path is followed; the request path is rebuilt from the index.
+        // Only a relative link into this statement's own chunk path is followed; the request path is rebuilt from the index. The
+        // documented link may carry one "?row_offset=<digits>" query, which is checked and ignored.
         var prefix = $"/api/2.0/sql/statements/{statementId}/result/chunks/";
         if (link.ValueKind != JsonValueKind.String || link.GetString() is not { } text ||
-            !text.StartsWith(prefix, StringComparison.Ordinal) ||
-            text.Length == prefix.Length || text.Length - prefix.Length > 6 ||
-            text.AsSpan(prefix.Length).ContainsAnyExcept("0123456789"))
+            !text.StartsWith(prefix, StringComparison.Ordinal))
         {
             throw Protocol("The next chunk link is not an allowed relative link.");
         }
 
-        return int.Parse(text.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture);
+        var rest = text.AsSpan(prefix.Length);
+        var query = rest.IndexOf('?');
+        var digits = query < 0 ? rest : rest[..query];
+        if (digits.Length is 0 or > 6 || digits.ContainsAnyExcept("0123456789") ||
+            (query >= 0 && !IsRowOffsetQuery(rest[(query + 1)..])))
+        {
+            throw Protocol("The next chunk link is not an allowed relative link.");
+        }
+
+        return int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsRowOffsetQuery(ReadOnlySpan<char> query)
+    {
+        const string name = "row_offset=";
+        return query.StartsWith(name, StringComparison.Ordinal) &&
+               query.Length - name.Length is > 0 and <= 19 &&
+               !query[name.Length..].ContainsAnyExcept("0123456789");
     }
 
     private static ImmutableArray<DatabricksColumn> ReadColumns(JsonElement root)

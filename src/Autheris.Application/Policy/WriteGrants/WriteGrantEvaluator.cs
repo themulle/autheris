@@ -19,7 +19,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
     private readonly IIndividualGrantLimits _grantLimits;
 
     private readonly IConsentRepository _consentRepository;
-    private readonly IRowPolicyDependencyIndex? _policyDependencyIndex;
+    private readonly IRowPolicyDependencyIndex _policyDependencyIndex;
     private readonly TimeProvider _timeProvider;
     private readonly bool _allowDeleteGrants;
     private readonly ITableWritePolicyRepository? _writePolicies;
@@ -27,7 +27,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
 
     public WriteGrantEvaluator(
         IConsentRepository consentRepository,
-        IRowPolicyDependencyIndex? policyDependencyIndex = null,
+        IRowPolicyDependencyIndex policyDependencyIndex,
         TimeProvider? timeProvider = null,
         bool allowDeleteGrants = false,
         ITableWritePolicyRepository? writePolicies = null,
@@ -36,7 +36,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
     {
         _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
-        _policyDependencyIndex = policyDependencyIndex;
+        _policyDependencyIndex = policyDependencyIndex ?? throw new ArgumentNullException(nameof(policyDependencyIndex));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _allowDeleteGrants = allowDeleteGrants;
         _writePolicies = writePolicies;
@@ -75,7 +75,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
             return WriteGrantDecision.Denied("delete_grants_disabled");
         }
 
-        if (_policyDependencyIndex != null && _policyDependencyIndex.IsPolicyDependency(query.Table.Identifier))
+        if (await _policyDependencyIndex.IsPolicyDependencyAsync(query.Table.Identifier, ct).ConfigureAwait(false))
         {
             return WriteGrantDecision.Denied("write_grant_policy_dependency");
         }

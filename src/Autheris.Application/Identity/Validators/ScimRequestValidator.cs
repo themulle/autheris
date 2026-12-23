@@ -10,6 +10,22 @@ using Autheris.Domain.Identity;
 
 public sealed class ScimTooManyException(string message) : ValidationException(message);
 
+/// <summary>A PATCH operation that cannot be applied; <see cref="ScimType"/> is the RFC 7644 error type of the 400 answer.</summary>
+public sealed class ScimPatchException(string scimType, string message) : ValidationException(message)
+{
+    public string ScimType { get; } = scimType;
+}
+
+/// <summary>RFC 7644 section 3.12 <c>scimType</c> values used for PATCH errors.</summary>
+public static class ScimPatchErrorTypes
+{
+    public const string InvalidSyntax = "invalidSyntax";
+    public const string InvalidPath = "invalidPath";
+    public const string InvalidValue = "invalidValue";
+    public const string NoTarget = "noTarget";
+    public const string Mutability = "mutability";
+}
+
 public static class ScimRequestValidator
 {
     public const int MaxMembersOrOperationsPerRequest = 1000;
@@ -110,6 +126,11 @@ public static class ScimRequestValidator
         if (patch.Operations is null)
         {
             throw new ValidationException("SCIM PATCH requires Operations.");
+        }
+
+        if (patch.Operations.Count == 0)
+        {
+            throw new ScimPatchException(ScimPatchErrorTypes.InvalidSyntax, "SCIM PATCH requires at least one operation.");
         }
 
         if (patch.Operations.Count > MaxMembersOrOperationsPerRequest)
@@ -253,7 +274,49 @@ public static class ScimRequestValidator
         ValidateCanonicalNonPrivilegedSid(objectSid, "Group");
     }
 
-    private static void ValidateUserCore(
+    /// <summary>
+    /// SCIM identifiers become part of realm-qualified subjects (<c>realm|key</c>), so a separator in an id or external id could
+    /// address an identity of another realm.
+    /// </summary>
+    public static void ValidateIdentifier(string? value, string attributeName)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        if (value.Length > 128 || value.Any(char.IsControl)
+            || value.Contains(SubjectSeparator, StringComparison.Ordinal))
+        {
+            throw new ValidationException($"SCIM '{attributeName}' must be 1 to 128 characters without control characters or the '{SubjectSeparator}' separator.");
+        }
+    }
+
+    private const char SubjectSeparator = '|';
+
+    /// <summary>
+    /// An <c>objectSid</c> names an identity of a directory the realm owns, so only workforce realms may carry one, and an
+    /// Entra cloud SID only a tenant-bound Entra realm. A realm that cannot be resolved owns none.
+    /// </summary>
+    internal static void ValidateUserObjectSidForRealm(IdentityRealm? realm, string? objectSid)
+    {
+        if (string.IsNullOrWhiteSpace(objectSid))
+        {
+            return;
+        }
+
+        if (realm is null || !SidFormat.UsesWorkforceAdSids(realm.Kind))
+        {
+            throw new ValidationException("User objectSid is only accepted in a workforce realm.");
+        }
+
+        if (SidFormat.IsEntraCloudSid(objectSid) && !SidFormat.HasTenantBoundEntraIssuers(realm))
+        {
+            throw new ValidationException("User cloud objectSid requires a tenant-bound Entra realm.");
+        }
+    }
+
+    internal static void ValidateUserCore(
         string userName,
         string? externalId,
         string? displayName,
@@ -268,7 +331,7 @@ public static class ScimRequestValidator
             throw new ValidationException("SCIM User requires a valid 'userName'.");
         }
 
-        ValidateOptionalBoundedText(externalId, 128, "externalId");
+        ValidateIdentifier(externalId, "externalId");
         ValidateOptionalBoundedText(displayName, 256, "displayName");
         ValidateOptionalBoundedText(email, 256, "email");
         ValidateUserCorrelationFields(objectSid, onPremisesImmutableId, userPrincipalName, entraObjectId);
@@ -286,7 +349,7 @@ public static class ScimRequestValidator
             throw new ValidationException("SCIM Group requires a valid 'displayName'.");
         }
 
-        ValidateOptionalBoundedText(externalId, 128, "externalId");
+        ValidateIdentifier(externalId, "externalId");
         ValidateGroupObjectSid(objectSid, allowRealmGroupKey);
 
         if (members is null)

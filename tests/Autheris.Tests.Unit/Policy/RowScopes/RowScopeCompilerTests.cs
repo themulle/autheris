@@ -425,7 +425,7 @@ UserSid, new HashSet<Sid>(), OrdersTable(), [grant], TargetDialect: TargetSqlDia
         {
             WebSql = new WebSqlOptions { Enabled = true, AllowDml = true }
         });
-        var evaluator = new WriteGrantEvaluator(consentRepo);
+        var evaluator = new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var pdp = new AccessDecisionPoint(
             options,
             new ConsentResolutionService(),

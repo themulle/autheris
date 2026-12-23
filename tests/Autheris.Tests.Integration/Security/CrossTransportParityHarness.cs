@@ -393,7 +393,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             var policyFactory = new GovernancePolicyFactory(new InMemoryCatalogProvider(metaRepo), metaRepo, sqlOptions);
             var rewriteDeps = new GovernedSqlRewriteDependencies(resolution, metaRepo, null, consentRepo, FastSqlEngine.Default, policyFactory, null, NullConsentCacheService.Instance, mandatory, null, profiles, null, typed, null, pdp);
             var execDeps = new GovernedSqlExecutionDependencies(ConnectionFactory: new SqlConnectionFactory(new DevelopmentEnvironment()), TransportGate: AllowingTransportGate.Instance, AuditDigester: new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(sqlOptions, null, new DevelopmentEnvironment()), ConcurrencyGate: new TableReadConcurrencyGate());
-            var exec = new GovernedSqlExecutionService(sqlOptions, new AuditWriter(auditRepo, NullLogger<AuditWriter>.Instance), PassThroughExecutionGuard.Instance, rewriteDeps, execDeps, logger: NullLogger<GovernedSqlExecutionService>.Instance);
+            var exec = new GovernedSqlExecutionService(sqlOptions, new AuditWriter(auditRepo, NullLogger<AuditWriter>.Instance), PassThroughExecutionGuard.Instance, rewriteDeps, execDeps, new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(), logger: NullLogger<GovernedSqlExecutionService>.Instance);
             var req = new GovernedSqlQueryRequest("SELECT id, region, ssn FROM main.orders", DataSourceName: "default", Transport: transport, ReadOnlyRequired: readOnlyRequired);
             var hasRowFilter = s.Consents.Any(c => c.RowFilters.Count > 0) || s.Expected.HasRowFilter;
             try

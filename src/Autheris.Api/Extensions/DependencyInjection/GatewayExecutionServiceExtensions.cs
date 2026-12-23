@@ -99,7 +99,7 @@ public static class GatewayExecutionServiceExtensions
         services.AddScoped<Autheris.Application.Policy.WriteGrants.IWriteGrantEvaluator>(sp =>
             new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(
                 sp.GetRequiredService<IConsentRepository>(),
-                sp.GetService<Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex>(),
+                sp.GetRequiredService<Autheris.Application.Policy.WriteGrants.IRowPolicyDependencyIndex>(),
                 sp.GetService<TimeProvider>(),
                 writePolicies: sp.GetService<ITableWritePolicyRepository>(),
                 individualGrantLimits: sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));

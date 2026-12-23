@@ -2,6 +2,7 @@ using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.State;
 using Autheris.Application.Streaming.Crypto;
 using Autheris.Application.Streaming.Services;
+using Autheris.Infrastructure.Streaming;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -106,6 +107,60 @@ public sealed class CdcStreamRetentionJobTests
         _store.PurgeTokens.Count.ShouldBe(3); // 4 + 4 + 1
         _store.PurgeTokens.ShouldAllBe(t => t == 99);
         _store.Events.Select(e => e.Offset).ShouldBe([10L]);
+    }
+
+    private async Task<(InMemoryCdcStreamStore Store, CdcStreamRetentionJob Job, CdcStreamId Id)> InMemoryJob(int events)
+    {
+        var mem = new InMemoryCdcStreamStore();
+        var stream = await mem.EnsureStreamAsync("src", Table);
+        var old = _time.GetUtcNow().AddHours(-200);
+        var list = Enumerable.Range(1, events)
+            .Select(i => new CdcStreamEventRecord(stream.Id, i, i, CdcStreamEventKind.Change, CdcOperation.Insert, new CdcProtectedBlob("d1", new byte[30]), old))
+            .ToList();
+        await mem.AppendAsync(new CdcAppendBatch(stream.Id, "src", Table, 1, 0, 1, list, []));
+        var job = new CdcStreamRetentionJob(mem, mem, new CdcStreamKeyring(mem, _keks, _monitor, _time), _monitor, NullLogger<CdcStreamRetentionJob>.Instance, _time);
+        return (mem, job, stream.Id);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Purge_WithTheStoreContract_EndsOnceTheTargetTailIsReached_AndThenShredsKeys()
+    {
+        _opts = new GatewayOptions { CdcStream = new CdcStreamOptions { RetentionHours = 72, RetentionDeleteBatch = 4 } };
+        var (mem, job, id) = await InMemoryJob(10);
+        await mem.TryAddKeyAsync(new CdcWrappedKey(id, "gone", CdcKeyPurpose.Payload, "k1", new byte[60], _time.GetUtcNow(), _time.GetUtcNow()));
+
+        await Task.Run(() => job.ExecuteAsync(Ctx(), default)).WaitAsync(TimeSpan.FromSeconds(30));
+
+        var after = await mem.GetStreamAsync(id);
+        after!.TailOffset.ShouldBe(11);
+        (await mem.GetKeysAsync(id)).ShouldNotContain(k => k.DekId == "gone");
+    }
+
+    [Fact]
+    public async Task Purge_StopsWhenTheTailDoesNotAdvance()
+    {
+        _opts = new GatewayOptions { CdcStream = new CdcStreamOptions { RetentionHours = 1000, RetentionMaxEvents = 1, RetentionDeleteBatch = 4 } };
+        Fill(10, TimeSpan.FromMinutes(1));
+        var store = Substitute.For<Autheris.Application.Streaming.Interfaces.ICdcStreamStore>();
+        store.ListStreamsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<CdcStreamDescriptor>>([_store.Descriptor]));
+        store.ReadAsync(Arg.Any<CdcStreamId>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(new CdcReadResult(1, 10, [])));
+        store.PurgeAsync(Arg.Any<CdcStreamId>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(1L));
+        var job = new CdcStreamRetentionJob(store, _keys, new CdcStreamKeyring(_keys, _keks, _monitor, _time), _monitor, NullLogger<CdcStreamRetentionJob>.Instance, _time);
+
+        await job.ExecuteAsync(Ctx(), default);
+
+        await store.Received(1).PurgeAsync(Arg.Any<CdcStreamId>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Purge_ObservesCancellation()
+    {
+        _opts = new GatewayOptions { CdcStream = new CdcStreamOptions { RetentionHours = 72, RetentionDeleteBatch = 1 } };
+        var (_, job, _) = await InMemoryJob(10);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(async () => await job.ExecuteAsync(Ctx(), cts.Token));
     }
 
     [Fact]

@@ -172,7 +172,6 @@ public sealed partial class DatabricksSourceCostCollector(
                 _credentialProvider.EvictToken(db, delegation);
                 if (retryAllowed)
                 {
-                    _credentialProvider.InvalidateSecret(db);
                     var refreshedToken = await _credentialProvider.AcquireTokenAsync(db, delegation, ct).ConfigureAwait(false);
                     return await SendGetAsync(db, refreshedToken, path, delegation, retryAllowed: false, ct).ConfigureAwait(false);
                 }

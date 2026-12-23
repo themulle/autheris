@@ -20,7 +20,11 @@ public interface IApiDispatcherService
         RequestContext? context = null,
         CancellationToken ct = default);
 
+    /// <summary>The full OpenAPI document with the schema of every table. It is not filtered per caller: only a caller who may read it over REST gets it.</summary>
     Task<string> GetOpenApiJsonAsync(CancellationToken ct = default);
+
+    /// <summary>The static specification of the gateway endpoints, without any catalog content; the answer for every other caller.</summary>
+    Task<string> GetStaticOpenApiJsonAsync(CancellationToken ct = default);
 
     Task<string> GetEndpointsDocumentationAsync(CancellationToken ct = default);
 

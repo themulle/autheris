@@ -88,6 +88,12 @@ public sealed record AccessRequest(
     /// decision's column states, masks and row filters are incomplete and must never be used.
     /// </summary>
     internal bool AllowOnly { get; init; }
+
+    /// <summary>
+    /// The effective column protection facts the decision point resolved at the start of this decision (<see cref="Object"/> already
+    /// carries them). Set by the decision point only.
+    /// </summary>
+    internal Autheris.Domain.Model.EffectiveColumnPolicy? ColumnPolicy { get; init; }
 }
 
 public interface IAccessDecisionPoint

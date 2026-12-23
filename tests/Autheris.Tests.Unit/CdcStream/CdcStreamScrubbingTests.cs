@@ -69,8 +69,7 @@ public sealed class CdcStreamScrubbingTests
 
         var store = new FakeKeyStore();
         var keks = new FakeKekProvider().Add("k1");
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(new GatewayOptions());
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions());
         var log = new Capture();
         var crypto = new CdcStreamCrypto(new CdcStreamKeyring(store, keks, monitor, new FakeTimeProvider()), log);
 

@@ -30,6 +30,8 @@ public interface IScimUserStore
     Task UpdateUserAsync(string realmId, ScimUser user, CancellationToken ct = default);
     Task DeactivateUserAsync(string realmId, string userKey, CancellationToken ct = default);
     Task DeleteUserAsync(string realmId, string userKey, CancellationToken ct = default);
+    /// <summary>Total number of users of the realm, or null when the store cannot count (the list response then reports what it knows).</summary>
+    Task<int?> CountUsersAsync(string realmId, CancellationToken ct = default) => Task.FromResult<int?>(null);
     Task<IReadOnlyList<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default);
 }
 
@@ -51,6 +53,8 @@ public interface IScimGroupStore
     Task UpdateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default);
     /// <summary>Deletes the group and its memberships atomically; returns the user keys that were members (for role cache invalidation).</summary>
     Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default);
+    /// <summary>Total number of groups of the realm, or null when the store cannot count.</summary>
+    Task<int?> CountGroupsAsync(string realmId, CancellationToken ct = default) => Task.FromResult<int?>(null);
     Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default);
 
     Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default);

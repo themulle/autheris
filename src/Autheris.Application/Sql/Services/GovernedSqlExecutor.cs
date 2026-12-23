@@ -352,7 +352,7 @@ public sealed partial class GovernedSqlExecutor
             shapes = ClientListParameters.Shapes(clientValues, referenced);
             nullShapes = ClientListParameters.NullShapes(clientValues, referenced);
             rewrite = await _rewriter.RewriteCoreAsync(sqlForRewrite, user, requestedDs, dmlContext, ct, request.RowLimit, probeExtraRow: true, plannedTableRead: request.PlannedTableRead, gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters), clientLists: shapes, clientNulls: nullShapes, page: request.Page, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport,
-                keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null,
+                stepUpPayload: request.StepUpPayload, keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null,
                 hasNextToken: request.NextToken != null,
                 plannedTableDecisions: request.PlannedTableDecisions,
                 plannedMinGroupSize: request.PlannedMinGroupSize,
@@ -459,7 +459,7 @@ public sealed partial class GovernedSqlExecutor
         long deliveredOrAffectedRows = 0;
         bool dmlIntentRecorded = false;
         bool executionFailed = false;
-        bool servedFromCache = false;
+        var read = new StatementReadTracker(request);
         ResultCacheFill? cacheFill = null;
         // The page statement (the cache may swap in the full statement below); its keyset shape seeds the next token.
         var pageRewrite = rewrite;
@@ -511,7 +511,7 @@ public sealed partial class GovernedSqlExecutor
                 {
                     fields["masked_columns"] = rewrite.MaskedColumnsAudit;
                 }
-                await _auditWriter.RecordAsync(new AuditLogEntry
+                await Task.WhenAll(StatementTableFacts.EntriesOf(new AuditLogEntry
                 {
                     EventType = AuditEventTypes.WebSqlQuery,
                     ActorSid = userSid,
@@ -519,12 +519,11 @@ public sealed partial class GovernedSqlExecutor
                     Decision = "ALLOW",
                     TraceId = TraceContextResolver.GetCurrentTraceId(),
                     DetailsJson = System.Text.Json.JsonSerializer.Serialize(fields)
-                }, ct).ConfigureAwait(false);
+                }, request, rewrite, dsName, originalSqlHash).Select(entry => _auditWriter.RecordAsync(entry, ct))).ConfigureAwait(false);
             }
 
-        if (await TryServeResultCacheAsync(request, user, rewrite, pageRewrite, cachePlan, cacheFill, rowWriter, ct).ConfigureAwait(false))
+        if (await TryServeResultCacheAsync(request, user, rewrite, pageRewrite, cachePlan, cacheFill, rowWriter, read, ct).ConfigureAwait(false))
         {
-            servedFromCache = true;
             return compiled.Sql;
         }
 
@@ -722,7 +721,8 @@ public sealed partial class GovernedSqlExecutor
                             }
                             var info = new GovernedResultInfo(columns, reader.FieldCount == 0 ? ImmutableArray<bool>.Empty : maskArray, InDbColumnMaskingExecuted: rewrite.InDbColumnMaskingExecuted);
                             var limitedReader = rewrite.DeliveredRowLimit > 0 ? new RowLimitedDataReader(reader, rewrite.DeliveredRowLimit) : null;
-                            var toWrite = cacheFill is { IsLeader: true } ? await PrepareResultCacheReaderAsync(cacheFill, limitedReader ?? reader, info, execCt).ConfigureAwait(false) : limitedReader ?? reader;
+                            var measured = read.Measure(reader, limitedReader);
+                            var toWrite = cacheFill is { IsLeader: true } ? await PrepareResultCacheReaderAsync(cacheFill, measured ?? reader, info, execCt).ConfigureAwait(false) : measured ?? reader;
                             keysetCapture = KeysetCaptureFor(request, pageRewrite, toWrite);
                             await rowWriter(keysetCapture ?? (DbDataReader)toWrite, info, execCt).ConfigureAwait(false);
                             if (limitedReader != null)
@@ -740,11 +740,7 @@ public sealed partial class GovernedSqlExecutor
 
                 await CommitResultCacheAsync(cacheFill, dsName, ct).ConfigureAwait(false);
                 NotifyPageOutcome(request, user, rewrite, isTruncated, keysetCapture);
-                if (command is Autheris.Application.Usage.ISourceExecutionStatsProvider statsProvider &&
-                    statsProvider.LastExecutionStats is { } sourceStats)
-                {
-                    request.OnSourceStats?.Invoke(sourceStats);
-                }
+                read.SourceStats((command as Autheris.Application.Usage.ISourceExecutionStatsProvider)?.LastExecutionStats);
                 return compiled.Sql;
             }
             catch
@@ -873,7 +869,8 @@ public sealed partial class GovernedSqlExecutor
         {
             executionSw.Stop();
             cacheFill?.Dispose();
-            await SettleCostAsync(admission, deliveredOrAffectedRows, executionSw.Elapsed.TotalSeconds, executionFailed, servedFromCache || cacheFill is { Served: true }).ConfigureAwait(false);
+            await SettleCostAsync(admission, deliveredOrAffectedRows, executionSw.Elapsed.TotalSeconds, executionFailed, cacheFill is { Served: true }).ConfigureAwait(false);
+            read.Complete(rewrite, dsName, admission, executionFailed || dmlContext.IsDml);
         }
     }
 }

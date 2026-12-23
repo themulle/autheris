@@ -17,7 +17,6 @@ internal static class DmlPolicyDependencyGuard
 {
     public static bool IsReadByRowPolicy(IEnumerable<IRowPolicy?> policies, TableIdentifier target, string dataSource)
     {
-        var wanted = target.ToString();
         foreach (var policy in policies)
         {
             if (policy is null)
@@ -33,12 +32,9 @@ internal static class DmlPolicyDependencyGuard
 
             foreach (var name in PolicySubqueryTables.Names(typed.Predicate))
             {
-                foreach (var candidate in PolicySubqueryTables.Candidates(name, dataSource))
+                if (Autheris.Application.Policy.WriteGrants.RowPolicyDependencyMatch.ReadsTable(PolicySubqueryTables.Candidates(name, dataSource), target))
                 {
-                    if (string.Equals(candidate.ToString(), wanted, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
         }

@@ -381,9 +381,8 @@ public sealed partial class GovernedChangeDetectionService
 
             if (access == ColumnAccessLevel.Mask)
             {
-                var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultRedactRule;
-                var scopedRule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, _maskingProvider.DefaultHmacKeyId);
-                projected[colName] = _maskingProvider.MaskValue(colName, val, scopedRule);
+                projected[colName] = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(
+                    decision, metadata, colName, val, _maskingProvider, _maskingProvider.DefaultHmacKeyId, DefaultRedactRule);
             }
             else
             {

@@ -43,6 +43,7 @@ public sealed partial class DatabricksStatementExecutionClient
             firstLinks = root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
                 ? ReadExternalLinks(result, context.StatementId)
                 : [];
+            EnsureLinksForAnnouncedRows(root, firstLinks);
         }
         catch (DatabricksProviderException)
         {
@@ -59,7 +60,8 @@ public sealed partial class DatabricksStatementExecutionClient
             TimeSpan.FromSeconds(context.CommandTimeoutSeconds),
             _time,
             db.ExternalLinkPrefetchChunks,
-            inFlightBudget);
+            inFlightBudget,
+            ReadAnnouncedRowCount(root));
         return new DatabricksResultStream(
             context.StatementId,
             columns,
@@ -81,6 +83,15 @@ public sealed partial class DatabricksStatementExecutionClient
             context.Delegation,
             ct).ConfigureAwait(false);
         return ReadExternalLinks(doc.RootElement, context.StatementId);
+    }
+
+    /// <summary>A statement that announces rows but returned no link at all has lost its result.</summary>
+    private static void EnsureLinksForAnnouncedRows(JsonElement root, List<DatabricksExternalLink> firstLinks)
+    {
+        if (firstLinks.Count == 0 && ReadAnnouncedRowCount(root) > 0)
+        {
+            throw Protocol("The result ended before the announced number of rows.");
+        }
     }
 
     /// <summary>The announced totals must fit the budgets before the first chunk is requested.</summary>
@@ -147,15 +158,7 @@ public sealed partial class DatabricksStatementExecutionClient
             throw Protocol("An external link is malformed.");
         }
 
-        int? next = null;
-        if (link.TryGetProperty("next_chunk_internal_link", out var nextLink) && nextLink.ValueKind != JsonValueKind.Null)
-        {
-            next = ParseChunkLink(nextLink, statementId);
-        }
-        else if (link.TryGetProperty("next_chunk_index", out var nextIndex) && nextIndex.ValueKind != JsonValueKind.Null)
-        {
-            next = nextIndex.TryGetInt32(out var n) && n >= 0 ? n : throw Protocol("An external link is malformed.");
-        }
+        var next = ReadNextChunkIndex(link, statementId);
 
         return new DatabricksExternalLink(
             chunkIndex,

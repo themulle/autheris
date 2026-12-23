@@ -77,25 +77,10 @@ public sealed partial class AccessDecisionPoint
         var roles = new HashSet<string>(subject.Roles, StringComparer.OrdinalIgnoreCase);
         var clientIp = subject.ClientIp ?? _clientIpResolver?.ResolveClientIp() ?? IPAddress.None;
         var principal = subject.Principal ?? BuildWritePrincipal(subject);
-        EffectiveProtection? writeProtection = null;
-        if (_protectionProvider is not null)
+        var (writeProtection, protectionUnavailable) = await ResolveWriteProtectionAsync(request, ct).ConfigureAwait(false);
+        if (protectionUnavailable)
         {
-            if (request.ProtectionPrefetch is { } protPrefetch &&
-                protPrefetch.TryGet(metadata.Identifier, _timeProvider.GetUtcNow(), out var prefetchedProt))
-            {
-                writeProtection = prefetchedProt;
-            }
-            else
-            {
-                try
-                {
-                    writeProtection = await _protectionProvider.GetAsync(metadata.Identifier, ct).ConfigureAwait(false);
-                }
-                catch (Exception) when (!ct.IsCancellationRequested)
-                {
-                    return TableAccessDecision.Denied(metadata.Identifier, "Protection classification unavailable (fail-closed).");
-                }
-            }
+            return TableAccessDecision.Denied(metadata.Identifier, "Protection classification unavailable (fail-closed).");
         }
 
         var baseQuery = new TableAccessQuery(
@@ -114,7 +99,8 @@ public sealed partial class AccessDecisionPoint
         {
             ColumnRowPrefetch = request.ColumnRowPrefetch,
             ConsentPrefetch = request.ConsentPrefetch,
-            AccessPolicyPrefetch = request.AccessPolicyPrefetch
+            AccessPolicyPrefetch = request.AccessPolicyPrefetch,
+            ColumnPolicy = request.ColumnPolicy
         };
         var groupsComplete = TableAccessPolicy.AreGroupsComplete(baseQuery, _timeProvider);
         var query = baseQuery with
@@ -187,11 +173,17 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
+        // A column of an explicit DENY is never written, whichever transport runs the statement and whether or not the caller holds a read grant.
+        if (ExplicitDenyCollector.DeniesAnyColumn(matchingConsents.AllMatchingDenies, TokenAccessScope.GetScopeSet(subject.Claims), writtenColumns))
+        {
+            return WrittenColumnDenied(table);
+        }
+
         var grantIdSet = grantDecision.GrantIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var (readAccess, readUnconstrained) = ResolveReadColumnAccessForWrite(principal, subject, metadata, roles, matchingConsents);
         var hasReadSide = HasReadSideConsents(matchingConsents);
-        var columnAccess = AddFilterableColumnsForWriteOnlyCaller(readAccess, metadata, hasReadSide);
+        var columnAccess = AddFilterableColumnsForWriteOnlyCaller(readAccess, metadata, hasReadSide, ClassifiedColumnsAreResolved ? request.ColumnPolicy : null);
         var decision = TableAccessDecision.Allowed(
             table,
             columnAccess,
@@ -330,16 +322,53 @@ public sealed partial class AccessDecisionPoint
         };
     }
 
+    private static TableAccessDecision WrittenColumnDenied(TableIdentifier table) =>
+        TableAccessDecision.Denied(table, $"Access denied: a written column of table '{table.ToQualifiedName()}' is denied by an explicit DENY consent.") with
+        {
+            DenialKind = TableAccessDenialKind.ConsentDeny,
+            Reasons = [new DecisionReason(DecisionStep.ExplicitDeny, "COLUMN_DENIED", "Consent", null)],
+            EvaluatedByPdp = true
+        };
+
+    private async ValueTask<(EffectiveProtection? Protection, bool Unavailable)> ResolveWriteProtectionAsync(AccessRequest request, CancellationToken ct)
+    {
+        var table = request.Object.Identifier;
+        if (_protectionProvider is null)
+        {
+            return (null, false);
+        }
+
+        if (request.ProtectionPrefetch is { } prefetch && prefetch.TryGet(table, _timeProvider.GetUtcNow(), out var prefetched))
+        {
+            return (prefetched, false);
+        }
+
+        try
+        {
+            return (await _protectionProvider.GetAsync(table, ct).ConfigureAwait(false), false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return (null, true);
+        }
+    }
+
     private static bool HasReadSideConsents(LoadedWriteConsents consents) =>
         consents.AllMatchingDenies.Count > 0
         || consents.MatchingAllows.Any(c => c.WriteRules.Count == 0 || c.ColumnRules.Count > 0);
 
+    /// <summary>The classification stage runs for a write decision only with a classification resolver; without one a classified column cannot be decided.</summary>
+    private bool ClassifiedColumnsAreResolved => _typedPolicies?.ClassificationResolver is not null;
+
     // A caller whose only grants on the table are write grants holds no read-side column rules. Its statements may still address
-    // the non-sensitive columns in WHERE; catalog-sensitive columns stay Mask/Deny, so RejectMaskedReads keeps refusing them.
+    // the non-sensitive columns in WHERE. A classified column starts at Clear so that the classification stage decides it: Mask, Clear
+    // under an unmask grant, and Deny for an unknown or inactive classification code. Without that stage (no resolver) and for any other
+    // catalog-sensitive column (a masking rule without a classification) the column stays Deny, so RejectMaskedReads keeps refusing it.
     private static IReadOnlyDictionary<string, ColumnAccessLevel> AddFilterableColumnsForWriteOnlyCaller(
         IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
         TableMetadata metadata,
-        bool hasReadSide)
+        bool hasReadSide,
+        EffectiveColumnPolicy? classifiedColumns)
     {
         if (hasReadSide)
         {
@@ -349,7 +378,9 @@ public sealed partial class AccessDecisionPoint
         var result = new Dictionary<string, ColumnAccessLevel>(columnAccess, StringComparer.OrdinalIgnoreCase);
         foreach (var column in metadata.Columns)
         {
-            if (!TableAccessDecision.IsCatalogSensitive(column.ColumnName, metadata))
+            var classified = classifiedColumns is not null
+                && classifiedColumns.Classifications.TryGetValue(column.ColumnName, out var rows) && rows.Count > 0;
+            if (classified || !TableAccessDecision.IsCatalogSensitive(column.ColumnName, metadata))
             {
                 result[column.ColumnName] = ColumnAccessLevel.Clear;
             }

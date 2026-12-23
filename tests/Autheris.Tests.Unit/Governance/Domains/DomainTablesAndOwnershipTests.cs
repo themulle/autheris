@@ -83,6 +83,8 @@ public sealed class DomainTablesAndOwnershipTests
             Table = new Table { Id = table2Id, SourceName = "demo", SchemaName = "main", TableName = "kunden", IsActive = true }
         });
 
+        domains.GetContainerForTableAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.Open));
         IReadOnlyList<Guid>? persisted = null;
         domains.When(d => d.AssignTablesAsync(domainId, Arg.Any<IReadOnlyList<Guid>>(), GovSid, Arg.Any<CancellationToken>()))
             .Do(ci => persisted = ci.ArgAt<IReadOnlyList<Guid>>(1));

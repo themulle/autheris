@@ -50,7 +50,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
     {
         var service = new VirtualFilterAdministrationService(
             new InMemoryVfRepo(),
-            new InMemoryAuditLogRepository());
+            new InMemoryAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None);
 
         var sqlFilter = new VirtualFilter
         {

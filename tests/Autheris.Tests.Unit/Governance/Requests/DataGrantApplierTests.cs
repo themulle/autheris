@@ -161,9 +161,9 @@ public sealed class DataGrantApplierTests
 
         persisted.ShouldNotBeNull();
         persisted.TargetColumns.ShouldBe(["email"]);
-        persisted.ColumnRules.ShouldHaveSingleItem();
-        persisted.ColumnRules[0].ColumnName.ShouldBe("amount");
-        persisted.ColumnRules[0].AccessLevel.ShouldBe(ColumnAccessLevel.Deny);
+        persisted.ColumnRules.Count.ShouldBe(2);
+        persisted.ColumnRules.Single(r => r.ColumnName == "email").AccessLevel.ShouldBe(ColumnAccessLevel.Clear);
+        persisted.ColumnRules.Single(r => r.ColumnName == "amount").AccessLevel.ShouldBe(ColumnAccessLevel.Deny);
         extrasWritten.ShouldBeTrue();
     }
 
@@ -229,7 +229,16 @@ public sealed class DataGrantApplierTests
         };
         using var rawTx = new DummyDbTransaction();
 
-        await new DataGrantApplier(CapturingWriter(c => persisted = c), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>()).ApplyAsync(DummyTx(rawTx), Approve(WriteRequest(rules, includeRead: true)));
+        var metaRepo = NullFake.Create<ITableMetadataRepository>((m, _) =>
+            m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
+                ? Task.FromResult<TableMetadata?>(new TableMetadata
+                {
+                    Identifier = OrdersTable,
+                    Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "orders", IsActive = true },
+                    Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "id" }, new TableColumn { Id = Guid.NewGuid(), ColumnName = "status" }]
+                })
+                : NullFake.UseDefault);
+        await new DataGrantApplier(CapturingWriter(c => persisted = c), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), metaRepo).ApplyAsync(DummyTx(rawTx), Approve(WriteRequest(rules, includeRead: true)));
 
         persisted.ShouldNotBeNull();
         persisted.WriteRules.Count.ShouldBe(2);

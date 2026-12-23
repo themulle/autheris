@@ -150,7 +150,6 @@ public static partial class WebSqlEndpoints
         try
         {
             var stepUpContext = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>();
-            stepUpContext?.BindOperationIfUnbound("http:sql", sql);
             var req = new GovernedSqlQueryRequest(
                 Sql: sql,
                 Parameters: parameters,
@@ -158,8 +157,10 @@ public static partial class WebSqlEndpoints
                 Transport: transport,
                 ReadOnlyRequired: true)
             {
-                StepUpTicketId = stepUpContext?.SuppliedTicketId
+                StepUpTicketId = stepUpContext?.SuppliedTicketId,
+                StepUpOutputKind = "materialization"
             };
+            req.BindStepUpOperation(stepUpContext);
             var created = await materializationService.MaterializeAsync(req, user, ct).ConfigureAwait(false);
 
             var columns = new List<MaterializedColumnView>(created.Columns.Count);

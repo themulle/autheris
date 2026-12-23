@@ -207,6 +207,7 @@ internal sealed class HitLHttpTestFixture
             GovernedTestSupport.Guard,
             rewriteDeps,
             execDeps,
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
             logger: NullLogger<GovernedSqlExecutionService>.Instance);
     }
 

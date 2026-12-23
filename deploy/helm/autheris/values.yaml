@@ -163,6 +163,13 @@ gateway:
   production:
     enforceRequiredSettings: false
 
+  # Gateway:ReverseProxy:KnownNetworks: CIDR ranges of the ingress controller or load balancer pods whose X-Forwarded-* headers
+  # are honoured. Empty keeps the application default (loopback only). Without the ingress range the client address seen by the
+  # gateway, and therefore the pre-authentication rate-limit key, is the ingress pod address shared by all users. Set it for
+  # every install behind an ingress.
+  reverseProxy:
+    knownNetworks: []
+
   # Authentication providers (Gateway:Authentication:*). Enable exactly one in production.
   authentication:
     entraId:
@@ -170,10 +177,15 @@ gateway:
       tenantId: ""
       clientId: ""
       audience: ""
+      # Gateway:Authentication:EntraId:AllowedClientIds. At least one client application id (azp / appid) is required: the
+      # gateway refuses to start outside Development with an empty list (the render only prints a warning in NOTES.txt).
+      allowedClientIds: []
     adfs:
       enabled: false
       authority: ""
       audience: ""
+      # Gateway:Authentication:Adfs:AllowedClientIds. At least one client id is required (same rule as for Entra ID).
+      allowedClientIds: []
     forwardAuth:
       enabled: false
       # Gateway:Authentication:ForwardAuth:TrustedProxies (IP addresses of the authenticating reverse proxy).

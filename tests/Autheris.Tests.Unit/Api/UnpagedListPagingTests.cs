@@ -205,7 +205,7 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
     private static Scenario VirtualFilters()
     {
         var filters = Enumerable.Range(1, 5).Select(i => Filter($"v{i}")).ToList();
-        var service = new VirtualFilterAdministrationService(new SnapshotVirtualFilterRepository(filters), new InMemoryAuditLogRepository());
+        var service = new VirtualFilterAdministrationService(new SnapshotVirtualFilterRepository(filters), new InMemoryAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None);
         return new Scenario(
             async (authorized, query) =>
             {

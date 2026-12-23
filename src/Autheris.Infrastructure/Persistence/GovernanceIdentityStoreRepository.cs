@@ -40,6 +40,7 @@ public sealed class GovernanceIdentityStoreRepository(IGovernanceDbSession sessi
     public Task UpdateUserAsync(string realmId, ScimUser user, CancellationToken ct = default) => IdentityStoreInstance.UpdateUserAsync(realmId, user, ct);
     public Task DeactivateUserAsync(string realmId, string userKey, CancellationToken ct = default) => IdentityStoreInstance.DeactivateUserAsync(realmId, userKey, ct);
     public Task DeleteUserAsync(string realmId, string userKey, CancellationToken ct = default) => IdentityStoreInstance.DeleteUserAsync(realmId, userKey, ct);
+    public async Task<int?> CountUsersAsync(string realmId, CancellationToken ct = default) => await IdentityStoreInstance.CountUsersAsync(realmId, ct).ConfigureAwait(false);
     public Task<IReadOnlyList<ScimUser>> ListUsersAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => IdentityStoreInstance.ListUsersAsync(realmId, startIndex, count, filter, ct);
 
     public Task<ScimGroup?> GetGroupAsync(string realmId, string groupId, CancellationToken ct = default) => IdentityStoreInstance.GetGroupAsync(realmId, groupId, ct);
@@ -50,6 +51,7 @@ public sealed class GovernanceIdentityStoreRepository(IGovernanceDbSession sessi
     public Task CreateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => IdentityStoreInstance.CreateGroupAsync(realmId, group, ct);
     public Task UpdateGroupAsync(string realmId, ScimGroup group, CancellationToken ct = default) => IdentityStoreInstance.UpdateGroupAsync(realmId, group, ct);
     public Task<IReadOnlyList<string>> DeleteGroupAsync(string realmId, string groupId, CancellationToken ct = default) => IdentityStoreInstance.DeleteGroupAsync(realmId, groupId, ct);
+    public async Task<int?> CountGroupsAsync(string realmId, CancellationToken ct = default) => await IdentityStoreInstance.CountGroupsAsync(realmId, ct).ConfigureAwait(false);
     public Task<IReadOnlyList<ScimGroup>> ListGroupsAsync(string realmId, int startIndex = 1, int count = 100, string? filter = null, CancellationToken ct = default) => IdentityStoreInstance.ListGroupsAsync(realmId, startIndex, count, filter, ct);
     public Task AddGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default) => IdentityStoreInstance.AddGroupMemberAsync(realmId, groupId, userKey, ct);
     public Task RemoveGroupMemberAsync(string realmId, string groupId, string userKey, CancellationToken ct = default) => IdentityStoreInstance.RemoveGroupMemberAsync(realmId, groupId, userKey, ct);

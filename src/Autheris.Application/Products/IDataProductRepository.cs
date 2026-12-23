@@ -1,5 +1,7 @@
 namespace Autheris.Application.Products;
 
+using System.Linq;
+
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +25,33 @@ public interface IDataProductRepository
 
     /// <summary>Products ordered by schema and name; <paramref name="afterKey"/> is the <c>schema/name</c> of the last item of the previous page.</summary>
     Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    /// One page, ordered by id after <paramref name="afterId"/>, of the products whose active owner grants differ from the stored owner
+    /// (none for a retired product), or lack it; an owner grant that was revoked on purpose counts as present. A store without the set-based
+    /// query returns every product (the caller converges each one anyway).
+    /// </summary>
+    async Task<IReadOnlyList<DataProduct>> ListOwnerGrantMismatchesAsync(System.Guid? afterId, int limit, CancellationToken ct = default)
+    {
+        var found = new List<DataProduct>();
+        if (afterId is not null)
+        {
+            return found;
+        }
+
+        string? key = null;
+        while (true)
+        {
+            var page = await ListProductsAsync(key, 200, ct).ConfigureAwait(false);
+            found.AddRange(page);
+            if (page.Count < 200)
+            {
+                return found.OrderBy(p => p.Id).ToList();
+            }
+
+            key = $"{page[^1].Schema}/{page[^1].Name}";
+        }
+    }
 
     /// <summary>
     /// All scheduled views, ordered by schema and name (keyset after <paramref name="after"/>). It serves the schedule worker, which loads
