@@ -16,7 +16,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataContractStore
 {
     private const string ContractColumns =
-        "id, source_contract_id, source_object, table_key, data_source, schema_name, table_name, contract_version, status, enforcement, " +
+        "id, source_contract_id, source_object, qualified_name, data_source, schema_name, table_name, contract_version, status, enforcement, " +
         "result_max_age_minutes, sla_json, metadata_json, content_hash, row_version, updated_by, created_at, updated_at";
 
     private const string AssertionColumns =
@@ -24,12 +24,12 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
 
     internal const string GenerationSql = "SELECT generation FROM data_contract_state WHERE id = 1";
     internal const string BumpSql = "UPDATE data_contract_state SET generation = generation + 1 WHERE id = 1";
-    internal const string ListContractsSql = "SELECT " + ContractColumns + " FROM data_contracts ORDER BY table_key";
+    internal const string ListContractsSql = "SELECT " + ContractColumns + " FROM data_contracts ORDER BY qualified_name";
     internal const string ListAssertionsSql = "SELECT " + AssertionColumns + " FROM data_contract_assertions ORDER BY contract_id, assertion_id";
     internal const string FindByIdSql = "SELECT " + ContractColumns + " FROM data_contracts WHERE id = @id";
-    internal const string FindByKeySql = "SELECT " + ContractColumns + " FROM data_contracts WHERE table_key = @key";
+    internal const string FindByKeySql = "SELECT " + ContractColumns + " FROM data_contracts WHERE qualified_name = @key";
     internal const string AssertionsOfSql = "SELECT " + AssertionColumns + " FROM data_contract_assertions WHERE contract_id = @id ORDER BY assertion_id";
-    internal const string OtherIdSql = "SELECT id FROM data_contracts WHERE table_key = @key AND id <> @id";
+    internal const string OtherIdSql = "SELECT id FROM data_contracts WHERE qualified_name = @key AND id <> @id";
     internal const string DeleteContractSql = "DELETE FROM data_contracts WHERE id = @id";
     internal const string RowVersionSql = "SELECT row_version FROM data_contracts WHERE id = @id";
 
@@ -38,7 +38,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
         "@maxAge, @sla, @metadata, @hash, @rowVersion, @updatedBy, @createdAt, @updatedAt)";
 
     internal const string UpdateContractSql =
-        "UPDATE data_contracts SET source_contract_id = @sourceId, source_object = @sourceObject, table_key = @key, data_source = @dataSource, schema_name = @schema, " +
+        "UPDATE data_contracts SET source_contract_id = @sourceId, source_object = @sourceObject, qualified_name = @key, data_source = @dataSource, schema_name = @schema, " +
         "table_name = @table, contract_version = @version, status = @status, enforcement = @enforcement, result_max_age_minutes = @maxAge, sla_json = @sla, " +
         "metadata_json = @metadata, content_hash = @hash, row_version = row_version + 1, updated_by = @updatedBy, updated_at = @updatedAt " +
         "WHERE id = @id AND row_version = @rowVersion";

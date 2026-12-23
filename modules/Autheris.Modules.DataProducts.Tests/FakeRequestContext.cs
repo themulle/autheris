@@ -1,0 +1,45 @@
+namespace Autheris.Modules.DataProducts.Tests;
+
+using System;
+using System.Collections.Generic;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Domain.Security;
+using Autheris.Modules.Abstractions;
+using Microsoft.AspNetCore.Http;
+using HttpResults = Microsoft.AspNetCore.Http.Results;
+
+/// <summary>A host request context for endpoint tests: problems are plain status results, nothing else is used by the data products routes.</summary>
+internal sealed class FakeRequestContext : IModuleRequestContext
+{
+    public SecurityPrincipalContext GetSecurityContext(HttpContext context) => throw new NotSupportedException();
+
+    public string? GetCallerIdentity(HttpContext context) => null;
+
+    public bool IsGatewayAdmin(ClaimsPrincipal? principal) => false;
+
+    public bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal) => false;
+
+    public IResult? TryApplyBodyLimit(HttpRequest request, long maxBytes, string tooLargeMessage) => null;
+
+    public Task<(string? Body, IResult? Error)> TryReadBodyAsync(HttpRequest request, long maxBytes, string tooLargeMessage, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<IResult> WithBodyLimitAsync(Func<Task<IResult>> action, string tooLargeMessage) => action();
+
+    public IResult NotFound(string detail, HttpContext? ctx = null) => HttpResults.StatusCode(StatusCodes.Status404NotFound);
+
+    public IResult BadRequest(string code, string detail, HttpContext? ctx = null) => HttpResults.StatusCode(StatusCodes.Status400BadRequest);
+
+    public IResult Forbidden(HttpContext? ctx = null) => HttpResults.StatusCode(StatusCodes.Status403Forbidden);
+
+    public IResult ServiceUnavailable(string detail, HttpContext? ctx = null) => HttpResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    public IResult Problem(int status, string code, string detail, HttpContext? ctx = null, IDictionary<string, object?>? extraExtensions = null) =>
+        HttpResults.StatusCode(status);
+
+    public bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem) => throw new NotSupportedException();
+
+    public IResult OkListPage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> authorizedRows, Func<T, string> key) => throw new NotSupportedException();
+}

@@ -15,7 +15,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMetadataProposalStore
 {
     private const string Columns =
-        "id, run_id, table_key, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, decided_by, decided_at, reason";
+        "id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, decided_by, decided_at, reason";
 
     internal const string InsertRunSql =
         "INSERT INTO metadata_import_runs (id, kind, commit_id, repository, plan_hash, document_count, submitted_by, applied_at, counts_json) " +

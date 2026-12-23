@@ -25,11 +25,11 @@ internal static class ContractExportEndpoints
             .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.ContractExported);
     }
 
-    internal static async Task<IResult> ExportAsync(HttpContext context, string datasetId, [FromServices] OdcsExporter exporter, CancellationToken ct)
+    internal static async Task<IResult> ExportAsync(HttpContext context, string datasetId, [FromServices] OdcsExporter exporter, [FromServices] IModuleRequestContext requestContext, CancellationToken ct)
     {
         var yaml = await exporter.ExportAsync(datasetId, context.User, ct).ConfigureAwait(false);
 
         // A table that does not exist, is hidden from the caller or has no contract gives one and the same answer.
-        return yaml is null ? Results.NotFound() : Results.Content(yaml, "application/yaml; charset=utf-8");
+        return yaml is null ? requestContext.NotFound("The contract was not found.", context) : Results.Content(yaml, "application/yaml; charset=utf-8");
     }
 }

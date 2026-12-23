@@ -3,6 +3,7 @@ namespace Autheris.Modules.DataProducts.Plan;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Model;
@@ -13,19 +14,29 @@ using Autheris.Domain.Model;
 /// </summary>
 public sealed class CatalogContractPlanState(ITableMetadataRepository tables, IDataContractStore contracts) : IContractPlanState
 {
+    private const int MaxPages = 20;
+
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IDataContractStore _contracts = contracts ?? throw new ArgumentNullException(nameof(contracts));
 
     public async Task<TableLookup> ResolveTableAsync(string? schemaName, string tableName, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
-        var all = await _tables.GetAllTablesAsync(ct).ConfigureAwait(false);
-        var matches = all
-            .Where(t => t.Table.IsActive
-                && string.Equals(t.Table.TableName, tableName, StringComparison.OrdinalIgnoreCase)
-                && (schemaName is null || string.Equals(t.Table.SchemaName, schemaName, StringComparison.OrdinalIgnoreCase)))
-            .Take(2)
-            .ToList();
+        // A targeted, paged lookup by schema and name prefix; the exact name is chosen here. A name that two tables share stops the scan as ambiguous.
+        var matches = new List<TableMetadata>();
+        string? after = null;
+        for (var page = 0; page < MaxPages && matches.Count < 2; page++)
+        {
+            var result = await _tables.QueryTablesAsync(new CatalogTableQuery(Schema: schemaName, NamePrefix: tableName, After: after, Limit: CatalogTableQuery.MaxLimit), ct).ConfigureAwait(false);
+            matches.AddRange(result.Items.Where(t => string.Equals(t.Table.TableName, tableName, StringComparison.OrdinalIgnoreCase)));
+            if (!result.HasMore)
+            {
+                break;
+            }
+
+            after = result.NextAfter;
+        }
+
         return matches.Count switch
         {
             0 => TableLookup.NotFound,

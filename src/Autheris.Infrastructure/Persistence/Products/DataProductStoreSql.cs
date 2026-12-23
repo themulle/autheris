@@ -16,7 +16,8 @@ using Autheris.Infrastructure.Persistence.Catalog;
 /// <summary>Constant SQL of the data product store.</summary>
 internal static class DataProductStoreSql
 {
-    private const string Columns = "id, product_schema, product_name, kind, definition, definition_hash, base_objects_json, columns_json, created_by, authority, status, managed_by, load_json, limits_json, description, owner_group_sid, default_class, visibility, version, created_at, updated_at, source_meta_json, lifecycle, sunset_at, replacement_schema, replacement_name";
+    /// <summary>The one column list of every SELECT that feeds <see cref="ReadProduct"/>.</summary>
+    internal const string Columns = "id, product_schema, product_name, kind, definition, definition_hash, base_objects_json, columns_json, created_by, authority, status, managed_by, load_json, limits_json, description, owner_group_sid, default_class, visibility, version, created_at, updated_at, source_meta_json, lifecycle, sunset_at, replacement_schema, replacement_name";
 
     public const string GetSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE product_schema = @product_schema AND product_name = @product_name";
     public const string GetByIdSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE id = @id";
@@ -116,10 +117,14 @@ internal static class DataProductStoreSql
         r.GetFieldValue<DateTimeOffset>(19),
         r.GetFieldValue<DateTimeOffset>(20),
         ReadSourceMeta(r, 21),
-        PersistedVocabularies.DataProductLifecycle.FromStored(r.GetString(22)),
-        r.IsDBNull(23) ? null : r.GetFieldValue<DateTimeOffset>(23).ToUniversalTime(),
-        r.IsDBNull(24) ? null : r.GetString(24),
-        r.IsDBNull(25) ? null : r.GetString(25));
+        ReadLifecycle(r),
+        r.FieldCount <= 23 || r.IsDBNull(23) ? null : r.GetFieldValue<DateTimeOffset>(23).ToUniversalTime(),
+        r.FieldCount <= 24 || r.IsDBNull(24) ? null : r.GetString(24),
+        r.FieldCount <= 25 || r.IsDBNull(25) ? null : r.GetString(25));
+
+    /// <summary>A reader without the lifecycle column (a replica of the previous release reading during a rolling upgrade) reads the product as published.</summary>
+    private static DataProductLifecycle ReadLifecycle(DbDataReader r) =>
+        r.FieldCount <= 22 || r.IsDBNull(22) ? DataProductLifecycle.Published : PersistedVocabularies.DataProductLifecycle.FromStored(r.GetString(22));
 
     private static IReadOnlyDictionary<string, string>? ReadSourceMeta(DbDataReader r, int ordinal)
     {

@@ -47,18 +47,19 @@ internal static class ContractResultEndpoints
     internal static async Task<IResult> RecordAsync(
         HttpContext context,
         [FromServices] ContractResultIntake intake,
+        [FromServices] IModuleRequestContext requestContext,
         CancellationToken ct)
     {
         var dryRunText = context.Request.Query["dryRun"].ToString();
         if (dryRunText.Length > 0 && !bool.TryParse(dryRunText, out _))
         {
-            return Rejected("DRY_RUN_INVALID");
+            return Rejected(requestContext, context, "DRY_RUN_INVALID");
         }
 
         var dryRun = dryRunText.Length > 0 && bool.Parse(dryRunText);
         if (context.User.GetUserSid() is not { } sid)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return requestContext.Forbidden(context);
         }
 
         RequestBody? body;
@@ -68,13 +69,13 @@ internal static class ContractResultEndpoints
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or BadHttpRequestException)
         {
-            return Rejected("BODY_INVALID");
+            return Rejected(requestContext, context, "BODY_INVALID");
         }
 
         if (body?.Source is null || body.RunId is null || body.Results is null
             || body.Results.Any(r => r is null || r.ContractId is null || r.AssertionId is null || r.Passed is null || r.EvaluatedAt is null))
         {
-            return Rejected("BODY_INVALID");
+            return Rejected(requestContext, context, "BODY_INVALID");
         }
 
         var batch = new ContractResultBatch(
@@ -97,21 +98,23 @@ internal static class ContractResultEndpoints
         }
         catch (ContractResultRejectedException ex)
         {
-            return Rejected(ex.Code, ex.Index);
+            return Rejected(requestContext, context, ex.Code, ex.Index);
         }
     }
 
     internal static async Task<IResult> ListAsync(
+        HttpContext context,
         string contractId,
         string? assertionId,
         int? limit,
         [FromServices] IDataContractStore store,
+        [FromServices] IModuleRequestContext requestContext,
         CancellationToken ct)
     {
         var take = Math.Clamp(limit ?? 100, 1, 500);
         if (contractId.Length > DataContractKeys.MaxIdLength || await store.FindByIdAsync(contractId, ct).ConfigureAwait(false) is null)
         {
-            return Results.NotFound();
+            return requestContext.NotFound("The contract was not found.", context);
         }
 
         var rows = await store.ListEvaluationsAsync(contractId, assertionId, take, ct).ConfigureAwait(false);
@@ -126,6 +129,6 @@ internal static class ContractResultEndpoints
         }));
     }
 
-    private static IResult Rejected(string code, int? index = null) =>
-        Results.Json(new { code, index }, statusCode: StatusCodes.Status400BadRequest);
+    private static IResult Rejected(IModuleRequestContext requestContext, HttpContext context, string code, int? index = null) =>
+        requestContext.BadRequest("BAD_REQUEST", index is null ? $"The request was refused: {code}." : $"The request was refused: {code} (result {index}).", context);
 }

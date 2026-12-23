@@ -214,7 +214,7 @@ public sealed class ContractResultIntakeTests
         var (store, _, intake) = Create();
         var ctx = Http(Good);
 
-        var (status, body) = await Run(await ContractResultEndpoints.RecordAsync(ctx, intake, default), ctx);
+        var (status, body) = await Run(await ContractResultEndpoints.RecordAsync(ctx, intake, new FakeRequestContext(), default), ctx);
 
         status.ShouldBe(200);
         using var doc = JsonDocument.Parse(body);
@@ -233,7 +233,7 @@ public sealed class ContractResultIntakeTests
         var (store, _, intake) = Create();
         var ctx = Http(json);
 
-        var (status, _) = await Run(await ContractResultEndpoints.RecordAsync(ctx, intake, default), ctx);
+        var (status, _) = await Run(await ContractResultEndpoints.RecordAsync(ctx, intake, new FakeRequestContext(), default), ctx);
 
         status.ShouldBe(400);
         store.Recorded.ShouldBeEmpty();
@@ -247,8 +247,8 @@ public sealed class ContractResultIntakeTests
         var anonymous = Http(Good, sid: null);
         var badFlag = Http(Good, "?dryRun=yes");
 
-        (await Run(await ContractResultEndpoints.RecordAsync(anonymous, intake, default), anonymous)).Status.ShouldBe(403);
-        (await Run(await ContractResultEndpoints.RecordAsync(badFlag, intake, default), badFlag)).Status.ShouldBe(400);
+        (await Run(await ContractResultEndpoints.RecordAsync(anonymous, intake, new FakeRequestContext(), default), anonymous)).Status.ShouldBe(403);
+        (await Run(await ContractResultEndpoints.RecordAsync(badFlag, intake, new FakeRequestContext(), default), badFlag)).Status.ShouldBe(400);
         store.Recorded.ShouldBeEmpty();
     }
 
@@ -258,7 +258,7 @@ public sealed class ContractResultIntakeTests
         var (store, _, intake) = Create();
         var ctx = Http(Good, "?dryRun=true");
 
-        var (status, body) = await Run(await ContractResultEndpoints.RecordAsync(ctx, intake, default), ctx);
+        var (status, body) = await Run(await ContractResultEndpoints.RecordAsync(ctx, intake, new FakeRequestContext(), default), ctx);
 
         status.ShouldBe(200);
         body.ShouldContain("\"accepted\":1");
@@ -273,8 +273,8 @@ public sealed class ContractResultIntakeTests
         await intake.RecordAsync(Batch(), "S-1", false);
         var ctx = Http(string.Empty);
 
-        (await Run(await ContractResultEndpoints.ListAsync("missing", null, null, store, default), ctx)).Status.ShouldBe(404);
-        var (status, body) = await Run(await ContractResultEndpoints.ListAsync("contract-orders", null, 5, store, default), Http(string.Empty));
+        (await Run(await ContractResultEndpoints.ListAsync(ctx, "missing", null, null, store, new FakeRequestContext(), default), ctx)).Status.ShouldBe(404);
+        var (status, body) = await Run(await ContractResultEndpoints.ListAsync(ctx, "contract-orders", null, 5, store, new FakeRequestContext(), default), Http(string.Empty));
 
         status.ShouldBe(200);
         body.ShouldContain("\"runId\":\"run-1\"");
