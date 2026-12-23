@@ -20,7 +20,8 @@ public sealed partial class ExternalCatalogReader
     /// The hash is the change-detection key of the external catalog change feed (CatalogChangeIndexerHostedService),
     /// not a concurrency token. It covers exactly the fields emitted by ExternalCatalogObjectDto; fields not emitted
     /// there (long description, localized texts, source description/meta) are intentionally excluded and must be added
-    /// here when the DTO starts emitting them. Registry-derived fields (callName, parameters, outputs) are not hashed.
+    /// here when the DTO starts emitting them. Registry-derived fields (callName, parameters, outputs) are not hashed. The container,
+    /// the effective protection class, the classification codes and the role of every column are part of the hash.
     /// </remarks>
     public static string ComputeAdminRepresentationHash(
         TableMetadata table,
@@ -46,6 +47,7 @@ public sealed partial class ExternalCatalogReader
                 writer.WriteString("displayName", table.Table.DisplayName);
                 writer.WriteString("description", table.Table.Description);
                 writer.WriteString("protectionClass", (protection?.TableClass ?? ProtectionClass.Confidential).ToCanonicalName());
+                writer.WriteString("container", protection is null ? null : $"{protection.Container.Kind}:{protection.Container.Id}");
                 writer.WriteBoolean("isActive", table.Table.IsActive);
                 writer.WriteBoolean("discoveryHidden", table.Table.DiscoveryHidden);
                 writer.WriteBoolean("samplesDisabled", table.Table.SamplesDisabled);
@@ -77,6 +79,19 @@ public sealed partial class ExternalCatalogReader
                     writer.WriteBoolean("DiscoveryHidden", c.DiscoveryHidden);
                     writer.WriteBoolean("WriteProtected", c.WriteProtected);
                     writer.WriteString("masking", DefaultMaskingState(table, c));
+                    var classified = ClassificationMetadata.IsColumnSensitive(table, c);
+                    writer.WriteString("columnProtectionClass", ResolveColumnProtectionClass(c.ColumnName, classified || CatalogPiiDetector.IsPii(c.ColumnName, classified), protection));
+                    writer.WriteString("role", c.Role?.ToWireName());
+                    writer.WriteStartArray("classificationCodes");
+                    if (table.ColumnClassifications.TryGetValue(c.ColumnName, out var codes))
+                    {
+                        foreach (var code in codes.Select(static k => $"{k.Scope}:{k.Code}").Order(StringComparer.Ordinal))
+                        {
+                            writer.WriteStringValue(code);
+                        }
+                    }
+
+                    writer.WriteEndArray();
                     writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
