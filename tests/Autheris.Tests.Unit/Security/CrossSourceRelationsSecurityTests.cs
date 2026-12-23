@@ -215,6 +215,31 @@ public sealed class CrossSourceRelationsSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task CrossSourceRelation_WithWhereOrderByOrNestedRelation_IsRefusedInsteadOfIgnored()
+    {
+        var accessResolver = new StubTableAccessResolver(AllowedAccess(CreateOrdersMetadata()), AllowedAccess(CreateCustomersMetadata()));
+        var service = CreateService(accessResolver, DefaultOptions(), CustomerRelation(), json: """[{"order_id":1,"customer_id":10,"total":100.50}]""");
+        var plain = new TreeQueryNode(CustomersTableId, ["id", "name"]);
+        TreeQueryNode[] children =
+        [
+            plain with { Where = new TreeComparison("name", TreeFilterOperator.Eq, "x") },
+            plain with { OrderBy = [new TreeOrder("name", Descending: true)] },
+            plain with { Relations = [new TreeRelationNode("orders", ["id"], ["customer_id"], true, new TreeQueryNode(OrdersTableId, ["order_id"]))] },
+        ];
+
+        foreach (var child in children)
+        {
+            var root = RootNode();
+            var node = root with { Relations = [root.Relations[0] with { Child = child }] };
+
+            var ex = await Should.ThrowAsync<CrossSourceRelationException>(() => service.ExecuteAsync(CreatePrincipal(), node, null, "op-xs-args"));
+
+            ex.ErrorCode.ShouldBe(CrossSourceRelationErrorCodes.CrossSourceRelationArgumentNotSupported);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task T_SEC_DATA75_01_ClearJoinKeysEnforced_MaskedParentKey_FailsClosed()
     {
         // SEC-DATA75-01: Parent join key masked must fail closed with RELATION_KEY_MASKED
