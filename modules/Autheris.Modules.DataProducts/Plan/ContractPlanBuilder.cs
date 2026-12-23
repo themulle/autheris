@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Autheris.Modules.DataProducts.Documents;
 using Autheris.Modules.DataProducts.Odcs;
 
@@ -20,77 +21,106 @@ using Autheris.Modules.DataProducts.Odcs;
 /// <item><c>autheris_nonPersonal</c> is always a proposal. A classification set by a person is never replaced. A <c>PUBLIC</c> protection class never
 /// removes an existing category.</item>
 /// <item>An import adds and changes assertions; it never removes one, never creates a table and never touches a column it does not name.</item>
+/// <item>A table has one contract. A table named twice, or one with an active contract from another source document, rejects the request; several contracts
+/// may describe different tables of the same schema.</item>
+/// <item>Names, descriptions, synonyms, granularity and relationships are always proposals. They never change what a caller may read.</item>
 /// <item>A document needs exactly one <c>servers[]</c> entry of the configured environment; otherwise it is rejected as a whole.</item>
 /// </list>
 /// </summary>
-public sealed class ContractPlanBuilder(IContractPlanState state)
+public sealed partial class ContractPlanBuilder(IContractPlanState state)
 {
     private const int MaxIdLength = 128;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     private readonly IContractPlanState _state = state ?? throw new ArgumentNullException(nameof(state));
 
-    public async Task<ContractPlan> BuildAsync(IReadOnlyList<OdcsContract> contracts, string environment, CancellationToken ct = default)
+    public Task<ContractPlan> BuildAsync(IReadOnlyList<OdcsContract> contracts, string environment, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(contracts);
-        var items = new List<PlanItem>();
-        var targets = new List<ContractTarget>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 0; index < contracts.Count; index++)
-        {
-            await PlanDocumentAsync(contracts[index], index, environment, seen, items, targets, ct).ConfigureAwait(false);
-        }
-
-        return new ContractPlan(items, contracts.Count, [.. targets]);
+        return BuildAsync([.. contracts.Select((c, i) => new PlanDocument(i, c))], environment, null, ct);
     }
 
-    private async Task PlanDocumentAsync(OdcsContract contract, int index, string environment, HashSet<string> seen, List<PlanItem> items, List<ContractTarget> targets, CancellationToken ct)
+    /// <summary>Builds the plan. Without <paramref name="visibleColumns"/> a relationship can only point to a table of the same request.</summary>
+    public async Task<ContractPlan> BuildAsync(IReadOnlyList<PlanDocument> documents, string environment, VisibleColumnsReader? visibleColumns, CancellationToken ct = default)
     {
-        var label = $"document[{index.ToString(CultureInfo.InvariantCulture)}]";
+        ArgumentNullException.ThrowIfNull(documents);
+        var items = new List<PlanItem>();
+        var targets = new List<PlannedTable>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var document in documents)
+        {
+            await PlanDocumentAsync(document, environment, seen, items, targets, ct).ConfigureAwait(false);
+        }
+
+        await PlanRelationsAsync(targets, visibleColumns, items, ct).ConfigureAwait(false);
+        return new ContractPlan(items, documents.Count, [.. targets.Select(t => t.Target)]);
+    }
+
+    /// <summary>A table of the plan with the place that describes it and the schema its document names.</summary>
+    private sealed record PlannedTable(ContractTarget Target, int Document, string Path, string? Schema);
+
+    private async Task PlanDocumentAsync(PlanDocument document, string environment, HashSet<string> seen, List<PlanItem> items, List<PlannedTable> targets, CancellationToken ct)
+    {
+        var contract = document.Contract;
         var matches = string.IsNullOrEmpty(environment)
             ? []
             : contract.Servers.Where(s => string.Equals(s.Environment, environment, StringComparison.OrdinalIgnoreCase)).ToList();
         if (matches.Count != 1)
         {
             var reason = string.IsNullOrEmpty(environment) ? PlanReasons.EnvironmentNotConfigured : matches.Count == 0 ? PlanReasons.ServerNotMatched : PlanReasons.ServerAmbiguous;
-            items.Add(new PlanItem(label, null, PlanAction.Reject, "server", null, null, reason));
+            items.Add(new PlanItem($"document[{Number(document.Index)}]", null, PlanAction.Reject, "server", null, null, reason) { Document = document.Index, Path = "$.servers" });
             return;
         }
 
-        var server = matches[0];
-        var schema = server.Settings.TryGetValue("schema", out var s) ? s : null;
+        var schema = matches[0].Settings.TryGetValue("schema", out var s) ? s : null;
+        var objects = contract.Schema
+            .Select((o, i) => (Object: o, Name: PhysicalName(o), Path: $"$.schema[{Number(i)}]"))
+            .OrderBy(o => o.Name, StringComparer.Ordinal)
+            .ToList();
+        var lookups = await _state.ResolveTablesAsync(schema, objects.Select(o => o.Name).ToHashSet(StringComparer.OrdinalIgnoreCase), ct).ConfigureAwait(false);
+        var keys = lookups.Values.Where(l => l.Table is not null).Select(l => DataContractKeys.TableKey(l.Table!.Table)).ToList();
+        var contracts = await _state.FindContractsAsync(keys, ct).ConfigureAwait(false);
 
-        foreach (var obj in contract.Schema.OrderBy(o => o.PhysicalName ?? o.Name, StringComparer.Ordinal))
+        foreach (var (obj, name, path) in objects)
         {
-            var tableName = obj.PhysicalName ?? obj.Name;
-            var display = schema is null ? tableName : $"{schema}.{tableName}";
-            var lookup = await _state.ResolveTableAsync(schema, tableName, ct).ConfigureAwait(false);
-            if (lookup.Ambiguous)
-            {
-                items.Add(new PlanItem(display, null, PlanAction.Reject, "table", null, null, PlanReasons.AmbiguousTable));
-                continue;
-            }
-
+            var planned = new List<PlanItem>();
+            var lookup = lookups.GetValueOrDefault(name) ?? TableLookup.NotFound;
             if (lookup.Table is not { } table)
             {
-                items.Add(new PlanItem(display, null, PlanAction.Ignored, "table", null, null, PlanReasons.UnknownTable));
-                continue;
+                planned.Add(new PlanItem(schema is null ? name : $"{schema}.{name}", null, lookup.Ambiguous ? PlanAction.Reject : PlanAction.Ignored, "table", null, null,
+                    lookup.Ambiguous ? PlanReasons.AmbiguousTable : PlanReasons.UnknownTable));
             }
-
-            var key = DataContractKeys.TableKey(table.Table);
-            if (!seen.Add(key))
+            else
             {
-                items.Add(new PlanItem(key, null, PlanAction.Reject, "table", null, null, PlanReasons.DuplicateTable));
-                continue;
+                var key = DataContractKeys.TableKey(table.Table);
+                var existing = contracts.GetValueOrDefault(key);
+                if (!seen.Add(key))
+                {
+                    planned.Add(new PlanItem(key, null, PlanAction.Reject, "table", null, null, PlanReasons.DuplicateTable));
+                }
+                else if (existing is { SourceContractId: { } source, Status: DataContractStatus.Active or DataContractStatus.Broken } && !string.Equals(source, contract.Id, StringComparison.Ordinal))
+                {
+                    planned.Add(new PlanItem(key, null, PlanAction.Reject, "contract.source", source, contract.Id, PlanReasons.TableHasActiveContract));
+                }
+                else
+                {
+                    var assertions = PlanContract(contract, obj, key, existing, planned);
+                    targets.Add(new PlannedTable(new ContractTarget(contract, obj, table, key, existing, assertions), document.Index, path, schema));
+                    PlanTableControls(obj.Controls, table, key, planned);
+                    PlanTableTexts(obj, table, key, planned);
+                    PlanColumns(obj, table, key, planned);
+                }
             }
 
-            var existing = await _state.FindContractAsync(key, ct).ConfigureAwait(false);
-            var assertions = PlanContract(contract, obj, key, existing, items);
-            targets.Add(new ContractTarget(contract, obj, table, key, existing, assertions));
-            PlanTableControls(obj.Controls, table, key, items);
-            PlanColumns(obj, table, key, items);
+            var columnPaths = obj.Properties
+                .Select((p, i) => (Name: p.PhysicalName ?? p.Name, Path: $"{path}.properties[{Number(i)}]"))
+                .DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(p => p.Name, p => p.Path, StringComparer.OrdinalIgnoreCase);
+            items.AddRange(planned.Select(i => i with { Document = document.Index, Path = i.Column is null ? path : columnPaths.GetValueOrDefault(i.Column, path) }));
         }
     }
+
+    private static string PhysicalName(OdcsSchemaObject obj) => obj.PhysicalName ?? obj.Name;
 
     private static Dictionary<string, StoredAssertion> PlanContract(OdcsContract contract, OdcsSchemaObject obj, string key, StoredContract? existing, List<PlanItem> items)
     {
@@ -115,8 +145,18 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
             }
             else
             {
+                // A draft is not enforced, so going back to one relaxes the contract and needs a second person.
                 var current = Status(existing.Status);
-                items.Add(new PlanItem(key, null, current == statusCode ? PlanAction.Unchanged : PlanAction.Apply, "contract.status", current, statusCode, current == statusCode ? PlanReasons.Same : PlanReasons.Changed));
+                items.Add(current == statusCode
+                    ? new PlanItem(key, null, PlanAction.Unchanged, "contract.status", current, statusCode, PlanReasons.Same)
+                    : statusCode == "DRAFT"
+                        ? new PlanItem(key, null, PlanAction.Propose, "contract.status", current, statusCode, PlanReasons.Lowered)
+                        : new PlanItem(key, null, PlanAction.Apply, "contract.status", current, statusCode, PlanReasons.Changed));
+            }
+
+            if (!string.Equals(existing.SourceContractId, contract.Id, StringComparison.Ordinal))
+            {
+                items.Add(new PlanItem(key, null, PlanAction.Apply, "contract.source", existing.SourceContractId, contract.Id, PlanReasons.Changed));
             }
 
             items.Add(new PlanItem(key, null, existing.Version == contract.Version ? PlanAction.Unchanged : PlanAction.Apply, "contract.version", existing.Version, contract.Version,
@@ -163,7 +203,8 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
             var id = AssertionId(rule, column, index);
             if (!used.Add(id))
             {
-                id = AssertionId(rule, column, index) + "#" + used.Count.ToString(CultureInfo.InvariantCulture);
+                var suffix = "#" + Number(used.Count);
+                id = id[..Math.Min(id.Length, MaxIdLength - suffix.Length)] + suffix;
                 used.Add(id);
             }
 
@@ -220,10 +261,7 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
     {
         if (controls.ProtectionClass is { } protection)
         {
-            var wanted = protection.ToString().ToUpperInvariant();
-            items.Add(table.ProtectionClass is null
-                ? new PlanItem(key, null, PlanAction.Propose, "table.protectionClass", null, wanted, PlanReasons.StateUnknown)
-                : Direction(key, null, "table.protectionClass", table.ProtectionClass, wanted, ProtectionRank(wanted).CompareTo(ProtectionRank(table.ProtectionClass))));
+            items.Add(PlanProtectionClass(key, null, "table.protectionClass", table.ProtectionClass, protection));
         }
 
         if (controls.MinGroupSize is { } group)
@@ -259,7 +297,7 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
 
     private static void PlanColumns(OdcsSchemaObject obj, ResolvedTable table, string key, List<PlanItem> items)
     {
-        var columns = table.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        var columns = table.Columns.DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
         var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in obj.Properties.OrderBy(p => p.PhysicalName ?? p.Name, StringComparer.Ordinal))
         {
@@ -276,6 +314,12 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
                 items.Add(PlanClassification(key, column, classification));
             }
 
+            if (property.Controls.ColumnProtectionClass is { } ownClass)
+            {
+                items.Add(PlanProtectionClass(key, column.Name, "column.protectionClass", column.ProtectionClass, ownClass));
+            }
+
+            PlanColumnTexts(property, column, key, items);
             if (property.Controls.MaskingRule is { } mask)
             {
                 items.Add(column.MaskingRule is null
@@ -311,13 +355,21 @@ public sealed class ContractPlanBuilder(IContractPlanState state)
             return new PlanItem(key, column.Name, PlanAction.Apply, field, null, wanted, PlanReasons.Added);
         }
 
-        if (requested.Category is null && requested.ProtectionClass == Autheris.Domain.Security.ProtectionClass.Public)
+        if (requested.Category is null && requested.ProtectionClass == ProtectionClass.Public)
         {
             return new PlanItem(key, column.Name, PlanAction.Ignored, field, column.Classification, wanted, PlanReasons.PublicKeepsCategory);
         }
 
         var raised = ClassificationRank(wanted) > ClassificationRank(column.Classification);
         return new PlanItem(key, column.Name, raised ? PlanAction.Apply : PlanAction.Propose, field, column.Classification, wanted, raised ? PlanReasons.Raised : PlanReasons.Lowered);
+    }
+
+    private static PlanItem PlanProtectionClass(string key, string? column, string field, string? current, ProtectionClass requested)
+    {
+        var wanted = requested.ToCanonicalName();
+        return current is null
+            ? new PlanItem(key, column, PlanAction.Propose, field, null, wanted, PlanReasons.StateUnknown)
+            : Direction(key, column, field, current, wanted, ProtectionRank(wanted).CompareTo(ProtectionRank(current)));
     }
 
     private static PlanItem Direction(string key, string? column, string field, string? current, string wanted, int comparison) =>

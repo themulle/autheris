@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Modules.DataProducts.Odcs;
 
 /// <summary>What the plan does with one item. <see cref="Propose"/> needs a second person; <see cref="Reject"/> refuses the request.</summary>
@@ -43,10 +44,48 @@ public static class PlanReasons
     public const string ServerAmbiguous = "SERVER_AMBIGUOUS";
     public const string RetiredNeedsReview = "RETIRED_NEEDS_REVIEW";
     public const string SeverityLowered = "SEVERITY_LOWERED";
+
+    /// <summary>The table has an active contract from another source document. That contract is deprecated or retired first.</summary>
+    public const string TableHasActiveContract = "TABLE_HAS_ACTIVE_CONTRACT";
+
+    /// <summary>The target of a relationship does not exist or is not visible to the caller. The two cases give the same answer.</summary>
+    public const string RelationTargetNotAvailable = "RELATION_TARGET_NOT_AVAILABLE";
+
+    /// <summary>The reference points outside the contract, or its keys are not a valid pair list.</summary>
+    public const string RelationNotSupported = "RELATION_NOT_SUPPORTED";
 }
 
 /// <summary>One line of a plan: where, what and why. Values are the text of the old and new state, never rule or file content beyond the value itself.</summary>
-public sealed record PlanItem(string Table, string? Column, PlanAction Action, string Field, string? OldValue, string? NewValue, string ReasonCode);
+public sealed record PlanItem(string Table, string? Column, PlanAction Action, string Field, string? OldValue, string? NewValue, string ReasonCode)
+{
+    /// <summary>The position of the document in the request.</summary>
+    public int Document { get; init; }
+
+    /// <summary>The place in the document that asked for the item, for example <c>$.schema[0].properties[2]</c>. Not part of the plan text or the hash.</summary>
+    public string Path { get; init; } = "$";
+
+    /// <summary>True for a protection control of a table or column: it is planned, but no write path applies it yet.</summary>
+    public bool IsUnappliedControl => Action == PlanAction.Apply && IsControl(Field);
+
+    /// <summary>True when the old value is catalog text. It is part of the plan hash and of the proposal, and is not shown to the caller of the import.</summary>
+    public bool HasCatalogText => Field is PlanFields.TableDisplayName or PlanFields.TableDescription or PlanFields.TableSearchTerms
+        or PlanFields.ColumnDisplayName or PlanFields.ColumnDescription or PlanFields.ColumnSearchTerms;
+
+    internal static bool IsControl(string field) => field.StartsWith("table.", StringComparison.Ordinal) || field.StartsWith("column.", StringComparison.Ordinal);
+}
+
+/// <summary>The fields of the catalog metadata a plan proposes. They are never applied directly.</summary>
+public static class PlanFields
+{
+    public const string TableDisplayName = "table.displayName";
+    public const string TableDescription = "table.description";
+    public const string TableSearchTerms = "table.searchTerms";
+    public const string TableGranularity = "table.granularity";
+    public const string TableRelation = "table.relation";
+    public const string ColumnDisplayName = "column.displayName";
+    public const string ColumnDescription = "column.description";
+    public const string ColumnSearchTerms = "column.searchTerms";
+}
 
 /// <summary>
 /// The plan of an import: sorted items and the hash that binds a later apply to exactly this plan. The text and the hash hold no timestamps and
@@ -54,6 +93,8 @@ public sealed record PlanItem(string Table, string? Column, PlanAction Action, s
 /// </summary>
 public sealed class ContractPlan
 {
+    private readonly ILookup<string, PlanItem> _byTable;
+
     public const string FormatVersion = "contract-plan-v1";
 
     public ContractPlan(IEnumerable<PlanItem> items, int documentCount, ContractTarget[]? targets = null)
@@ -65,6 +106,7 @@ public sealed class ContractPlan
             .ThenBy(i => i.Field, StringComparer.Ordinal)
             .ThenBy(i => i.Action)
             .ThenBy(i => i.NewValue ?? string.Empty, StringComparer.Ordinal)];
+        _byTable = Items.ToLookup(i => i.Table, StringComparer.Ordinal);
         DocumentCount = documentCount;
         CanonicalText = Render();
         PlanHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CanonicalText)));
@@ -76,7 +118,7 @@ public sealed class ContractPlan
     public IReadOnlyList<ContractTarget> Targets { get; }
 
     /// <summary>The items of one table (the table key as the items name it).</summary>
-    public IReadOnlyList<PlanItem> ItemsOf(string tableKey) => [.. Items.Where(i => string.Equals(i.Table, tableKey, StringComparison.Ordinal))];
+    public IEnumerable<PlanItem> ItemsOf(string tableKey) => _byTable[tableKey];
 
     public int DocumentCount { get; }
 
@@ -123,7 +165,19 @@ public sealed record ContractTarget(
     IReadOnlyDictionary<string, StoredAssertion> Assertions);
 
 /// <summary>A column of a catalog table with the controls an import compares against. A null value means "not known".</summary>
-public sealed record ResolvedColumn(string Name, string? Classification, bool ClassificationIsManual, string? MaskingRule);
+public sealed record ResolvedColumn(string Name, string? Classification, bool ClassificationIsManual, string? MaskingRule)
+{
+    /// <summary>The effective protection class: the class of the column, or the one of its table.</summary>
+    public string? ProtectionClass { get; init; }
+
+    public CatalogTexts Texts { get; init; } = CatalogTexts.None;
+}
+
+/// <summary>The current texts of a table or column. <paramref name="SearchTerms"/> is the JSON array the catalog keeps, or null.</summary>
+public sealed record CatalogTexts(string? DisplayName, string? Description, string? SearchTerms)
+{
+    public static readonly CatalogTexts None = new(null, null, null);
+}
 
 /// <summary>A catalog table with its current controls. A null control means that its current value is not known, so a request for it is proposed.</summary>
 public sealed record ResolvedTable(
@@ -132,7 +186,10 @@ public sealed record ResolvedTable(
     string? ProtectionClass,
     int? MinGroupSize,
     bool? NonPersonal,
-    string[]? RequiredFilterColumns);
+    string[]? RequiredFilterColumns)
+{
+    public CatalogTexts Texts { get; init; } = CatalogTexts.None;
+}
 
 /// <summary>The answer of a table lookup: none, one, or more than one table (then the import cannot tell which is meant).</summary>
 public sealed record TableLookup(ResolvedTable? Table, bool Ambiguous)
@@ -145,7 +202,21 @@ public sealed record TableLookup(ResolvedTable? Table, bool Ambiguous)
 /// <summary>What a plan reads. Nothing here writes.</summary>
 public interface IContractPlanState
 {
-    Task<TableLookup> ResolveTableAsync(string? schemaName, string tableName, CancellationToken ct);
+    /// <summary>The tables of a schema with the given names (any case). A name without a table is absent.</summary>
+    Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct);
 
-    Task<StoredContract?> FindContractAsync(string tableKey, CancellationToken ct);
+    /// <summary>The stored contracts of the given table keys. A key without a contract is absent.</summary>
+    Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct);
+
+    /// <summary>Every declared relation of the catalog.</summary>
+    Task<IReadOnlyList<TableRelation>> ListRelationsAsync(CancellationToken ct);
 }
+
+/// <summary>
+/// The columns the caller of an import sees on each of the candidates. A table the caller may not discover is absent, exactly like a table that does
+/// not exist.
+/// </summary>
+public delegate ValueTask<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> VisibleColumnsReader(IReadOnlyCollection<TableIdentifier> candidates, CancellationToken ct);
+
+/// <summary>A contract to plan with its position in the request.</summary>
+public sealed record PlanDocument(int Index, OdcsContract Contract);

@@ -60,6 +60,26 @@ public sealed class InMemoryMetadataProposalStore : IMetadataProposalStore
         return Task.CompletedTask;
     }
 
+    public Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            var added = 0;
+            foreach (var p in proposals)
+            {
+                var pending = _proposals.Values.Any(o => o.Status == MetadataProposalStatus.Pending && o.ExpiresAt > p.SubmittedAt
+                    && o.TableKey == p.TableKey && o.StateHash == p.StateHash && string.Equals(o.ProposedValue, p.ProposedValue, StringComparison.Ordinal));
+                if (!pending)
+                {
+                    _proposals.Add(p.Id, p);
+                    added++;
+                }
+            }
+
+            return Task.FromResult(added);
+        }
+    }
+
     public Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default)
     {
         lock (_gate)

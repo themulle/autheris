@@ -26,7 +26,10 @@ public enum ContractApplyStatus
     Conflict,
 }
 
-/// <summary>What an apply did. <see cref="NotApplied"/> counts the items of kinds the apply does not write yet (table and column controls).</summary>
+/// <summary>
+/// What an apply did. <see cref="Proposals"/> counts the new proposals; one that is already pending with the same value is not stored again.
+/// <see cref="NotApplied"/> counts the items of kinds the apply does not write yet (table and column controls).
+/// </summary>
 public sealed record ContractApplyResult(ContractApplyStatus Status, string RunId, int Contracts, int Proposals, int NotApplied);
 
 /// <summary>
@@ -67,6 +70,7 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
         }
 
         var now = _time.GetUtcNow();
+        var proposed = plan.Items.Where(i => i.Action == PlanAction.Propose).Select(i => ToProposal(i, runId, actor, now, now + proposalLifetime)).ToList();
         var desired = plan.Targets.Select(t => (Target: t, Contract: Fold(t, plan.ItemsOf(t.Key), actor, now))).ToList();
         foreach (var (_, contract) in desired)
         {
@@ -94,28 +98,8 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
             written++;
         }
 
-        var count = 0;
-        foreach (var item in plan.Items.Where(i => i.Action == PlanAction.Propose))
-        {
-            await _proposals.AddAsync(
-                new MetadataProposal(
-                    Guid.NewGuid().ToString("D"),
-                    runId,
-                    item.Table,
-                    item.Column,
-                    item.Field,
-                    item.OldValue,
-                    item.NewValue,
-                    MetadataStateHash.Compute(item.Table, item.Column, item.Field, item.OldValue),
-                    MetadataProposalStatus.Pending,
-                    actor,
-                    now,
-                    now + proposalLifetime),
-                ct).ConfigureAwait(false);
-            count++;
-        }
-
-        var notApplied = plan.Items.Count(i => i.Action == PlanAction.Apply && IsControl(i.Field));
+        var count = await _proposals.AddMissingAsync(proposed, ct).ConfigureAwait(false);
+        var notApplied = plan.Items.Count(i => i.IsUnappliedControl);
         await _proposals.MarkRunAppliedAsync(
             runId,
             now,
@@ -124,12 +108,29 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
         return new ContractApplyResult(ContractApplyStatus.Applied, runId, written, count, notApplied);
     }
 
-    private static bool IsControl(string field) => field.StartsWith("table.", StringComparison.Ordinal) || field.StartsWith("column.", StringComparison.Ordinal);
+    private static MetadataProposal ToProposal(PlanItem item, string runId, string actor, DateTimeOffset now, DateTimeOffset expiresAt) => new(
+        Guid.NewGuid().ToString("D"),
+        runId,
+        item.Table,
+        item.Column,
+        ChangeKind(item.Field),
+        item.OldValue,
+        item.NewValue,
+        MetadataStateHash.Compute(item.Table, item.Column, item.Field, item.OldValue),
+        MetadataProposalStatus.Pending,
+        actor,
+        now,
+        expiresAt);
+
+    /// <summary>The field as a change kind. A longer field (it holds the id of an assertion) keeps its start and gets a hash, so two of them stay distinct.</summary>
+    internal static string ChangeKind(string field) => field.Length <= MetadataProposal.MaxChangeKindLength
+        ? field
+        : string.Concat(field.AsSpan(0, MetadataProposal.MaxChangeKindLength - 17), "~", MetadataStateHash.Compute(field).AsSpan(0, 16));
 
     /// <summary>The contract with the applicable items folded in; null when no item changes the contract.</summary>
-    internal static StoredContract? Fold(ContractTarget target, IReadOnlyList<PlanItem> items, string actor, DateTimeOffset now)
+    internal static StoredContract? Fold(ContractTarget target, IEnumerable<PlanItem> items, string actor, DateTimeOffset now)
     {
-        var apply = items.Where(i => i.Action == PlanAction.Apply && !IsControl(i.Field)).ToList();
+        var apply = items.Where(i => i.Action == PlanAction.Apply && !PlanItem.IsControl(i.Field)).ToList();
         if (apply.Count == 0)
         {
             return null;
@@ -162,6 +163,9 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
                         Version = target.Document.Version,
                         Status = target.Document.Status switch { Documents.DocumentStatus.Active => DataContractStatus.Active, Documents.DocumentStatus.Deprecated => DataContractStatus.Deprecated, _ => DataContractStatus.Draft },
                     };
+                    break;
+                case "contract.source":
+                    contract = contract with { SourceContractId = target.Document.Id, SourceObject = target.SchemaObject.Name };
                     break;
                 case "contract.version":
                     contract = contract with { Version = item.NewValue! };

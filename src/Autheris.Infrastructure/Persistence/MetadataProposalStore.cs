@@ -26,6 +26,17 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     internal const string InsertProposalSql =
         "INSERT INTO metadata_proposals (" + Columns + ") VALUES (@id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason)";
 
+    private const string InsertMissingHead =
+        "INSERT INTO metadata_proposals (" + Columns + ") SELECT @id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason " +
+        "WHERE NOT EXISTS (SELECT 1 FROM metadata_proposals WHERE qualified_name = @tableKey AND status = 'PENDING' AND expires_at > @submittedAt AND state_hash = @stateHash AND ";
+
+    // The proposed value is compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
+    internal const string InsertMissingPgSql = InsertMissingHead + "proposed_value IS NOT DISTINCT FROM @proposed)";
+    internal const string InsertMissingSqlServerSql =
+        InsertMissingHead + "(CAST(proposed_value AS VARBINARY(MAX)) = CAST(@proposed AS VARBINARY(MAX)) OR (proposed_value IS NULL AND @proposed IS NULL)))";
+
+    private const int InsertBatchSize = 500;
+
     internal const string FindSql = "SELECT " + Columns + " FROM metadata_proposals WHERE id = @id";
 
     private const string DecideSet =
@@ -80,19 +91,53 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
 
     public async Task AddAsync(MetadataProposal proposal, CancellationToken ct = default)
     {
+        Validate(proposal);
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await InsertAsync(conn, null, InsertProposalSql, proposal, ct).ConfigureAwait(false);
+    }
+
+    public async Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(proposals);
+        foreach (var proposal in proposals)
+        {
+            Validate(proposal);
+        }
+
+        var added = 0;
+        var sql = _dialect.SelectSql(InsertMissingPgSql, InsertMissingSqlServerSql);
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        foreach (var batch in proposals.Chunk(InsertBatchSize))
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            foreach (var proposal in batch)
+            {
+                added += await InsertAsync(conn, tx, sql, proposal, ct).ConfigureAwait(false);
+            }
+
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }
+
+        return added;
+    }
+
+    private static void Validate(MetadataProposal proposal)
+    {
         ArgumentNullException.ThrowIfNull(proposal);
         Require(proposal.Id, 36, "Id");
         Require(proposal.TableKey, 512, "TableKey");
-        Require(proposal.ChangeKind, 64, "ChangeKind");
+        Require(proposal.ChangeKind, MetadataProposal.MaxChangeKindLength, "ChangeKind");
         Require(proposal.StateHash, 64, "StateHash");
         Require(proposal.SubmittedBy, 256, "SubmittedBy");
         if (proposal.Status != MetadataProposalStatus.Pending)
         {
             throw new ArgumentException("A new proposal is pending.", nameof(proposal));
         }
+    }
 
-        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateGovernanceCommand(null, InsertProposalSql);
+    private static async Task<int> InsertAsync(DbConnection conn, DbTransaction? tx, string sql, MetadataProposal proposal, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(tx, sql);
         cmd.AddBound("@id", proposal.Id);
         cmd.AddBound("@runId", proposal.RunId, DbType.String);
         cmd.AddBound("@tableKey", proposal.TableKey);
@@ -108,7 +153,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         cmd.AddBound("@decidedBy", null, DbType.String);
         cmd.AddBoundTimestamp("@decidedAt", null);
         cmd.AddBound("@reason", null, DbType.String);
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default)

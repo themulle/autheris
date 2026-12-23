@@ -28,47 +28,13 @@ public sealed class ContractPlanApplierTests
 
     private sealed class State(FakeContractStore store) : IContractPlanState
     {
-        public Task<TableLookup> ResolveTableAsync(string? schemaName, string tableName, CancellationToken ct) =>
-            Task.FromResult(tableName == "orders" ? new TableLookup(Orders, false) : TableLookup.NotFound);
+        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames.Contains("orders") ? new Dictionary<string, TableLookup> { ["orders"] = new(Orders, false) } : []);
 
-        public Task<StoredContract?> FindContractAsync(string tableKey, CancellationToken ct) => store.FindByTableKeyAsync(tableKey, ct);
-    }
+        public async Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct) =>
+            (await store.LoadAllAsync(ct)).Contracts.Where(c => tableKeys.Contains(c.TableKey)).ToDictionary(c => c.TableKey);
 
-    private sealed class Proposals : IMetadataProposalStore
-    {
-        public List<MetadataImportRun> Runs { get; } = [];
-
-        public List<MetadataProposal> Added { get; } = [];
-
-        public Task RecordRunAsync(MetadataImportRun run, CancellationToken ct = default)
-        {
-            Runs.Add(run);
-            return Task.CompletedTask;
-        }
-
-        public Task<bool> MarkRunAppliedAsync(string runId, DateTimeOffset appliedAt, string? countsJson, CancellationToken ct = default)
-        {
-            var i = Runs.FindIndex(r => r.Id == runId);
-            Runs[i] = Runs[i] with { AppliedAt = appliedAt, CountsJson = countsJson };
-            return Task.FromResult(true);
-        }
-
-        public Task AddAsync(MetadataProposal proposal, CancellationToken ct = default)
-        {
-            Added.Add(proposal);
-            return Task.CompletedTask;
-        }
-
-        public Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default) => Task.FromResult(Added.FirstOrDefault(p => p.Id == id));
-
-        public Task<IReadOnlyList<MetadataProposal>> ListPendingAsync(DateTimeOffset now, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MetadataProposal>>(Added);
-
-        public Task<MetadataTransitionOutcome> TryRecordDecisionAsync(string id, MetadataProposalStatus status, string decidedBy, DateTimeOffset decidedAt, string? reason, string? expectedStateHash, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<bool> TryRevertAsync(string id, MetadataProposalStatus from, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TableRelation>> ListRelationsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<TableRelation>>([]);
     }
 
     private static string Document(string contractBody = "", string objectBody = "", string status = "active") => $$"""
@@ -95,9 +61,9 @@ public sealed class ContractPlanApplierTests
     private static async Task<ContractPlan> PlanAsync(FakeContractStore store, string yaml) =>
         await new ContractPlanBuilder(new State(store)).BuildAsync([OdcsReader.Read(yaml, FixtureFiles.Options()).Contract], "prod");
 
-    private static (ContractPlanApplier Applier, Proposals Proposals) Create(FakeContractStore store)
+    private static (ContractPlanApplier Applier, FakeProposalStore Proposals) Create(FakeContractStore store)
     {
-        var proposals = new Proposals();
+        var proposals = new FakeProposalStore();
         return (new ContractPlanApplier(store, proposals, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(T0)), proposals);
     }
 
@@ -237,5 +203,58 @@ public sealed class ContractPlanApplierTests
         result.Status.ShouldBe(ContractApplyStatus.Conflict);
         proposals.Added.ShouldBeEmpty();
         proposals.Runs.Single().AppliedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Going_back_to_a_draft_is_stored_as_a_proposal_and_leaves_the_contract_active()
+    {
+        var store = new FakeContractStore().With(Existing(ContractEnforcement.Block));
+        var plan = await PlanAsync(store, Document(status: "draft"));
+        var (applier, proposals) = Create(store);
+
+        await applier.ApplyAsync(plan, plan.PlanHash, "S-1", TimeSpan.FromDays(14));
+
+        (await store.FindByTableKeyAsync("acme.sales.orders"))!.Status.ShouldBe(DataContractStatus.Active);
+        proposals.Added.Single(p => p.ChangeKind == "contract.status").ProposedValue.ShouldBe("DRAFT");
+    }
+
+    [Fact]
+    public async Task A_contract_that_is_taken_over_keeps_its_row_and_names_the_new_source()
+    {
+        var store = new FakeContractStore().With(Existing(ContractEnforcement.Block) with { Status = DataContractStatus.Deprecated, SourceContractId = "whole-schema" });
+        var plan = await PlanAsync(store, Document());
+        var (applier, _) = Create(store);
+
+        await applier.ApplyAsync(plan, plan.PlanHash, "S-1", TimeSpan.FromDays(14));
+
+        var stored = (await store.FindByTableKeyAsync("acme.sales.orders"))!;
+        (stored.Id, stored.SourceContractId, stored.SourceObject, stored.Status, stored.Enforcement).ShouldBe(("contract-orders", "c-1", "orders", DataContractStatus.Active, ContractEnforcement.Block));
+    }
+
+    [Fact]
+    public async Task Applying_the_same_metadata_twice_stores_each_proposal_once()
+    {
+        var store = new FakeContractStore();
+        var yaml = Document(objectBody: "  businessName: Orders of a customer\n  dataGranularityDescription: One row per order\n");
+        var (applier, proposals) = Create(store);
+
+        var first = await PlanAsync(store, yaml);
+        (await applier.ApplyAsync(first, first.PlanHash, "S-1", TimeSpan.FromDays(14))).Proposals.ShouldBe(2);
+        var second = await PlanAsync(store, yaml);
+        (await applier.ApplyAsync(second, second.PlanHash, "S-1", TimeSpan.FromDays(14))).Proposals.ShouldBe(0);
+
+        proposals.Added.Select(p => p.ChangeKind).Order().ShouldBe(["table.displayName", "table.granularity"]);
+    }
+
+    [Fact]
+    public void A_change_kind_fits_its_column_and_stays_distinct_for_long_assertion_ids()
+    {
+        var a = ContractPlanApplier.ChangeKind("assertion." + new string('a', 100) + "1");
+        var b = ContractPlanApplier.ChangeKind("assertion." + new string('a', 100) + "2");
+
+        a.Length.ShouldBe(MetadataProposal.MaxChangeKindLength);
+        a.ShouldNotBe(b);
+        ContractPlanApplier.ChangeKind("contract.enforcement").ShouldBe("contract.enforcement");
     }
 }

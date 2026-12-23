@@ -48,7 +48,11 @@ public sealed record MetadataProposal(
     DateTimeOffset ExpiresAt,
     string? DecidedBy = null,
     DateTimeOffset? DecidedAt = null,
-    string? Reason = null);
+    string? Reason = null)
+{
+    /// <summary>Longest <see cref="ChangeKind"/> the store accepts.</summary>
+    public const int MaxChangeKindLength = 64;
+}
 
 /// <summary>What the store reports for an attempt to decide a proposal.</summary>
 public enum MetadataTransitionOutcome
@@ -75,6 +79,12 @@ public interface IMetadataProposalStore
 
     /// <summary>Stores a new pending proposal.</summary>
     Task AddAsync(MetadataProposal proposal, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores the new pending proposals and skips one that is already pending: the same table, state hash and proposed value, not expired when the new
+    /// one was submitted. A repeated import therefore does not fill the review list. Returns how many were stored.
+    /// </summary>
+    Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default);
 
     Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default);
 

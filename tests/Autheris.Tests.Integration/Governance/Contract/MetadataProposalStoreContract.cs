@@ -87,6 +87,25 @@ public abstract class MetadataProposalStoreContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task A_proposal_that_is_already_pending_is_not_stored_again()
+    {
+        if (!Store.IsAvailable) return;
+
+        var first = Proposal() with { ColumnName = null, CurrentValue = null, ProposedValue = "Crane position" };
+        var same = first with { Id = Guid.NewGuid().ToString("D"), SubmittedAt = T0.AddDays(1), ExpiresAt = T0.AddDays(15) };
+        var otherCase = same with { Id = Guid.NewGuid().ToString("D"), ProposedValue = "crane position" };
+        var afterExpiry = same with { Id = Guid.NewGuid().ToString("D"), SubmittedAt = T0.AddDays(14), ExpiresAt = T0.AddDays(28) };
+
+        (await Store.MetadataProposals.AddMissingAsync([first])).ShouldBe(1);
+        (await Store.MetadataProposals.AddMissingAsync([same])).ShouldBe(0);
+        (await Store.MetadataProposals.AddMissingAsync([same, otherCase])).ShouldBe(1, "the value is compared exactly");
+        (await Store.MetadataProposals.TryRecordDecisionAsync(otherCase.Id, MetadataProposalStatus.Rejected, "S-1-5-21-2000", T0.AddDays(2), null, null)).ShouldBe(MetadataTransitionOutcome.Decided);
+        (await Store.MetadataProposals.AddMissingAsync([afterExpiry])).ShouldBe(1, "an expired proposal does not block a new one");
+        (await Store.MetadataProposals.FindAsync(first.Id))!.ProposedValue.ShouldBe("Crane position");
+        (await Store.MetadataProposals.FindAsync(same.Id)).ShouldBeNull();
+    }
+
+    [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public async Task A_proposal_is_decided_once_and_the_first_decision_wins()
     {

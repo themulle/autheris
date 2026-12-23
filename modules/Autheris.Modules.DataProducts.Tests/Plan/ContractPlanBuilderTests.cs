@@ -112,6 +112,232 @@ public sealed class ContractPlanBuilderTests
     }
 
     [Fact]
+    public async Task Several_contracts_may_describe_different_tables_of_one_schema()
+    {
+        var state = new FakeState(Orders, Table("items")).WithContract(Stored(ContractEnforcement.Warn) with { SourceContractId = "c-1" });
+
+        var plan = await Plan(state, Document(), Document(tableName: "items").Replace("id: c-1", "id: c-2", StringComparison.Ordinal));
+
+        plan.HasRejections.ShouldBeFalse();
+        plan.Targets.Select(t => (t.Key, t.Document.Id)).ShouldBe([("acme.sales.orders", "c-1"), ("acme.sales.items", "c-2")]);
+    }
+
+    [Theory]
+    [InlineData(DataContractStatus.Active, true)]
+    [InlineData(DataContractStatus.Broken, true)]
+    [InlineData(DataContractStatus.Deprecated, false)]
+    [InlineData(DataContractStatus.Draft, false)]
+    [Trait("Category", "Security")]
+    public async Task A_table_with_an_active_contract_of_another_document_is_refused(DataContractStatus stored, bool refused)
+    {
+        var state = new FakeState(Orders).WithContract(Stored(ContractEnforcement.Warn) with { SourceContractId = "other", Status = stored });
+
+        var plan = await Plan(state, Document());
+
+        plan.HasRejections.ShouldBe(refused);
+        var item = Item(plan, "contract.source");
+        (item.OldValue, item.NewValue, item.Path).ShouldBe(("other", "c-1", "$.schema[0]"));
+        item.ReasonCode.ShouldBe(refused ? PlanReasons.TableHasActiveContract : PlanReasons.Changed);
+        if (refused)
+        {
+            plan.Items.Count.ShouldBe(1, "nothing else of the table is planned");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Going_back_to_a_draft_is_a_proposal()
+    {
+        var plan = await Plan(new FakeState(Orders).WithContract(Stored(ContractEnforcement.Block)), Document(status: "draft"));
+
+        Item(plan, "contract.status").Action.ShouldBe(PlanAction.Propose);
+    }
+
+    [Theory]
+    [InlineData("secret", PlanAction.Apply)]
+    [InlineData("confidential", PlanAction.Unchanged)]
+    [InlineData("internal", PlanAction.Propose)]
+    [Trait("Category", "Security")]
+    public async Task A_category_and_a_class_of_one_column_both_reach_the_plan(string columnClass, PlanAction expected)
+    {
+        var table = Orders with { Columns = [new ResolvedColumn("email", null, false, null) { ProtectionClass = "CONFIDENTIAL" }] };
+        var yaml = Document($"""
+              customProperties:
+                - property: autheris_protectionClass
+                  value: confidential
+              properties:
+                - name: email
+                  classification: pii
+                  customProperties:
+                    - property: autheris_columnProtectionClass
+                      value: {columnClass}
+            """);
+
+        var plan = await Plan(new FakeState(table), yaml);
+
+        (Item(plan, "column.classification", "email").NewValue, Item(plan, "column.classification", "email").Action).ShouldBe(("PII", PlanAction.Apply));
+        (Item(plan, "column.protectionClass", "email").NewValue, Item(plan, "column.protectionClass", "email").Action).ShouldBe((columnClass.ToUpperInvariant(), expected));
+        Item(plan, "table.protectionClass").NewValue.ShouldBe("CONFIDENTIAL");
+        Item(plan, "column.protectionClass", "email").Path.ShouldBe("$.schema[0].properties[0]");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Texts_are_proposed_sanitized_and_bounded_and_never_applied()
+    {
+        var table = Orders with
+        {
+            Texts = new CatalogTexts("Orders", null, null),
+            Columns = [new ResolvedColumn("email", null, false, null) { Texts = new CatalogTexts("E-mail", "Old text", null) }],
+        };
+        var yaml = Document($"""
+              businessName: Orders
+              description: "First line\nsecond\u200B line {new string('x', 3000)}"
+              dataGranularityDescription: One row per order
+              synonyms:
+                - synonym: Customer order
+                - synonym: customer order
+                - synonym: Sales order
+              properties:
+                - name: email
+                  businessName: "Mail\u202E address"
+                  description: Address of the customer
+                  synonyms:
+                    - synonym: contact
+            """);
+
+        var plan = await Plan(new FakeState(table), yaml);
+
+        Item(plan, "table.displayName").Action.ShouldBe(PlanAction.Unchanged);
+        var description = Item(plan, "table.description");
+        description.NewValue!.ShouldStartWith("First line\nsecond line x");
+        description.NewValue!.Length.ShouldBe(2000);
+        Item(plan, "table.granularity").NewValue.ShouldBe("One row per order");
+        Item(plan, "table.searchTerms").NewValue.ShouldBe("[\"Customer order\",\"Sales order\"]");
+        Item(plan, "column.displayName", "email").NewValue.ShouldBe("Mail address");
+        var column = Item(plan, "column.description", "email");
+        (column.Action, column.ReasonCode, column.OldValue, column.HasCatalogText).ShouldBe((PlanAction.Propose, PlanReasons.Changed, "Old text", true));
+        Item(plan, "column.searchTerms", "email").ReasonCode.ShouldBe(PlanReasons.Added);
+        var texts = plan.Items.Where(i => i.HasCatalogText || i.Field == PlanFields.TableGranularity).ToList();
+        texts.Count.ShouldBe(7);
+        texts.ShouldAllBe(i => i.Action == PlanAction.Propose || i.Action == PlanAction.Unchanged);
+    }
+
+    [Fact]
+    public async Task A_document_without_texts_plans_no_text()
+    {
+        var plan = await Plan(new FakeState(Orders with { Texts = new CatalogTexts("Orders", "Text", "[\"a\"]") }), Document());
+
+        plan.Items.ShouldNotContain(i => i.HasCatalogText || i.Field == PlanFields.TableGranularity);
+    }
+
+    private const string RelationBody = """
+          id: orders_obj
+          relationships:
+            - from: orders.customer_id
+              to: customers.id
+          properties:
+            - name: customer_id
+            - name: item_id
+              relationships:
+                - to: /schema/items_obj/properties/item_key
+        - name: items
+          id: items_obj
+          physicalName: order_items
+          properties:
+            - name: key
+              id: item_key
+              physicalName: item_no
+        """;
+
+    private static ResolvedTable Table(string name, params string[] columns) => new(new TableIdentifier("acme", "sales", name), [.. columns.Select(c => new ResolvedColumn(c, null, false, null))], null, null, null, null);
+
+    private static FakeState RelationState(params ResolvedTable[] more) => new([Table("orders", "customer_id", "item_id"), Table("order_items", "item_no"), .. more]);
+
+    private static Task<ContractPlan> PlanRelations(FakeState state, VisibleColumnsReader? visible, string? body = null) =>
+        new ContractPlanBuilder(state).BuildAsync([new PlanDocument(0, Read(Document(body ?? RelationBody)))], "prod", visible);
+
+    private static VisibleColumnsReader Sees(params string[] tables) => (candidates, _) =>
+        ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>>(
+            candidates.Where(c => tables.Contains(c.TableName)).ToDictionary(c => c, _ => (IReadOnlySet<string>)new HashSet<string> { "id" }));
+
+    [Fact]
+    public async Task Relationships_are_proposed_in_the_shape_of_a_declared_relation()
+    {
+        var plan = await PlanRelations(RelationState(Table("customers", "id", "secret_id")), Sees("customers"));
+
+        var relations = plan.Items.Where(i => i.Field == PlanFields.TableRelation).ToList();
+        relations.ShouldAllBe(i => i.Action == PlanAction.Propose && i.Table == "acme.sales.orders");
+        relations.Select(i => i.Path).Order().ShouldBe(["$.schema[0].properties[1].relationships[0]", "$.schema[0].relationships[0]"]);
+        relations.Select(i => i.NewValue).ShouldBe(
+            [
+                """{"name":"customers","parent":"acme.sales.customers","child":"acme.sales.orders","parentColumns":["id"],"childColumns":["customer_id"]}""",
+                """{"name":"order_items","parent":"acme.sales.order_items","child":"acme.sales.orders","parentColumns":["item_no"],"childColumns":["item_id"]}""",
+            ],
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_relationship_to_a_hidden_table_or_column_looks_like_one_to_a_missing_table()
+    {
+        var missing = await PlanRelations(RelationState(), Sees("customers"));
+        var hidden = await PlanRelations(RelationState(Table("customers", "id")), Sees());
+        var hiddenColumn = await PlanRelations(RelationState(Table("customers", "id", "secret_id")), Sees("customers"), RelationBody.Replace("customers.id", "customers.secret_id", StringComparison.Ordinal));
+
+        var item = missing.Items.Single(i => i.Field == PlanFields.TableRelation && i.Action == PlanAction.Ignored);
+        (item.NewValue, item.ReasonCode).ShouldBe((null, PlanReasons.RelationTargetNotAvailable));
+        hidden.CanonicalText.ShouldBe(missing.CanonicalText);
+        hidden.PlanHash.ShouldBe(missing.PlanHash);
+        hiddenColumn.CanonicalText.ShouldBe(missing.CanonicalText);
+    }
+
+    [Fact]
+    public async Task A_relation_the_catalog_has_in_either_direction_is_unchanged()
+    {
+        var state = RelationState();
+        state.Relations.Add(new TableRelation
+        {
+            ParentTableIdentifier = new TableIdentifier("acme", "sales", "orders"),
+            ChildTableIdentifier = new TableIdentifier("acme", "sales", "order_items"),
+            RelationName = "lines",
+            JoinKeysParent = ["item_id"],
+            JoinKeysChild = ["item_no"],
+        });
+
+        var plan = await PlanRelations(state, null);
+
+        plan.Items.Single(i => i.Field == PlanFields.TableRelation && i.NewValue is not null).Action.ShouldBe(PlanAction.Unchanged);
+    }
+
+    [Theory]
+    [InlineData("other.yaml#/schema/a/properties/b")]
+    [InlineData("a.b.c.d")]
+    [InlineData("nothing")]
+    [InlineData("/schema/unknown/properties/id")]
+    public async Task A_reference_the_catalog_cannot_store_is_reported(string reference)
+    {
+        var plan = await PlanRelations(RelationState(), null, RelationBody.Replace("customers.id", reference, StringComparison.Ordinal));
+
+        plan.Items.ShouldContain(i => i.ReasonCode == PlanReasons.RelationNotSupported && i.Path == "$.schema[0].relationships[0]");
+        plan.HasRejections.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Two_keys_to_the_same_parent_get_distinct_names()
+    {
+        const string body = """
+              relationships:
+                - { from: orders.customer_id, to: customers.id }
+                - { from: orders.item_id, to: customers.id }
+            """;
+
+        var plan = await PlanRelations(RelationState(Table("customers", "id")), Sees("customers"), body);
+
+        plan.Items.Where(i => i.Field == PlanFields.TableRelation).Select(i => i.NewValue!.Split('"')[3]).ShouldBe(["customers_by_customer_id", "customers_by_item_id"], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task A_new_contract_is_created_in_warn_mode_by_default()
     {
         var plan = await Plan(new FakeState(Orders), Document());
@@ -446,10 +672,17 @@ public sealed class ContractPlanBuilderTests
             return this;
         }
 
-        public Task<TableLookup> ResolveTableAsync(string? schemaName, string tableName, CancellationToken ct) =>
-            Task.FromResult(Ambiguous ? TableLookup.Many : _tables.TryGetValue(tableName, out var table) ? new TableLookup(table, false) : TableLookup.NotFound);
+        public List<TableRelation> Relations { get; } = [];
 
-        public Task<StoredContract?> FindContractAsync(string tableKey, CancellationToken ct) => Task.FromResult(_contracts.GetValueOrDefault(tableKey));
+        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames
+                .Where(n => Ambiguous || _tables.ContainsKey(n))
+                .ToDictionary(n => n, n => Ambiguous ? TableLookup.Many : new TableLookup(_tables[n], false), StringComparer.OrdinalIgnoreCase));
+
+        public Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, StoredContract>>(_contracts.Where(c => tableKeys.Contains(c.Key)).ToDictionary());
+
+        public Task<IReadOnlyList<TableRelation>> ListRelationsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<TableRelation>>(Relations);
     }
 
     private static class Golden
