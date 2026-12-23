@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Contracts;
@@ -31,7 +32,20 @@ public interface IMetadataProposalApplier
     /// the catalog holds the proposed value now, either through this call or because it already held exactly that value.
     /// </summary>
     Task<MetadataDecisionStatus> ApplyAsync(MetadataProposal proposal, MetadataDecider decider, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ids of the proposals (of any kind) whose proposed value the catalog holds exactly. Such a proposal cannot be rejected: the answer would say
+    /// that the value is refused while it is in force.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindInForceAsync(IReadOnlyCollection<MetadataProposal> proposals, CancellationToken ct = default);
+
+    /// <summary>What became of approved texts, by proposal id. A proposal that is not an approved text, or whose table is gone, is absent.</summary>
+    Task<IReadOnlyDictionary<string, MetadataTextState>> ReadTextStatesAsync(IReadOnlyCollection<MetadataProposal> proposals, CancellationToken ct = default);
 }
+
+/// <param name="InForce">The text in the catalog is still the one this proposal set.</param>
+/// <param name="SourceText">The different text a source brought since, or null.</param>
+public sealed record MetadataTextState(bool InForce, string? SourceText);
 
 /// <summary>
 /// Routes an approved change to the one service that owns the control, with the decider as its caller. A relaxation therefore needs the authority of the
@@ -72,7 +86,7 @@ public sealed class MetadataProposalApplier(
             return MetadataDecisionStatus.NotApplicable;
         }
 
-        if (proposal.ChangeKind.StartsWith("contract.", StringComparison.Ordinal) || proposal.ChangeKind.StartsWith(MetadataProposalKinds.AssertionPrefix, StringComparison.Ordinal))
+        if (IsContractKind(proposal.ChangeKind))
         {
             return await ApplyContractAsync(proposal, decider, ct).ConfigureAwait(false);
         }
@@ -93,9 +107,138 @@ public sealed class MetadataProposalApplier(
         };
     }
 
+    public async Task<IReadOnlySet<string>> FindInForceAsync(IReadOnlyCollection<MetadataProposal> proposals, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(proposals);
+        var tables = await LoadAsync(proposals.Where(p => !IsContractKind(p.ChangeKind) && p.ChangeKind != MetadataProposalKinds.TableRelation), ct).ConfigureAwait(false);
+        var inForce = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var proposal in proposals.Where(p => p.ProposedValue is not null))
+        {
+            if (await IsInForceAsync(proposal, tables, ct).ConfigureAwait(false))
+            {
+                inForce.Add(proposal.Id);
+            }
+        }
+
+        return inForce;
+    }
+
+    public async Task<IReadOnlyDictionary<string, MetadataTextState>> ReadTextStatesAsync(IReadOnlyCollection<MetadataProposal> proposals, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(proposals);
+        var texts = proposals.Where(p => p.Status == MetadataProposalStatus.Approved && MetadataProposalKinds.TextOf(p.ChangeKind) is not null).ToList();
+        var tables = await LoadAsync(texts, ct).ConfigureAwait(false);
+        var result = new Dictionary<string, MetadataTextState>(StringComparer.Ordinal);
+        foreach (var proposal in texts)
+        {
+            if (tables.TryGetValue(proposal.TableKey, out var table))
+            {
+                var approval = ReviewedCatalogTexts.Approval(table, proposal.ColumnName, MetadataProposalKinds.TextOf(proposal.ChangeKind)!.Value);
+                var isOrigin = approval is { } a && a.Origin == proposal.Id;
+                result[proposal.Id] = new MetadataTextState(isOrigin, isOrigin ? approval!.Value.SourceText : null);
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<Dictionary<string, TableMetadata>> LoadAsync(IEnumerable<MetadataProposal> proposals, CancellationToken ct)
+    {
+        var ids = proposals.Select(p => p.TableKey).Distinct(StringComparer.Ordinal).Select(k => DatasetId.TryParse(k, out var id) ? id : (TableIdentifier?)null).OfType<TableIdentifier>().ToList();
+        return ids.Count == 0 ? [] : (await _tables.GetTablesAsync(ids, ct).ConfigureAwait(false)).ToDictionary(t => DataContractKeys.TableKey(t.Identifier), StringComparer.Ordinal);
+    }
+
+    private async Task<bool> IsInForceAsync(MetadataProposal proposal, Dictionary<string, TableMetadata> tables, CancellationToken ct)
+    {
+        if (IsContractKind(proposal.ChangeKind))
+        {
+            return await _contracts.FindByTableKeyAsync(proposal.TableKey, ct).ConfigureAwait(false) is { } contract
+                && Change(contract, proposal) is var (current, _) && IsProposed(proposal, current);
+        }
+
+        if (proposal.ChangeKind == MetadataProposalKinds.TableRelation)
+        {
+            return ReadRelation(proposal) is { } wanted && DatasetId.TryParse(wanted.Parent, out var parent) && DatasetId.TryParse(wanted.Child, out var child)
+                && await IsDeclaredAsync(wanted, parent, child, ct).ConfigureAwait(false);
+        }
+
+        if (!tables.TryGetValue(proposal.TableKey, out var table))
+        {
+            return false;
+        }
+
+        return MetadataProposalKinds.TextOf(proposal.ChangeKind) is { } field
+            ? ReviewedCatalogTexts.Compare(table, new ReviewedTextEdit(proposal.ColumnName, field, proposal.CurrentValue, proposal.ProposedValue!, proposal.Id)) == ReviewedTextState.InPlace
+            : IsProposed(proposal, await CurrentControlAsync(proposal, table, ct).ConfigureAwait(false));
+    }
+
+    private static bool IsContractKind(string changeKind) =>
+        changeKind.StartsWith("contract.", StringComparison.Ordinal) || changeKind.StartsWith(MetadataProposalKinds.AssertionPrefix, StringComparison.Ordinal);
+
+    /// <summary>The stored value of a table or column control in the form the import plan uses; null for an unknown kind or column.</summary>
+    private async Task<string?> CurrentControlAsync(MetadataProposal proposal, TableMetadata table, CancellationToken ct)
+    {
+        var column = proposal.ColumnName ?? string.Empty;
+        switch (proposal.ChangeKind)
+        {
+            case MetadataProposalKinds.TableProtectionClass:
+                return (await _protections.GetAsync(table.Identifier, ct).ConfigureAwait(false)).DeclaredTableClass.ToCanonicalName();
+            case MetadataProposalKinds.TableMinGroupSize:
+                return table.EffectiveMinGroupSize?.ToString(CultureInfo.InvariantCulture);
+            case MetadataProposalKinds.TableNonPersonal:
+                return table.EffectiveNonPersonal ? "true" : "false";
+            case MetadataProposalKinds.TableRequiredFilterColumns:
+                return string.Join(',', table.Table.RequiredFilterColumns.OrderBy(c => c, StringComparer.OrdinalIgnoreCase));
+            case MetadataProposalKinds.ColumnMaskingRule:
+                return table.ColumnMaskingRules.TryGetValue(column, out var rule) ? rule.RuleType : null;
+            case MetadataProposalKinds.ColumnClassification:
+                var code = (await GlobalCodeAsync(table, column, ct).ConfigureAwait(false))?.Code;
+
+                // A class that replaces a category is stored as "no category" and a class that is at least the proposed one.
+                return code is null && proposal.CurrentValue is not null && ProtectionClassExtensions.TryParse(proposal.ProposedValue, out var wanted)
+                    && await ColumnClassAsync(table, column, ct).ConfigureAwait(false) >= wanted
+                    ? proposal.ProposedValue
+                    : code;
+            case MetadataProposalKinds.ColumnProtectionClass:
+                return (await ColumnClassAsync(table, column, ct).ConfigureAwait(false))?.ToCanonicalName();
+            default:
+                return null;
+        }
+    }
+
+    private async Task<ProtectionClass?> ColumnClassAsync(TableMetadata table, string column, CancellationToken ct)
+    {
+        if (!table.Columns.Any(c => string.Equals(c.ColumnName, column, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var protection = await _protections.GetAsync(table.Identifier, ct).ConfigureAwait(false);
+        return protection.Columns.FirstOrDefault(c => string.Equals(c.Key, column, StringComparison.OrdinalIgnoreCase)).Value?.EffectiveClass ?? protection.TableClass;
+    }
+
+    private async Task<ColumnClassification?> GlobalCodeAsync(TableMetadata table, string column, CancellationToken ct)
+    {
+        var rows = await EffectiveColumnClassifications.ReadAsync(_classifications, table, ct).ConfigureAwait(false);
+        return rows.FirstOrDefault(r => string.Equals(r.Key, column, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault(r => r.Scope == ClassificationScopes.Global);
+    }
+
+    /// <summary>True when the key pairs are declared, under any name and from either side.</summary>
+    private async Task<bool> IsDeclaredAsync(ProposedRelation wanted, TableIdentifier parent, TableIdentifier child, CancellationToken ct)
+    {
+        var stored = (await _relations.GetRelationsForTableAsync(parent, ct).ConfigureAwait(false)).Where(r => r.ChildTableIdentifier == child)
+            .Concat((await _relations.GetRelationsForTableAsync(child, ct).ConfigureAwait(false)).Where(r => r.ChildTableIdentifier == parent).Select(r => r.Inverted()));
+        return stored.Any(r => Pairs(r.JoinKeysParent, r.JoinKeysChild).SetEquals(Pairs(wanted.ParentColumns, wanted.ChildColumns)));
+    }
+
+    /// <summary>A retired contract is stored as deprecated, so that state is the proposed one.</summary>
+    private static bool IsProposed(MetadataProposal proposal, string? current) =>
+        string.Equals(current, proposal.ProposedValue, StringComparison.Ordinal)
+        || (proposal is { ChangeKind: MetadataProposalKinds.ContractStatus, ProposedValue: "RETIRED" } && current == "DEPRECATED");
+
     /// <summary>Decided when the value is already in place, StateChanged when it is neither the old nor the proposed one, null when it is to be written.</summary>
     private static MetadataDecisionStatus? Compare(MetadataProposal proposal, string? current) =>
-        string.Equals(current, proposal.ProposedValue, StringComparison.Ordinal) ? MetadataDecisionStatus.Decided
+        IsProposed(proposal, current) ? MetadataDecisionStatus.Decided
         : string.Equals(current ?? string.Empty, proposal.CurrentValue ?? string.Empty, StringComparison.Ordinal) ? null
         : MetadataDecisionStatus.StateChanged;
 
@@ -110,7 +253,6 @@ public sealed class MetadataProposalApplier(
         }
 
         var value = proposal.ProposedValue!;
-        string? current;
         var edit = new DatasetCatalogEdit(null, null, null);
         switch (proposal.ChangeKind)
         {
@@ -120,23 +262,20 @@ public sealed class MetadataProposalApplier(
                     return MetadataDecisionStatus.NotApplicable;
                 }
 
-                current = (await _protections.GetAsync(id, ct).ConfigureAwait(false)).DeclaredTableClass.ToCanonicalName();
                 edit = edit with { Protection = new DatasetProtectionEdit(protectionClass, snapshot.Protection?.MaskCategory) };
                 break;
             case MetadataProposalKinds.TableMinGroupSize:
-                current = table.EffectiveMinGroupSize?.ToString(CultureInfo.InvariantCulture);
                 edit = edit with { MinGroupSize = value };
                 break;
             case MetadataProposalKinds.TableNonPersonal:
-                current = table.EffectiveNonPersonal ? "true" : "false";
                 edit = edit with { NonPersonal = value == "true" };
                 break;
             default:
-                current = string.Join(',', table.Table.RequiredFilterColumns.OrderBy(c => c, StringComparer.OrdinalIgnoreCase));
                 edit = edit with { RequiredFilters = new DatasetRequiredFilters(value.Split(',', StringSplitOptions.RemoveEmptyEntries), snapshot.RequiredFilters.Groups) };
                 break;
         }
 
+        var current = await CurrentControlAsync(proposal, table, ct).ConfigureAwait(false);
         if (Compare(proposal, current) is { } known)
         {
             return known;
@@ -180,7 +319,7 @@ public sealed class MetadataProposalApplier(
                 return MetadataDecisionStatus.NotApplicable;
             }
 
-            if (Compare(proposal, effectiveClass.ToCanonicalName()) is { } known)
+            if (Compare(proposal, await CurrentControlAsync(proposal, table, ct).ConfigureAwait(false)) is { } known)
             {
                 return known;
             }
@@ -189,9 +328,8 @@ public sealed class MetadataProposalApplier(
             return await WriteAsync(ClassificationAdminScope.Local).ConfigureAwait(false);
         }
 
-        var rows = await EffectiveColumnClassifications.ReadAsync(_classifications, table, ct).ConfigureAwait(false);
-        var code = rows.GetValueOrDefault(column.ColumnName)?.FirstOrDefault(r => r.Scope == ClassificationScopes.Global);
-        if (Compare(proposal, code?.Code) is { } state)
+        var code = await GlobalCodeAsync(table, column.ColumnName, ct).ConfigureAwait(false);
+        if (Compare(proposal, await CurrentControlAsync(proposal, table, ct).ConfigureAwait(false)) is { } state)
         {
             return state;
         }
@@ -224,8 +362,7 @@ public sealed class MetadataProposalApplier(
 
     private async Task<MetadataDecisionStatus> ApplyMaskAsync(MetadataProposal proposal, TableMetadata table, TableColumn column, MetadataDecider decider, CancellationToken ct)
     {
-        var current = table.ColumnMaskingRules.TryGetValue(column.ColumnName, out var rule) ? rule.RuleType : null;
-        if (Compare(proposal, current) is { } known)
+        if (Compare(proposal, await CurrentControlAsync(proposal, table, ct).ConfigureAwait(false)) is { } known)
         {
             return known;
         }
@@ -263,10 +400,7 @@ public sealed class MetadataProposalApplier(
             return MetadataDecisionStatus.NotApplicable;
         }
 
-        // The same key pairs may be declared under another name or from the other side.
-        var stored = (await _relations.GetRelationsForTableAsync(parent, ct).ConfigureAwait(false)).Where(r => r.ChildTableIdentifier == child)
-            .Concat((await _relations.GetRelationsForTableAsync(child, ct).ConfigureAwait(false)).Where(r => r.ChildTableIdentifier == parent).Select(r => r.Inverted()));
-        if (stored.Any(r => Pairs(r.JoinKeysParent, r.JoinKeysChild).SetEquals(Pairs(wanted.ParentColumns, wanted.ChildColumns))))
+        if (await IsDeclaredAsync(wanted, parent, child, ct).ConfigureAwait(false))
         {
             return MetadataDecisionStatus.Decided;
         }

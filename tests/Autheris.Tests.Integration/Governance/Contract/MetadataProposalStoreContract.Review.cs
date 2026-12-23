@@ -207,4 +207,141 @@ public abstract partial class MetadataProposalStoreContract
         (await Review.DecideManyAsync(Principal(), filter, false, rest.SelectionHash!, "outdated")).Decided.ShouldBe(1);
         (await StatusOfAsync(proposals[3].Id)).ShouldBe(MetadataProposalStatus.Rejected);
     }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_decision_that_waits_too_long_for_another_one_is_busy_and_writes_nothing()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync(minGroupSize: 20);
+        var id = await ProposeAsync(table, MetadataProposalKinds.TableMinGroupSize, "20", "5");
+        var other = await ProposeAsync(table, MetadataProposalKinds.TableDisplayName, "Old title", "New title");
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = Store.MetadataProposals.TryRecordDecisionAsync(id, MetadataProposalStatus.Rejected, "S-1-5-21-3000", DateTimeOffset.UtcNow, "no", null, async _ =>
+        {
+            held.SetResult();
+            await release.Task;
+            return false;
+        });
+        await held.Task;
+
+        // Lists and previews go on while the proposal is held.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        (await Review.ListAsync(Principal(), new MetadataProposalFilter(table.ToString()), null, 10)).Items.ShouldContain(i => i.Proposal.Id == other);
+        (await Review.PreviewAsync(Principal(), new MetadataProposalFilter(table.ToString()), true)).Selected.ShouldBe(1);
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
+
+        (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Busy);
+        (await ReadAsync(table)).EffectiveMinGroupSize.ShouldBe(20);
+
+        release.SetResult();
+        (await first).ShouldBe(MetadataTransitionOutcome.Refused);
+        (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided, "the proposal is free again");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_global_classification_is_replaced_by_a_gateway_administrator_only()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync();
+        await Store.TableMetadata.UpsertTableMetadataAsync((await ReadAsync(table)) with
+        {
+            ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Name"] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = string.Empty, Code = "PII_SPECIAL", Source = ClassificationSource.Ingestion, AssignedBy = "system:dbt" }]
+            }
+        });
+        (await ReadAsync(table)).ColumnClassifications["Name"].Single().Code.ShouldBe("PII_SPECIAL");
+        var id = await ProposeAsync(table, MetadataProposalKinds.ColumnClassification, "PII_SPECIAL", "PII", "name");
+
+        (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
+        (await StatusOfAsync(id)).ShouldBe(MetadataProposalStatus.Pending);
+        (await ReadAsync(table)).ColumnClassifications["Name"].Single().Code.ShouldBe("PII_SPECIAL");
+
+        (await Review.DecideAsync(Principal(Admin, "GovernanceAdmin", "GatewayAdmin"), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+
+        (await StatusOfAsync(id)).ShouldBe(MetadataProposalStatus.Approved);
+        (await ReadAsync(table)).ColumnClassifications["Name"].Single().Code.ShouldBe("PII");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_proposal_whose_value_is_in_force_is_not_rejected()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync(minGroupSize: 5);
+        var control = await ProposeAsync(table, MetadataProposalKinds.TableMinGroupSize, "20", "5");
+        var text = await ProposeAsync(table, MetadataProposalKinds.TableDisplayName, "Older", "Old title");
+
+        foreach (var id in new[] { control, text })
+        {
+            (await Review.DecideAsync(Principal(), id, false, "no")).Status.ShouldBe(MetadataDecisionStatus.AlreadyInForce);
+            (await StatusOfAsync(id)).ShouldBe(MetadataProposalStatus.Pending);
+            (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_dbt_sync_over_approved_texts_keeps_them_and_shows_its_own()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync();
+        var title = await ProposeAsync(table, MetadataProposalKinds.TableDisplayName, "Old title", "Approved title");
+        var columnText = await ProposeAsync(table, MetadataProposalKinds.ColumnDescription, "Old column text", "Approved column text", "name");
+        var terms = await ProposeAsync(table, MetadataProposalKinds.ColumnSearchTerms, null, "[\"approved term\"]", "name");
+        foreach (var id in new[] { title, columnText, terms })
+        {
+            (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+        }
+
+        var first = await SyncDbtAsync(table, new { display_name = "dbt title" }, "dbt text", "dbt column text", new { search_terms = new[] { "dbt term" } });
+
+        first.RemovedColumnMetaKeys.ShouldBeEmpty("the records of the review are not keys of the manifest");
+        var stored = await ReadAsync(table);
+        (stored.Table.DisplayName, stored.Table.Description, stored.Columns[1].Description).ShouldBe(("Approved title", "dbt text", "Approved column text"));
+        CatalogSearchTerms.OfColumn(stored.Columns[1]).ShouldBe(["approved term"]);
+        var differing = (await Review.ListAsync(Principal(), new MetadataProposalFilter(table.ToString(), Status: MetadataProposalStatus.Approved) { SourceDiffers = true }, null, 10)).Items;
+        differing.ToDictionary(i => i.Proposal.Id, i => i.Text!.SourceText).ShouldBe(
+            new Dictionary<string, string?> { [title] = "dbt title", [columnText] = "dbt column text", [terms] = "[\"dbt term\"]" }, ignoreOrder: true);
+
+        await SyncDbtAsync(table, new { }, null, null, new { });
+
+        stored = await ReadAsync(table);
+        (stored.Table.DisplayName, stored.Columns[1].Description).ShouldBe(("Approved title", "Approved column text"));
+        CatalogSearchTerms.OfColumn(stored.Columns[1]).ShouldBe(["approved term"]);
+        (await Review.ListAsync(Principal(), new MetadataProposalFilter(table.ToString(), Status: MetadataProposalStatus.Approved) { SourceDiffers = true }, null, 10)).Items.ShouldBeEmpty();
+    }
+
+    private async Task<DbtSyncResult> SyncDbtAsync(TableIdentifier table, object tableMeta, string? description, string? columnDescription, object columnMeta)
+    {
+        var service = new Autheris.Modules.Dbt.DbtMetadataIngestionService(
+            new Autheris.Tests.Common.Fakes.InMemoryDbtProposalRepository(), Store.TableMetadata, new Autheris.Tests.Common.Fakes.InMemoryLineageGraphStore(), null,
+            Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()), null, null, null, null, null, null,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Modules.Dbt.DbtMetadataIngestionService>.Instance, Store.AuditLogs, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
+        object Column(string name, string? text, object meta) => new { name, data_type = "int", description = text, tags = Array.Empty<string>(), meta };
+        using var manifest = new System.IO.MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            metadata = new { dbt_version = "1.8.0" },
+            sources = new Dictionary<string, object>(),
+            nodes = new Dictionary<string, object>
+            {
+                ["model.pkg." + table.TableName] = new
+                {
+                    resource_type = "model", name = table.TableName, database = table.Domain, schema = table.Schema, description, tags = Array.Empty<string>(), meta = tableMeta,
+                    columns = new Dictionary<string, object> { ["Id"] = Column("Id", null, new { }), ["Name"] = Column("Name", columnDescription, columnMeta) }
+                }
+            }
+        }));
+        var result = await service.IngestManifestStreamAsync(
+            manifest, new Autheris.Modules.Dbt.DbtGovernanceImportCaller(new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-9000"), IsSync: false)));
+        result.Success.ShouldBeTrue(string.Join("; ", result.Warnings));
+        return result;
+    }
 }

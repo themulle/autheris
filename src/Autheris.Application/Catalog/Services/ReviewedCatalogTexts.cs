@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.Search;
 using Autheris.Domain.Model;
 
@@ -42,13 +43,17 @@ public enum ReviewedTextState
 
 /// <summary>
 /// Texts a person approved. The table keeps them where every reader looks (display name, description, search terms, granularity) and records in a
-/// reserved key which fields were approved and by which proposal. The catalog merge uses that record: an automatic source never replaces or clears an
-/// approved text, and it cannot claim an approval of its own.
+/// reserved key which fields were approved and by which proposal. The catalog merge uses that record for every write, so there is one rule for all
+/// sources: no source replaces or clears an approved text or claims an approval of its own, and a different text it brings is kept beside the approved
+/// one, where the review shows it. Only a person replaces an approved text, by approving another proposal or by a direct edit.
 /// </summary>
 public static class ReviewedCatalogTexts
 {
     /// <summary>Reserved key of the table source meta and the column meta: a JSON object from field to the id of the proposal that set it.</summary>
     public const string MarkerKey = "autheris.reviewed_texts";
+
+    /// <summary>Reserved key of the same places: a JSON object from an approved field to the different text a source brought last.</summary>
+    public const string SourceTextsKey = "autheris.source_texts";
 
     /// <summary>Reserved source meta key of the table granularity (what one row stands for).</summary>
     public const string GranularityKey = "autheris.granularity";
@@ -106,11 +111,29 @@ public static class ReviewedCatalogTexts
     }
 
     /// <summary>Which approved proposal set the fields of a table or column (empty when none).</summary>
-    public static IReadOnlyDictionary<ReviewedText, string> Origins(IReadOnlyDictionary<string, string>? meta)
+    public static IReadOnlyDictionary<ReviewedText, string> Origins(IReadOnlyDictionary<string, string>? meta) => ReadFields(meta, MarkerKey);
+
+    /// <summary>The different texts sources brought for approved fields (empty when none).</summary>
+    public static IReadOnlyDictionary<ReviewedText, string> SourceTexts(IReadOnlyDictionary<string, string>? meta) => ReadFields(meta, SourceTextsKey);
+
+    /// <summary>The origin of a text and the different text of a source, for the table or one column. Null when the field was not approved.</summary>
+    public static (string Origin, string? SourceText)? Approval(TableMetadata table, string? column, ReviewedText field)
     {
-        if (Get(meta, MarkerKey) is not { Length: > 0 } json)
+        ArgumentNullException.ThrowIfNull(table);
+        var meta = column is null ? table.Table.SourceMeta : Find(table, column)?.Meta;
+        return Origins(meta).TryGetValue(field, out var origin) ? (origin, SourceTexts(meta).GetValueOrDefault(field)) : null;
+    }
+
+    /// <summary>True when both tables hold the same record of different source texts.</summary>
+    internal static bool SameSourceTexts(TableMetadata left, TableMetadata right) =>
+        Get(left.Table.SourceMeta, SourceTextsKey) == Get(right.Table.SourceMeta, SourceTextsKey)
+        && left.Columns.All(c => Get(c.Meta, SourceTextsKey) == Get(Find(right, c.ColumnName)?.Meta, SourceTextsKey));
+
+    private static Dictionary<ReviewedText, string> ReadFields(IReadOnlyDictionary<string, string>? meta, string key)
+    {
+        if (Get(meta, key) is not { Length: > 0 } json)
         {
-            return new Dictionary<ReviewedText, string>();
+            return [];
         }
 
         try
@@ -120,7 +143,7 @@ public static class ReviewedCatalogTexts
         }
         catch (JsonException)
         {
-            return new Dictionary<ReviewedText, string>();
+            return [];
         }
     }
 
@@ -189,21 +212,27 @@ public static class ReviewedCatalogTexts
         return stored with { Table = table, Columns = columns };
     }
 
-    /// <summary>The approved texts of <paramref name="stored"/> carried into a merged table; a record of approval the write brought itself is dropped.</summary>
-    internal static Table Keep(Table merged, Table stored)
+    /// <summary>
+    /// The approved texts of <paramref name="stored"/> carried into a merged table; a record of approval the write brought itself is dropped. A definition
+    /// states no texts of the table, so a direct edit changes none of them here.
+    /// </summary>
+    internal static Table Keep(Table merged, Table stored, TableMetadata incoming)
     {
-        var approved = Origins(stored.SourceMeta);
+        var approved = ReadFields(stored.SourceMeta, MarkerKey);
         if (approved.Count == 0)
         {
-            return merged.SourceMeta?.ContainsKey(MarkerKey) == true ? merged with { SourceMeta = Without(merged.SourceMeta) } : merged;
+            return HasRecord(merged.SourceMeta) ? merged with { SourceMeta = Without(merged.SourceMeta!) } : merged;
         }
 
-        var meta = With(merged.SourceMeta, MarkerKey, stored.SourceMeta![MarkerKey]);
-        CopyWhen(approved.ContainsKey(ReviewedText.SearchTerms), stored.SourceMeta, meta, CatalogSearchTerms.TableMetaKey);
-        CopyWhen(approved.ContainsKey(ReviewedText.Granularity), stored.SourceMeta, meta, GranularityKey);
+        var sourceTexts = incoming.WriteIntent.IsDirectEdit
+            ? ReadFields(stored.SourceMeta, SourceTextsKey)
+            : Differing(approved.Keys, f => Bindings.Contains(f) ? Get(merged.SourceMeta, BindingKey(f)) : Read(merged, f), f => Read(stored, f), stored.SourceMeta, StatesTexts(incoming, incoming.Table.SourceMeta));
+        var meta = Recorded(merged.SourceMeta, approved, sourceTexts);
+        CopyWhen(approved.ContainsKey(ReviewedText.SearchTerms), stored.SourceMeta!, meta, CatalogSearchTerms.TableMetaKey);
+        CopyWhen(approved.ContainsKey(ReviewedText.Granularity), stored.SourceMeta!, meta, GranularityKey);
         foreach (var field in Bindings)
         {
-            CopyWhen(approved.ContainsKey(field), stored.SourceMeta, meta, BindingKey(field));
+            CopyWhen(approved.ContainsKey(field), stored.SourceMeta!, meta, BindingKey(field));
         }
 
         return merged with
@@ -215,32 +244,45 @@ public static class ReviewedCatalogTexts
     }
 
     /// <summary>
-    /// The same for the columns. A definition write (<paramref name="isDefinition"/>) is made by a person: a description it states replaces the
-    /// approved one, which then no longer counts as approved.
+    /// The same for the columns. A direct edit states the column descriptions: one that differs replaces the approved text, which then no longer counts as
+    /// approved.
     /// </summary>
-    internal static List<TableColumn> Keep(List<TableColumn> merged, IReadOnlyList<TableColumn> stored, bool isDefinition)
+    internal static List<TableColumn> Keep(List<TableColumn> merged, IReadOnlyList<TableColumn> stored, TableMetadata incoming)
     {
-        var byName = stored.Where(c => c.Meta.ContainsKey(MarkerKey)).DistinctBy(c => c.ColumnName, StringComparer.OrdinalIgnoreCase).ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
+        var approvedColumns = stored.Where(c => c.Meta.ContainsKey(MarkerKey)).DistinctBy(c => c.ColumnName, StringComparer.OrdinalIgnoreCase).ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
+        var written = approvedColumns.Count == 0
+            ? []
+            : incoming.Columns.DistinctBy(c => c.ColumnName, StringComparer.OrdinalIgnoreCase).ToDictionary(c => c.ColumnName, c => c.Meta, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < merged.Count; i++)
         {
             var column = merged[i];
-            if (!byName.TryGetValue(column.ColumnName, out var source))
+            if (!approvedColumns.TryGetValue(column.ColumnName, out var source))
             {
-                if (column.Meta.ContainsKey(MarkerKey))
+                if (HasRecord(column.Meta))
                 {
-                    merged[i] = Copy(column, column.DisplayName, column.Description, Without(column.Meta) ?? new Dictionary<string, string>());
+                    merged[i] = Copy(column, column.DisplayName, column.Description, Without(column.Meta) ?? []);
                 }
 
                 continue;
             }
 
-            var approved = new Dictionary<ReviewedText, string>(Origins(source.Meta));
-            if (isDefinition && !string.Equals(column.Description, source.Description, StringComparison.Ordinal))
+            // A column the write does not name is carried over as it is stored.
+            if (!written.TryGetValue(column.ColumnName, out var writtenMeta))
+            {
+                continue;
+            }
+
+            var approved = ReadFields(source.Meta, MarkerKey);
+            var isDirectEdit = incoming.WriteIntent.IsDirectEdit;
+            if (isDirectEdit && !string.Equals(column.Description, source.Description, StringComparison.Ordinal))
             {
                 approved.Remove(ReviewedText.Description);
             }
 
-            var meta = With(column.Meta, MarkerKey, Serialize(approved));
+            var sourceTexts = isDirectEdit
+                ? ReadFields(source.Meta, SourceTextsKey)
+                : Differing(approved.Keys, f => f == ReviewedText.Terms ? Get(column.Meta, BindingKey(f)) : Read(column, f), f => Read(source, f), source.Meta, StatesTexts(incoming, writtenMeta));
+            var meta = Recorded(column.Meta, approved, sourceTexts);
             CopyWhen(approved.ContainsKey(ReviewedText.SearchTerms), source.Meta, meta, ColumnTermsKey);
             CopyWhen(approved.ContainsKey(ReviewedText.Terms), source.Meta, meta, BindingKey(ReviewedText.Terms));
             merged[i] = Copy(
@@ -253,22 +295,88 @@ public static class ReviewedCatalogTexts
         return merged;
     }
 
+    /// <summary>
+    /// False for a write that only carries the stored state forward (a mask or governance import): it brings the record itself and says nothing about the
+    /// texts of a source. A model sync also starts from the stored state, but states every text.
+    /// </summary>
+    private static bool StatesTexts(TableMetadata incoming, IReadOnlyDictionary<string, string>? writtenMeta) =>
+        incoming.WriteIntent.IncomingOwnsModelIdentity || writtenMeta?.ContainsKey(MarkerKey) != true;
+
+    private static Dictionary<ReviewedText, string> Differing(
+        IEnumerable<ReviewedText> approved,
+        Func<ReviewedText, string?> brought,
+        Func<ReviewedText, string?> stored,
+        IReadOnlyDictionary<string, string>? storedMeta,
+        bool statesTexts)
+    {
+        var known = ReadFields(storedMeta, SourceTextsKey);
+        var result = new Dictionary<ReviewedText, string>();
+        foreach (var field in approved)
+        {
+            var text = brought(field);
+            if (text is not null && !string.Equals(text, stored(field), StringComparison.Ordinal))
+            {
+                if (DiscoveryTextSanitizer.SanitizeText(text, DiscoveryTextSanitizer.MaxDescriptionRunes, allowNewlinesAndTabs: true) is { Length: > 0 } clean)
+                {
+                    result[field] = clean;
+                }
+            }
+            else if (!statesTexts && known.TryGetValue(field, out var before))
+            {
+                result[field] = before;
+            }
+        }
+
+        return result;
+    }
+
     private static TableColumn? Find(TableMetadata table, string column) =>
         table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, column, StringComparison.OrdinalIgnoreCase));
 
-    private static Dictionary<string, string> Marked(IReadOnlyDictionary<string, string>? meta, ReviewedTextEdit edit) =>
-        With(meta, MarkerKey, Serialize(new Dictionary<ReviewedText, string>(Origins(meta)) { [edit.Field] = edit.Origin }));
+    /// <summary>The record of an approval; the text a source brought for the field before is settled by it.</summary>
+    private static Dictionary<string, string> Marked(IReadOnlyDictionary<string, string>? meta, ReviewedTextEdit edit)
+    {
+        var sourceTexts = ReadFields(meta, SourceTextsKey);
+        sourceTexts.Remove(edit.Field);
+        return Recorded(meta, new Dictionary<ReviewedText, string>(Origins(meta)) { [edit.Field] = edit.Origin }, sourceTexts);
+    }
 
-    private static string Serialize(Dictionary<ReviewedText, string> origins) =>
-        JsonSerializer.Serialize(origins.OrderBy(o => o.Key).ToDictionary(o => o.Key.ToString(), o => o.Value));
+    private static Dictionary<string, string> Recorded(IReadOnlyDictionary<string, string>? meta, Dictionary<ReviewedText, string> approved, Dictionary<ReviewedText, string> sourceTexts)
+    {
+        var result = new Dictionary<string, string>(meta ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        Set(MarkerKey, approved);
+        Set(SourceTextsKey, sourceTexts.Where(t => approved.ContainsKey(t.Key)).ToDictionary());
+        return result;
+
+        void Set(string key, Dictionary<ReviewedText, string> fields)
+        {
+            result.Remove(key);
+            if (fields.Count > 0)
+            {
+                result[key] = JsonSerializer.Serialize(fields.OrderBy(f => f.Key).ToDictionary(f => f.Key.ToString(), f => f.Value));
+            }
+        }
+    }
 
     private static Dictionary<string, string> With(IReadOnlyDictionary<string, string>? meta, string key, string value) =>
         new(meta ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase) { [key] = value };
+
+    /// <summary>
+    /// True for a column meta key this class owns: the records, and the search terms and glossary terms when they were approved. The catalog merge keeps them, so a manifest
+    /// that does not name them has not dropped them.
+    /// </summary>
+    public static bool IsRecordKey(IReadOnlyDictionary<string, string> meta, string key) =>
+        key.Equals(MarkerKey, StringComparison.OrdinalIgnoreCase) || key.Equals(SourceTextsKey, StringComparison.OrdinalIgnoreCase)
+        || (key.Equals(ColumnTermsKey, StringComparison.OrdinalIgnoreCase) && Origins(meta).ContainsKey(ReviewedText.SearchTerms))
+        || (key.Equals(BindingKey(ReviewedText.Terms), StringComparison.OrdinalIgnoreCase) && Origins(meta).ContainsKey(ReviewedText.Terms));
+
+    private static bool HasRecord(IReadOnlyDictionary<string, string>? meta) => meta is not null && (meta.ContainsKey(MarkerKey) || meta.ContainsKey(SourceTextsKey));
 
     private static Dictionary<string, string>? Without(IReadOnlyDictionary<string, string> meta)
     {
         var copy = new Dictionary<string, string>(meta, StringComparer.OrdinalIgnoreCase);
         copy.Remove(MarkerKey);
+        copy.Remove(SourceTextsKey);
         return copy.Count == 0 ? null : copy;
     }
 

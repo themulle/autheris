@@ -187,6 +187,35 @@ public sealed class MetadataProposalReviewTests
     }
 
     [Fact]
+    public async Task A_bulk_rejection_leaves_the_values_in_force_pending_and_reports_them()
+    {
+        await AddAsync("a", "erp.s.t");
+        await AddAsync("b", "erp.s.t2", MetadataProposalKinds.TableProtectionClass, "INTERNAL");
+        var service = Service(new FakeProposalWrites { InForce = { "b" } });
+        var hash = (await service.PreviewAsync(Governance, new MetadataProposalFilter(), false)).SelectionHash!;
+
+        var result = await service.DecideManyAsync(Governance, new MetadataProposalFilter(), false, hash, "no");
+
+        (result.Decided, result.Conflicts.Single()).ShouldBe((1, new MetadataProposalConflict("b", MetadataDecisionStatus.AlreadyInForce)));
+        (await _store.FindAsync("b"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+    }
+
+    [Fact]
+    public async Task The_list_shows_and_filters_approved_texts_a_source_brought_differently()
+    {
+        await AddAsync("a", "erp.s.t");
+        await AddAsync("b", "erp.s.t2");
+        var writes = new FakeProposalWrites { TextStates = { ["a"] = new(true, "dbt text"), ["b"] = new(true, null) } };
+        var service = Service(writes);
+        var hash = (await service.PreviewAsync(Governance, new MetadataProposalFilter(), true)).SelectionHash!;
+        await service.DecideManyAsync(Governance, new MetadataProposalFilter(), true, hash, null);
+        var approved = new MetadataProposalFilter(Status: MetadataProposalStatus.Approved);
+
+        (await IdsAsync(service, Governance, approved)).ShouldBe(["a", "b"]);
+        (await service.ListAsync(Governance, approved with { SourceDiffers = true }, null, 10)).Items.Single().Text!.SourceText.ShouldBe("dbt text");
+    }
+
+    [Fact]
     public async Task Conflicts_are_counted_and_the_listed_ones_are_bounded()
     {
         for (var i = 0; i < 150; i++)

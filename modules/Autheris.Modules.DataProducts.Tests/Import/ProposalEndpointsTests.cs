@@ -34,15 +34,16 @@ public sealed class ProposalEndpointsTests
     [Fact]
     public async Task The_list_passes_the_filter_and_the_position_and_answers_a_page()
     {
-        _service.Page = new MetadataProposalPage([(Proposal, new MetadataImportRun("r1", "odcs", "abc1234", "contracts", "h", 1, "S-1"))], new MetadataProposalPosition("erp.s.t", "p1"));
+        _service.Page = new MetadataProposalPage([new MetadataProposalEntry(Proposal) { Run = new MetadataImportRun("r1", "odcs", "abc1234", "contracts", "h", 1, "S-1"), Text = new MetadataTextState(true, "dbt text") }], new MetadataProposalPosition("erp.s.t", "p1"));
 
-        var (status, json) = await RunAsync(c => ProposalEndpoints.ListAsync(c, "erp.s.t", "orders", "r1", "table.displayName", "approved", _service, _request, default), page: new Page(25, "erp.s.a\np0"));
+        var (status, json) = await RunAsync(c => ProposalEndpoints.ListAsync(c, "erp.s.t", "orders", "r1", "table.displayName", "approved", true, _service, _request, default), page: new Page(25, "erp.s.a\np0"));
 
         status.ShouldBe(200);
-        _service.Filter.ShouldBe(new MetadataProposalFilter("erp.s.t", "orders", "r1", "table.displayName", MetadataProposalStatus.Approved));
+        _service.Filter.ShouldBe(new MetadataProposalFilter("erp.s.t", "orders", "r1", "table.displayName", MetadataProposalStatus.Approved) { SourceDiffers = true });
         (_service.After, _service.Limit).ShouldBe((new MetadataProposalPosition("erp.s.a", "p0"), 25));
         json.GetProperty("next").GetString().ShouldBe("erp.s.t\np1");
         var item = json.GetProperty("items")[0];
+        (item.GetProperty("inForce").GetBoolean(), item.GetProperty("sourceText").GetString()).ShouldBe((true, "dbt text"));
         (item.GetProperty("currentValue").GetString(), item.GetProperty("proposedValue").GetString(), item.GetProperty("commit").GetString(), item.GetProperty("bulkApproval").GetBoolean()).ShouldBe(("Old", "New", "abc1234", true));
     }
 
@@ -52,7 +53,7 @@ public sealed class ProposalEndpointsTests
     [InlineData("")]
     public async Task An_unknown_status_is_refused(string value)
     {
-        (await RunAsync(c => ProposalEndpoints.ListAsync(c, null, null, null, null, value, _service, _request, default), page: new Page(25, null))).Status.ShouldBe(400);
+        (await RunAsync(c => ProposalEndpoints.ListAsync(c, null, null, null, null, value, null, _service, _request, default), page: new Page(25, null))).Status.ShouldBe(400);
     }
 
     [Theory]
@@ -63,6 +64,7 @@ public sealed class ProposalEndpointsTests
     [InlineData(MetadataDecisionStatus.StateChanged, 409)]
     [InlineData(MetadataDecisionStatus.SelfDecision, 409)]
     [InlineData(MetadataDecisionStatus.Busy, 409)]
+    [InlineData(MetadataDecisionStatus.AlreadyInForce, 409)]
     public async Task A_decision_answers_with_the_outcome(MetadataDecisionStatus outcome, int expected)
     {
         _service.Decision = new MetadataDecisionResult(outcome, outcome == MetadataDecisionStatus.Decided ? Proposal with { Status = MetadataProposalStatus.Approved } : null);

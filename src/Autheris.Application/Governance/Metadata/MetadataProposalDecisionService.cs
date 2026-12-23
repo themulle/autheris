@@ -42,7 +42,10 @@ public enum MetadataDecisionStatus
     NotApplicable,
 
     /// <summary>Another decision of the same proposal is running.</summary>
-    Busy
+    Busy,
+
+    /// <summary>The catalog already holds the proposed value, so the proposal cannot be rejected.</summary>
+    AlreadyInForce
 }
 
 /// <summary>The outcome of a decision. <paramref name="Proposal"/> is the proposal after a successful decision.</summary>
@@ -81,18 +84,31 @@ public interface IMetadataProposalDecisionService
 
 /// <summary>The filter of a list or bulk decision as the caller states it. A bulk decision always means pending proposals.</summary>
 public sealed record MetadataProposalFilter(
-    string? Table = null, string? SourceDocument = null, string? RunId = null, string? ChangeKind = null, MetadataProposalStatus Status = MetadataProposalStatus.Pending);
+    string? Table = null, string? SourceDocument = null, string? RunId = null, string? ChangeKind = null, MetadataProposalStatus Status = MetadataProposalStatus.Pending)
+{
+    /// <summary>List only: approved texts for which a source has brought a different text since.</summary>
+    public bool SourceDiffers { get; init; }
+}
 
-/// <param name="Items">The proposals, each with the import run it came from.</param>
+/// <summary>A listed proposal with the import run it came from and, for an approved text, what became of it.</summary>
+public sealed record MetadataProposalEntry(MetadataProposal Proposal)
+{
+    public MetadataImportRun? Run { get; init; }
+
+    public MetadataTextState? Text { get; init; }
+}
+
+/// <param name="Items">The proposals of the page.</param>
 /// <param name="Next">The position to continue after, or null at the end. A page can hold fewer items than asked for before the end.</param>
-public sealed record MetadataProposalPage(IReadOnlyList<(MetadataProposal Proposal, MetadataImportRun? Run)> Items, MetadataProposalPosition? Next)
+public sealed record MetadataProposalPage(IReadOnlyList<MetadataProposalEntry> Items, MetadataProposalPosition? Next)
 {
     public static MetadataProposalPage Empty { get; } = new([], null);
 }
 
 /// <summary>
 /// The rules of a proposal decision: only GovernanceAdmin decides, never the submitter, only a pending proposal that has not expired, an approval only
-/// while the catalog holds the value the proposal was based on (or already the proposed one), and the first decision wins. The decision, its audit entry
+/// while the catalog holds the value the proposal was based on (or already the proposed one), a rejection only while the proposed value is not in force, and
+/// the first decision wins. The decision, its audit entry
 /// and the write it stands for succeed together: the proposal stays pending when one of them fails.
 /// </summary>
 public sealed partial class MetadataProposalDecisionService(
@@ -147,9 +163,15 @@ public sealed partial class MetadataProposalDecisionService(
         var page = rows.Take(limit).ToList();
         var next = rows.Count > limit ? new MetadataProposalPosition(page[^1].TableKey, page[^1].Id) : null;
         var visible = all ? page : await WithoutForeignRelationsAsync(page, sid, query.Now, ct).ConfigureAwait(false);
+        var states = await _applier.ReadTextStatesAsync(visible, ct).ConfigureAwait(false);
+        if (filter.SourceDiffers)
+        {
+            visible = [.. visible.Where(p => states.GetValueOrDefault(p.Id)?.SourceText is not null)];
+        }
+
         var runIds = visible.Select(p => p.RunId).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         var runs = runIds.Count == 0 ? [] : (await _store.FindRunsAsync(runIds, ct).ConfigureAwait(false)).ToDictionary(r => r.Id, StringComparer.Ordinal);
-        return new MetadataProposalPage([.. visible.Select(p => (p, p.RunId is null ? null : runs.GetValueOrDefault(p.RunId)))], next);
+        return new MetadataProposalPage([.. visible.Select(p => new MetadataProposalEntry(p) { Run = p.RunId is null ? null : runs.GetValueOrDefault(p.RunId), Text = states.GetValueOrDefault(p.Id) })], next);
     }
 
     public async Task<MetadataDecisionResult> DecideAsync(
@@ -166,7 +188,16 @@ public sealed partial class MetadataProposalDecisionService(
             return new MetadataDecisionResult(MetadataDecisionStatus.InvalidReason);
         }
 
-        var proposal = await _store.FindAsync(proposalId, ct).ConfigureAwait(false);
+        MetadataProposal? proposal;
+        try
+        {
+            proposal = await _store.FindAsync(proposalId, ct).ConfigureAwait(false);
+        }
+        catch (MetadataProposalBusyException)
+        {
+            return new MetadataDecisionResult(MetadataDecisionStatus.Busy);
+        }
+
         if (proposal is null)
         {
             return new MetadataDecisionResult(MetadataDecisionStatus.NotFound);
@@ -218,7 +249,9 @@ public sealed partial class MetadataProposalDecisionService(
             approve ? proposal.StateHash : null,
             async token =>
             {
-                applied = approve ? await _applier.ApplyAsync(proposal, decider, token).ConfigureAwait(false) : MetadataDecisionStatus.Decided;
+                applied = approve ? await _applier.ApplyAsync(proposal, decider, token).ConfigureAwait(false)
+                    : (await _applier.FindInForceAsync([proposal], token).ConfigureAwait(false)).Count > 0 ? MetadataDecisionStatus.AlreadyInForce
+                    : MetadataDecisionStatus.Decided;
                 if (applied != MetadataDecisionStatus.Decided)
                 {
                     return false;

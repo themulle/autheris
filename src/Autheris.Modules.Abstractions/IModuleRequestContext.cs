@@ -58,7 +58,7 @@ public interface IModuleRequestContext
     /// common list envelope. <paramref name="nextPosition"/> goes into the signed cursor; null ends the list. For lists above
     /// <see cref="ModuleListPage.RowCeiling"/> rows. The rows must already be authorized.
     /// </summary>
-    IResult OkStorePage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> rows, string? nextPosition) => throw new NotSupportedException();
+    IResult OkStorePage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> rows, string? nextPosition);
 }
 
 /// <summary>The host's handle for one bound list request; obtained from <see cref="IModuleRequestContext.TryReadListPage"/>.</summary>

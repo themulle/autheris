@@ -60,6 +60,7 @@ internal static class ProposalEndpoints
         string? runId,
         string? kind,
         string? status,
+        bool? sourceDiffers,
         [FromServices] IMetadataProposalDecisionService service,
         [FromServices] IModuleRequestContext requestContext,
         CancellationToken ct)
@@ -74,11 +75,11 @@ internal static class ProposalEndpoints
             return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "A filter is invalid. status is PENDING, APPROVED, REJECTED or EXPIRED.", context);
         }
 
-        var result = await service.ListAsync(context.User, new MetadataProposalFilter(table, sourceDocument, runId, kind, wanted), after, page.Limit, ct).ConfigureAwait(false);
+        var result = await service.ListAsync(context.User, new MetadataProposalFilter(table, sourceDocument, runId, kind, wanted) { SourceDiffers = sourceDiffers == true }, after, page.Limit, ct).ConfigureAwait(false);
         return requestContext.OkStorePage(
             context,
             page,
-            [.. result.Items.Select(i => View(i.Proposal, i.Run))],
+            [.. result.Items.Select(i => View(i))],
             result.Next is { } next ? next.TableKey + "\n" + next.Id : null);
     }
 
@@ -111,7 +112,7 @@ internal static class ProposalEndpoints
         if (result.Status == MetadataDecisionStatus.Decided)
         {
             audit?.Describe(result.Proposal!.TableKey);
-            return Results.Ok(View(result.Proposal!, null));
+            return Results.Ok(View(new MetadataProposalEntry(result.Proposal!)));
         }
 
         var reason = ContractImportEndpoints.Code(result.Status);
@@ -263,6 +264,7 @@ internal static class ProposalEndpoints
         MetadataDecisionStatus.SelfDecision => "A proposal is decided by somebody other than its submitter.",
         MetadataDecisionStatus.StateChanged => "The catalog value changed since the proposal was made. Nothing was written. Import the document again.",
         MetadataDecisionStatus.TargetNotAvailable => "The object the proposal is for is not available. Nothing was written.",
+        MetadataDecisionStatus.AlreadyInForce => "The catalog already holds the proposed value, so the proposal cannot be rejected. Approve it, or change the value in the catalog first.",
         MetadataDecisionStatus.Busy => "Another decision of this proposal is running. Retry later.",
         _ => "The proposed value cannot be written. Nothing was written.",
     };
@@ -290,7 +292,9 @@ internal static class ProposalEndpoints
         }
     }
 
-    private static object View(MetadataProposal p, MetadataImportRun? run) => new
+    private static object View(MetadataProposalEntry entry) => View(entry.Proposal, entry.Run, entry.Text);
+
+    private static object View(MetadataProposal p, MetadataImportRun? run, MetadataTextState? text) => new
     {
         id = p.Id,
         table = p.TableKey,
@@ -309,6 +313,8 @@ internal static class ProposalEndpoints
         runId = p.RunId,
         repository = run?.Repository,
         commit = run?.CommitId,
+        inForce = text?.InForce,
+        sourceText = text?.SourceText,
     };
 
     private static object View(MetadataBulkResult result, bool dryRun, bool approve) => new

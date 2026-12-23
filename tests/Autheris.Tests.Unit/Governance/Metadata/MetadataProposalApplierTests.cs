@@ -29,7 +29,7 @@ public sealed class MetadataProposalApplierTests
     private static readonly TableMetadata Table = new()
     {
         Identifier = Id,
-        Table = new Table { SourceName = "erp", SchemaName = "s", TableName = "t", IsActive = true, MinGroupSize = 20, RequiredFilterColumns = ["tenant", "region"] },
+        Table = new Table { SourceName = "erp", SchemaName = "s", TableName = "t", DisplayName = "Orders", IsActive = true, MinGroupSize = 20, RequiredFilterColumns = ["tenant", "region"] },
         Columns = [new TableColumn { Id = ColumnId, ColumnName = "Email", DataType = "text" }],
         ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase) { ["Email"] = new MaskingRule { RuleType = "NULLIFY" } },
         ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
@@ -43,7 +43,16 @@ public sealed class MetadataProposalApplierTests
     private DatasetCatalogOutcome _settingsOutcome = DatasetCatalogOutcome.Applied;
     private DomainServiceStatus _columnOutcome = DomainServiceStatus.Ok;
 
-    private Task<MetadataDecisionStatus> ApplyAsync(string kind, string? current, string proposed, string? column = null, params string[] roles)
+    private Task<MetadataDecisionStatus> ApplyAsync(string kind, string? current, string proposed, string? column = null, params string[] roles) =>
+        RunAsync((applier, decider) => applier.ApplyAsync(Proposed(kind, current, proposed, column), decider), roles);
+
+    private static MetadataProposal Proposed(string kind, string? current, string proposed, string? column = null) =>
+        new("p1", null, Key, column, kind, current, proposed, "h", MetadataProposalStatus.Pending, "S-1", T0, T0.AddDays(1));
+
+    private Task<bool> InForceAsync(string kind, string? current, string proposed, string? column = null) =>
+        RunAsync(async (applier, _) => (await applier.FindInForceAsync([Proposed(kind, current, proposed, column)])).Count == 1);
+
+    private Task<T> RunAsync<T>(Func<MetadataProposalApplier, MetadataDecider, Task<T>> action, params string[] roles)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "S-2"), new Claim("user_sid", "S-2"), .. (roles.Length == 0 ? ["GovernanceAdmin"] : roles).Select(r => new Claim(ClaimTypes.Role, r))], "TestAuth");
         var principal = new ClaimsPrincipal(identity);
@@ -69,9 +78,7 @@ public sealed class MetadataProposalApplierTests
 #pragma warning restore CA2012
         var applier = new MetadataProposalApplier(
             new InMemoryTableMetadataRepository(Table), settings, columns, masks, classifications, protections, new InMemoryTableRelationRepository(), _contracts, InertDependency.Of<IDataContractSnapshotProvider>());
-        return applier.ApplyAsync(
-            new MetadataProposal("p1", null, Key, column, kind, current, proposed, "h", MetadataProposalStatus.Pending, "S-1", T0, T0.AddDays(1)),
-            new MetadataDecider(principal, SecurityPrincipalContext.FromPrincipal(principal), T0));
+        return action(applier, new MetadataDecider(principal, SecurityPrincipalContext.FromPrincipal(principal), T0));
     }
 
     private T Call<T>(string method) => (T)_calls.Single(c => c.Method == method).Arguments.Single(a => a is T)!;
@@ -148,6 +155,24 @@ public sealed class MetadataProposalApplierTests
         (await ApplyAsync(MetadataProposalKinds.ContractStatus, "ACTIVE", "RETIRED")).ShouldBe(MetadataDecisionStatus.Decided);
         var stored = (await _contracts.FindByTableKeyAsync(Key))!;
         (stored.Enforcement, stored.Status, stored.UpdatedBy).ShouldBe((ContractEnforcement.Warn, DataContractStatus.Deprecated, "S-2"));
+    }
+
+    [Theory]
+    [InlineData(MetadataProposalKinds.TableProtectionClass, "SECRET", "CONFIDENTIAL", null, true)]
+    [InlineData(MetadataProposalKinds.TableProtectionClass, "CONFIDENTIAL", "INTERNAL", null, false)]
+    [InlineData(MetadataProposalKinds.TableMinGroupSize, "50", "20", null, true)]
+    [InlineData(MetadataProposalKinds.TableRequiredFilterColumns, "region,tenant,unit", "region,tenant", null, true)]
+    [InlineData(MetadataProposalKinds.ColumnClassification, "PII_SPECIAL", "PII", "email", true)]
+    [InlineData(MetadataProposalKinds.ColumnClassification, "PII", "INTERNAL", "email", false)]
+    [InlineData(MetadataProposalKinds.ColumnProtectionClass, "SECRET", "CONFIDENTIAL", "email", true)]
+    [InlineData(MetadataProposalKinds.ColumnMaskingRule, "HASH", "NULLIFY", "email", true)]
+    [InlineData(MetadataProposalKinds.ColumnMaskingRule, "HASH", "NULLIFY", "gone", false)]
+    [InlineData(MetadataProposalKinds.TableDisplayName, "Old", "Orders", null, true)]
+    [InlineData(MetadataProposalKinds.TableDisplayName, "Old", "orders", null, false)]
+    [InlineData("unknown.kind", "a", "b", null, false)]
+    public async Task A_proposed_value_the_catalog_holds_exactly_is_in_force(string kind, string current, string proposed, string? column, bool expected)
+    {
+        (await InForceAsync(kind, current, proposed, column)).ShouldBe(expected);
     }
 
     [Theory]

@@ -167,10 +167,16 @@ public sealed class GlossarySearchTests
         var glossary = concepts.Attach([approved])[0].Glossary!;
         (glossary.TableTerms.Single().Id, glossary.Role, glossary.ColumnTerms["C1"].Single().Id).ShouldBe(("sales_order", GlossaryTableRole.Main, "sales_order"));
 
-        var merged = ReviewedCatalogTexts.Keep(new Table { TableName = "t" }, approved.Table);
-        ReviewedCatalogTexts.Read(merged, ReviewedText.TableRole).ShouldBe("main");
-        var columns = ReviewedCatalogTexts.Keep([Column("c1")], approved.Columns, isDefinition: false);
-        ReviewedCatalogTexts.Read(columns[0], ReviewedText.Terms).ShouldBe("[\"sales_order\"]");
+        // Another source keeps silent about the role and brings other terms: the approved values stay and the difference is on record.
+        var other = new Dictionary<string, string> { ["autheris.terms"] = "[\"other\"]" };
+        var incoming = new TableMetadata { Table = new Table { TableName = "t", SourceMeta = other }, Columns = [new TableColumn { ColumnName = "c1", Meta = other }] };
+        var merged = ReviewedCatalogTexts.Keep(incoming.Table, approved.Table, incoming);
+        (ReviewedCatalogTexts.Read(merged, ReviewedText.TableRole), ReviewedCatalogTexts.Read(merged, ReviewedText.Terms)).ShouldBe(("main", "[\"sales_order\"]"));
+        ReviewedCatalogTexts.SourceTexts(merged.SourceMeta).ShouldBe(new Dictionary<ReviewedText, string> { [ReviewedText.Terms] = "[\"other\"]" });
+        var column = ReviewedCatalogTexts.Keep([.. incoming.Columns], approved.Columns, incoming)[0];
+        ReviewedCatalogTexts.Read(column, ReviewedText.Terms).ShouldBe("[\"sales_order\"]");
+        ReviewedCatalogTexts.SourceTexts(column.Meta)[ReviewedText.Terms].ShouldBe("[\"other\"]");
+        ReviewedCatalogTexts.IsRecordKey(column.Meta, "autheris.terms").ShouldBeTrue();
         ReviewedCatalogTexts.Compare(approved, edits[2]).ShouldBe(ReviewedTextState.InPlace);
     }
 }

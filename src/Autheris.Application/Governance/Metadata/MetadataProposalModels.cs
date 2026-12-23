@@ -71,6 +71,9 @@ public enum MetadataTransitionOutcome
     Busy
 }
 
+/// <summary>A proposal could not be read in time, because a decision holds it.</summary>
+public sealed class MetadataProposalBusyException(Exception inner) : Exception("Another decision holds the proposal.", inner);
+
 /// <summary>Bounds of the proposal store and the review.</summary>
 public static class MetadataProposalLimits
 {
@@ -124,12 +127,13 @@ public interface IMetadataProposalStore
     /// </summary>
     Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default);
 
+    /// <summary>Throws <see cref="MetadataProposalBusyException"/> when a running decision holds the proposal for too long.</summary>
     Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default);
 
     /// <summary>The proposals with the ids (an unknown id is absent), in no particular order. At most <see cref="MetadataProposalLimits.ChunkSize"/> ids.</summary>
     Task<IReadOnlyList<MetadataProposal>> FindManyAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
-    /// <summary>One page of the proposals that match, ordered by table and id.</summary>
+    /// <summary>One page of the proposals that match, ordered by table and id. A proposal that is being decided at that moment can be missing.</summary>
     Task<IReadOnlyList<MetadataProposal>> QueryAsync(MetadataProposalQuery query, MetadataProposalPosition? after, int limit, CancellationToken ct = default);
 
     /// <summary>The table keys of the proposals that match, each once, at most <paramref name="limit"/>.</summary>
