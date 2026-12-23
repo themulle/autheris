@@ -1,0 +1,150 @@
+# Data contract import (ODCS)
+
+The optional module `dataproducts` reads data contracts in the [Open Data Contract Standard](https://github.com/bitol-io/open-data-contract-standard) (ODCS, versions `v3.2.0` and `v3.1.0`), compares them with the catalog and returns a plan. An apply writes the contracts and stores every change that needs a second person as a proposal. An import never creates a table, a connection, an owner or a grant, and an imported contract has no effect on reads.
+
+Enable the module with `Gateway:Modules:Enabled = ["dataproducts"]`. Without it the route answers 404.
+
+## Route
+
+`POST /api/v1/integrations/data-products/contracts/import`
+
+| Aspect | Behaviour |
+|---|---|
+| Caller | The `DataProductSync` identity, as for `POST /api/v1/products/sync/apply`. A read-only token can plan but not apply. |
+| `dryRun` (query) | Defaults to `true`: the route returns the plan and writes nothing. `dryRun=false` applies. Any other value is `400`. |
+| `Idempotency-Key` | Optional, for the apply. A plan is computed every time and never replayed. |
+| Audit | `CONTRACT_IMPORT_APPLIED` (a plan carries `dry_run`), `CONTRACT_IMPORT_REJECTED` with the reason. An apply is audited before its first write. Entries hold codes, counts and the plan hash, no document content. |
+| Concurrency | Two imports at a time per node. A further one answers `429 CONTRACT_IMPORT_BUSY`. |
+
+```json
+{
+  "commit": "3f2a9c1d",
+  "repository": "contracts",
+  "planHash": null,
+  "documents": [
+    { "path": "sales/orders.odcs.yaml", "content": "apiVersion: v3.2.0\nkind: DataContract\n..." }
+  ]
+}
+```
+
+`commit` (7 to 64 hexadecimal digits), `repository` and `path` are optional and only identify the source. Unknown fields are refused.
+
+### Plan
+
+| Field | Content |
+|---|---|
+| `applicable` | `false` when a document or an item is rejected |
+| `planHash` | The hash an apply must send. `null` when the plan is not applicable. |
+| `documents` | Index, path, contract id, version and number of tables of each document |
+| `counts` | Number of items per action |
+| `items` | Changes that are applied (`APPLY`), controls that are planned but not written (`NOT_APPLIED`), and items without a change (`UNCHANGED`, `IGNORED`) |
+| `proposals` | Changes a second person decides (`PROPOSE`) |
+| `notApplied` | The `NOT_APPLIED` items per field with their number and the reason `WRITE_PATH_NOT_AVAILABLE` |
+| `rejections` | Why the import cannot be applied. An unknown value of a closed vocabulary carries `allowedValues`. |
+| `findings` | What was read and is not used, for example `IGNORED_TEAM` or `LINK_NOT_STORED` |
+
+Every entry names the document index and the place in it, for example `$.schema[3].properties[7]`. The current text of a table or column is not returned; the reason `CHANGED` says that a stored text would be replaced.
+
+### Apply
+
+The apply sends the same body with the `planHash` of the plan. The gateway plans again and writes only when the hash is still the same.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 200 | | Applied. The response holds `runId`, `contractsWritten`, `proposalsStored`, `counts` and `notApplied`. |
+| 400 | `BAD_REQUEST` | The body, a parameter or the number of documents is invalid |
+| 409 | `CONTRACT_IMPORT_CONFLICT` | A contract was changed during the apply. The contracts written before it stay (`contractsWritten`); plan again. |
+| 413 | `PAYLOAD_TOO_LARGE` | The body is larger than `MaxRequestBytes` |
+| 422 | `CONTRACT_IMPORT_REJECTED` | Nothing was written. `reason` is `REJECTED`, `PLAN_HASH_REQUIRED` or `PLAN_HASH_MISMATCH`. |
+| 429 | `CONTRACT_IMPORT_BUSY` | Other imports are running |
+
+A proposal that is already pending with the same value is not stored again.
+
+## Tables and contracts
+
+- `servers[]` needs exactly one entry whose `environment` equals the configured one. Its `schema` setting names the schema of the tables. The entry never creates a connection.
+- A table is found by schema and `physicalName` (or `name`). A table that is not in the catalog is reported as `UNKNOWN_TABLE`. A name that several data sources share rejects the import (`AMBIGUOUS_TABLE`).
+- Each table has one contract. Several documents may describe different tables of the same schema, in one request or in several.
+- A table named twice in a request rejects it (`DUPLICATE_TABLE`), and so does a table that has an active contract from a document with another `id` (`TABLE_HAS_ACTIVE_CONTRACT`). To move tables to another document, first import the old document with `status: deprecated`.
+- A table or column that is missing from a document is never removed. Assertions are added and changed, not removed.
+
+## What a field does
+
+| Document field | Plan field | Treatment |
+|---|---|---|
+| `version`, `status`, `id` | `contract.*` | Applied. `retired` and going back to a draft are proposals. |
+| `quality[]` | `assertion.<id>` | Applied. Lowering a critical severity is a proposal. SQL text is documentation and never executed. |
+| `businessName` | `table.displayName`, `column.displayName` | Proposal, at most 200 characters |
+| `description` of a table or column | `table.description`, `column.description` | Proposal, at most 2,000 characters |
+| `synonyms[]` | `table.searchTerms`, `column.searchTerms` | Proposal, at most 20 terms of 64 characters |
+| `dataGranularityDescription` | `table.granularity` | Proposal, at most 2,000 characters |
+| `relationships[]` | `table.relation` | Proposal in the shape of a declared relation (see below) |
+| `classification` of a column | `column.classification` | Planned: a stricter value is `NOT_APPLIED`, a weaker one a proposal. A classification set by a person wins. |
+| `authoritativeDefinitions[]` | none | Must be an absolute `https` link. Reported as `LINK_NOT_STORED`, because the catalog has no place for it. Never fetched. |
+| `team`, `roles`, `examples`, `enum`, transformation fields | none | Ignored with a finding |
+
+Texts are untrusted: control and invisible characters are removed and longer texts are cut. Proposals for texts and relationships never change what a caller may read.
+
+### Relationships
+
+A reference is `object.property`, or `/schema/<object>/properties/<property>` with ids or names. An object the document does not describe is looked up as a table of the same schema. The proposal holds the parent table, the child table and the ordered key columns.
+
+The target must be a table of the same request, or a table and column that the caller of the import may discover. Otherwise the item is `RELATION_TARGET_NOT_AVAILABLE`, with the same answer for a hidden and a missing target. References to other files and more than 16 key columns are `RELATION_NOT_SUPPORTED`. A relation the catalog already has is `UNCHANGED`.
+
+## Classification
+
+`classification` of a column takes one value, in any letter case:
+
+| Axis | Values |
+|---|---|
+| Data category | `PII`, `PII_SPECIAL`, `FINANCIAL`, `CREDENTIALS` |
+| Protection class | `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET` |
+
+Any other value rejects the document. A column that has both a category and a class puts the category into `classification` and the class into `autheris_columnProtectionClass`, when it differs from the class of the table:
+
+```yaml
+schema:
+  - name: customers
+    customProperties:
+      - { property: autheris_protectionClass, value: internal }
+    properties:
+      - name: email
+        classification: PII
+        customProperties:
+          - { property: autheris_columnProtectionClass, value: confidential }
+```
+
+## Custom properties
+
+An unknown `autheris_` key, a key at the wrong level or a value of the wrong shape rejects the document.
+
+| Key | Level | Value and rule |
+|---|---|---|
+| `autheris_protectionClass` | table | Protection class. Lowering is a proposal. |
+| `autheris_columnProtectionClass` | column | Protection class of a column that differs from its table. Lowering is a proposal. Another class in `classification` rejects the document. |
+| `autheris_minGroupSize` | table | 1 to 1,000,000. Lowering is a proposal. |
+| `autheris_nonPersonal` | table | `true` or `false` with a `description` as the reason. Always a proposal. |
+| `autheris_requiredFilterColumns` | table | 1 to 64 column names. Removing one is a proposal. |
+| `autheris_maskingRule` | column | Name of the masking rule. Replacing one is a proposal. |
+| `autheris_enforcement` | contract, table | `WARN` (default) or `BLOCK`. Lowering is a proposal. |
+| `autheris_resultMaxAgeMinutes` | contract | 1 to 525,600. Lengthening is a proposal. |
+| `autheris_objectKind`, `autheris_indexes`, `autheris_logicalTable`, `autheris_hierarchies` | table | Informational |
+
+Keys of other organisations are accepted only when `InformationalCustomProperties` lists the key, or a prefix that ends with `_`, `-` or `.` followed by `*`. They are never interpreted.
+
+## Configuration
+
+Section `Gateway:DataProducts`. A value outside its range stops the start of the gateway.
+
+| Key | Default | Range | Description |
+|---|---|---|---|
+| `Environment` | empty | 64 characters | The `servers[].environment` to match. While it is empty every import is rejected. |
+| `MaxRequestBytes` | 67108864 | `MaxDocumentBytes` to 268435456 | Size of one import request |
+| `MaxDocumentsPerRequest` | 50 | 1 to 50 | Documents in one request |
+| `MaxDocumentBytes` | 8388608 | 1 to 33554432 | Size of one document |
+| `MaxTablesPerDocument` | 2000 | 1 to 10000 | Tables in one contract |
+| `MaxYamlNodesPerDocument` | 400000 | 1 to 1600000 | YAML mappings and sequences in one document. It bounds memory and time. |
+| `InformationalCustomProperties` | empty | 200 entries | Accepted foreign keys, for example `acme_owner` or `acme_*` |
+| `ProposalLifetimeDays` | 14 | 1 to 365 | Days after which a pending proposal expires |
+
+Fixed limits of the YAML reader: nesting depth 24, 32,768 characters per scalar, 2,000,000 parser events, 10,000 entries per mapping or sequence. Anchors, aliases, tags, merge keys, duplicate keys and several documents in one file are refused.
