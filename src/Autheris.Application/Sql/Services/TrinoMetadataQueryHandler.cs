@@ -232,7 +232,7 @@ public static partial class TrinoMetadataQueryHandler
                 })
                 .ToList();
 
-            return infoShape.Project(BuildResult(rawSql, ["catalog_name", "schema_name"], rows, sw.ElapsedMilliseconds, rowLimit));
+            return BuildResult(rawSql, infoShape.Columns(["catalog_name", "schema_name"]), infoShape.Apply(rows), sw.ElapsedMilliseconds, rowLimit);
         }
 
         if (viewName == "tables")
@@ -257,7 +257,7 @@ public static partial class TrinoMetadataQueryHandler
                 })
                 .ToList();
 
-            return infoShape.Project(BuildResult(rawSql, ["table_catalog", "table_schema", "table_name", "table_type"], rows, sw.ElapsedMilliseconds, rowLimit));
+            return BuildResult(rawSql, infoShape.Columns(["table_catalog", "table_schema", "table_name", "table_type"]), infoShape.Apply(rows), sw.ElapsedMilliseconds, rowLimit);
         }
 
         // information_schema.columns
@@ -340,7 +340,7 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         string[] colNames = ["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"];
-        return infoShape.Project(BuildResult(rawSql, colNames, colRows, sw.ElapsedMilliseconds, rowLimit));
+        return BuildResult(rawSql, infoShape.Columns(colNames), infoShape.Apply(colRows), sw.ElapsedMilliseconds, rowLimit);
     }
 
     /// <summary>

@@ -52,7 +52,7 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
 
     /// <summary>
     /// SQL Server averages an integral operand as an integer (the average of 1 and 2 is 1); Trino returns a fraction. With
-    /// <c>widenIntegralAverages</c> the operand of such an <c>avg</c> is cast to floating point.
+    /// <c>widenIntegralAverages</c> such an <c>avg</c> is marked, and the dialect generator casts its operand to floating point (after the security passes).
     /// </summary>
     public override SqlNode VisitFunctionCallExpression(FunctionCallExpression node)
     {
@@ -63,7 +63,7 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
             && visited.Arguments.Count == 1
             && IsIntegral(visited.Arguments[0]))
         {
-            return visited with { Arguments = [new CastExpression(visited.Arguments[0], "double")] };
+            return visited with { WidenIntegralOperand = true };
         }
 
         return visited;

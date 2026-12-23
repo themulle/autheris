@@ -367,6 +367,12 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
             }
         }
 
+        if (fn.WidenIntegralOperand && fn.Arguments.Count == 1)
+        {
+            base.GenerateFunctionCall(fn with { WidenIntegralOperand = false, Arguments = [new CastExpression(fn.Arguments[0], "double")] }, ref builder, context);
+            return;
+        }
+
         if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted && fn.Window == null && fn.Filter == null)
         {
             switch (fn.Name.Parts[0].Value.ToLowerInvariant())

@@ -115,13 +115,11 @@ public sealed class TrinoMetadataJdbcTests
     [InlineData("SELECT * FROM information_schema.tables JOIN sales.dbo.orders ON 1 = 1")]
     [InlineData("SELECT * FROM information_schema.tables WHERE table_name IN (SELECT 1)")]
     [InlineData("SELECT count(*) FROM information_schema.tables")]
-    [InlineData("SELECT table_name AS n FROM information_schema.tables")]
-    [InlineData("SELECT * FROM information_schema.tables WHERE table_name = 'a' OR table_name = 'b'")]
-    [InlineData("SELECT * FROM information_schema.tables WHERE table_name <> 'a'")]
-    [InlineData("SELECT * FROM information_schema.tables WHERE table_name LIKE 'a%'")]
-    [InlineData("SELECT * FROM information_schema.tables WHERE table_name = 'a' AND table_name = 'b'")]
-    [InlineData("SELECT * FROM information_schema.tables LIMIT 1")]
-    [InlineData("SELECT * FROM information_schema.columns ORDER BY column_name")]
+    [InlineData("SELECT lower(table_name) FROM information_schema.tables")]
+    [InlineData("SELECT * FROM information_schema.tables WHERE lower(table_name) = 'a'")]
+    [InlineData("SELECT * FROM information_schema.tables OFFSET 1")]
+    [InlineData("SELECT DISTINCT table_schema FROM information_schema.tables")]
+    [InlineData("SELECT * FROM information_schema.tables WHERE nothing = 'a'")]
     [InlineData("SELECT * FROM \"system\".\"jdbc\".\"tables\"")]
     [InlineData("SELECT * FROM \"SyStem\".\"JDBC\".\"tables\"")]
     [InlineData("SELECT * FROM \"information_schema\".\"tables\"")]
@@ -465,6 +463,23 @@ public sealed class TrinoMetadataJdbcTests
         selected!.Columns.ShouldBe(["table_name", "table_schema"]);
         Column(selected, "table_name").ShouldBe(["orders"]);
         none!.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task InformationSchema_EvaluatesAliasesOrFiltersOrderAndLimitOnTheVisibleRows()
+    {
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+
+        var aliased = await rig.RunAsync("SELECT table_name AS n FROM information_schema.tables WHERE table_name = 'orders' OR table_name = 'invoices' ORDER BY n DESC LIMIT 1");
+        var like = await rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'ord%' AND NOT table_name <> 'orders'");
+        var inList = await rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE table_name IN ('invoices', 'nothing') AND table_type IS NOT NULL");
+        var notEqual = await rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE table_name <> 'orders' ORDER BY table_name");
+
+        aliased!.Columns.ShouldBe(["n"]);
+        Column(aliased, "n").ShouldBe(["orders"]);
+        Column(like!, "table_name").ShouldBe(["orders"]);
+        Column(inList!, "table_name").ShouldBe(["invoices"]);
+        Column(notEqual!, "table_name").ShouldBe(["invoices"]);
     }
 
     [Fact]

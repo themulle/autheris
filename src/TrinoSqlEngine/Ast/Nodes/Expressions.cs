@@ -207,7 +207,8 @@ public sealed record FunctionCallExpression(
     WindowSpecification? Window = null,
     bool IsStar = false,
     Expression? Filter = null,
-    OrderByClause? OrderWithin = null) : Expression;
+    OrderByClause? OrderWithin = null,
+    bool WidenIntegralOperand = false) : Expression;
 
 public sealed record WindowSpecification(
     IReadOnlyList<Expression>? PartitionBy,
