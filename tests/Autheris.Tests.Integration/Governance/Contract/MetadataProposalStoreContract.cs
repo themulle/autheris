@@ -11,7 +11,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IMetadataProposalStore</c> across PostgreSQL and SQL Server (governance step 0009): a proposal leaves pending exactly once,
+/// Contract suite for <c>IMetadataProposalStore</c> and <c>IMetadataProposalSetWriter</c> across PostgreSQL and SQL Server (governance step 0009): a proposal leaves pending exactly once,
 /// never after it expired, never for its submitter and, for an approval, only against the state hash it was computed against.
 /// </summary>
 public abstract partial class MetadataProposalStoreContract : GovernanceContractBase
@@ -266,7 +266,7 @@ public abstract partial class MetadataProposalStoreContract : GovernanceContract
         }).ToList();
         (await Store.MetadataProposals.AddMissingAsync([.. seeded.Select((p, i) => p with { StateHash = MetadataStateHash.Compute(i.ToString()) })])).ShouldBe(7);
         var tables = seeded.Select(p => p.TableKey).Distinct().ToList();
-        var query = new MetadataProposalQuery(T0.AddHours(1), Tables: tables);
+        var query = new MetadataProposalQuery(T0.AddHours(1)) { Tables = tables };
 
         var expected = seeded.Where((_, i) => i != 5).Select(p => p.Id).ToHashSet();
         var paged = new List<MetadataProposal>();

@@ -601,7 +601,7 @@ public sealed class ContractPlanBuilderTests
     public async Task The_server_of_a_document_selects_the_data_source_only_through_the_mapping(string key, string? expected)
     {
         var state = new FakeState(Orders);
-        var environment = new PlanEnvironment("prod", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [key.ToUpperInvariant()] = expected ?? "unrelated" });
+        var environment = new PlanEnvironment("prod") { DataSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [key.ToUpperInvariant()] = expected ?? "unrelated" } };
 
         await new ContractPlanBuilder(state).BuildAsync([new PlanDocument(0, Read(Document()))], environment, null);
 
@@ -612,7 +612,7 @@ public sealed class ContractPlanBuilderTests
     public void The_most_specific_name_of_a_server_decides()
     {
         var server = Read(Document()).Servers[0];
-        var environment = new PlanEnvironment("prod", new Dictionary<string, string> { ["d"] = "by-database", ["prod-db"] = "by-name" });
+        var environment = new PlanEnvironment("prod") { DataSources = new Dictionary<string, string> { ["d"] = "by-database", ["prod-db"] = "by-name" } };
 
         environment.DataSourceOf(server).ShouldBe("by-name");
         new PlanEnvironment("prod").DataSourceOf(server).ShouldBeNull();

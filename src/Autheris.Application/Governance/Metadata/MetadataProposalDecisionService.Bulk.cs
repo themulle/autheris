@@ -36,19 +36,21 @@ public enum MetadataBulkStatus
 /// <summary>A bulk decision or its preview.</summary>
 /// <param name="Selected">The proposals the decision covers.</param>
 /// <param name="SelectionHash">Binds a decision to the set: the ids, kinds, tables and the current and proposed values.</param>
-/// <param name="Kinds">Selected proposals per kind.</param>
-/// <param name="NeedSingleApproval">Matching proposals per kind that a bulk approval leaves out, because each is approved on its own.</param>
 /// <param name="OwnProposals">Matching proposals the caller submitted itself; they are left out.</param>
 public sealed record MetadataBulkResult(
     MetadataBulkStatus Status,
     int Selected = 0,
     string? SelectionHash = null,
-    IReadOnlyDictionary<string, int>? Kinds = null,
-    IReadOnlyDictionary<string, int>? NeedSingleApproval = null,
     int OwnProposals = 0)
 {
     /// <summary>Most conflicts one answer lists; <see cref="ConflictCounts"/> counts all of them.</summary>
     public const int MaxListedConflicts = 100;
+
+    /// <summary>Selected proposals per kind.</summary>
+    public IReadOnlyDictionary<string, int> Kinds { get; init; } = new Dictionary<string, int>();
+
+    /// <summary>Matching proposals per kind that a bulk approval leaves out, because each is approved on its own.</summary>
+    public IReadOnlyDictionary<string, int> NeedSingleApproval { get; init; } = new Dictionary<string, int>();
 
     public string? BulkId { get; init; }
 
@@ -195,7 +197,7 @@ public sealed partial class MetadataProposalDecisionService
             hash.AppendData(Encoding.ASCII.GetBytes(MetadataStateHash.Compute(p.Id, p.TableKey, p.ColumnName, p.ChangeKind, p.CurrentValue, p.ProposedValue)));
         }
 
-        return (new MetadataBulkResult(MetadataBulkStatus.Previewed, texts.Count + others.Count, Convert.ToHexStringLower(hash.GetHashAndReset()), kinds, single, own), texts, others);
+        return (new MetadataBulkResult(MetadataBulkStatus.Previewed, texts.Count + others.Count, Convert.ToHexStringLower(hash.GetHashAndReset()), own) { Kinds = kinds, NeedSingleApproval = single }, texts, others);
     }
 
     /// <summary>Counts the outcome of a run and keeps the first conflicts.</summary>

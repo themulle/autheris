@@ -225,8 +225,11 @@ public interface IContractPlanState
 public delegate ValueTask<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> VisibleColumnsReader(IReadOnlyCollection<TableIdentifier> candidates, CancellationToken ct);
 
 /// <summary>The environment an import is planned for, with the data sources its servers stand for.</summary>
-public sealed record PlanEnvironment(string Name, IReadOnlyDictionary<string, string>? DataSources = null)
+public sealed record PlanEnvironment(string Name)
 {
+    /// <summary>Data source name per server id, server name or database.</summary>
+    public IReadOnlyDictionary<string, string> DataSources { get; init; } = new Dictionary<string, string>();
+
     /// <summary>
     /// The data source <paramref name="server"/> is mapped to: by its id, else by its name, else by its database or catalog. Null without a mapping;
     /// nothing is derived from similar names.
@@ -235,7 +238,7 @@ public sealed record PlanEnvironment(string Name, IReadOnlyDictionary<string, st
     {
         ArgumentNullException.ThrowIfNull(server);
         string?[] keys = [server.Id, server.Name, server.Settings.GetValueOrDefault("database"), server.Settings.GetValueOrDefault("catalog")];
-        return DataSources is null ? null : keys.Where(k => !string.IsNullOrEmpty(k)).Select(k => DataSources.GetValueOrDefault(k!)).FirstOrDefault(d => d is not null);
+        return keys.Where(k => !string.IsNullOrEmpty(k)).Select(k => DataSources.GetValueOrDefault(k!)).FirstOrDefault(d => d is not null);
     }
 }
 

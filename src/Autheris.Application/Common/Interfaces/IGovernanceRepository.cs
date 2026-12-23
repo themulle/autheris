@@ -639,19 +639,8 @@ public interface ITableRelationRepository
     /// </summary>
     Task<RelationWriteResult> CreateRelationAsync(TableRelation relation, CancellationToken ct = default);
 
-    /// <summary>
-    /// <see cref="CreateRelationAsync"/> that leaves an existing relation of the same natural key alone: then <c>Created</c> is false, nothing is written and
-    /// <c>KeysChanged</c> tells whether the stored key pairs differ from <paramref name="relation"/>.
-    /// </summary>
-    async Task<RelationWriteResult> CreateRelationIfAbsentAsync(TableRelation relation, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(relation);
-        var existing = (await GetRelationsForTableAsync(relation.ParentTableIdentifier, ct).ConfigureAwait(false))
-            .FirstOrDefault(r => r.ChildTableIdentifier == relation.ChildTableIdentifier && string.Equals(r.RelationName, relation.RelationName, StringComparison.OrdinalIgnoreCase));
-        return existing is null
-            ? await CreateRelationAsync(relation, ct).ConfigureAwait(false)
-            : new RelationWriteResult(existing.Id, false, !existing.JoinKeysParent.SequenceEqual(relation.JoinKeysParent, StringComparer.OrdinalIgnoreCase) || !existing.JoinKeysChild.SequenceEqual(relation.JoinKeysChild, StringComparer.OrdinalIgnoreCase));
-    }
+    /// <summary>Like <see cref="CreateRelationAsync"/>, but writes nothing when the natural key exists (<c>Created</c> false; <c>KeysChanged</c>: its key pairs differ).</summary>
+    Task<RelationWriteResult> CreateRelationIfAbsentAsync(TableRelation relation, CancellationToken ct = default) => RelationWrites.CreateIfAbsentAsync(this, relation, ct);
 
     /// <summary>
     /// Issue #223: Admin/owner approval path to opt-in or revoke cross-data-source navigation for a relation.

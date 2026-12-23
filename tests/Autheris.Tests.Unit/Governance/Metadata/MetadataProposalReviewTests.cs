@@ -178,7 +178,7 @@ public sealed class MetadataProposalReviewTests
 
         preview.Selected.ShouldBe(1);
         preview.OwnProposals.ShouldBe(1);
-        preview.NeedSingleApproval!.Keys.ShouldBe([MetadataProposalKinds.ContractEnforcement, MetadataProposalKinds.TableProtectionClass], ignoreOrder: true);
+        preview.NeedSingleApproval.Keys.ShouldBe([MetadataProposalKinds.ContractEnforcement, MetadataProposalKinds.TableProtectionClass], ignoreOrder: true);
         await service.DecideManyAsync(Governance, new MetadataProposalFilter(), true, preview.SelectionHash!, null);
         writes.Applied.ShouldBe(["text"]);
 

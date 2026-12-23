@@ -85,7 +85,7 @@ public sealed class ContractImportService(
         var caller = new CatalogCaller(user, CatalogChannel.Rest);
         var plan = await _builder.BuildAsync(
             [.. documents.Where(d => d.Contract is not null).Select(d => new PlanDocument(d.Index, d.Contract!))],
-            new PlanEnvironment(_options.Environment, _options.ServerDataSources),
+            new PlanEnvironment(_options.Environment) { DataSources = _options.ServerDataSources },
             (candidates, token) => _discovery.ResolveVisibleColumnsAsync(candidates, caller, token),
             ct).ConfigureAwait(false);
         var outcome = new ContractImportOutcome(ContractImportStatus.Planned, plan, documents);

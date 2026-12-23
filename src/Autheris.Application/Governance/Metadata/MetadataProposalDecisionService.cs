@@ -265,10 +265,12 @@ public sealed partial class MetadataProposalDecisionService(
     private MetadataProposalQuery Query(MetadataProposalFilter filter) => new(
         _time.GetUtcNow().ToUniversalTime(),
         filter.Status,
-        filter.Table is null ? null : DatasetId.TryParse(filter.Table, out var id) ? [TableKey(id)] : [],
         filter.SourceDocument,
         filter.RunId,
-        filter.ChangeKind);
+        filter.ChangeKind)
+    {
+        Tables = filter.Table is null ? null : DatasetId.TryParse(filter.Table, out var id) ? [TableKey(id)] : []
+    };
 
     private static string TableKey(TableIdentifier table) => Contracts.DataContractKeys.TableKey(table);
 

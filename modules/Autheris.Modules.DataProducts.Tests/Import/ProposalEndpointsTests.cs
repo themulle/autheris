@@ -92,7 +92,7 @@ public sealed class ProposalEndpointsTests
     [Fact]
     public async Task A_set_is_previewed_by_default_and_decided_only_with_a_hash()
     {
-        _service.Bulk = new MetadataBulkResult(MetadataBulkStatus.Previewed, 3, "hash", new Dictionary<string, int> { ["table.displayName"] = 3 });
+        _service.Bulk = new MetadataBulkResult(MetadataBulkStatus.Previewed, 3, "hash") { Kinds = new Dictionary<string, int> { ["table.displayName"] = 3 } };
         var (status, json) = await RunAsync(c => ProposalEndpoints.DecideManyAsync(c, _service, _request, default), """{"decision":"approve","filter":{"runId":"r1"}}""");
 
         (status, json.GetProperty("selected").GetInt32(), json.GetProperty("selectionHash").GetString(), json.GetProperty("complete").GetBoolean()).ShouldBe((200, 3, "hash", false));

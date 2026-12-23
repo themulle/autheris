@@ -85,17 +85,20 @@ public static class MetadataProposalLimits
 }
 
 /// <summary>
-/// Which proposals a list or a bulk decision means. <paramref name="Tables"/> null means every table, an empty list none.
+/// Which proposals a list or a bulk decision means.
 /// <paramref name="SourceDocument"/> is the id of the data contract the table belongs to. A pending proposal that has expired at
 /// <paramref name="Now"/> counts as expired.
 /// </summary>
 public sealed record MetadataProposalQuery(
     DateTimeOffset Now,
     MetadataProposalStatus Status = MetadataProposalStatus.Pending,
-    IReadOnlyCollection<string>? Tables = null,
     string? SourceDocument = null,
     string? RunId = null,
-    string? ChangeKind = null);
+    string? ChangeKind = null)
+{
+    /// <summary>The tables the query is limited to: null means every table, an empty list none.</summary>
+    public IReadOnlyCollection<string>? Tables { get; init; }
+}
 
 /// <summary>The last row of a page.</summary>
 public sealed record MetadataProposalPosition(string TableKey, string Id);
