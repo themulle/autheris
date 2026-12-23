@@ -20,6 +20,22 @@ public sealed class ClusterRendezvousPartitionerTests
     }
 
     [Fact]
+    public void IsAmongOwners_ThreeNodes_AssignsEachKeyToExactlyTwoNodes()
+    {
+        string[] nodes = ["node-1", "node-2", "node-3"];
+
+        for (var i = 0; i < 100; i++)
+        {
+            var key = $"sub-{i:D3}";
+            var owners = nodes.Where(n => ClusterRendezvousPartitioner.IsAmongOwners(key, n, nodes, 2)).ToList();
+            owners.Count.ShouldBe(2);
+            owners.ShouldContain(nodes.Single(n => ClusterRendezvousPartitioner.OwnsKey(key, n, nodes)));
+        }
+
+        ClusterRendezvousPartitioner.IsAmongOwners("sub-1", "node-1", ["node-1", "node-2"], 2).ShouldBeTrue();
+    }
+
+    [Fact]
     public void OwnsKey_ThreeNodes_AssignsEachKeyToExactlyOneNode()
     {
         string[] nodes = ["node-1", "node-2", "node-3"];
