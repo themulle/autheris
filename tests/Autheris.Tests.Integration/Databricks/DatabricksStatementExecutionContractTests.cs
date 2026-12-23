@@ -287,12 +287,12 @@ public sealed class DatabricksStatementExecutionContractTests
             {
                 return ++polls < 2
                     ? Ok(State(StatementId, "RUNNING"))
-                    : Ok(Succeeded(StatementId, """[["1","a"],["2","b"]]""", chunk1));
+                    : Ok(Succeeded(StatementId, """[["1","a"],["2","b"]]""", chunk1 + "?row_offset=2"));
             }
 
             if (r.Uri.AbsolutePath == chunk1)
             {
-                return Ok("{\"chunk_index\":1,\"data_array\":[[\"3\",null]],\"next_chunk_internal_link\":\"" + chunk2 + "\"}");
+                return Ok("{\"chunk_index\":1,\"data_array\":[[\"3\",null]],\"next_chunk_internal_link\":\"" + chunk2 + "?row_offset=3\"}");
             }
 
             if (r.Uri.AbsolutePath == chunk2)

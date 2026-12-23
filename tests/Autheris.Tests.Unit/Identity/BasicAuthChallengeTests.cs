@@ -35,8 +35,7 @@ public sealed class BasicAuthChallengeTests
         var mockEnv = Substitute.For<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
         mockEnv.EnvironmentName.Returns("Development");
 
-        var schemeMonitor = Substitute.For<IOptionsMonitor<AuthenticationSchemeOptions>>();
-        schemeMonitor.Get(Arg.Any<string>()).Returns(new AuthenticationSchemeOptions());
+        var schemeMonitor = new Autheris.Tests.Common.StaticOptionsMonitor<AuthenticationSchemeOptions>(new AuthenticationSchemeOptions());
 
         var handler = new BasicAuthenticationHandler(
             schemeMonitor,
@@ -88,8 +87,7 @@ public sealed class BasicAuthChallengeTests
         var mockEnv = Substitute.For<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
         mockEnv.EnvironmentName.Returns("Development");
 
-        var schemeMonitor = Substitute.For<IOptionsMonitor<AuthenticationSchemeOptions>>();
-        schemeMonitor.Get(Arg.Any<string>()).Returns(new AuthenticationSchemeOptions());
+        var schemeMonitor = new Autheris.Tests.Common.StaticOptionsMonitor<AuthenticationSchemeOptions>(new AuthenticationSchemeOptions());
 
         var handler = new BasicAuthenticationHandler(
             schemeMonitor,
@@ -134,8 +132,7 @@ public sealed class BasicAuthChallengeTests
 
         var env = Substitute.For<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
         env.EnvironmentName.Returns(environment);
-        var schemeMonitor = Substitute.For<IOptionsMonitor<AuthenticationSchemeOptions>>();
-        schemeMonitor.Get(Arg.Any<string>()).Returns(new AuthenticationSchemeOptions());
+        var schemeMonitor = new Autheris.Tests.Common.StaticOptionsMonitor<AuthenticationSchemeOptions>(new AuthenticationSchemeOptions());
         var handler = new BasicAuthenticationHandler(schemeMonitor, NullLoggerFactory.Instance, UrlEncoder.Default, Options.Create(options), env);
 
         var httpContext = new DefaultHttpContext();

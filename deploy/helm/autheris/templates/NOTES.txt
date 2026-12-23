@@ -1,0 +1,7 @@
+{{- $auth := .Values.gateway.authentication }}
+{{- if and $auth.entraId.enabled (not $auth.entraId.allowedClientIds) }}
+WARNING: gateway.authentication.entraId.allowedClientIds is empty. The gateway refuses to start outside Development without at least one client id; set it before the pods can become ready.
+{{- end }}
+{{- if and $auth.adfs.enabled (not $auth.adfs.allowedClientIds) }}
+WARNING: gateway.authentication.adfs.allowedClientIds is empty. The gateway refuses to start outside Development without at least one client id; set it before the pods can become ready.
+{{- end }}

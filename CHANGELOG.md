@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Databricks data sources with `ResultDisposition = ExternalLinks` download result chunks ahead in parallel while rows are still
   delivered in order (#2024). `ExternalLinkPrefetchChunks` (0 to 8, default 3) sets the number of chunks ahead; `0` restores one chunk
   at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
+- Helm chart values `gateway.authentication.entraId.allowedClientIds` and `gateway.authentication.adfs.allowedClientIds` (the gateway does
+  not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
 - A realm with `AllowedClientIds` answers 401 for a token of another client or without a client id; until now such a caller was
@@ -37,8 +39,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
   subqueries; stored metric filters follow the same rule.
 - Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
+- SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
+  invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
+  at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
+- The removal guard for privileged SCIM groups starts at 5 removals within the mass-change window, counted per group across requests and
+  replicas, and covers group deletion.
 
 ### Fixed
+- The Helm chart enables Redis in the gateway (`Gateway__Caching__Redis__Enabled`) when `gateway.redis.enabled` is true, and fails to
+  render when its Secret is missing. The container health check probes the port of `ASPNETCORE_URLS`.
+- Databricks: results with several chunks are read with both documented link forms, query tags are sent in the documented form, a
+  statement abandoned during the first wait is cancelled, a rejected token evicts only itself, and a result that ends before the
+  announced row count fails.
 - `Gateway:Governance:QueryAnalysis:AllowedTargetScopes` is read from configuration; before, every `targetScope` of query analysis was refused (#2034).
 - Query analysis no longer reports `SQL_SYNTAX_ERROR` for valid statements whose text ends in `on`, `from`, `where` or `join` letters, such as `... GROUP BY region` (#2035).
 - Explicit deny rules have one implementation for reads, per-cell reads, classification and writes: column rules of a DENY apply to all

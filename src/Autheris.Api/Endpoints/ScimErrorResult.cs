@@ -22,6 +22,7 @@ internal static class ScimErrorResult
     {
         var fixedDetail = attributeName switch
         {
+            "id" => "A SCIM resource with the same id already exists in this realm.",
             "objectSid" => "A SCIM resource with the same objectSid already exists in this realm.",
             "onPremisesImmutableId" => "A SCIM resource with the same onPremisesImmutableId already exists in this realm.",
             "entraObjectId" => "A SCIM resource with the same entraObjectId already exists in this realm.",
@@ -36,6 +37,16 @@ internal static class ScimErrorResult
             StatusCodes.Status409Conflict.ToString(CultureInfo.InvariantCulture),
             "uniqueness");
         return Results.Json(body, statusCode: StatusCodes.Status409Conflict, contentType: "application/scim+json");
+    }
+
+    internal static IResult Patch(string scimType)
+    {
+        var body = new ScimError(
+            ScimErrorSchemas,
+            "The PATCH operation cannot be applied.",
+            StatusCodes.Status400BadRequest.ToString(CultureInfo.InvariantCulture),
+            scimType);
+        return Results.Json(body, statusCode: StatusCodes.Status400BadRequest, contentType: "application/scim+json");
     }
 
     internal static IResult TooMany(string? detail = null)

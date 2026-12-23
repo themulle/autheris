@@ -11,7 +11,10 @@ using Autheris.Application.Products;
 using Autheris.Domain.Common;
 using Autheris.Domain.Governance;
 using Autheris.Domain.Interfaces;
+using Autheris.Application.State;
 using Autheris.Domain.Model;
+using Autheris.Domain.Options.Security;
+using Microsoft.Extensions.Options;
 
 public sealed class MassMembershipChangeQuarantineException : Exception
 {
@@ -36,9 +39,21 @@ public sealed class ScimGroupMembershipValidator
     private readonly IGovernanceChangeNotifier? _changeNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly IDataProductRepository? _productRepository;
+    private readonly IDistributedClusterStateProvider _clusterState;
+    private readonly IOptionsMonitor<IdentityRealmsOptions> _options;
+
+    /// <summary>
+    /// A change is quarantined only from this many removals within the window (together with the percentage), so an ordinary
+    /// removal of one or a few members is never blocked.
+    /// </summary>
+    public const int MinimumRemovalsForQuarantine = 5;
+
+    private const int DefaultWindowMinutes = 60;
 
     public ScimGroupMembershipValidator(
         IAuditWriter auditWriter,
+        IDistributedClusterStateProvider clusterState,
+        IOptionsMonitor<IdentityRealmsOptions> options,
         IFunctionalRightRepository? functionalRightRepository = null,
         double thresholdPercentage = 10.0,
         IGovernanceDomainRepository? domainRepository = null,
@@ -47,6 +62,8 @@ public sealed class ScimGroupMembershipValidator
         TimeProvider? timeProvider = null,
         IDataProductRepository? productRepository = null)
     {
+        _clusterState = clusterState ?? throw new ArgumentNullException(nameof(clusterState));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
         _functionalRightRepository = functionalRightRepository;
         _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _thresholdPercentage = thresholdPercentage;
@@ -70,8 +87,28 @@ public sealed class ScimGroupMembershipValidator
             return;
         }
 
-        double percentageRemoved = (double)membersBeingRemovedCount / currentMemberCount * 100.0;
-        if (percentageRemoved <= _thresholdPercentage)
+        var settings = _options.CurrentValue.Scim?.MassChangeProtection;
+        if (settings is { Enabled: false })
+        {
+            return;
+        }
+
+        // Removals are counted per group over the mass-change window across requests and replicas, so many single removals add up.
+        // An unreachable shared counter falls back to this request alone: removing rights stays possible and is still audited.
+        var window = TimeSpan.FromMinutes(settings?.WindowMinutes ?? DefaultWindowMinutes);
+        long windowRemovals = membersBeingRemovedCount;
+        var counterKey = $"scim:group-removals:{Uri.EscapeDataString(realmId)}:{Uri.EscapeDataString(groupId)}";
+        var counted = false;
+        var after = await _clusterState.IncrementAsync(counterKey, membersBeingRemovedCount, window, ct).ConfigureAwait(false);
+        if (after is { } value)
+        {
+            windowRemovals = value;
+            counted = true;
+        }
+
+        var membersAtWindowStart = currentMemberCount + (windowRemovals - membersBeingRemovedCount);
+        double percentageRemoved = (double)windowRemovals / membersAtWindowStart * 100.0;
+        if (windowRemovals < MinimumRemovalsForQuarantine || percentageRemoved <= _thresholdPercentage)
         {
             return;
         }
@@ -118,6 +155,12 @@ public sealed class ScimGroupMembershipValidator
 
         if (isPrivileged)
         {
+            if (counted)
+            {
+                // The blocked change is not applied, so it must not count towards the window.
+                await _clusterState.IncrementAsync(counterKey, -membersBeingRemovedCount, window, ct).ConfigureAwait(false);
+            }
+
             // Emit Tier-A audit event
             if (_auditWriter != null)
             {
@@ -133,6 +176,8 @@ public sealed class ScimGroupMembershipValidator
                         group_id = groupId,
                         current_members = currentMemberCount,
                         removed_members = membersBeingRemovedCount,
+                        window_removed_members = windowRemovals,
+                        minimum_removals = MinimumRemovalsForQuarantine,
                         percentage_removed = percentageRemoved,
                         threshold_percentage = _thresholdPercentage,
                         reason = "mass_membership_change_quarantined"

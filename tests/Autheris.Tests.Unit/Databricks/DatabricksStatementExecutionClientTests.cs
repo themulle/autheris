@@ -74,8 +74,8 @@ public sealed class DatabricksStatementExecutionClientTests
     [Fact]
     public async Task PollsUntilSucceeded_ReadsInlineChunks()
     {
-        var chunk1 = $"/api/2.0/sql/statements/{StatementId}/result/chunks/1";
-        var chunk2 = $"/api/2.0/sql/statements/{StatementId}/result/chunks/2";
+        var chunk1 = InlineChunkPath(StatementId, 1, withRowOffset: true);
+        var chunk2 = InlineChunkPath(StatementId, 2, withRowOffset: true);
         int polls = 0;
         var handler = new FakeDatabricksHandler(Router(r =>
         {
@@ -89,12 +89,12 @@ public sealed class DatabricksStatementExecutionClientTests
                 return ++polls < 2 ? Ok(State(StatementId, "RUNNING")) : Ok(Succeeded(StatementId, """[["1","a"],["2","b"]]""", chunk1));
             }
 
-            if (r.Uri.AbsolutePath == chunk1)
+            if (r.Uri.AbsolutePath == InlineChunkPath(StatementId, 1))
             {
                 return Ok("{\"chunk_index\":1,\"data_array\":[[\"3\",null]],\"next_chunk_internal_link\":\"" + chunk2 + "\"}");
             }
 
-            return r.Uri.AbsolutePath == chunk2 ? Ok("""{"chunk_index":2,"data_array":[["4","d"]]}""") : null;
+            return r.Uri.AbsolutePath == InlineChunkPath(StatementId, 2) ? Ok("""{"chunk_index":2,"data_array":[["4","d"]]}""") : null;
         }));
         var client = Client(handler);
 

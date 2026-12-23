@@ -145,7 +145,8 @@ helm upgrade --install autheris ./deploy/helm/autheris \
   --set gateway.authentication.entraId.enabled=true \
   --set gateway.authentication.entraId.tenantId=<tenant-id> \
   --set gateway.authentication.entraId.clientId=<client-id> \
-  --set gateway.authentication.entraId.audience=api://autheris
+  --set gateway.authentication.entraId.audience=api://autheris \
+  --set 'gateway.authentication.entraId.allowedClientIds={<caller-client-id>}'
 ```
 
 ### 5.2 Helm Configuration Highlights (`values.yaml`)
@@ -177,8 +178,10 @@ gateway:
   production:
     enforceRequiredSettings: false   # true in values.production.yaml
   authentication:
-    entraId:     { enabled: false, tenantId: "", clientId: "", audience: "" }
-    adfs:        { enabled: false, authority: "", audience: "" }
+    entraId:     { enabled: false, tenantId: "", clientId: "", audience: "", allowedClientIds: [] }
+    adfs:        { enabled: false, authority: "", audience: "", allowedClientIds: [] }
+  reverseProxy:
+    knownNetworks: []             # Gateway__ReverseProxy__KnownNetworks__<n>
     forwardAuth:
       enabled: false
       trustedProxies: []
@@ -211,7 +214,9 @@ With `gateway.production.enforceRequiredSettings: true` (set in `values.producti
 
 | Guard | Requirement |
 | :--- | :--- |
-| Authentication provider | Exactly one of `gateway.authentication.entraId`, `adfs`, `forwardAuth`, `kerberos` is enabled. EntraId requires `tenantId`, `clientId` and `audience`; ADFS requires `authority` and `audience` (these field checks apply whenever the provider is enabled). |
+| Authentication provider | Exactly one of `gateway.authentication.entraId`, `adfs`, `forwardAuth`, `kerberos` is enabled. EntraId requires `tenantId`, `clientId` and `audience`; ADFS requires `authority` and `audience` (these field checks apply whenever the provider is enabled). Both also need `allowedClientIds`: the gateway refuses to start outside Development without at least one client id, so the chart prints a warning in `NOTES.txt` when it is empty. |
+| Redis | `gateway.redis.enabled` renders `Gateway__Caching__Redis__Enabled=true` together with the configuration Secret reference; an enabled Redis without `existingSecret` or `configurationSecretKey` fails the render. Replicas above 1 (or autoscaling) require it. The chart value wins over the same key in `extraEnvFrom` (an explicit `env` entry beats `envFrom`). |
+| Reverse proxy networks | `gateway.reverseProxy.knownNetworks` lists the CIDR ranges of the ingress controller or load balancer whose `X-Forwarded-*` headers are honoured (default: loopback only). Set it behind an ingress: otherwise the client address, and with it the pre-authentication rate-limit key, is the ingress pod address shared by all users. |
 | ForwardAuth trusted proxies | `forwardAuth.trustedProxies` lists the proxy addresses (required whenever ForwardAuth is enabled). |
 | ForwardAuth trusted networks | `forwardAuth.trustedNetworks` is set explicitly; the generic `gateway.security.trustedNetworks` fallback is accepted only without enforcement. |
 | ForwardAuth shared secret | `forwardAuth.sharedSecret.existingSecret` (mounted as `Gateway__Authentication__ForwardAuth__SharedSecret`) or `sharedSecret.keyVaultRef`. |

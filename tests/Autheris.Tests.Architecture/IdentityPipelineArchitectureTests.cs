@@ -82,12 +82,13 @@ public sealed class IdentityPipelineArchitectureTests
     [
         "Autheris.Application.Identity.GroupSidResolver",
         "Autheris.Domain.Identity.GroupResolutionClaims",
-        // Not claim reads: a query-string key, a GraphQL result field, a dbt owner-spec key, and usage report kind "groups".
+        // Not claim reads: a query-string key, a GraphQL result field, a dbt owner-spec key, usage report kind "groups", and the read-only SCIM user attribute "groups".
         "Autheris.Api.Endpoints.VirtualFilterEndpoints",
         "Autheris.Api.Endpoints.UsageEndpoints",
         "Autheris.GraphQL.Catalog.AggregateGraphQlTypes",
         "Autheris.GraphQL.Catalog.MetricGraphQlTypes",
-        "Autheris.Modules.Dbt.DbtOwnerSpecValidator"
+        "Autheris.Modules.Dbt.DbtOwnerSpecValidator",
+        "Autheris.Application.Identity.Services.ScimPatchInterpreter"
     ];
 
     [Fact]

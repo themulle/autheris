@@ -60,12 +60,16 @@ internal static class DatabricksTestSupport
 
     public static HttpResponseMessage TokenOk() => Ok("{\"access_token\":\"" + AccessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":3600}");
 
-    public static string Succeeded(string id, string rowsJson, string? nextLink = null, bool truncated = false, string? extra = null) =>
+    public static string Succeeded(string id, string rowsJson, string? nextLink = null, bool truncated = false, string? extra = null, long? totalRows = null, int? nextIndex = null) =>
         "{\"statement_id\":\"" + id + "\",\"status\":{\"state\":\"SUCCEEDED\"}," +
-        "\"manifest\":{\"format\":\"JSON_ARRAY\",\"truncated\":" + (truncated ? "true" : "false") + "," +
+        "\"manifest\":{\"format\":\"JSON_ARRAY\"," + (totalRows is { } t ? "\"total_row_count\":" + t + "," : string.Empty) + "\"truncated\":" + (truncated ? "true" : "false") + "," +
         "\"schema\":{\"column_count\":2,\"columns\":[{\"name\":\"id\",\"type_name\":\"INT\",\"position\":0},{\"name\":\"name\",\"type_name\":\"STRING\",\"position\":1}]}}," +
         "\"result\":{\"chunk_index\":0,\"row_offset\":0,\"data_array\":" + rowsJson +
-        (nextLink is null ? string.Empty : ",\"next_chunk_internal_link\":\"" + nextLink + "\"") + extra + "}}";
+        (nextLink is null ? string.Empty : ",\"next_chunk_internal_link\":\"" + nextLink + "\"") +
+        (nextIndex is { } n ? ",\"next_chunk_index\":" + n : string.Empty) + extra + "}}";
+
+    public static string InlineChunkPath(string statementId, int index, bool withRowOffset = false) =>
+        $"/api/2.0/sql/statements/{statementId}/result/chunks/{index}" + (withRowOffset ? "?row_offset=" + (index * 1000) : string.Empty);
 
     public static string State(string id, string state) =>
         "{\"statement_id\":\"" + id + "\",\"status\":{\"state\":\"" + state + "\"}}";

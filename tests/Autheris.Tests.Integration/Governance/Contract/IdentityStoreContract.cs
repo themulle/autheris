@@ -172,9 +172,19 @@ public abstract class IdentityStoreContract : GovernanceContractBase
         (await Repo.ListUsersAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(first);
         (await Repo.ListGroupsAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(firstGroup);
 
-        // The key is scoped by realm, and re-creating the same user key updates in place.
+        // The key is scoped by realm; creating the same key again is a conflict on the id and changes nothing.
         await Repo.CreateUserAsync("realm-2", User(second, "shared-ext"));
-        await Repo.CreateUserAsync(Realm, User(first, "shared-ext"));
+        var sameUser = await Should.ThrowAsync<ScimUniquenessConflictException>(
+            () => Repo.CreateUserAsync(Realm, User(first, "other-ext")));
+        var sameGroup = await Should.ThrowAsync<ScimUniquenessConflictException>(
+            () => Repo.CreateGroupAsync(Realm, Group(firstGroup, externalId: "other-group-ext")));
+        sameUser.AttributeName.ShouldBe("id");
+        sameGroup.AttributeName.ShouldBe("id");
+        (await Repo.GetUserAsync(Realm, first))!.ExternalId.ShouldBe("shared-ext");
+        (await Repo.ListUsersAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(first);
+
+        // Update changes an existing row in place.
+        await Repo.UpdateUserAsync(Realm, User(first, "shared-ext"));
         (await Repo.ListUsersAsync(Realm)).ShouldHaveSingleItem().Id.ShouldBe(first);
     }
 
