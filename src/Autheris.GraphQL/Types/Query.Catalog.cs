@@ -680,8 +680,8 @@ public sealed partial class Query
         [Service] IConsentRepository? consentRepository = null,
         [Service] IContainerOwnership? ownershipRepository = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
-        CancellationToken ct = default,
-        [Service] Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? visibilityService = null)
+        [Service] Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? visibilityService = null,
+        CancellationToken ct = default)
     {
         var callerContext = GetCallerSecurityContext(httpContextAccessor, "Authentication is required for consumer analyses.", resolverContext);
 
