@@ -359,7 +359,7 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
 
     private object DecodeUnmapped(JsonElement element) => element.ValueKind switch
     {
-        JsonValueKind.Number => element.TryGetInt64(out var whole) ? whole : element.GetDecimal(),
+        JsonValueKind.Number => element.TryGetInt64(out var whole) ? (object)whole : element.GetDecimal(),
         JsonValueKind.String => element.GetString()!,
         _ => throw FailInvalidCursor("type_mismatch"),
     };
