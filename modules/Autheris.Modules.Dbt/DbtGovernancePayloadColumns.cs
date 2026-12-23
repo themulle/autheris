@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
