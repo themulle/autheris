@@ -142,8 +142,8 @@ public class MaskedAggregateReplacementTests
 
     [Theory]
     [InlineData("SELECT region, COUNT_BIG(amount) AS n FROM sales GROUP BY region", "SELECT [region], CAST(NULL AS bigint) AS [n] FROM (")]
-    [InlineData("SELECT COUNT_BIG(DISTINCT note) AS n FROM sales", "SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS bigint) END AS [n] FROM (")]
-    [InlineData("SELECT SUM(amount) OVER () + COUNT_BIG(*) AS n FROM sales", "SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS decimal(38,2)) END AS [n] FROM (")]
+    [InlineData("SELECT COUNT_BIG(DISTINCT note) AS n FROM sales", "SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS bigint) END AS bigint) AS [n] FROM (")]
+    [InlineData("SELECT SUM(amount) OVER () + COUNT_BIG(*) AS n FROM sales", "SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS decimal(38,2)) END AS decimal(38,2)) AS [n] FROM (")]
     public void CountBig_IsTreatedLikeCount_InBothModes(string sql, string expected)
     {
         Assert.Throws<MaskedAggregationException>(() => _harness.Compile(TargetSqlDialect.SqlServer, sql, MaskedAggregateMode.Refuse));
@@ -160,7 +160,7 @@ public class MaskedAggregateReplacementTests
     [InlineData("SELECT SUM(qty) AS a FROM sales HAVING COUNT(*) > 0")]
     [InlineData("SELECT SUM(SUM(qty)) OVER () AS a FROM sales")]
     public void WithoutAGroup_TheItemKeepsTheImplicitGroup(string sql) => ForEachDialect(dialect =>
-        Assert.StartsWith("SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS ", _harness.Compile(dialect, sql).Sql, StringComparison.Ordinal));
+        Assert.StartsWith("SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS ", _harness.Compile(dialect, sql).Sql, StringComparison.Ordinal));
 
     // ---- alias ----
 
@@ -291,7 +291,7 @@ public class MaskedAggregateReplacementTests
     public void AScalarSubquery_IsReplacedInside_AndStillReturnsOneRow() => ForEachDialect(dialect =>
     {
         var compiled = _harness.Compile(dialect, "SELECT r.label, (SELECT SUM(t.goal) FROM targets t WHERE t.region = r.region) AS g FROM regions r");
-        Assert.Contains("(SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS ", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("(SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS ", compiled.Sql, StringComparison.Ordinal);
         Assert.Contains("WHERE", compiled.Sql, StringComparison.Ordinal);
         Assert.Equal(new[] { false, true }, compiled.OutputColumnMasks);
     });

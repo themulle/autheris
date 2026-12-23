@@ -129,8 +129,9 @@ internal sealed class MaskedAggregateHarness
     /// <summary>The emitted item: <c>CAST(NULL AS type) AS alias</c>, or its form that keeps the implicit group.</summary>
     public static string NullItem(TargetSqlDialect dialect, string type, string alias, bool singleRow = false)
     {
-        string cast = $"CAST(NULL AS {Spelled(dialect, type)})";
-        return (singleRow ? $"CASE WHEN COUNT(*) IS NULL THEN {cast} END" : cast) + " AS " + Quoted(dialect, alias);
+        string spelled = Spelled(dialect, type);
+        string cast = $"CAST(NULL AS {spelled})";
+        return (singleRow ? $"CAST(CASE WHEN COUNT(*) IS NULL THEN {cast} END AS {spelled})" : cast) + " AS " + Quoted(dialect, alias);
     }
 
     public static MaskedAggregateNullExpression Node(string type = "bigint", bool singleRow = false) => new(type, singleRow);

@@ -7471,7 +7471,7 @@
       "Group": "ast",
       "Sql": "@masked-aggregate-null-single-row",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS BIGINT) END AS `r` FROM `s`.`t`",
+      "Expected": "SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS BIGINT) END AS BIGINT) AS `r` FROM `s`.`t`",
       "Parameters": []
     },
     {

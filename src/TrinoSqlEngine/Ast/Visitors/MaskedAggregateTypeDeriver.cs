@@ -227,7 +227,7 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
             case ParenthesizedExpression parenthesized:
                 return Derive(parenthesized.Expression, scope);
             case UnaryExpression { Operator: UnaryOperator.Negate } negated:
-                return OnlyNumeric(Derive(negated.Operand, scope));
+                return Computed(OnlyNumeric(Derive(negated.Operand, scope)));
             case BinaryExpression { Operator: BinaryOperator.Concat }:
                 return new MaskedAggregateType(Kind.Varchar);
             case BinaryExpression { Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply or BinaryOperator.Divide or BinaryOperator.Modulo } binary:
@@ -289,16 +289,16 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
             case "string_agg" or "listagg" when count is 1 or 2:
                 return new MaskedAggregateType(Kind.Varchar);
             case "min" or "max" when count == 1:
-                return Argument() is { Type: { Kind: not Kind.Boolean } } extreme ? extreme : MaskedAggregateDerivedType.Unknown;
+                return Argument() is { Type: { Kind: not Kind.Boolean } } extreme ? Computed(extreme) : MaskedAggregateDerivedType.Unknown;
             case "any_value" when count == 1:
-                return Argument();
+                return Computed(Argument());
             case "first_value" or "last_value" when count == 1 && call.Window is not null:
-                return Argument();
+                return Computed(Argument());
             case "lag" or "lead" when count is >= 1 and <= 3 && call.Window is not null:
-                return Argument();
+                return Computed(Argument());
             case "abs" when count == 1:
             case "round" when count is 1 or 2:
-                return OnlyNumeric(Argument());
+                return Computed(OnlyNumeric(Argument()));
             case "nullif" when count == 2:
                 return Argument();
             case "coalesce" when count >= 1:
@@ -307,6 +307,10 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
                 return MaskedAggregateDerivedType.Unknown;
         }
     }
+
+    /// <summary>The result of a function or an aggregate: PostgreSQL keeps the type of the argument but not its precision and scale.</summary>
+    private MaskedAggregateDerivedType Computed(MaskedAggregateDerivedType argument) =>
+        dialect == TargetSqlDialect.PostgreSql && argument.Type is { Kind: Kind.Decimal } ? Unconstrained : argument;
 
     private MaskedAggregateDerivedType Sum(MaskedAggregateDerivedType argument)
     {

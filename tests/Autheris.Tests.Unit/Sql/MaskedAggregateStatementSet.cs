@@ -49,6 +49,13 @@ internal static class MaskedAggregateStatementSet
             yield return $"SELECT region, COUNT({column}) AS n, MIN({column}) AS lo, MAX({column}) AS hi FROM {table} GROUP BY region ORDER BY region";
         }
 
+        foreach (var group in new[] { string.Empty, " GROUP BY region ORDER BY region" })
+        {
+            yield return $"SELECT CAST(SUM(amount) AS decimal(12,3)) AS a, CAST(MAX(qty) AS bigint) AS b, CAST(AVG(ratio) AS decimal(9,4)) AS c FROM {table}{group}";
+            yield return $"SELECT STDDEV(amount) AS a, STDDEV(qty) AS b, STDDEV(ratio) AS c FROM {table}{group}";
+        }
+
+        yield return $"SELECT id, LAG(amount) OVER (ORDER BY id) AS a, FIRST_VALUE(amount) OVER (ORDER BY id) AS b, MAX(amount) OVER () AS c FROM {table} ORDER BY id";
         yield return $"SELECT COALESCE(SUM(amount), 0) AS a, NULLIF(SUM(amount), 0) AS b FROM {table}";
         yield return $"SELECT SUM(amount) AS a FROM {table} WHERE id > 100";
         yield return $"SELECT SUM(amount) AS a, COUNT(*) AS items FROM {table} HAVING COUNT(*) > 100";

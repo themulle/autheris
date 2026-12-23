@@ -62,7 +62,7 @@ public class MaskedAggregateTypeDeriverTests
     public void Aggregates_FollowTheDialectTable(string item, params string[] expected) => AssertItem(item, expected);
 
     [Theory]
-    [InlineData("MIN(amount)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
+    [InlineData("MIN(amount)", "decimal(18,2)", "decimal", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
     [InlineData("MAX(qty)", "integer", "integer", "decimal(10,0)", "integer", "integer")]
     [InlineData("MAX(small)", "smallint", "smallint", "decimal(5,0)", "smallint", "smallint")]
     [InlineData("MAX(note)", "varchar", "varchar", "varchar", "varchar", "varchar")]
@@ -168,18 +168,18 @@ public class MaskedAggregateTypeDeriverTests
     [InlineData("WITH c (r, a) AS (SELECT region, MAX(qty) FROM sales GROUP BY region) SELECT MAX(c.a) AS x FROM c", "integer", "integer", "decimal(10,0)", "integer", "integer")]
     [InlineData("WITH c AS (SELECT MAX(qty) AS a FROM sales), d AS (SELECT a AS b FROM c) SELECT MAX(b) AS x FROM d", "integer", "integer", "decimal(10,0)", "integer", "integer")]
     [InlineData("WITH sales AS (SELECT note AS amount FROM sales) SELECT MAX(amount) AS x FROM sales", "varchar", "varchar", "varchar", "varchar", "varchar")]
-    [InlineData("SELECT MAX(d.amount) AS x FROM (SELECT * FROM sales) d", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
-    [InlineData("SELECT MAX(d.amount) AS x FROM (SELECT s.*, t.goal FROM sales s JOIN targets t ON s.id = t.id) d", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
+    [InlineData("SELECT MAX(d.amount) AS x FROM (SELECT * FROM sales) d", "decimal(18,2)", "decimal", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
+    [InlineData("SELECT MAX(d.amount) AS x FROM (SELECT s.*, t.goal FROM sales s JOIN targets t ON s.id = t.id) d", "decimal(18,2)", "decimal", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
     [InlineData("SELECT MAX(u.v) AS x FROM (SELECT qty AS v FROM sales UNION ALL SELECT big FROM sales) u", "bigint", "bigint", "decimal", "bigint", "bigint")]
     [InlineData("SELECT MAX(u.v) AS x FROM (SELECT qty AS v FROM sales UNION ALL SELECT note FROM sales) u", None, None, None, None, None)]
     [InlineData("SELECT MAX(v.n) AS x FROM (VALUES (1, 'a'), (2, 'b')) v (n, t)", "integer", "integer", "integer", "integer", "integer")]
-    [InlineData("SELECT MAX(l.v) AS x FROM sales s CROSS JOIN LATERAL (SELECT s.amount AS v) l", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
-    [InlineData("WITH RECURSIVE r (n, a) AS (SELECT 1, amount FROM sales UNION ALL SELECT n + 1, a FROM r WHERE n < 3) SELECT MAX(a) AS x FROM r", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
+    [InlineData("SELECT MAX(l.v) AS x FROM sales s CROSS JOIN LATERAL (SELECT s.amount AS v) l", "decimal(18,2)", "decimal", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
+    [InlineData("WITH RECURSIVE r (n, a) AS (SELECT 1, amount FROM sales UNION ALL SELECT n + 1, a FROM r WHERE n < 3) SELECT MAX(a) AS x FROM r", "decimal(18,2)", "decimal", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
     [InlineData("SELECT SUM(main.sales.qty) AS x FROM main.sales", "integer", "bigint", "decimal", "bigint", "decimal(38,0)")]
     [InlineData("SELECT SUM(dbo.sales.qty) AS x FROM main.sales", None, None, None, None, None)]
     [InlineData("SELECT SUM(sales.qty) AS x FROM sales s", None, None, None, None, None)]
     [InlineData("SELECT MAX(region) AS x FROM sales JOIN targets USING (region)", "varchar", "varchar", "varchar", "varchar", "varchar")]
-    [InlineData("SELECT MAX(d.b) AS x FROM (SELECT amount FROM sales) d (b)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
+    [InlineData("SELECT MAX(d.b) AS x FROM (SELECT amount FROM sales) d (b)", "decimal(18,2)", "decimal", "decimal(18,2)", "decimal(18,2)", "decimal(18,2)")]
     [InlineData("SELECT MAX(d.b) AS x FROM (SELECT amount, id FROM sales) d (b)", None, None, None, None, None)]
     public void ColumnsOfCtesAndDerivedTables_AreResolvedThroughTheirProjection(string sql, params string[] expected) => AssertTypes(sql, expected);
 
