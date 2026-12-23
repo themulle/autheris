@@ -22,23 +22,25 @@ public sealed class AuthFailureAggregatorFlushServiceTests
         var service = new AuthFailureAggregatorFlushService(aggregator, NullLogger<AuthFailureAggregatorFlushService>.Instance, time);
 
         await service.StartAsync(CancellationToken.None);
-        await Task.Yield();
-        time.Advance(AuthFailureAggregatorFlushService.FlushInterval);
-        await WaitForAsync(() => Volatile.Read(ref aggregator.Flushes) >= 1);
-        time.Advance(AuthFailureAggregatorFlushService.FlushInterval);
-        await WaitForAsync(() => Volatile.Read(ref aggregator.Flushes) >= 2);
+        await AdvanceUntilAsync(time, () => Volatile.Read(ref aggregator.Flushes) >= 1);
+        await AdvanceUntilAsync(time, () => Volatile.Read(ref aggregator.Flushes) >= 2);
 
         await service.StopAsync(CancellationToken.None);
 
         aggregator.Flushes.ShouldBeGreaterThanOrEqualTo(3);
     }
 
-    private static async Task WaitForAsync(Func<bool> condition)
+    /// <summary>Advances the fake clock by one interval per round until the condition holds: a tick that arrives before the service waits for it is kept, so advancing again never loses an interval.</summary>
+    private static async Task AdvanceUntilAsync(FakeTimeProvider time, Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (!condition() && DateTime.UtcNow < deadline)
         {
-            await Task.Yield();
+            time.Advance(AuthFailureAggregatorFlushService.FlushInterval);
+            for (var i = 0; i < 100 && !condition(); i++)
+            {
+                await Task.Yield();
+            }
         }
 
         condition().ShouldBeTrue();
