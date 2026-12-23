@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.Sql;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
@@ -39,7 +40,7 @@ public sealed partial class WebSqlStatementManagerTests
     };
 
     private static AsyncJobTablePolicySnapshot SnapshotOf(TableMetadata meta) =>
-        TablePolicySnapshots.Capture(meta, TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }));
+        TablePolicySnapshots.Capture(meta, TableAccessDecision.Allowed(meta.Identifier, meta.Columns.ToDictionary(c => c.ColumnName, _ => ColumnAccessLevel.Clear)));
 
     private const string JoinSql = "SELECT a.id FROM default.dbo.big_table a JOIN default.dbo.other_table b ON a.id = b.id";
 
@@ -52,7 +53,7 @@ public sealed partial class WebSqlStatementManagerTests
     private static TableAccessDecision AllowOnly(TableMetadata meta, TableIdentifier revoked) =>
         meta.Identifier == revoked
             ? TableAccessDecision.Denied(meta.Identifier, "NO_GRANT")
-            : TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear });
+            : TableAccessDecision.Allowed(meta.Identifier, meta.Columns.ToDictionary(c => c.ColumnName, _ => ColumnAccessLevel.Clear));
 
     private static Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> BothTables() =>
         new() { [BigTable] = SnapshotOf(BigTableMeta()), [OtherTable] = SnapshotOf(OtherTableMeta()) };
