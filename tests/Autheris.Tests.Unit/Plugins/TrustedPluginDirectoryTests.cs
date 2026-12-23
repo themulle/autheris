@@ -71,6 +71,29 @@ public sealed class TrustedPluginDirectoryTests : IDisposable
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Listed_plugins_that_are_not_present_are_fatal_outside_development()
+    {
+        // directory missing, directory empty, and a listed file that is absent or skipped as a signed module
+        Should.Throw<SecurityException>(() =>
+            TrustedPluginDirectory.Open(Path.Combine(_dir, "absent"), TrustAll("Plugin.dll"), isDevelopment: false, NullLogger.Instance, "plugin"));
+        Should.Throw<SecurityException>(() =>
+            TrustedPluginDirectory.Open(_dir, TrustAll("Plugin.dll"), isDevelopment: false, NullLogger.Instance, "plugin"));
+
+        File.WriteAllBytes(Path.Combine(_dir, "Other.dll"), PluginBytes);
+        Should.Throw<SecurityException>(() =>
+            TrustedPluginDirectory.Open(_dir, TrustAll("Other.dll", "Plugin.dll"), isDevelopment: false, NullLogger.Instance, "plugin"))
+            .Message.ShouldContain("Plugin.dll");
+
+        File.WriteAllText(Path.Combine(_dir, "module.json"), "{}");
+        Should.Throw<SecurityException>(() =>
+            TrustedPluginDirectory.Open(_dir, TrustAll("Other.dll"), isDevelopment: false, NullLogger.Instance, "plugin"));
+
+        // Development and an unconfigured list keep the lenient behaviour
+        TrustedPluginDirectory.Open(Path.Combine(_dir, "absent"), TrustAll("Plugin.dll"), isDevelopment: true, NullLogger.Instance, "plugin").ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void No_trust_anchor_outside_development_is_fatal_even_with_a_local_manifest()
     {
         File.WriteAllBytes(Path.Combine(_dir, "Plugin.dll"), PluginBytes);

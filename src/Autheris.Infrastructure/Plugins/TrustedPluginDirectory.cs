@@ -57,9 +57,18 @@ internal sealed class TrustedPluginDirectory
             return null;
         }
 
+        // Outside Development, a configured hash list says which plugins must be present: a missing directory or assembly is a startup
+        // failure, because the hooks those plugins provide (authorization, row filters) would silently be gone.
+        var requiresListedAssemblies = !isDevelopment && plugins?.TrustedPluginHashes is { Count: > 0 };
         var fullDirectoryPath = Path.GetFullPath(directoryPath);
         if (!Directory.Exists(fullDirectoryPath))
         {
+            if (requiresListedAssemblies)
+            {
+                throw new SecurityException(
+                    $"Security error: Plugins:TrustedPluginHashes lists plugins, but the {pluginKind} directory '{fullDirectoryPath}' does not exist.");
+            }
+
             logger.LogInformation("{PluginKind} directory '{Directory}' does not exist. Skipping plugin discovery.", pluginKind, fullDirectoryPath);
             return null;
         }
@@ -67,10 +76,22 @@ internal sealed class TrustedPluginDirectory
         var assemblyFiles = DiscoverAssemblies(fullDirectoryPath, logger, pluginKind);
         if (assemblyFiles.Count == 0)
         {
+            if (requiresListedAssemblies)
+            {
+                throw new SecurityException(
+                    $"Security error: Plugins:TrustedPluginHashes lists plugins, but the {pluginKind} directory '{fullDirectoryPath}' holds no loadable assembly.");
+            }
+
             return null;
         }
 
         var trustList = SelectTrustAnchor(fullDirectoryPath, plugins, isDevelopment, logger);
+        if (requiresListedAssemblies && trustList?.ListedEntriesWithoutAssembly(assemblyFiles) is { Count: > 0 } absent)
+        {
+            throw new SecurityException(
+                $"Security error: Plugins:TrustedPluginHashes lists {string.Join(", ", absent)}, which {(absent.Count == 1 ? "is" : "are")} not present among the loadable assemblies of '{fullDirectoryPath}'.");
+        }
+
         return new TrustedPluginDirectory(fullDirectoryPath, assemblyFiles, trustList);
     }
 
