@@ -208,7 +208,7 @@ public sealed partial class CrossSourceRelationResolver
             QueryCost: queryCost);
     }
 
-    private static IReadOnlyDictionary<string, object?>? VerifyAndEnrichMappedHttpKeys(
+    internal static IReadOnlyDictionary<string, object?>? VerifyAndEnrichMappedHttpKeys(
         IReadOnlyDictionary<string, object?> row,
         IReadOnlyList<(int JoinIndex, string JoinColumn, string ParamName)> mappedJoinIndices,
         CompositeKey key)
@@ -222,6 +222,14 @@ public sealed partial class CrossSourceRelationResolver
                 if (!HttpKeyValuesEqual(actual, expected))
                 {
                     return null;
+                }
+
+                // The row is grouped under the parent key that caused the request: a key that only matched as text (42 and "42", a GUID in
+                // another letter case) takes the typed value of that key, so the grouping finds its parent.
+                if (!Equals(actual, expected))
+                {
+                    copy ??= new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase);
+                    copy[joinColumn] = expected;
                 }
             }
             else
@@ -264,6 +272,13 @@ public sealed partial class CrossSourceRelationResolver
         if (Equals(left, right))
         {
             return true;
+        }
+
+        if (left is Guid || right is Guid)
+        {
+            return Guid.TryParse(Convert.ToString(left, CultureInfo.InvariantCulture), out var leftGuid)
+                && Guid.TryParse(Convert.ToString(right, CultureInfo.InvariantCulture), out var rightGuid)
+                && leftGuid == rightGuid;
         }
 
         return string.Equals(
