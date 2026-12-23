@@ -183,10 +183,13 @@ public sealed class SqlServerGovernanceDialect : IGovernanceSqlDialect
         }
     }
 
+    /// <summary>Pins QUOTED_IDENTIFIER and the default isolation level (a pooled session keeps the level an earlier use set), then reads the pin back.</summary>
+    internal const string AssertSessionSql = "SET QUOTED_IDENTIFIER ON; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SELECT SESSIONPROPERTY('QUOTED_IDENTIFIER');";
+
     internal static void AssertQuotedIdentifier(DbConnection connection)
     {
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SET QUOTED_IDENTIFIER ON; SELECT SESSIONPROPERTY('QUOTED_IDENTIFIER');";
+        cmd.CommandText = AssertSessionSql;
         var res = cmd.ExecuteScalar();
         if (res is null || Convert.ToInt32(res) != 1)
         {
@@ -197,7 +200,7 @@ public sealed class SqlServerGovernanceDialect : IGovernanceSqlDialect
     internal static async Task AssertQuotedIdentifierAsync(DbConnection connection, CancellationToken ct)
     {
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SET QUOTED_IDENTIFIER ON; SELECT SESSIONPROPERTY('QUOTED_IDENTIFIER');";
+        cmd.CommandText = AssertSessionSql;
         var res = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (res is null || Convert.ToInt32(res) != 1)
         {

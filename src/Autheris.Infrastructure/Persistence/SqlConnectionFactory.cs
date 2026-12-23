@@ -223,7 +223,7 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
 
             if (options.ReadUncommitted && dialect == DatabaseDialect.SqlServer)
             {
-                // Pooled connections are reset to the default isolation level, so the setting is applied on every open.
+                // The ANSI pin above restored the default isolation level of the pooled session; the setting is applied on every open.
                 await using var isolationCmd = connection.CreateCommand();
                 isolationCmd.CommandText = SqlServerReadUncommittedSql;
                 await isolationCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
