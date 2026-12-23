@@ -633,7 +633,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         {
             foreach (var col in anchorTable.Columns)
             {
-                mappings.TryAdd(col.ColumnName, new SemanticSqlColumnQualifier.ColumnTarget(anchorAlias, col.ColumnName));
+                mappings.TryAdd(col.ColumnName, new SemanticSqlColumnQualifier.ColumnTarget(anchorAlias, SemanticSqlColumnQualifier.AsColumnReference(col.ColumnName)));
             }
         }
 
@@ -654,7 +654,8 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             return ent.ColumnExpr;
         }
 
-        return dimName;
+        // Not declared: the name is a request or catalog column name, never an expression.
+        return SemanticSqlColumnQualifier.AsColumnReference(dimName);
     }
 
     private static TableFilterClause? RewriteSingleModelWhere(TableFilterClause? where, DbtSemanticModel model)

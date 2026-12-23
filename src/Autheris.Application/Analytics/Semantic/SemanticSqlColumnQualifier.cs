@@ -88,12 +88,45 @@ public static class SemanticSqlColumnQualifier
         return true;
     }
 
+    /// <summary>Whether the text is exactly one double-quoted identifier (inner quotes doubled), never an expression.</summary>
+    public static bool IsQuotedIdentifier(string text)
+    {
+        if (text.Length < 3 || text[0] != '"' || text[^1] != '"')
+        {
+            return false;
+        }
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] == '"')
+            {
+                if (text[i + 1] != '"' || i + 1 == text.Length - 1)
+                {
+                    return false;
+                }
+
+                i++;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A column name that came from a request or the catalog as SQL: a plain identifier unchanged, anything else as one quoted identifier.</summary>
+    public static string AsColumnReference(string name) =>
+        IsPlainIdentifier(name) ? name : QuoteIdentifier(name);
+
     public static string QuoteIdentifier(string name) =>
         "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
     public static string FormatColumnExpression(string? tableAlias, string physicalExpr, bool quotePlainIdentifiers = true)
     {
         var trimmed = physicalExpr.Trim();
+        if (IsQuotedIdentifier(trimmed))
+        {
+            return string.IsNullOrWhiteSpace(tableAlias) ? trimmed : $"{tableAlias}.{trimmed}";
+        }
+
         if (IsPlainIdentifier(trimmed))
         {
             var col = quotePlainIdentifiers ? QuoteIdentifier(trimmed) : trimmed;

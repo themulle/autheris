@@ -35,6 +35,7 @@ public static class SemanticManifestFindings
         ["RATIO_INPUTS_MISSING"] = "The ratio metric has no numerator and denominator.",
         ["EXPR_IDENTIFIER"] = "The derived metric expression references an unknown metric or measure.",
         ["CUMULATIVE_INVALID"] = "The cumulative window or grain-to-date setting is invalid.",
+        ["CUMULATIVE_NON_ADDITIVE"] = "The cumulative metric aggregates with a function that cannot be accumulated across periods; only sum and count can.",
         ["OFFSET_INVALID"] = "The offset window or offset-to-grain setting of a metric input is invalid.",
         ["TEMPLATE_INVALID"] = "The filter template is not a valid, safe predicate on the model's base table columns.",
         ["BASE_TABLE"] = "The filter's semantic model has no base table visible to the importer.",

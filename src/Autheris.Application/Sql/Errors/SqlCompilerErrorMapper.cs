@@ -257,6 +257,9 @@ public static class SqlCompilerErrorMapper
         e => e is WebSqlPolicyException { Code: Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode }
             ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode, "view.groupBy and view.aggregates are not supported over semantic layer queries. Specify the desired grain directly in the semantic query GROUP BY.")
             : null,
+        e => e is WebSqlPolicyException { Code: Autheris.Application.Analytics.Semantic.SemanticPostProcessorSupport.UnsupportedCode } unsupported
+            ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticPostProcessorSupport.UnsupportedCode, unsupported.Message)
+            : null,
         e => e is WebSqlPolicyException { Code: Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.TimeGrainNotAllowedCode }
             or Autheris.Application.Analytics.Semantic.SemanticTimeGrainNotAllowedException
             ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.TimeGrainNotAllowedCode, "The requested time grain is not allowed for the selected metrics or time dimension.")

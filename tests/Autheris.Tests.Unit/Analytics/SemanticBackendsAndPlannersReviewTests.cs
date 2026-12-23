@@ -263,7 +263,7 @@ public sealed class SemanticBackendsAndPlannersReviewTests
     [InlineData("CAST(x AS DATE)", "(CAST(m0.\"x\" AS DATE))")]
     [InlineData("CAST(created_at AS TIMESTAMP)", "(CAST(m0.\"created_at\" AS TIMESTAMP))")]
     [InlineData("date '2024-01-01'", "(date '2024-01-01')")]
-    [InlineData("\"a b\"", "(\"a b\")")]
+    [InlineData("\"a b\"", "m0.\"a b\"")]
     [InlineData("\"a b\" + x", "(\"a b\" + m0.\"x\")")]
     [InlineData("`a b` + x", "(`a b` + m0.\"x\")")]
     [InlineData("1e5", "(1e5)")]

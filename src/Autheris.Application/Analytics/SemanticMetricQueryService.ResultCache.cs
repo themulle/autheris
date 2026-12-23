@@ -7,8 +7,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Analytics.Semantic;
 using Autheris.Application.Common;
+using Autheris.Application.Policy;
 using Autheris.Application.Sql.ResultCache;
 using Autheris.Application.Sql.Services;
+using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -19,6 +21,48 @@ public sealed partial class SemanticMetricQueryService
 {
     private GatewayOptions CurrentGatewayOptions =>
         _gatewayOptionsMonitor?.CurrentValue ?? _gatewayOptions ?? new GatewayOptions();
+
+    /// <summary>
+    /// An answer from the result cache ran no statement, so the table entries and the usage facts the statement would have written are
+    /// written here: one per source table, the delivered rows attached once.
+    /// </summary>
+    private async Task RecordCachedReadAsync(
+        bool servedFromCache,
+        Sid userSid,
+        IReadOnlyDictionary<string, TableMetadata> tables,
+        IReadOnlyDictionary<string, TableAccessDecision> decisions,
+        long rows,
+        CancellationToken ct)
+    {
+        if (!servedFromCache)
+        {
+            return;
+        }
+
+        var read = new List<Autheris.Application.Sql.Interfaces.StatementTable>(tables.Count);
+        var seen = new HashSet<TableIdentifier>();
+        foreach (var (name, meta) in tables)
+        {
+            if (seen.Add(meta.Identifier))
+            {
+                decisions.TryGetValue(name, out var decision);
+                read.Add(new(meta.Identifier, meta.Table?.SourceName ?? meta.Identifier.Domain, decision?.Grants));
+            }
+        }
+
+        if (_auditWriter is not null)
+        {
+            foreach (var entry in StatementTableFacts.BuildAuditEntries(userSid, read, AuditEventTypes.MetricQuery, null, "Metrics", null))
+            {
+                await GovernedQueryStages.WriteAsync(_auditWriter, entry, AuditTier.Required, ct).ConfigureAwait(false);
+            }
+        }
+
+        if (_usageRecorder is not null)
+        {
+            StatementTableFacts.RecordUsage(_usageRecorder, userSid, new(read, rows, RowsMeasured: true, 0, default));
+        }
+    }
 
     private SemanticResultCacheCodec.SemanticCachePlan? PlanResultCache(
         ClaimsPrincipal principal,
