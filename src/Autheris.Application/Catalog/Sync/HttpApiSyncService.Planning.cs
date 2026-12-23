@@ -103,39 +103,6 @@ public sealed partial class HttpApiSyncService
         return existingRepo is null || string.Equals(existingRepo, normalizedRequestRepo, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A source name belongs to the repository that first declared it, because the source's secret namespace is derived from the name. A commit
-    /// of another repository may not declare tables under that source other than the ones the owner already has (those are reported as drift).
-    /// </summary>
-    private static void ValidateSourceOwnership(
-        ParsedHttpApiEntry entry,
-        string sourceName,
-        IReadOnlyList<(string SourceName, TableMetadata Metadata)> desired,
-        IEnumerable<TableMetadata> existing,
-        string? normalizedRepo)
-    {
-        var foreignIds = new HashSet<TableIdentifier>();
-        foreach (var table in existing)
-        {
-            var existingSource = TryGetMetaValue(table, ApiSourceMetaKey);
-            if (IsGitManaged(table) &&
-                existingSource is not null &&
-                string.Equals(existingSource, sourceName, StringComparison.OrdinalIgnoreCase) &&
-                IsOwnedByDifferentRepository(table, normalizedRepo))
-            {
-                foreignIds.Add(table.Identifier);
-            }
-        }
-
-        if (foreignIds.Count > 0 && desired.Any(d => string.Equals(d.SourceName, sourceName, StringComparison.OrdinalIgnoreCase) && !foreignIds.Contains(d.Metadata.Identifier)))
-        {
-            throw new HttpApiSyncRejectedException(
-                HttpApiSyncReasons.RepositoryMismatch,
-                entry.MetadataFileIndex,
-                $"Source '{sourceName}' belongs to a different repository.");
-        }
-    }
-
     internal static bool HasForeignRepositoryOwner(
         IEnumerable<TableMetadata> tables,
         string sourceName,

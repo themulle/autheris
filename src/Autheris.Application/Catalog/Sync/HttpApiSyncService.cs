@@ -312,7 +312,6 @@ public sealed partial class HttpApiSyncService(
         var normalizedRepo = NormalizeRepository(request.Repository);
         var retireTargets = ParseRetireTargets(request.Retire);
         var explicitDomain = NormalizeExplicitDomain(request.Domain);
-
         var entries = HttpApiSyncFileParser.Parse(request.Files ?? [], _options?.Value.Egress);
         if (entries.Count == 0 && !request.AllowEmpty && retireTargets.Count == 0)
         {
@@ -390,14 +389,10 @@ public sealed partial class HttpApiSyncService(
             }
         }
 
-        foreach (var (sourceName, (entry, _)) in declaredEntriesBySource)
-        {
-            ValidateSourceOwnership(entry, sourceName, desiredList, existingById.Values, normalizedRepo);
-        }
-
         var persistedByScope = CollectPersistedCommitByScope(existingById.Values);
         var initialCommitScopes = ResolveCommitScopes(normalizedRepo, declaredEntriesBySource);
         ValidateCommitOrderOrThrow(initialCommitScopes, request, persistedByScope);
+        HttpApiSyncSourceOwnership.Validate(declaredEntriesBySource, desiredList, existingById.Values, normalizedRepo);
 
         // Empty-schema spec guard: never let a truncated/schemaless OpenAPI spec wipe active tables unless removeAll: true is set.
         foreach (var (sourceName, (entry, extractedCount)) in declaredEntriesBySource)
@@ -800,14 +795,7 @@ public sealed partial class HttpApiSyncService(
             {
                 if (!usedTableOverrides.Contains(key))
                 {
-                    if (entry.Tables[key].Governance is not null)
-                    {
-                        // Declared protection must never be dropped by a misspelled or renamed table key.
-                        throw new HttpApiSyncRejectedException(
-                            HttpApiSyncReasons.FieldInvalid,
-                            entry.MetadataFileIndex,
-                            $"tables.{key} in source '{entry.SourceName}' declares governance but does not match a resolved table.");
-                    }
+                    HttpApiSyncGovernanceDeclarations.RejectUnmatched(entry.Tables[key].Governance, key, entry);
 
                     warnings.Add($"Table configuration 'tables.{key}' in source '{entry.SourceName}' did not match any resolved OpenAPI table.");
                 }

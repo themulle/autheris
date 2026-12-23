@@ -245,7 +245,8 @@ public sealed class RouteCleanupSecurityTests
 
         guard.ShouldNotContain("\"/api/catalog\"");
         handler.ShouldNotContain("\"/api/catalog\"");
-        guard.ShouldContain("\"/api/v1/catalog\"");
+        // The guard has no catalog pass-through: catalog routes are guarded like every non-allow-listed route.
+        guard.ShouldNotContain("\"/api/v1/catalog\"");
         handler.ShouldContain("\"/api/v1/catalog\"");
 
         // Every kept catalog route lives under the covered prefix.

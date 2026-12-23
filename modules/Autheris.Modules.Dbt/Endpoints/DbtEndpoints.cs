@@ -411,10 +411,6 @@ internal static partial class DbtEndpoints
 
         // The actor carries the caller's roles, groups and Data Governance capacity, like every other writer of virtual filters and profiles.
         var actorRoles = new HashSet<string>(security.Roles, StringComparer.OrdinalIgnoreCase);
-        if (security.HasRole(GatewayRole.GovernanceAdmin))
-        {
-            actorRoles.Add(nameof(GatewayRole.GovernanceAdmin));
-        }
 
         var actorGroups = security.GroupResolutionStatus == Autheris.Domain.Identity.GroupResolutionStatus.Complete
             ? security.GroupSids.Select(g => g.Value).ToArray()
