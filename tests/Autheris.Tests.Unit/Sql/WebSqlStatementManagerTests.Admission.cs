@@ -9,6 +9,7 @@ using Autheris.Application.Sql;
 using NSubstitute;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
+using Autheris.Domain.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
@@ -150,13 +151,17 @@ public sealed partial class WebSqlStatementManagerTests
     }
 
     private async Task<(string StatementId, StubEpochStore Store, Autheris.Application.Governance.Caching.GovernanceEpochProvider Provider)> SubmitRunningStatementAsync(
-        TaskCompletionSource<GovernedSqlResult> tcs)
+        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots = null)
     {
         var store = new StubEpochStore();
         var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
         _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
         var request = new GovernedSqlQueryRequest("SELECT * FROM default.dbo.big_table");
-        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(tcs.Task);
+        _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots);
+            return tcs.Task;
+        });
 
         var running = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(50));
         running.State.ShouldBe("RUNNING");

@@ -533,6 +533,14 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             deliveredRows = duckDbResult.Rows.Count;
             NotifyStatementRead(definer, request, routing.Tables, decisions, admission, deliveredRows);
+            if (definer is null)
+            {
+                TablePolicySnapshots.Report(() => routing.Tables
+                    .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
+                    .DistinctBy(resolved => resolved.Metadata.Identifier)
+                    .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])));
+            }
+
             if (definer is null && request.OnDatasetFacts is not null)
             {
                 var datasetFacts = new List<Autheris.Application.Sql.Tree.DatasetAccessFacts>(routing.Tables.Count);

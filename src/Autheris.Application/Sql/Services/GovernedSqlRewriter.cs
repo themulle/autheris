@@ -941,6 +941,10 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var maskedAudit = decisions.Values.SelectMany(d => d.MaskedColumnsAudit).ToList();
         return new GovernedRewrite(compiled, accessedTables, effectiveDataSourceName, deliveredRowLimit, virtualFilters, callerAttributes, metadata, pagingUnavailable, bindPageOffset, indexHints, dmlMaxRowsCap, maskedAudit, mvGuard.HiddenCountColumnAlias, mvGuard.EffectiveMinGroupSize, datasetFacts,
             BuildColumnProbe(rawSql, metadata.StatementType == SqlStatementType.Select && !isDml, distinctCatalogs.Count, decisions, decidedTableMetadata), keysetPage,
-            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled))) { AccessedTableGrants = StatementTableFacts.GrantsOf(decisions) };
+            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled))) {
+            AccessedTableGrants = StatementTableFacts.GrantsOf(decisions),
+            PolicySnapshots = () => decisions.Where(d => decidedTableMetadata.ContainsKey(d.Key))
+                .ToDictionary(d => decidedTableMetadata[d.Key].Identifier, d => TablePolicySnapshots.Capture(decidedTableMetadata[d.Key], d.Value)),
+        };
     }
 }
