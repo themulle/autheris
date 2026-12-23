@@ -49,6 +49,7 @@ public sealed class GovernedCatalogProviderRequiredFilterTests
     public async Task Entry_CarriesRequiredFilterColumnsAndGroups_AndRefreshesWhenTheyChange()
     {
         var gateway = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true } };
+        gateway.WebSql.DataSourceMappings["sales"] = "pg";
         gateway.DataSources.Connections["pg"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" };
         var repo = DispatchProxy.Create<IGovernanceRepository, RepoProxy>();
         var proxy = (RepoProxy)(object)repo;

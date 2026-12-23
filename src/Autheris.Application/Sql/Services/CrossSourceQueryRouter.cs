@@ -219,16 +219,9 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
         }
 
         bool isCrossSource = hasNonSqlSource || distinctDataSources.Count > 1;
-
         if (isCrossSource)
         {
-            // A CTE named like a table the statement reads would be taken for that table when the sources are planned.
-            if (metadata.CteNames is { Count: > 0 } cteNames &&
-                resolvedTables.Any(t => cteNames.Contains(t.Target.TableName, StringComparer.OrdinalIgnoreCase)))
-            {
-                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "a CTE named like a table across data sources");
-            }
-
+            EnsureNoCteNamedLikeATable(metadata, resolvedTables);
             // 12 / D-8: no recursive CTE across sources (the staging engine rejects RECURSIVE); decided before planning or staging.
             if (metadata.HasRecursiveCte)
             {
@@ -270,4 +263,14 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
     /// </summary>
     private bool IsFederatedPlugin(TableMetadata meta) =>
         Autheris.Application.Plugins.PluginTableDefinition.IsFederated(meta, _crossSourceOptions);
+
+    /// <summary>A CTE named like a table the statement reads would be taken for that table when the sources are planned.</summary>
+    private static void EnsureNoCteNamedLikeATable(SqlQueryMetadata metadata, IReadOnlyList<ResolvedSourceTable> resolvedTables)
+    {
+        if (metadata.CteNames is { Count: > 0 } cteNames &&
+            resolvedTables.Any(t => cteNames.Contains(t.Target.TableName, StringComparer.OrdinalIgnoreCase)))
+        {
+            throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "a CTE named like a table across data sources");
+        }
+    }
 }

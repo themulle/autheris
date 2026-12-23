@@ -109,8 +109,12 @@ public static partial class TrinoMetadataQueryHandler
         /// <summary>Equalities of the top-level AND chain on the catalog columns; they narrow the tables read before the full expression runs.</summary>
         public Dictionary<string, string> Filters { get; }
 
-        public static InfoSchemaShape Parse(string view, string selectList, string trailing)
+        public static InfoSchemaShape Parse(Match match, string normalizedSql)
         {
+            TrinoJdbcMetadataShapes.EnsureNotMixed(normalizedSql[6..]);
+            var view = match.Groups[2].Value.ToLowerInvariant();
+            var selectList = match.Groups[1].Value;
+            var trailing = match.Groups[3].Success ? match.Groups[3].Value : string.Empty;
             var outputs = view switch
             {
                 "schemata" => new[] { "catalog_name", "schema_name" },

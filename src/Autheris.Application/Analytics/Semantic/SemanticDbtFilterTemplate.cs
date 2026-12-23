@@ -116,7 +116,7 @@ public static partial class SemanticDbtFilterTemplate
                 if (string.Equals(name, "metric_time", StringComparison.OrdinalIgnoreCase))
                 {
                     var timeDim = anchorModel.Dimensions.FirstOrDefault(d => string.Equals(d.Type, "time", StringComparison.OrdinalIgnoreCase));
-                    return timeDim is not null ? TruncateToGrain(FormatExprForPredicate(timeDim.ColumnExpr), kind, grain) : name;
+                    return timeDim is not null ? TruncateToGrain(FormatExprForPredicate(timeDim.ColumnExpr), kind, grain, timeDim) : name;
                 }
 
                 // If prefix was explicitly given and no model matched, mark unreachable.
@@ -143,11 +143,11 @@ public static partial class SemanticDbtFilterTemplate
             if (preserveEntityPrefixForCrossModel && !string.Equals(owner.Name, anchorModel.Name, StringComparison.OrdinalIgnoreCase))
             {
                 // Keep qualified form entity__dim so downstream join SQL qualifier binds to the exact target model!
-                return TruncateToGrain(!string.IsNullOrWhiteSpace(prefix) ? $"{prefix}__{name}" : name, kind, grain);
+                return TruncateToGrain(!string.IsNullOrWhiteSpace(prefix) ? $"{prefix}__{name}" : name, kind, grain, FindDimension(owner, name));
             }
 
             var physExpr = ResolvePhysicalColumnExpr(owner, kind, name);
-            return TruncateToGrain(FormatExprForPredicate(physExpr), kind, grain);
+            return TruncateToGrain(FormatExprForPredicate(physExpr), kind, grain, FindDimension(owner, name));
         });
 
         replaced = replaced.Replace("{{", string.Empty, StringComparison.Ordinal)
@@ -235,9 +235,16 @@ public static partial class SemanticDbtFilterTemplate
 
     private static bool IsTimeDimension(string kind) => string.Equals(kind, "TimeDimension", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A time dimension reference with a grain compares the value truncated to that grain, as dbt renders it.</summary>
-    private static string TruncateToGrain(string expr, string kind, string? grain) =>
+    private static DbtDimension? FindDimension(DbtSemanticModel model, string name) =>
+        model.Dimensions.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// A time dimension reference with a grain compares the value truncated to that grain, as dbt renders it. A dimension that is already
+    /// kept at that grain is compared as it is.
+    /// </summary>
+    private static string TruncateToGrain(string expr, string kind, string? grain, DbtDimension? dimension) =>
         grain is not null && IsTimeDimension(kind) && TimeGrains.Contains(grain)
+        && !string.Equals(dimension?.TimeGranularity, grain, StringComparison.OrdinalIgnoreCase)
             ? $"date_trunc('{grain.ToLowerInvariant()}', {expr})"
             : expr;
 

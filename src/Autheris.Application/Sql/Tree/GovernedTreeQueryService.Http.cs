@@ -340,7 +340,6 @@ public sealed partial class GovernedTreeQueryService
             ct).ConfigureAwait(false);
         sw.Stop();
 
-        // The row policy judges what the upstream returned; the request arguments are filled into the rows afterwards.
         var policyFiltered = EnrichOmittedOperationColumns(
             Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rawRows.ToList(), decision, metadata), root.OperationArguments, metadata, decision);
         var whereFiltered = root.Where is null
@@ -426,9 +425,7 @@ public sealed partial class GovernedTreeQueryService
         {
             RequireClearColumnForFilterOrOrder(order.Column, metadata, decision);
         }
-
-        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(
-            metadata, decision, TreeFilterClauseBuilder.ExtractConstrainedColumns(root.Where));
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(metadata, decision, TreeFilterClauseBuilder.ExtractConstrainedColumns(root.Where));
     }
 
     private static void ValidateFilterColumns(TreeFilter filter, TableMetadata metadata, TableAccessDecision decision)

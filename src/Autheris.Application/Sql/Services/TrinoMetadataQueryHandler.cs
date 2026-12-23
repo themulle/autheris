@@ -111,15 +111,7 @@ public static partial class TrinoMetadataQueryHandler
             return null;
         }
 
-        InfoSchemaShape? infoShape = null;
-        if (infoSchemaMatch.Success)
-        {
-            TrinoJdbcMetadataShapes.EnsureNotMixed(normalized[6..]);
-            infoShape = InfoSchemaShape.Parse(
-                infoSchemaMatch.Groups[2].Value.ToLowerInvariant(),
-                infoSchemaMatch.Groups[1].Value,
-                infoSchemaMatch.Groups[3].Success ? infoSchemaMatch.Groups[3].Value : string.Empty);
-        }
+        var infoShape = infoSchemaMatch.Success ? InfoSchemaShape.Parse(infoSchemaMatch, normalized) : null;
 
         var sw = Stopwatch.StartNew();
         var catalogQuery = BuildCatalogQuery(showSchemasMatch, showTablesMatch);
@@ -319,19 +311,13 @@ public static partial class TrinoMetadataQueryHandler
                         continue;
                     }
 
-                    var position = pos++;
-                    if (!MatchesFilter(filters, "column_name", col.ColumnName))
-                    {
-                        continue;
-                    }
-
                     colRows.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
                     {
                         ["table_catalog"] = table.Identifier.Domain,
                         ["table_schema"] = table.Identifier.Schema,
                         ["table_name"] = table.Identifier.TableName,
                         ["column_name"] = col.ColumnName,
-                        ["ordinal_position"] = position,
+                        ["ordinal_position"] = pos++,
                         ["is_nullable"] = "YES",
                         ["data_type"] = string.IsNullOrWhiteSpace(col.DataType) ? "varchar" : col.DataType
                     });

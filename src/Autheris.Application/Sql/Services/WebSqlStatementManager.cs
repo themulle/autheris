@@ -556,7 +556,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             metadataBudget.EnsureWithinBudget(metadataResult);
-            return Retain(scope.ServiceProvider, PrepareStatementResult(metadataResult), metadataResult);
+            return Retain(scope.ServiceProvider, PrepareStatementResult(metadataResult));
         }
 
         var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
@@ -565,7 +565,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
             var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             budget.EnsureWithinBudget(result);
-            return Retain(scope.ServiceProvider, PrepareStatementResult(result), result);
+            return Retain(scope.ServiceProvider, PrepareStatementResult(result));
         }
         finally
         {
@@ -652,7 +652,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
     }
 
     /// <summary>A finished result stays in memory until its session is removed; it is charged to the process-wide byte budget for that time.</summary>
-    private static PreparedStatementResult Retain(IServiceProvider services, PreparedStatementResult prepared, GovernedSqlResult source)
+    private static PreparedStatementResult Retain(IServiceProvider services, PreparedStatementResult prepared)
     {
         var budget = services.GetService<Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget>();
         if (budget is null)
@@ -663,7 +663,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         var reservation = budget.OpenReservation();
         try
         {
-            reservation.Charge(Autheris.Application.DataSources.Connectors.GovernedConnectorReader.EstimateBytes(source.Rows));
+            foreach (var row in prepared.Data) { foreach (var cell in row) reservation.ChargeValue(cell); }
         }
         catch
         {

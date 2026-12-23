@@ -604,7 +604,7 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
         {
             builder.Append("CASE WHEN ");
             GenerateProjectedPredicateOnce(expression, ref builder, context);
-            if (ProjectedPredicateCanBeNull(expression))
+            if (ProjectedPredicates.CanBeNull(expression))
             {
                 // An unknown predicate stays NULL, as in the source dialect: 1 when true, 0 when NOT true, NULL otherwise.
                 AppendStructural(ref builder, context, " THEN 1 WHEN NOT (");
