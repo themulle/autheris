@@ -26,13 +26,6 @@ public sealed partial class GovernedTreeQueryService
 {
     private static readonly IReadOnlyDictionary<string, object?> EmptyHttpOperationArguments = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
-    private static bool IsEqualityConjunction(TreeFilter filter) => filter switch
-    {
-        TreeAndFilter and => and.Items.All(IsEqualityConjunction),
-        TreeComparison { Operator: TreeFilterOperator.Eq } => true,
-        _ => false,
-    };
-
     private async Task ValidateCrossSourceRelationsAsync(
         TreeQueryNode root,
         ResolvedTableAccess rootAccess,
@@ -62,17 +55,7 @@ public sealed partial class GovernedTreeQueryService
             var childAccess = resolved[cr.Child.Table];
             Autheris.Application.Plugins.PluginTableDefinition.EnsureRelationFederated(_options.WebSql?.CrossSource, rootAccess.Metadata, childAccess.Metadata);
 
-            // The resolver reads the target by join key only: a filter, an ordering or a nested relation on it would be dropped
-            // silently and the result would be wrong, so they are refused. The equality conditions of an HTTP operation target
-            // become operation arguments and stay supported.
-            bool httpTarget = childAccess.Metadata.Table.DataSourceType is DataSourceType.HttpDeclarative or DataSourceType.HttpPlugin;
-            if (cr.Child.OrderBy.Count > 0 || cr.Child.Relations.Count > 0 ||
-                (cr.Child.Where is { } where && !(httpTarget && IsEqualityConjunction(where))))
-            {
-                throw new CrossSourceRelationException(
-                    CrossSourceRelationErrorCodes.CrossSourceRelationArgumentNotSupported,
-                    $"The relation '{cr.ResponseKey}' to '{cr.Child.Table}' crosses data sources and does not support where, orderBy or nested relations.");
-            }
+            CrossSourceRelationTargetRule.EnsureSupported(cr, childAccess.Metadata);
 
             foreach (var parentCol in cr.ParentColumns)
             {
@@ -142,9 +125,7 @@ public sealed partial class GovernedTreeQueryService
             return;
         }
 
-        // The root read carries one probe row beyond the page (ExecutionLimit = Limit + 1) to tell whether more rows exist.
-        var parentCap = root.ExecutionLimit is { } executionLimit ? Math.Max(maxRows, executionLimit) : maxRows;
-        if (rootArray.Count > parentCap)
+        if (rootArray.Count > Math.Max(maxRows, root.ExecutionLimit ?? 0))
         {
             throw new RowLimitExceededException($"Cross-source parent row count of {rootArray.Count} exceeds the maximum allowed limit of {maxRows}.");
         }

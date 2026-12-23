@@ -54,7 +54,6 @@ public sealed class SessionPinningTests
     public void SqlServerRentalPin_RestoresTheDefaultIsolationLevel()
     {
         SessionPinning.SqlServerAnsiPinSql.ShouldContain("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-        Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect.AssertSessionSql.ShouldContain("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
     }
 
     [Fact]

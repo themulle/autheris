@@ -52,6 +52,14 @@ public static class ArrowExportEndpoints
         return endpoints;
     }
 
+    private static void MarkTruncated(HttpContext httpContext, GovernedSqlResult result)
+    {
+        if (result.Truncated)
+        {
+            httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
+        }
+    }
+
     internal static async Task<IResult> HandleArrowExportAsync(
         HttpContext httpContext,
         IArrowExportService arrowService,
@@ -161,22 +169,19 @@ public static class ArrowExportEndpoints
                 ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
             string? apiKey = httpContext.Request.Headers.TryGetValue("X-API-Key", out var ak) ? ak.ToString() : null;
             string? clientIp = httpContext.Connection.RemoteIpAddress?.ToString();
-            var baseRowLimit = ArrowExportRowLimit(gatewayOptions);
 
             bool clientSql = !string.IsNullOrWhiteSpace(sql);
-            bool truncated = false;
             var exported = await scopeGuard.RunAsync(httpContext.User, apiKey, clientIp, async (lease, scopedCt) =>
             {
-                var rowLimit = lease.ClampRowLimit(baseRowLimit);
                 var queryRequest = new GovernedSqlQueryRequest(
                     effectiveSql,
-                    RowLimit: rowLimit,
+                    RowLimit: lease.ClampRowLimit(ArrowExportRowLimit(gatewayOptions)),
                     Transport: SqlTransports.ArrowExport);
                 if (!clientSql)
                 {
                     // A table-only export is a gateway-built single-table read: outside the cost bucket by policy.
                     var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
-                    truncated = tableResult.Truncated;
+                    MarkTruncated(httpContext, tableResult);
                     return await arrowService.ExportToBytesAsync(tableResult.Rows, scopedCt).ConfigureAwait(false);
                 }
 
@@ -192,7 +197,7 @@ public static class ArrowExportEndpoints
                 {
                     var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
                     rows = queryResult.RowCount;
-                    truncated = queryResult.Truncated;
+                    MarkTruncated(httpContext, queryResult);
                     var bytes = await arrowService.ExportToBytesAsync(queryResult.Rows, scopedCt).ConfigureAwait(false);
                     failed = false;
                     return bytes;
@@ -204,11 +209,6 @@ public static class ArrowExportEndpoints
                         services?.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.ArrowExport")).ConfigureAwait(false);
                 }
             }, ct).ConfigureAwait(false);
-
-            if (truncated)
-            {
-                httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
-            }
 
             var sanitizedName = !string.IsNullOrWhiteSpace(table)
                 ? System.Text.RegularExpressions.Regex.Replace(table, @"[^a-zA-Z0-9_\-]", "_")

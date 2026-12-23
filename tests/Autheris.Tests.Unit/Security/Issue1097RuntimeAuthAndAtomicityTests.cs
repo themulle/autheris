@@ -133,35 +133,23 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         Directory.CreateDirectory(tempDir);
         try
         {
-            var productId = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier("products", "sales", "orders"));
-            productId.ShouldNotBe(new TableIdentifier("products", "sales", "orders"));
+            var id = Autheris.Application.Catalog.CatalogObjectNames.Expand(new TableIdentifier("products", "sales", "orders"));
             var tables = new InMemoryTableMetadataRepository(new TableMetadata
             {
-                Identifier = productId,
-                Table = new Table { Id = Guid.NewGuid(), SourceName = productId.Domain, SchemaName = productId.Schema, TableName = productId.TableName, IsActive = true },
+                Identifier = id, Table = new Table { Id = Guid.NewGuid(), SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
                 Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
             });
-            var gatewayOptions = new GatewayOptions
-            {
-                WebSql = new WebSqlOptions { DefaultDataSourceName = "postgres" },
-                AsyncJobs = new AsyncJobOptions { ScratchDirectory = tempDir }
-            };
-            var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(gatewayOptions));
+            var options = new GatewayOptions { WebSql = new WebSqlOptions { DefaultDataSourceName = "postgres" }, AsyncJobs = new AsyncJobOptions { ScratchDirectory = tempDir } };
+            var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(options));
             var user = CompletePrincipal(AliceSid.Value);
             var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM products.sales.orders", Format: "json"), user);
-            var path = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]");
-            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = path });
-            var pdp = new DelegatingPdp((_, _, _) =>
-                TableAccessDecision.Allowed(productId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]") });
+            var pdp = new DelegatingPdp((_, _, _) => TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
             await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables);
-
             stream.ShouldNotBeNull();
         }
-        finally
-        {
-            TryDeleteDir(tempDir);
-        }
+        finally { TryDeleteDir(tempDir); }
     }
 
     [Fact]

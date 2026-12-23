@@ -14,11 +14,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 public sealed class SchemaSunsettingService(
     ILogger<SchemaSunsettingService>? logger = null,
-    Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>? options = null) : ISchemaSunsettingService
+    FieldSunsettingOptions? configured = null) : ISchemaSunsettingService
 {
     // The rules of Gateway:FieldSunsetting:Rules are evaluated like registered ones.
-    private readonly ConcurrentDictionary<string, FieldSunsettingRule> _rulesByField = SeedRules(options?.Value?.FieldSunsetting?.Rules);
-    private readonly ConcurrentDictionary<Guid, string> _fieldKeysById = SeedIds(options?.Value?.FieldSunsetting?.Rules);
+    private readonly ConcurrentDictionary<string, FieldSunsettingRule> _rulesByField = SeedRules(configured?.Rules);
+    private readonly ConcurrentDictionary<Guid, string> _fieldKeysById = SeedIds(configured?.Rules);
     private readonly ILogger<SchemaSunsettingService> _logger = logger ?? NullLogger<SchemaSunsettingService>.Instance;
 
     private static ConcurrentDictionary<string, FieldSunsettingRule> SeedRules(IEnumerable<FieldSunsettingRule>? rules)

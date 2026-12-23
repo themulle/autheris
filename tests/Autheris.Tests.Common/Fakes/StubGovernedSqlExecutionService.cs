@@ -39,7 +39,7 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
         return ExecuteGovernedQueryAsync(
             request,
             user,
-            (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty, InDbColumnMaskingExecuted), token),
+            (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty, InDbColumnMaskingExecuted: InDbColumnMaskingExecuted), token),
             ct);
     }
 

@@ -138,45 +138,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             }
             else
             {
-                var pageArgs = new Dictionary<string, object?>(context.Arguments, StringComparer.OrdinalIgnoreCase);
-
-                // Values the gateway sets itself (offset, page, upstream cursor) are not caller input: they skip the
-                // caller-argument validation but are still percent-encoded as query values.
-                var gatewayArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                void SetGatewayArg(string name, object value)
-                {
-                    pageArgs[name] = value;
-                    gatewayArgs.Add(name);
-                }
-
-                if (config.Strategy == HttpPaginationStrategy.OffsetLimit)
-                {
-                    var offsetParam = config.PageParamName ?? "offset";
-                    var limitParam = config.SizeParamName ?? "limit";
-                    int offset = (pageIndex - (config.ZeroIndexedPage ? 0 : 1)) * config.DefaultPageSize;
-                    SetGatewayArg(offsetParam, offset);
-                    SetGatewayArg(limitParam, config.DefaultPageSize);
-                }
-                else if (config.Strategy == HttpPaginationStrategy.PageNumber)
-                {
-                    var pageParam = config.PageParamName ?? "page";
-                    var sizeParam = config.SizeParamName ?? "size";
-                    SetGatewayArg(pageParam, pageIndex);
-                    SetGatewayArg(sizeParam, config.DefaultPageSize);
-                }
-                else if (config.Strategy == HttpPaginationStrategy.Cursor)
-                {
-                    if (!string.IsNullOrWhiteSpace(config.SizeParamName))
-                    {
-                        SetGatewayArg(config.SizeParamName, config.DefaultPageSize);
-                    }
-                    if (!string.IsNullOrWhiteSpace(currentCursor))
-                    {
-                        var cursorParam = config.PageParamName ?? "cursor";
-                        SetGatewayArg(cursorParam, currentCursor);
-                    }
-                }
-                url = BuildUrl(descriptor, pageArgs, gatewayArgs);
+                url = BuildPageUrl(descriptor, config, context, pageIndex, currentCursor);
             }
 
             await ValidateDestinationUrl(url, ct);
@@ -272,6 +234,49 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
 
         return allRows;
+    }
+
+    private string BuildPageUrl(HttpEndpointDescriptor descriptor, HttpPaginationConfig config, DataSourceExecutionContext context, int pageIndex, string? currentCursor)
+    {
+        var pageArgs = new Dictionary<string, object?>(context.Arguments, StringComparer.OrdinalIgnoreCase);
+
+        // Values the gateway sets itself (offset, page, upstream cursor) are not caller input: they skip the
+        // caller-argument validation but are still percent-encoded as query values.
+        var gatewayArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void SetGatewayArg(string name, object value)
+        {
+            pageArgs[name] = value;
+            gatewayArgs.Add(name);
+        }
+
+        if (config.Strategy == HttpPaginationStrategy.OffsetLimit)
+        {
+            var offsetParam = config.PageParamName ?? "offset";
+            var limitParam = config.SizeParamName ?? "limit";
+            int offset = (pageIndex - (config.ZeroIndexedPage ? 0 : 1)) * config.DefaultPageSize;
+            SetGatewayArg(offsetParam, offset);
+            SetGatewayArg(limitParam, config.DefaultPageSize);
+        }
+        else if (config.Strategy == HttpPaginationStrategy.PageNumber)
+        {
+            var pageParam = config.PageParamName ?? "page";
+            var sizeParam = config.SizeParamName ?? "size";
+            SetGatewayArg(pageParam, pageIndex);
+            SetGatewayArg(sizeParam, config.DefaultPageSize);
+        }
+        else if (config.Strategy == HttpPaginationStrategy.Cursor)
+        {
+            if (!string.IsNullOrWhiteSpace(config.SizeParamName))
+            {
+                SetGatewayArg(config.SizeParamName, config.DefaultPageSize);
+            }
+            if (!string.IsNullOrWhiteSpace(currentCursor))
+            {
+                var cursorParam = config.PageParamName ?? "cursor";
+                SetGatewayArg(cursorParam, currentCursor);
+            }
+        }
+        return BuildUrl(descriptor, pageArgs, gatewayArgs);
     }
 
     internal static string ResolveNextLinkUrl(string currentNextLink, Uri? baseUri, bool enforceSameHost)

@@ -110,11 +110,7 @@ public sealed class PolicySimulationAndSunsettingTests
     public async Task ConfiguredRules_AreEvaluated_ByTheDottedOrTheUnderscoreTableName()
     {
         var rule = new FieldSunsettingRule(Guid.NewGuid(), "sales.dbo.orders", "legacy", DateTimeOffset.UtcNow.AddDays(-60), DateTimeOffset.UtcNow.AddDays(-1));
-        var options = Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions
-        {
-            FieldSunsetting = new FieldSunsettingOptions { Rules = [rule] }
-        });
-        var service = new SchemaSunsettingService(null, options);
+        var service = new SchemaSunsettingService(null, new FieldSunsettingOptions { Rules = [rule] });
 
         (await service.EvaluateFieldAsync("sales_dbo_orders", "legacy"))!.IsHardSunsetBlocked.ShouldBeTrue();
         (await service.EvaluateFieldAsync("sales.dbo.orders", "legacy"))!.IsHardSunsetBlocked.ShouldBeTrue();

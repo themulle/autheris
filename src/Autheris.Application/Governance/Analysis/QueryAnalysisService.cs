@@ -165,10 +165,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     {
         ArgumentNullException.ThrowIfNull(queries);
         ArgumentNullException.ThrowIfNull(callerPrincipal);
-        if (queries.Count > MaxItemsPerRequest)
-        {
-            throw new ArgumentException($"At most {MaxItemsPerRequest} query items can be analyzed in one request.", nameof(queries));
-        }
 
         var callerSid = ResolvePrincipalSid(callerPrincipal);
         if (callerSid == null)

@@ -171,11 +171,41 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
             containsCycles);
     }
 
+    /// <summary>
+    /// The downstream datasets a caller who does not administer or own the table may see: those the lineage reader serves for them (an id alone
+    /// discloses a hidden dataset, and the walk never passes through a hidden node). Without a visibility predicate: none.
+    /// </summary>
+    private async Task<HashSet<string>> VisibleDownstreamAsync(string rootTableId, Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible, CancellationToken ct)
+    {
+        var visible = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (isDatasetVisible is not null &&
+            await DatasetLineageReader.ReadAsync(_graphStore, isDatasetVisible, rootTableId, LineageReadLimits.For(LineageReadLimits.MaxDepth), ct).ConfigureAwait(false) is { } view)
+        {
+            visible.UnionWith(view.DownstreamNodes);
+        }
+
+        return visible;
+    }
+
+    private static string ClassifyClient(string actorSid)
+    {
+        if (actorSid.Contains("svc", StringComparison.OrdinalIgnoreCase) ||
+            actorSid.StartsWith("SP-", StringComparison.OrdinalIgnoreCase) ||
+            actorSid.Contains("ServicePrincipal", StringComparison.OrdinalIgnoreCase) ||
+            actorSid.Contains("batch", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ServicePrincipal";
+        }
+
+        return actorSid.Contains("dash", StringComparison.OrdinalIgnoreCase) || actorSid.Contains("bi", StringComparison.OrdinalIgnoreCase)
+            ? "DownstreamSystem"
+            : "InteractiveUser";
+    }
+
     public async Task<TableConsumersReport> GetTableConsumersAsync(
         TableIdentifier table,
         int timeWindowDays = 30,
         CallerSecurityContext? callerContext = null,
-        Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible = null,
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
@@ -194,21 +224,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
             }
         }
 
-        // Callers who administer or own the table see the whole downstream graph. Everyone else sees only datasets they can discover:
-        // an id alone discloses a hidden dataset, so the visible set is the one the lineage reader serves, and the walk never passes through a hidden node.
-        HashSet<string>? visibleDownstream = null;
-        if (!canViewEmail)
-        {
-            visibleDownstream = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (isDatasetVisible is not null)
-            {
-                var view = await DatasetLineageReader.ReadAsync(_graphStore, isDatasetVisible, rootTableId, LineageReadLimits.For(LineageReadLimits.MaxDepth), ct).ConfigureAwait(false);
-                if (view is not null)
-                {
-                    visibleDownstream.UnionWith(view.DownstreamNodes);
-                }
-            }
-        }
+        var visibleDownstream = canViewEmail ? null : await VisibleDownstreamAsync(rootTableId, callerContext?.IsDatasetVisible, ct).ConfigureAwait(false);
 
         // 1. Static Downstream Graph Lineage Traversal (BFS)
         var queue = new Queue<(string CurrentId, int Distance)>(capacity: 32);
@@ -287,26 +303,12 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                         var firstSeen = g.Min(x => x.OccurredAt);
                         var lastSeen = g.Max(x => x.OccurredAt);
 
-                        string clientType = "InteractiveUser";
-                        if (actorSidStr.Contains("svc", StringComparison.OrdinalIgnoreCase) ||
-                            actorSidStr.StartsWith("SP-", StringComparison.OrdinalIgnoreCase) ||
-                            actorSidStr.Contains("ServicePrincipal", StringComparison.OrdinalIgnoreCase) ||
-                            actorSidStr.Contains("batch", StringComparison.OrdinalIgnoreCase))
-                        {
-                            clientType = "ServicePrincipal";
-                        }
-                        else if (actorSidStr.Contains("dash", StringComparison.OrdinalIgnoreCase) ||
-                                 actorSidStr.Contains("bi", StringComparison.OrdinalIgnoreCase))
-                        {
-                            clientType = "DownstreamSystem";
-                        }
-
                         return new RuntimeConsumerSummary(
                             actorSidStr,
                             count,
                             firstSeen,
                             lastSeen,
-                            clientType);
+                            ClassifyClient(actorSidStr));
                     })
                     .OrderByDescending(r => r.QueryCount)
                     .ToList();

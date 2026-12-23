@@ -85,7 +85,7 @@ public sealed class TableConsumersSecurityTests
                 _ownershipRepo));
 
         ex.Errors.ShouldContain(e => e.Code == "FORBIDDEN");
-        await _lineageService.DidNotReceiveWithAnyArgs().GetTableConsumersAsync(default, default, default, default, default);
+        await _lineageService.DidNotReceiveWithAnyArgs().GetTableConsumersAsync(default, default, default, default);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class TableConsumersSecurityTests
             .Returns(new[] { allowConsent });
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);
-        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<Func<TableIdentifier, CancellationToken, Task<bool>>?>(), Arg.Any<CancellationToken>())
+        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns(expectedReport);
 
         var report = await _query.GetTableConsumersAsync(
@@ -177,7 +177,7 @@ public sealed class TableConsumersSecurityTests
             .Returns(true);
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);
-        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<Func<TableIdentifier, CancellationToken, Task<bool>>?>(), Arg.Any<CancellationToken>())
+        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns(expectedReport);
 
         var report = await _query.GetTableConsumersAsync(
@@ -198,7 +198,7 @@ public sealed class TableConsumersSecurityTests
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);
-        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<Func<TableIdentifier, CancellationToken, Task<bool>>?>(), Arg.Any<CancellationToken>())
+        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns(expectedReport);
 
         var report = await _query.GetTableConsumersAsync(
@@ -220,7 +220,7 @@ public sealed class TableConsumersSecurityTests
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         var expectedReport = new TableConsumersReport("sales.dbo.orders", "LOW", 0, 0, null, [], [], []);
-        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<Func<TableIdentifier, CancellationToken, Task<bool>>?>(), Arg.Any<CancellationToken>())
+        _lineageService.GetTableConsumersAsync(table, 30, Arg.Any<CallerSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns(expectedReport);
 
         var report = await _query.GetTableConsumersAsync(

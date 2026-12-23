@@ -132,7 +132,7 @@ public class TableDownstreamConsumersAndGdprTests
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, nonAdmin.UserSid, Arg.Any<CancellationToken>())
             .Returns(false);
 
-        var report = await _sut.GetTableConsumersAsync(table, timeWindowDays: 30, callerContext: nonAdmin, isDatasetVisible: (_, _) => Task.FromResult(true));
+        var report = await _sut.GetTableConsumersAsync(table, timeWindowDays: 30, callerContext: nonAdmin with { IsDatasetVisible = (_, _) => Task.FromResult(true) });
 
         var dash = report.DownstreamConsumers.ShouldHaveSingleItem();
         dash.OwnerTeam.ShouldBe("HR Analytics");
@@ -156,7 +156,7 @@ public class TableDownstreamConsumersAndGdprTests
         _ownershipRepo.IsAuthorizedApproverForTableAsync(table, nonAdmin.UserSid, Arg.Any<CancellationToken>()).Returns(false);
 
         var report = await _sut.GetTableConsumersAsync(
-            table, 30, nonAdmin, isDatasetVisible: (id, _) => Task.FromResult(id.ToString() is "sales.dbo.orders" or "sales.dbo.invoices"));
+            table, 30, nonAdmin with { IsDatasetVisible = (id, _) => Task.FromResult(id.ToString() is "sales.dbo.orders" or "sales.dbo.invoices") });
 
         report.DownstreamConsumers.Select(d => d.Id).ShouldBe(["sales.dbo.invoices"]);
         report.TotalDownstreamCount.ShouldBe(1);
