@@ -285,7 +285,7 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
             case "stddev" or "stddev_pop" or "stddev_samp" or "variance" or "var_pop" or "var_samp" or "stdev" or "stdevp" or "var" or "varp" when count == 1:
                 return OnlyNumeric(Argument()).Type is not { } input ? MaskedAggregateDerivedType.Unknown
                     : DropsDecimalArguments && !IsFloating(input) ? Unconstrained
-                    : new MaskedAggregateType(Kind.Double);
+                    : Floating(input);
             case "string_agg" or "listagg" when count is 1 or 2:
                 return new MaskedAggregateType(Kind.Varchar);
             case "min" or "max" when count == 1:
@@ -308,9 +308,18 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
         }
     }
 
-    /// <summary>The result of a function or an aggregate: PostgreSQL keeps the type of the argument but not its precision and scale.</summary>
+    /// <summary>
+    /// The result of a function or an aggregate that returns the type of its argument: PostgreSQL and Oracle drop precision and scale, and on
+    /// Oracle an integer is a NUMBER with a precision too.
+    /// </summary>
     private MaskedAggregateDerivedType Computed(MaskedAggregateDerivedType argument) =>
-        dialect == TargetSqlDialect.PostgreSql && argument.Type is { Kind: Kind.Decimal } ? Unconstrained : argument;
+        argument.Type is { Kind: Kind.Decimal } && DropsDecimalArguments || argument.Type is { } type && IsInteger(type) && dialect == TargetSqlDialect.Oracle
+            ? Unconstrained
+            : argument;
+
+    /// <summary>A computed floating value: Oracle keeps a BINARY_FLOAT, the other databases widen it.</summary>
+    private MaskedAggregateDerivedType Floating(MaskedAggregateType argument) =>
+        new MaskedAggregateType(dialect == TargetSqlDialect.Oracle && argument.Kind == Kind.Real ? Kind.Real : Kind.Double);
 
     private MaskedAggregateDerivedType Sum(MaskedAggregateDerivedType argument)
     {
@@ -333,7 +342,7 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
             case Kind.Real when dialect == TargetSqlDialect.PostgreSql:
                 return type;
             case Kind.Real or Kind.Double:
-                return new MaskedAggregateType(Kind.Double);
+                return Floating(type);
             default:
                 return MaskedAggregateDerivedType.Unknown;
         }
@@ -357,7 +366,7 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
                     _ => new MaskedAggregateType(Kind.Double)
                 };
             case Kind.Real or Kind.Double:
-                return new MaskedAggregateType(Kind.Double);
+                return Floating(type);
             default:
                 return MaskedAggregateDerivedType.Unknown;
         }

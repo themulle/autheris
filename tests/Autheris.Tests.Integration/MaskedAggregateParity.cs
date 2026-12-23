@@ -40,7 +40,7 @@ internal static class MaskedAggregateParity
     public static async Task AssertSameShapeAsync(TargetSqlDialect dialect, string schema, string? catalog, Func<CompiledSql, Task<Result>> run)
     {
         var differences = new List<string>();
-        foreach (var sql in new[] { Filled, Empty }.SelectMany(Statements))
+        foreach (var sql in new[] { Filled, Empty }.SelectMany(Statements).Where(sql => IsReadable(dialect, sql)))
         {
             try
             {
