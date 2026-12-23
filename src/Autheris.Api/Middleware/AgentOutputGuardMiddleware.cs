@@ -258,8 +258,6 @@ public sealed class AgentOutputGuardMiddleware
                path.StartsWithSegments(ApiRoutes.Dev, StringComparison.OrdinalIgnoreCase) ||
                IsExemptConsentsRoute(path) ||
                path.StartsWithSegments(ApiRoutes.Governance, StringComparison.OrdinalIgnoreCase) ||
-               (path.StartsWithSegments("/api/v1/catalog", StringComparison.OrdinalIgnoreCase) &&
-                !IsCatalogSamplePath(path)) ||
                path.StartsWithSegments(ApiRoutes.MeUsage, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments(ApiRoutes.Me2fa, StringComparison.OrdinalIgnoreCase) ||
                path.StartsWithSegments(ApiRoutes.MeLimits, StringComparison.OrdinalIgnoreCase) ||
@@ -304,27 +302,6 @@ public sealed class AgentOutputGuardMiddleware
             path.StartsWithSegments("/odata/v4/$openapi", StringComparison.OrdinalIgnoreCase))
         {
             return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsCatalogSamplePath(PathString path)
-    {
-        var value = path.Value;
-        if (string.IsNullOrEmpty(value))
-        {
-            return false;
-        }
-
-        var segments = value.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var seg in segments)
-        {
-            if (string.Equals(seg, "samples", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(seg, "sample-rows", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
         }
 
         return false;

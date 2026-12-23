@@ -54,7 +54,7 @@ public sealed class DiscoveryArtifactUploadTests
     }
 
     private static (DiscoveryArtifactService Service, FakeDiscoveryTableRepository Tables, RecordingArtifactStore Store, FakeDiscoveryOwnershipRepository Owners, FakeAuditWriter Audit) CreateHarness(
-        Action<CatalogDiscoverySettings>? configureDiscovery = null)
+        Action<CatalogDiscoverySettings>? configureDiscovery = null, bool closedContainer = false)
     {
         var tables = new FakeDiscoveryTableRepository();
         var orders = DiscoveryTestBuilder.MakeTable(
@@ -81,7 +81,8 @@ public sealed class DiscoveryArtifactUploadTests
             audit,
             new GatewayRoleEvaluator(),
             Options.Create(new GatewayOptions { }),
-            Options.Create(new CatalogDiscoveryOptions { Discovery = settings }));
+            Options.Create(new CatalogDiscoveryOptions { Discovery = settings }),
+            catalogVisibility: new ClosedContainerVisibility(closedContainer ? [] : tables.Tables));
 
         return (service, tables, store, owners, audit);
     }
@@ -162,6 +163,23 @@ public sealed class DiscoveryArtifactUploadTests
             "api");
 
         result.Outcome.ShouldBe(DiscoveryArtifactOutcome.Forbidden);
+        store.Items.ShouldBeEmpty();
+        audit.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UpsertAndDelete_ForTableInClosedContainer_ByUploader_AnswerLikeUnknownDataset()
+    {
+        var (service, tables, store, _, audit) = CreateHarness(closedContainer: true);
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", ["CatalogArtifactUploader"]);
+        var id = tables.Tables[0].Identifier.ToString();
+
+        var upsert = await service.UpsertAsync(uploader, id, Utf8("""{ "schemaVersion": 1, "samples": [ { "id": 1 } ] }"""), "api");
+        var unknown = await service.UpsertAsync(uploader, "sales.dbo.no_such_table", Utf8("""{ "schemaVersion": 1, "samples": [ { "id": 1 } ] }"""), "api");
+        var delete = await service.DeleteAsync(uploader, id, "api");
+
+        upsert.Outcome.ShouldBe(unknown.Outcome);
+        delete.Outcome.ShouldBe(unknown.Outcome);
         store.Items.ShouldBeEmpty();
         audit.Entries.ShouldBeEmpty();
     }

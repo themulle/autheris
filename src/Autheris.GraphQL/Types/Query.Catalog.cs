@@ -558,7 +558,8 @@ public sealed partial class Query
         // The caller's own column levels: a table that is not granted lists no column, an administrator view is Clear, any other caller is
         // resolved like MCP describe_dataset. A level that cannot be resolved is no access.
         var levels = ResolveCallerLevels(t, status, callerIsAdmin ?? isAdminView, principal, consentResolution, activeConsents);
-        IReadOnlyList<DiscoveryColumn> allColumns = t.Columns.Select(c =>
+        var mayListHiddenColumns = callerIsAdmin ?? isAdminView;
+        IReadOnlyList<DiscoveryColumn> allColumns = t.Columns.Where(c => mayListHiddenColumns || !c.DiscoveryHidden).Select(c =>
             {
                 var colResolved = !string.IsNullOrWhiteSpace(language) ? c.Texts.Resolve(language) : null;
                 var isSens = ClassificationMetadata.IsColumnSensitive(t, c);

@@ -268,12 +268,25 @@ public sealed class HttpApiSyncGovernancePlan
 
     internal string Digest { get; }
 
+    /// <summary>What the apply wrote that an undo reverts: owner container assignments and created consents.</summary>
+    internal GovernanceUndoLog Undo { get; } = new();
+
     /// <summary>
     /// The plan hash of a commit with governance: the table plan hash combined with the governance digest. A commit without governance keeps
     /// the table plan hash unchanged (no plan is built).
     /// </summary>
     internal string CombinePlanHash(string tablePlanHash) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"governance:{tablePlanHash}:{Digest}")));
+}
+
+/// <summary>The owner assignments and consents written by one governance apply, in write order.</summary>
+internal sealed class GovernanceUndoLog
+{
+    public List<TableIdentifier> Assigned { get; } = [];
+
+    public List<Guid> Consents { get; } = [];
+
+    public bool IsEmpty => Assigned.Count == 0 && Consents.Count == 0;
 }
 
 /// <summary>#1940: the planned governance writes of one table.</summary>

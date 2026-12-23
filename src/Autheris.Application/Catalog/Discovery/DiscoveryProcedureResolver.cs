@@ -199,6 +199,8 @@ internal static class DiscoveryProcedureResolver
                     originCandidates.Add(rid);
                 }
             }
+
+            originCandidates.UnionWith(ProcedureProductMetadataResolver.EnumerateOutputSourceTables(d));
         }
 
         var visibleOrigins = await originVisibility.FilterVisibleAsync(originCandidates, ct).ConfigureAwait(false);
@@ -329,7 +331,7 @@ internal static class DiscoveryProcedureResolver
             Write: null)
         {
             Parameters = ProcedureProductMetadataResolver.BuildParameters(def),
-            Outputs = ProcedureProductMetadataResolver.BuildOutputs(def),
+            Outputs = ProcedureProductMetadataResolver.BuildOutputs(def, null, includeHiddenColumns: false, currentObj: null, visibleSources: visibleOrigins),
             Origin = ProcedureProductMetadataResolver.BuildProcedureOrigin(def) is { } origin && OriginRedaction.IsVisible(origin, visibleOrigins) ? origin : null,
             ReferencedTables = ProcedureProductMetadataResolver.BuildReferencedTables(def, visibleOrigins),
             CallName = def.Name
