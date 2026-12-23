@@ -68,6 +68,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
     private readonly Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? _inFlightBudget;
+    private readonly Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader? _classificationReader;
 
     public FederatedDuckDbExecutionService(
         IOptions<GatewayOptions> options,
@@ -95,8 +96,10 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
         Microsoft.Extensions.DependencyInjection.IServiceProviderIsService? servicePresence = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
-        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? inFlightBudget = null)
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? inFlightBudget = null,
+        Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader? classificationReader = null)
     {
+        _classificationReader = classificationReader;
         _inFlightBudget = inFlightBudget;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _scopeGuard = scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance;
@@ -459,7 +462,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
                 ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
-                : AuthorizeDefinerTables(definer, routing.Tables, metadata);
+                : await AuthorizeDefinerTablesAsync(definer, routing.Tables, metadata, timeoutCts.Token).ConfigureAwait(false);
 
             // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
             using var definerReadScope = definer is null ? null : Autheris.Application.Products.ProductDefinerReadScope.Enter(definer, decisions);
@@ -624,10 +627,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     /// (no grant, deny or row policy of the base objects applies; the product's own grants decide stage 2). The masked column
     /// guardrails and the exclusion of product objects (a product never reads a product) stay.
     /// </summary>
-    private (Dictionary<TableIdentifier, TableAccessDecision> Decisions, Sid UserSid) AuthorizeDefinerTables(
+    private async Task<(Dictionary<TableIdentifier, TableAccessDecision> Decisions, Sid UserSid)> AuthorizeDefinerTablesAsync(
         Autheris.Application.Products.ProductDefiner definer,
         IReadOnlyList<ResolvedSourceTable> tables,
-        SqlQueryMetadata metadata)
+        SqlQueryMetadata metadata,
+        CancellationToken ct)
     {
         var decisions = new Dictionary<TableIdentifier, TableAccessDecision>();
         foreach (var resolved in tables)
@@ -655,7 +659,18 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 continue;
             }
 
-            var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
+            // Every column the effective (global and local) classifications protect is masked for the definer too; a classification that
+            // cannot be read fails the load.
+            var effective = _classificationReader is null
+                ? Autheris.Application.Policy.Classification.EffectiveColumnClassifications.Merge(resolved.Metadata, null)
+                : await _classificationReader.ReadAsync(resolved.Metadata, ct).ConfigureAwait(false);
+            var columnAccess = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
+            foreach (var protectedColumn in Autheris.Application.Policy.Classification.EffectiveColumnClassifications.ProtectedColumns(resolved.Metadata, effective))
+            {
+                columnAccess[protectedColumn] = ColumnAccessLevel.Mask;
+            }
+
+            var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, columnAccess, rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
             GovernedSqlExecutionService.EnforceMaskedColumnGuardrails(resolved.Target, resolved.Metadata, decision, metadata);
             decisions[decisionKey] = decision;
         }

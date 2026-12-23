@@ -18,7 +18,8 @@ public enum SqlLimitKind
     CompileTime,
     CompoundSelectTerms,
     ExpressionDepth,
-    ResultBytes
+    ResultBytes,
+    OutputColumns
 }
 
 /// <summary>

@@ -48,6 +48,10 @@ public sealed class IdentityPipeline : IIdentityPipeline
         "autheris_identity_realm_admission_rejected_total",
         description: "Authentications rejected by the admission filter of the realm.");
 
+    private static readonly Counter<long> ClientRejected = Meter.CreateCounter<long>(
+        "autheris_identity_realm_client_rejected_total",
+        description: "Authentications rejected because the client is not in the realm allowed clients.");
+
     // Inbound claims that only the pipeline may produce; stripped on every identity of the principal before anything is emitted.
     private static readonly HashSet<string> StrippedClaimTypes = new(
         GroupResolutionClaims.InboundGroupClaimTypes.Concat(
@@ -220,7 +224,11 @@ public sealed class IdentityPipeline : IIdentityPipeline
             identity.AddClaim(new Claim("autheris:subject_kind", "sp", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
         }
 
-        var degradedReason = ClientAllowlistFailure(realm, identity);
+        var tokenDerived = !testAuthPrincipal && clientCert is null && !IsScimScheme(scheme) && !string.IsNullOrWhiteSpace(rawIssuer);
+        if (!AdmitsClient(realm, identity, tokenDerived, realmId, scheme, out var degradedReason))
+        {
+            return Unauthenticated();
+        }
 
         // Realm admission filter: a configured admission claim must carry exactly one listed value (fail closed, value never logged).
         if (realm?.Admission is { } admission && !testAuthPrincipal && !admission.Admits(normalized))
@@ -355,18 +363,47 @@ public sealed class IdentityPipeline : IIdentityPipeline
         return collapsed;
     }
 
+    /// <summary>
+    /// False when the client is not in the realm allowlist, or when a token names no client: the principal is then not authenticated.
+    /// A principal that never comes from a token keeps the degraded state (<paramref name="degradedReason"/>).
+    /// </summary>
+    private bool AdmitsClient(IdentityRealm? realm, ClaimsIdentity identity, bool tokenDerived, string realmId, string scheme, out string? degradedReason)
+    {
+        degradedReason = null;
+        var check = ClientAllowlistCheck(realm, identity);
+        if (check == ClientAllowlistResult.Permitted)
+        {
+            return true;
+        }
+
+        if (check == ClientAllowlistResult.NotPermitted || tokenDerived)
+        {
+            ClientRejected.Add(1, new KeyValuePair<string, object?>("scheme", FixedScheme(scheme)));
+            _logger.LogWarning("Authentication rejected: the client is not permitted in realm {RealmId}.", realmId);
+            return false;
+        }
+
+        degradedReason = "client not in realm allowed clients";
+        return true;
+    }
+
+    private enum ClientAllowlistResult { Permitted, NotPermitted, MissingClient }
+
     // GHSA-hw85-rqjh-cwxx: realm client allowlist.
-    private static string? ClientAllowlistFailure(IdentityRealm? realm, ClaimsIdentity identity)
+    private static ClientAllowlistResult ClientAllowlistCheck(IdentityRealm? realm, ClaimsIdentity identity)
     {
         if (realm?.AllowedClientIds is not { Count: > 0 } allowed)
         {
-            return null;
+            return ClientAllowlistResult.Permitted;
         }
 
         var clientId = identity.FindFirst("azp")?.Value ?? identity.FindFirst("appid")?.Value ?? identity.FindFirst("client_id")?.Value;
-        return string.IsNullOrWhiteSpace(clientId) || !allowed.Contains(clientId, StringComparer.OrdinalIgnoreCase)
-            ? "client not in realm allowed clients"
-            : null;
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            return ClientAllowlistResult.MissingClient;
+        }
+
+        return allowed.Contains(clientId, StringComparer.OrdinalIgnoreCase) ? ClientAllowlistResult.Permitted : ClientAllowlistResult.NotPermitted;
     }
 
 #if AUTHERIS_TEST_AUTH

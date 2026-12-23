@@ -28,7 +28,8 @@ public sealed record RowScopeCompileRequest(
     IReadOnlySet<Sid>? AllUserSids = null,
     VirtualFilterSnapshot? Snapshot = null,
     bool IncludeHardPolicies = true,
-    TargetSqlDialect? TargetDialect = null)
+    TargetSqlDialect? TargetDialect = null,
+    int ParameterSequenceStart = 0)
 {
     public static RowScopeGrant FromConsent(Consent consent)
     {

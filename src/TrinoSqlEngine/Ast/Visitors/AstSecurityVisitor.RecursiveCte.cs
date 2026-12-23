@@ -28,7 +28,7 @@ public sealed partial class AstSecurityVisitor
         {
             if (result.Count > 0)
             {
-                _cteMaskedColumns.Peek()[cteKey] = new HashSet<string>(result, StringComparer.OrdinalIgnoreCase);
+                _cteMaskedColumns.PutAndRenew(cteKey, new HashSet<string>(result, StringComparer.OrdinalIgnoreCase), _cteOutputShapes);
             }
 
             var next = new HashSet<string>(result, StringComparer.OrdinalIgnoreCase);

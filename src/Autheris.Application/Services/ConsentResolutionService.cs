@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -86,6 +87,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         // Separate into A (ALLOW) and D (DENY). Write-only consents (WriteRules without ColumnRules) never grant read access.
         var aConsents = applicable.Where(c => c.Effect == ConsentEffect.Allow && (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0)).ToList();
         var dConsents = applicable.Where(c => c.Effect == ConsentEffect.Deny).ToList();
+        var explicitRestrictions = ExplicitDenyCollector.Collect(dConsents, callerScopes);
 
         // Rule 1: Hard Table DENY
         // A deny consent with no column rules is considered a table-level DENY
@@ -102,14 +104,15 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             {
                 DenialKind = TableAccessDenialKind.ConsentDeny,
                 Reasons = denyReasons,
-                ExplicitRestrictions = BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: false)
+                ExplicitRestrictions = explicitRestrictions
             };
         }
 
         // Rule 2: Zero Trust - If A is empty, deny access (while still evaluating explicit DENY column/row rules for baseline callers)
         if (aConsents.Count == 0)
         {
-            var (denyHardCols, denyMaskedCols) = CollectDenyColumnRules(dConsents, callerScopes);
+            var denyHardCols = explicitRestrictions.DeniedColumns;
+            var denyMaskedCols = explicitRestrictions.MaskedColumns;
             var denyColAccess = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
             foreach (var col in denyHardCols)
             {
@@ -128,7 +131,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             string? denyRowFilterSql = null;
             if (orderedDenies.Any(static c => c.RowFilters.Count > 0) && !TryBuildRowFilter([], orderedDenies, dialect, out denyRowFilterSql))
             {
-                return RowFilterNotEvaluable(table, BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: true));
+                return RowFilterNotEvaluable(table, explicitRestrictions with { DenyNotEvaluable = true });
             }
 
             var denyRecipe = denyRowFilterSql is null
@@ -145,7 +148,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                 denyMaskedCols,
                 denyRowFilterSql,
                 denyRecipe,
-                BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: false),
+                explicitRestrictions,
                 dialect,
                 isHiddenTable,
                 now,
@@ -156,7 +159,8 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         }
 
         // Check for Column Hard-DENYs and Mask rules in D
-        var (hardDeniedColumns, maskedOnlyColumns) = CollectDenyColumnRules(dConsents, callerScopes);
+        var hardDeniedColumns = explicitRestrictions.DeniedColumns;
+        var maskedOnlyColumns = explicitRestrictions.MaskedColumns;
 
         // Rule 3: Column Access Levels (Bounded by row-filter scope to prevent consent-blending privilege escalation)
         // SEC H-11: The effective level of a column is computed over ALL allow consents, not only over the consents that
@@ -255,7 +259,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         {
             var denyNotEvaluable = dConsents.Any(static c => c.RowFilters.Count > 0)
                 && !TryBuildRowFilter([], dConsents, dialect, out _);
-            return RowFilterNotEvaluable(table, BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable));
+            return RowFilterNotEvaluable(table, denyNotEvaluable ? explicitRestrictions with { DenyNotEvaluable = true } : explicitRestrictions);
         }
 
         // SEC H-11: Columns without any explicit rule (e.g. 'ssn' when only 'name' is mentioned) default to Clear only if
@@ -280,7 +284,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             with
             {
                 ConsentFilterRecipe = recipe,
-                ExplicitRestrictions = BuildExplicitRestrictions(dConsents, callerScopes, denyNotEvaluable: false),
+                ExplicitRestrictions = explicitRestrictions,
                 ScopeClearance = scopeClearance,
                 Grants = grants,
                 Reasons = reasons
@@ -307,19 +311,6 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         }
     }
 
-    private static ExplicitRestrictions BuildExplicitRestrictions(
-        IReadOnlyList<Consent> dConsents,
-        IReadOnlySet<string>? callerScopes,
-        bool denyNotEvaluable)
-    {
-        var (denied, masked) = CollectDenyColumnRules(dConsents, callerScopes);
-        return ExplicitRestrictions.Create(
-            denied,
-            masked,
-            dConsents.OrderBy(static c => c.Id).Where(static c => c.RowFilters.Count > 0).Select(static c => c.RowFilters),
-            denyNotEvaluable);
-    }
-
     private static TableAccessDecision RowFilterNotEvaluable(TableIdentifier table, ExplicitRestrictions restrictions) =>
         TableAccessDecision.Denied(table, "Access denied: a row filter of an applicable grant cannot be evaluated.") with
         {
@@ -339,42 +330,13 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         _ => GrantSourceKind.ConsentRequest
     };
 
-    private static (HashSet<string> HardDeniedColumns, HashSet<string> MaskedOnlyColumns) CollectDenyColumnRules(
-        IReadOnlyList<Consent> dConsents,
-        IReadOnlySet<string>? callerScopes)
-    {
-        var hardDeniedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var maskedOnlyColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in dConsents)
-        {
-            foreach (var colRule in c.ColumnRules)
-            {
-                if (!RuleAppliesToScopes(colRule, callerScopes))
-                {
-                    continue;
-                }
-
-                if (colRule.AccessLevel == ColumnAccessLevel.Deny)
-                {
-                    hardDeniedColumns.Add(colRule.ColumnName);
-                }
-                else if (colRule.AccessLevel == ColumnAccessLevel.Mask)
-                {
-                    maskedOnlyColumns.Add(colRule.ColumnName);
-                }
-            }
-        }
-
-        return (hardDeniedColumns, maskedOnlyColumns);
-    }
-
     [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.RowFilter)]
     private (IReadOnlyList<DecisionGrantRef> Grants, IReadOnlyList<DecisionReason> Reasons) BuildGrantTrace(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,
         IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
-        HashSet<string> hardDeniedColumns,
-        HashSet<string> maskedOnlyColumns,
+        IReadOnlySet<string> hardDeniedColumns,
+        IReadOnlySet<string> maskedOnlyColumns,
         IReadOnlySet<string>? callerScopes)
     {
         var orderedAllows = aConsents.OrderBy(c => c.Id).ToList();
@@ -420,8 +382,8 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         List<DecisionReason> reasons,
         IReadOnlyList<Consent> orderedDenies,
         IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
-        HashSet<string> hardDeniedColumns,
-        HashSet<string> maskedOnlyColumns,
+        IReadOnlySet<string> hardDeniedColumns,
+        IReadOnlySet<string> maskedOnlyColumns,
         IReadOnlySet<string>? callerScopes)
     {
         foreach (var c in orderedDenies.Where(d => d.RowFilters.Count > 0))
@@ -827,8 +789,8 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         IReadOnlyList<Consent> activeConsents,
         IReadOnlyList<Consent> orderedDenies,
         Dictionary<string, ColumnAccessLevel> denyColAccess,
-        HashSet<string> denyHardCols,
-        HashSet<string> denyMaskedCols,
+        IReadOnlySet<string> denyHardCols,
+        IReadOnlySet<string> denyMaskedCols,
         string? denyRowFilterSql,
         ConsentRowFilterRecipe? denyRecipe,
         ExplicitRestrictions explicitRestrictions,

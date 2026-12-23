@@ -71,7 +71,8 @@ public static class CatalogLegacySourceTypeHealer
 
             toHeal.Add(meta with
             {
-                Table = meta.Table with { SourceType = dialect.ToString() }
+                Table = meta.Table with { SourceType = dialect.ToString() },
+                WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
             });
         }
 

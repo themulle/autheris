@@ -220,19 +220,19 @@ public sealed partial class AccessDecisionPoint
 
         if (grantDecision.RowScope == WriteRowScope.OwnRows)
         {
-            decision = await ApplyOwnRowsScopeAsync(decision, query, metadata, writeOp, grantIdSet, matchingConsents, ct).ConfigureAwait(false);
-            if (!decision.IsAllowed)
-            {
-                return decision with { EvaluatedByPdp = true };
-            }
+            decision = await ApplyOwnRowsScopeAsync(decision, query, metadata, matchingConsents, ct).ConfigureAwait(false);
         }
         else if (matchingConsents.DenyRowFilters.Count > 0)
         {
             decision = await ApplyRowFilterRecipeAsync(decision, query, metadata, [], matchingConsents.DenyRowFilters, ct).ConfigureAwait(false);
-            if (!decision.IsAllowed)
-            {
-                return decision with { EvaluatedByPdp = true };
-            }
+        }
+
+        decision = decision.IsAllowed
+            ? await WriteRuleRowFilters.ApplyAsync(decision, query, metadata, writeOp, writtenColumns, grantIdSet, matchingConsents.MatchingAllows, _rowScopeCompiler, _typedPolicies?.CallerAttributes, ct).ConfigureAwait(false)
+            : decision;
+        if (!decision.IsAllowed)
+        {
+            return decision with { EvaluatedByPdp = true };
         }
 
         if (_rowScopeCompiler is { CanResolveHardPolicies: true } &&
@@ -415,8 +415,6 @@ public sealed partial class AccessDecisionPoint
         TableAccessDecision decision,
         TableAccessQuery query,
         TableMetadata metadata,
-        WriteOperation writeOp,
-        HashSet<string> grantIdSet,
         LoadedWriteConsents matchingConsents,
         CancellationToken ct)
     {
@@ -438,25 +436,17 @@ public sealed partial class AccessDecisionPoint
             return TableAccessDecision.Denied(metadata.Identifier, $"Access profile source unavailable (fail-closed): {ex.Message}");
         }
 
-        static IReadOnlyList<GrantRowScopeEntry> WriteEntriesFor(Consent consent, WriteOperation op, HashSet<string> ids) =>
-            ids.Contains(consent.Id.ToString("D"))
-                ? consent.WriteRules
-                    .Where(w => w.Operation == op && w.RowScope == WriteRowScope.OwnRows && w.RowFilter is { Count: > 0 })
-                    .SelectMany(static w => w.RowFilter!)
-                    .ToList()
-                : Array.Empty<GrantRowScopeEntry>();
-
-        // Only active Allow grants that carry row scopes/filters OR are read grants contribute to the union RLS scope;
-        // unfiltered write-only grants do not widen a constrained read grant when OwnRows applies.
+        // Only active Allow grants that carry row scopes/filters OR are read grants contribute to the union RLS scope (ADR-020);
+        // unfiltered write-only grants do not widen a constrained read grant when OwnRows applies. The write rules' own row filters
+        // are applied separately (WriteRuleRowFilters) and never widen this union.
         var rlsAllows = matchingConsents.MatchingAllows
             .Where(c => c.RowFilters.Count > 0 ||
                         c.RowScope.Count > 0 ||
                         c.WriteRules.Count == 0 ||
-                        c.ColumnRules.Count > 0 ||
-                        WriteEntriesFor(c, writeOp, grantIdSet).Count > 0)
+                        c.ColumnRules.Count > 0)
             .ToList();
 
-        bool hasStructuredRowScopes = rlsAllows.Any(c => c.RowScope.Count > 0 || WriteEntriesFor(c, writeOp, grantIdSet).Count > 0);
+        bool hasStructuredRowScopes = rlsAllows.Any(c => c.RowScope.Count > 0);
         if (hasStructuredRowScopes)
         {
             if (_rowScopeCompiler == null)
@@ -470,16 +460,11 @@ public sealed partial class AccessDecisionPoint
             if (!metadata.IsDelegatedSource)
             {
                 var grantInputs = rlsAllows
-                    .Select(c =>
-                    {
-                        var combinedEntries = new List<GrantRowScopeEntry>(c.RowScope);
-                        combinedEntries.AddRange(WriteEntriesFor(c, writeOp, grantIdSet));
-                        return new Autheris.Application.Policy.RowScopes.RowScopeGrant(
-                            c.Id.ToString("D"),
-                            c.GrantSource,
-                            combinedEntries,
-                            c.RowFilters.Count > 0 ? c.RowFilters : null);
-                    })
+                    .Select(static c => new Autheris.Application.Policy.RowScopes.RowScopeGrant(
+                        c.Id.ToString("D"),
+                        c.GrantSource,
+                        c.RowScope,
+                        c.RowFilters.Count > 0 ? c.RowFilters : null))
                     .ToList();
                 var denyRowFilters = matchingConsents.DenyRowFilters
                     .Select(static c => c.RowFilters)
@@ -508,17 +493,7 @@ public sealed partial class AccessDecisionPoint
 
                 if (outcome.Predicate != null)
                 {
-                    var predicate = outcome.Predicate;
-                    if (outcome.CallerAttributes.Count > 0)
-                    {
-                        (predicate, _) = await TableAccessPolicy.BindVirtualFilterAttributesCoreAsync(
-                            predicate,
-                            outcome.CallerAttributes,
-                            query,
-                            _typedPolicies?.CallerAttributes,
-                            ct).ConfigureAwait(false);
-                    }
-
+                    var predicate = await WriteRuleRowFilters.BindCallerAttributesAsync(outcome, query, _typedPolicies?.CallerAttributes, ct).ConfigureAwait(false);
                     decision = decision.WithAdditionalRowPolicy(_rowScopeCompiler.BuildRowPolicy(predicate, metadata.Dialect));
                 }
             }
@@ -618,15 +593,21 @@ public sealed partial class AccessDecisionPoint
         IReadOnlyList<Consent> read = prefetch is not null && prefetch.TryGetActiveConsents(subjects, table, now, out var prefetched)
             ? prefetched
             : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
+        // Allow grants of a table are matched by table; DENY consents use the same target match as reads (pattern consents included).
         var loaded = read
-            .Where(c => c.TableIdentifier == table && c.GrantKind == PermissionGrantKind.Data && c.IsActive(now, _grantLimits))
+            .Where(c => c.GrantKind == PermissionGrantKind.Data
+                && c.IsActive(now, _grantLimits)
+                && (c.Effect == ConsentEffect.Deny ? ConsentResolutionService.IsTableTargetMatch(c, table) : c.TableIdentifier == table))
             .ToList();
 
         if (supplementalConsents is { Count: > 0 })
         {
             foreach (var extra in supplementalConsents)
             {
-                if (extra.TableIdentifier == table && extra.GrantKind == PermissionGrantKind.Data && extra.IsActive(now, _grantLimits) && loaded.All(e => e.Id != extra.Id))
+                if (extra.GrantKind == PermissionGrantKind.Data
+                    && extra.IsActive(now, _grantLimits)
+                    && (extra.Effect == ConsentEffect.Deny ? ConsentResolutionService.IsTableTargetMatch(extra, table) : extra.TableIdentifier == table)
+                    && loaded.All(e => e.Id != extra.Id))
                 {
                     loaded.Add(extra);
                 }
@@ -634,7 +615,6 @@ public sealed partial class AccessDecisionPoint
         }
 
         var matchingAllows = new List<Consent>();
-        var denyRowFilters = new List<Consent>();
         var allMatchingDenies = new List<Consent>();
         var hasUnconditionalDeny = false;
 
@@ -655,14 +635,11 @@ public sealed partial class AccessDecisionPoint
                 {
                     hasUnconditionalDeny = true;
                 }
-                else if (consent.ColumnRules.Count == 0 && consent.RowFilters.Count > 0)
-                {
-                    denyRowFilters.Add(consent);
-                }
             }
         }
 
-        return new LoadedWriteConsents(hasUnconditionalDeny, matchingAllows, denyRowFilters, allMatchingDenies);
+        // The row filters of every DENY apply to writes, also when that DENY has column rules.
+        return new LoadedWriteConsents(hasUnconditionalDeny, matchingAllows, ExplicitDenyCollector.WithRowFilters(allMatchingDenies), allMatchingDenies);
     }
 
     private IReadOnlyList<DecisionGrantRef> BuildWriteGrantRefs(IReadOnlyList<string> grantIds, IReadOnlyList<Consent> matchingAllows)

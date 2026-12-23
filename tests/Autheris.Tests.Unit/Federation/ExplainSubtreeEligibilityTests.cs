@@ -170,6 +170,54 @@ public sealed class ExplainSubtreeEligibilityTests
             ignoreOrder: true);
     }
 
+    [Trait("Category", "Security")]
+    [Theory]
+    [InlineData(DatabaseDialect.SqlServer)]
+    [InlineData(DatabaseDialect.Oracle)]
+    [InlineData(DatabaseDialect.Databricks)]
+    public async Task Explain_MembersOfADialectThatIsNotPushedDown_ShowNoSubtree(DatabaseDialect dialect)
+    {
+        const string sql =
+            "SELECT o.id, oi.item_name, s.status " +
+            "FROM sales.public.orders o " +
+            "JOIN sales.public.order_items oi ON o.id = oi.order_id " +
+            "JOIN inventory.dbo.stocks s ON oi.item_id = s.id";
+
+        var orders = CreateTable("sales", "public", "orders", ["id"], dialect);
+        var items = CreateTable("sales", "public", "order_items", ["id", "order_id", "item_name", "item_id"], dialect);
+        var stocks = CreateTable("inventory", "dbo", "stocks", ["id", "status"], DatabaseDialect.PostgreSql);
+
+        var service = CreateService(
+            [orders, items, stocks],
+            [AllowConsent(orders), AllowConsent(items), AllowConsent(stocks)]);
+
+        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "not_pushed_down")], Caller());
+
+        result.Federation.ShouldNotBeNull();
+        (result.Federation.Subtrees ?? []).ShouldBeEmpty();
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task Explain_ATableReadTwice_IsNotPartOfASubtree()
+    {
+        const string sql =
+            "SELECT o.id, p.id, s.status " +
+            "FROM sales.public.orders o " +
+            "JOIN sales.public.orders p ON o.id = p.id " +
+            "JOIN inventory.dbo.stocks s ON o.id = s.id";
+
+        var orders = CreateTable("sales", "public", "orders", ["id"]);
+        var stocks = CreateTable("inventory", "dbo", "stocks", ["id", "status"], DatabaseDialect.SqlServer);
+
+        var service = CreateService([orders, stocks], [AllowConsent(orders), AllowConsent(stocks)]);
+
+        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "self_join")], Caller());
+
+        result.Federation.ShouldNotBeNull();
+        (result.Federation.Subtrees ?? []).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Explain_UsesConfiguredMaxTablesPerSubtree()
     {

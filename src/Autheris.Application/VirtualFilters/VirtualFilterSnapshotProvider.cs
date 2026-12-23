@@ -3,6 +3,7 @@ namespace Autheris.Application.VirtualFilters;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Governance.Ownership;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -10,7 +11,7 @@ using Microsoft.Extensions.Options;
 /// <see cref="VirtualFilterOptions.GenerationCheckSeconds"/> (changes from other instances arrive within that time);
 /// a local write invalidates immediately. A failed check keeps nothing stale: it throws, and the resolver denies.
 /// </summary>
-public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvider, IDisposable
+public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvider, IEnforceableVirtualFilterSnapshots, IDisposable
 {
     private readonly IVirtualFilterRepository _repository;
     private readonly TimeSpan _checkInterval;
@@ -19,15 +20,38 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
     private VirtualFilterSnapshot? _snapshot;
     private long _checkedAtTicks;
     private volatile bool _invalidated = true;
+    private readonly IContainerOwnership _ownership;
+    private volatile EnforceableSnapshot? _enforceable;
 
-    public VirtualFilterSnapshotProvider(IVirtualFilterRepository repository, IOptions<GatewayOptions>? options = null, TimeProvider? time = null)
+    /// <summary>Container ownership is not part of the snapshot generation, so the verdict on SQL filters is renewed at this interval.</summary>
+    internal TimeSpan OwnershipCheckInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    private sealed record EnforceableSnapshot(VirtualFilterSnapshot Source, VirtualFilterSnapshot Enforceable, long CheckedAt);
+
+    public VirtualFilterSnapshotProvider(IVirtualFilterRepository repository, IContainerOwnership ownership, IOptions<GatewayOptions>? options = null, TimeProvider? time = null)
     {
+        _ownership = ownership ?? throw new ArgumentNullException(nameof(ownership));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _checkInterval = TimeSpan.FromSeconds(Math.Max(0, options?.Value?.VirtualFilters?.GenerationCheckSeconds ?? 5));
         _time = time ?? TimeProvider.System;
     }
 
     public void Invalidate() => _invalidated = true;
+
+    public async ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(CancellationToken ct = default)
+    {
+        var snapshot = await GetAsync(ct).ConfigureAwait(false);
+        var cached = _enforceable;
+        var now = _time.GetTimestamp();
+        if (cached is not null && ReferenceEquals(cached.Source, snapshot) && _time.GetElapsedTime(cached.CheckedAt, now) < OwnershipCheckInterval)
+        {
+            return cached.Enforceable;
+        }
+
+        var enforceable = await StaleSqlFilterGuard.ApplyAsync(snapshot, _ownership, ct).ConfigureAwait(false);
+        _enforceable = new EnforceableSnapshot(snapshot, enforceable, now);
+        return enforceable;
+    }
 
     public void Dispose() => _reload.Dispose();
 

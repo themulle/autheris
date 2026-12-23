@@ -131,6 +131,46 @@ public sealed class AuditPurgeCheckpointAnchorStoreTests : IDisposable
         composite.LoadPurgeCheckpoint()!.FirstSurvivingSequence.ShouldBe(300);
     }
 
+    public static TheoryData<string> StoreKinds() => new() { "memory", "file", "worm", "composite", "signing" };
+
+    private IAuditChainAnchorStore CreateStore(string kind) => kind switch
+    {
+        "memory" => new InMemoryAuditChainAnchorStore(),
+        "file" => new FileAuditChainAnchorStore(Path.Combine(_dir, "idem-anchor.json")),
+        "worm" => new WormDirectoryAuditChainAnchorStore(Path.Combine(_dir, "idem-worm")),
+        "composite" => new CompositeAuditChainAnchorStore(new InMemoryAuditChainAnchorStore(), new FileAuditChainAnchorStore(Path.Combine(_dir, "idem-comp.json"))),
+        "signing" => new SigningAuditChainAnchorStore(new InMemoryAuditChainAnchorStore(), new CountingSigner()),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    [Theory]
+    [MemberData(nameof(StoreKinds))]
+    public void Saving_the_identical_checkpoint_again_is_accepted_and_changes_nothing(string kind)
+    {
+        var store = CreateStore(kind);
+        var cp = Checkpoint(100);
+
+        store.SavePurgeCheckpoint(cp);
+        var first = store.LoadPurgeCheckpoint();
+        Should.NotThrow(() => store.SavePurgeCheckpoint(cp));
+
+        store.LoadPurgeCheckpoint().ShouldBe(first);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreKinds))]
+    public void A_lower_or_conflicting_checkpoint_is_still_refused(string kind)
+    {
+        var store = CreateStore(kind);
+        var cp = Checkpoint(100);
+        store.SavePurgeCheckpoint(cp);
+
+        Should.Throw<Exception>(() => store.SavePurgeCheckpoint(Checkpoint(50)));
+        Should.Throw<Exception>(() => store.SavePurgeCheckpoint(cp with { SurvivingPrevHash = "other-link", Signature = "other-signature" }));
+
+        store.LoadPurgeCheckpoint()!.FirstSurvivingSequence.ShouldBe(100);
+    }
+
     private sealed class TestAnchorSigner(string signature) : IAuditAnchorSigner
     {
         public string Sign(ReadOnlySpan<byte> data) => signature;
@@ -154,5 +194,12 @@ public sealed class AuditPurgeCheckpointAnchorStoreTests : IDisposable
         loaded.ShouldNotBeNull();
         loaded.FirstSurvivingSequence.ShouldBe(1000);
         loaded.ExternalSignature.ShouldBe("kms-external-signature-hex");
+    }
+
+    private sealed class CountingSigner : IAuditAnchorSigner
+    {
+        private int _n;
+        public string Sign(ReadOnlySpan<byte> data) => "sig-" + ++_n;
+        public bool Verify(ReadOnlySpan<byte> data, string sig) => sig.StartsWith("sig-", StringComparison.Ordinal);
     }
 }

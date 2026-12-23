@@ -23,18 +23,12 @@ namespace Autheris.Application.Governance.Requests;
 /// </summary>
 public sealed class ProfileAssignmentApplier(
     IAccessProfileRepository profileRepository,
-    ITableMetadataRepository metadataRepository,
-    IGrantWriter grantWriter,
-    IConsentExtrasWriter extrasWriter,
-    IProfileAssignmentStore? assignmentStore = null,
-    IProfileGrantMaterializer? materializer = null) : IGrantEffectApplier
+    IProfileGrantMaterializer materializer,
+    IProfileAssignmentStore? assignmentStore = null) : IGrantEffectApplier
 {
     private readonly IAccessProfileRepository _profileRepository = profileRepository ?? throw new ArgumentNullException(nameof(profileRepository));
-    private readonly ITableMetadataRepository _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
-    private readonly IGrantWriter _grantWriter = grantWriter ?? throw new ArgumentNullException(nameof(grantWriter));
-    private readonly IConsentExtrasWriter _extrasWriter = extrasWriter ?? throw new ArgumentNullException(nameof(extrasWriter));
+    private readonly IProfileGrantMaterializer _materializer = materializer ?? throw new ArgumentNullException(nameof(materializer));
     private readonly IProfileAssignmentStore? _assignmentStore = assignmentStore;
-    private readonly IProfileGrantMaterializer? _materializer = materializer;
 
     public ConsentRequestKind RequestKind => ConsentRequestKind.ProfileAssignment;
 
@@ -75,134 +69,7 @@ public sealed class ProfileAssignmentApplier(
         var profile = await _profileRepository.GetProfileAsync(req.ProfileId.Value.ToString("D"), ct).ConfigureAwait(false)
             ?? throw new ConsentDecisionException("NOT_FOUND", $"Access profile '{req.ProfileId.Value:D}' was not found.", 404);
 
-        var targets = profile.TargetTables ?? [];
-        if (targets.Count == 0)
-        {
-            throw new ConsentDecisionException("VALIDATION_ERROR", "Access profile contains no target tables or patterns.", 422);
-        }
-
-        var granteeSid = new Sid(req.RequestedGranteeRef);
-        var created = new List<GrantRef>(targets.Count);
-
-        for (var i = 0; i < targets.Count; i++)
-        {
-            var rawTarget = targets[i]?.Trim();
-            if (string.IsNullOrWhiteSpace(rawTarget))
-            {
-                continue;
-            }
-
-            var isPattern = rawTarget.Contains('*', StringComparison.Ordinal) || rawTarget.Contains('?', StringComparison.Ordinal);
-            Guid tableId = Guid.Empty;
-            TableIdentifier tableIdentifier;
-            string? objectPattern = null;
-            string? dataSource = null;
-
-            if (isPattern)
-            {
-                var spec = ObjectPatternSpec.Parse(rawTarget);
-                objectPattern = spec.NormalizedPattern;
-                dataSource = spec.DataSource;
-                tableIdentifier = default;
-            }
-            else
-            {
-                if (!TableIdentifier.TryParse(rawTarget, out var parsedTable))
-                {
-                    throw new ConsentDecisionException("VALIDATION_ERROR", $"Profile target table '{rawTarget}' is invalid.", 422);
-                }
-
-                var matched = await _metadataRepository.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
-                if (!CatalogTargetEligibility.IsEligibleTarget(matched))
-                {
-                    throw new ConsentDecisionException("NOT_FOUND", $"Profile target table '{rawTarget}' was not found.", 404);
-                }
-
-                tableId = matched!.Table.Id;
-                tableIdentifier = matched.Identifier;
-            }
-
-            var consent = new Consent
-            {
-                Id = Guid.NewGuid(),
-                TableId = tableId,
-                TableIdentifier = tableIdentifier,
-                ObjectPattern = objectPattern,
-                DataSource = dataSource,
-                ConsentRequestId = req.Id,
-                ProfileAssignmentId = req.Id,
-                ProfileItemNo = i,
-                Effect = ConsentEffect.Allow,
-                GranteeType = req.RequestedGranteeType,
-                GranteeSid = granteeSid,
-                CreatedBySid = approved.DecidedBy,
-                ValidFrom = approved.ValidFrom,
-                ValidTo = approved.ValidTo,
-                GrantSource = ConsentGrantSource.AccessProfile,
-                GrantKind = PermissionGrantKind.Data,
-                ApproverCapacity = approved.Capacity,
-                SelfGrant = false,
-                RowScope = profile.RowScope ?? [],
-                WriteRules = MapWriteRules(profile.WriteRules, isPattern, tableIdentifier)
-            };
-
-            var scopeJson = JsonSerializer.Serialize(new
-            {
-                grantKind = PermissionGrantKind.Data.ToSqlString(),
-                profileId = profile.ProfileId,
-                itemNo = i,
-                capacity = approved.Capacity.ToSqlString(),
-                target = rawTarget
-            });
-            var decisionJson = JsonSerializer.Serialize(new
-            {
-                approver = approved.DecidedBy.Value,
-                capacity = approved.Capacity.ToSqlString(),
-                profileId = profile.ProfileId
-            });
-
-            var input = new GrantRecordInput(
-                scopeJson,
-                req.RequesterSid.Value,
-                decisionJson,
-                approved.DecidedAt,
-                ObjectId: isPattern ? objectPattern : tableIdentifier.ToString(),
-                GranteeType: req.RequestedGranteeType.ToString(),
-                GranteeRef: granteeSid.Value,
-                RequestId: req.Id,
-                GrantSource: ConsentGrantSource.AccessProfile,
-                ProfileAssignmentId: req.Id,
-                ValidFrom: approved.ValidFrom,
-                ValidUntil: approved.ValidTo,
-                RecordType: GrantRecordType.Issued);
-
-            var signed = await _grantWriter.InsertAndGrantAsync(transaction.Transaction, consent, input, ct).ConfigureAwait(false);
-            if (_assignmentStore is not null)
-            {
-                // A pattern grant has no table: the store advances the catalog version instead of a table epoch (issue #1044).
-                await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, tableIdentifier, ct).ConfigureAwait(false);
-            }
-
-            if (consent.WriteRules.Count > 0)
-            {
-                await _extrasWriter.PersistDataGrantExtrasAsync(transaction, consent, ct).ConfigureAwait(false);
-            }
-
-            created.Add(new GrantRef(
-                consent.Id,
-                PermissionGrantKind.Data,
-                Table: isPattern ? null : tableIdentifier,
-                ValidFrom: consent.ValidFrom,
-                ValidTo: consent.ValidTo,
-                GrantRecordSeq: signed.Seq));
-        }
-
-        if (created.Count == 0)
-        {
-            throw new ConsentDecisionException("VALIDATION_ERROR", "Access profile contains no valid targets.", 422);
-        }
-
-        return created;
+        return await _materializer.MaterializeProfileAsync(transaction, approved, profile, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -215,7 +82,7 @@ public sealed class ProfileAssignmentApplier(
         Guid extendingConsentId,
         CancellationToken ct)
     {
-        if (_assignmentStore is null || _materializer is null)
+        if (_assignmentStore is null)
         {
             throw new ConsentDecisionException("SERVICE_UNAVAILABLE", "Pattern coverage extension is not available.", 503);
         }
@@ -266,15 +133,4 @@ public sealed class ProfileAssignmentApplier(
                 GrantRecordSeq: extended.GrantRecordSeq)
         ];
     }
-
-    private static IReadOnlyList<WriteRule> MapWriteRules(
-        IReadOnlyList<AccessProfileWriteRule>? rules,
-        bool isPattern,
-        TableIdentifier tableIdentifier) =>
-        !isPattern && rules is { Count: > 0 }
-            ? rules
-                .Where(r => r.TableIdentifier.Equals(tableIdentifier))
-                .Select(r => new WriteRule(r.Id, r.Operation, r.Columns, r.RowScope, r.RowFilter, r.MaxRowsPerStatement))
-                .ToArray()
-            : [];
 }

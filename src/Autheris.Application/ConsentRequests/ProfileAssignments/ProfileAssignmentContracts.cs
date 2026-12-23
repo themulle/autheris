@@ -7,6 +7,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -154,20 +155,10 @@ public interface IProfileAssignmentMaintenanceService
 
 public interface IProfileGrantMaterializer
 {
-    Task<IReadOnlyList<Consent>> MaterializeApprovedAsync(
-        DbTransaction transaction,
-        ConsentRequest req,
-        ProfileAssignmentRequestContext context,
-        IReadOnlyList<ProfileAssignmentItemRow> itemRows,
-        IReadOnlyList<TableMetadata> tenantTables,
-        Sid actorSid,
-        IReadOnlyList<Sid> externalApproverSids,
-        DateTimeOffset approvedValidTo,
-        DateTimeOffset decidedAt,
-        string? description,
-        IReadOnlyList<WriteRule>? narrowedWriteRules,
-        IReadOnlyList<int>? approvedItemNos,
-        IReadOnlyList<string>? approvedClearColumns,
+    Task<IReadOnlyList<GrantRef>> MaterializeProfileAsync(
+        IGovernanceTransaction transaction,
+        ApprovedPermission approved,
+        AccessProfile profile,
         CancellationToken ct = default);
 
     Task<Consent> ExtendApprovingOwnersAsync(

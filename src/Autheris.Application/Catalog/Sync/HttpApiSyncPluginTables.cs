@@ -104,23 +104,6 @@ internal static class HttpApiSyncPluginTables
         return results;
     }
 
-    /// <summary>The Git-owned plugin routing of a merged plugin table: plugin name and, when declared, the primary key.</summary>
-    internal static TableMetadata ApplyGitOwnedRouting(TableMetadata merged, TableMetadata incoming)
-    {
-        if (incoming.Table.DataSourceType != DataSourceType.HttpPlugin)
-        {
-            return merged;
-        }
-
-        return merged with
-        {
-            Table = merged.Table with { PluginName = incoming.Table.PluginName },
-            PrimaryKeyColumns = incoming.ReplaceKeyDefinition ? incoming.PrimaryKeyColumns : merged.PrimaryKeyColumns,
-            PrimaryKeyDirections = incoming.ReplaceKeyDefinition ? incoming.PrimaryKeyDirections : merged.PrimaryKeyDirections,
-            ReplaceKeyDefinition = incoming.ReplaceKeyDefinition
-        };
-    }
-
     /// <summary>Plugin routing equality for the Unchanged decision (plugin name and the declared primary key).</summary>
     internal static bool RoutingEqual(TableMetadata existing, TableMetadata candidate) =>
         string.Equals(existing.Table.PluginName, candidate.Table.PluginName, StringComparison.Ordinal) &&

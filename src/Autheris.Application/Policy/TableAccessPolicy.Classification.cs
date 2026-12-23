@@ -232,29 +232,9 @@ public sealed partial class TableAccessPolicy
     {
 
         var updatedColumns = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
-        var denyGrants = applicable.Where(c => c.Effect == ConsentEffect.Deny).ToList();
-        var hardDenied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var hardMasked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var dc in denyGrants)
-        {
-            foreach (var cr in dc.ColumnRules)
-            {
-                if (!ConsentResolutionService.RuleAppliesToScopes(cr, callerScopes))
-                {
-                    continue;
-                }
-
-                if (cr.AccessLevel == ColumnAccessLevel.Deny)
-                {
-                    hardDenied.Add(cr.ColumnName);
-                }
-                else if (cr.AccessLevel == ColumnAccessLevel.Mask)
-                {
-                    hardMasked.Add(cr.ColumnName);
-                }
-            }
-        }
+        var explicitRestrictions = ExplicitDenyCollector.Collect(applicable.Where(static c => c.Effect == ConsentEffect.Deny).ToList(), callerScopes);
+        var hardDenied = explicitRestrictions.DeniedColumns;
+        var hardMasked = explicitRestrictions.MaskedColumns;
 
         var unconstrained = allowGrants.Where(c => c.RowFilters.Count == 0 && c.RowScope.Count == 0).ToList();
         var rowGroups = unconstrained.Count > 0

@@ -108,13 +108,17 @@ public sealed class InMemoryTableMetadataRepository : ITableMetadataRepository
     {
         OnUpsert?.Invoke(metadata);
         Interlocked.Increment(ref _upsertCalls);
+        // Like the persistent repository, a write merges with the stored governance state; UpsertedTables holds the request as sent.
+        TableMetadata stored;
         lock (_gate)
         {
-            _tables[metadata.Identifier] = metadata;
+            _tables.TryGetValue(metadata.Identifier, out var existing);
+            stored = Autheris.Application.Catalog.Services.CatalogGovernanceRatchet.Merge(metadata, existing);
+            _tables[metadata.Identifier] = stored;
             _upserted.Add(metadata);
         }
 
-        return Task.FromResult(metadata);
+        return Task.FromResult(stored);
     }
 
     public async Task<IReadOnlyList<CatalogTableUpsertResult>> UpsertTableMetadataBatchAsync(

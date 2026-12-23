@@ -112,9 +112,10 @@ public sealed class WebSqlSameSourceSubtreeTests
         var planner = new CrossSourcePlanner(Engine);
         var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 12 }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
-        plan.StagingRequests.Count.ShouldBe(2);
-        plan.StagingRequests[0].Subtree.ShouldNotBeNull();
-        plan.StagingRequests[1].Subtree.ShouldNotBeNull();
+        // Tables of a dialect the governed pipeline does not parse again (SQL Server) are staged separately.
+        plan.StagingRequests.Count.ShouldBe(3);
+        plan.StagingRequests.Count(r => r.Subtree != null).ShouldBe(1);
+        plan.StagingRequests.Single(r => r.Subtree != null).Subtree!.SourceName.ShouldBe("pg");
 
         plan.GeneratedDuckDbSql.ShouldContain("\"s0\"");
         plan.GeneratedDuckDbSql.ShouldContain("\"s1\"");

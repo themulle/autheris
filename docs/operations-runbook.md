@@ -392,6 +392,24 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
 
+### 4.ak1 Grants approved from access profile requests before 3.4.1
+
+Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server):
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, c.table_id, c.object_pattern, c.valid_to, p.profile_id
+FROM CONSENTS c
+JOIN CONSENT_REQUESTS r ON r.id = c.profile_assignment_id
+JOIN ACCESS_PROFILES p ON p.profile_id = r.profile_id
+WHERE c.grant_source = 'ACCESS_PROFILE' AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+  AND p.row_scope_json IS NOT NULL AND p.row_scope_json <> '[]'
+  AND NOT EXISTS (SELECT 1 FROM CONSENT_ROW_SCOPES s WHERE s.consent_id = c.id);
+```
+
+Also check the active `ACCESS_PROFILE` grants of profiles whose `maskingMode` is `Strict` or `Unmasked` (`GET /api/v1/governance/access-profiles`): such a grant applies the catalog masking only.
+
+Revoke the listed grants and request the profile again, or assign the profile directly. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
+
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
 A governed aggregation that groups by a column whose type cannot be grouped is refused with the fixed `AGGREGATION_NOT_SUPPORTED` answer. Every refusal writes one Required-tier audit entry with event type `AGGREGATE_QUERY` and decision `DENY`. The details of that entry carry, in this order, `is_allowed`, `reasons`, `group_by`, `filter`, `refusal_reason` and `group_key_type_family`.

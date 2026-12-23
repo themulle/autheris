@@ -65,6 +65,56 @@ public interface IAuditChainAnchorStore
     void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint) { }
 }
 
+/// <summary>
+/// The rule every <see cref="IAuditChainAnchorStore"/> applies when a purge checkpoint is saved: a checkpoint that is already stored is
+/// accepted again without a change (saving is idempotent, so a retry after a partial failure succeeds), a strictly newer one replaces it,
+/// and an older or conflicting one is refused.
+/// </summary>
+public static class AuditPurgeCheckpointRules
+{
+    /// <summary>
+    /// True when both describe the same purge: sequence, link, count, threshold, creation time and HMAC signature. The external signature
+    /// is not compared, because an asymmetric signature may differ from one signing to the next.
+    /// </summary>
+    public static bool IsSameCheckpoint(AuditPurgeCheckpoint a, AuditPurgeCheckpoint b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return a.FirstSurvivingSequence == b.FirstSurvivingSequence
+            && a.PurgedCount == b.PurgedCount
+            && a.PurgedThroughUtc == b.PurgedThroughUtc
+            && a.CreatedAtUtc == b.CreatedAtUtc
+            && string.Equals(a.SurvivingPrevHash, b.SurvivingPrevHash, StringComparison.Ordinal)
+            && string.Equals(a.Signature, b.Signature, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// True when <paramref name="candidate"/> must be written, false when the identical checkpoint is already stored.
+    /// Throws when it is lower than or conflicts with the stored one.
+    /// </summary>
+    public static bool ShouldStore(AuditPurgeCheckpoint? current, AuditPurgeCheckpoint candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        if (current == null)
+        {
+            return true;
+        }
+
+        if (IsSameCheckpoint(current, candidate))
+        {
+            return false;
+        }
+
+        if (candidate.FirstSurvivingSequence <= current.FirstSurvivingSequence || candidate.PurgedCount <= current.PurgedCount)
+        {
+            throw new InvalidOperationException(
+                $"Purge checkpoint must be strictly monotonic. Current seq: {current.FirstSurvivingSequence}, new: {candidate.FirstSurvivingSequence}.");
+        }
+
+        return true;
+    }
+}
+
 /// <summary>A contiguous slice (by rowid) of the audit chain.</summary>
 public sealed record AuditChainRecord(long RowId, long? Sequence, AuditLogEntry Entry);
 

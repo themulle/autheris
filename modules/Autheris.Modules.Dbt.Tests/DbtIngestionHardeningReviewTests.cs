@@ -529,8 +529,9 @@ public sealed class DbtIngestionHardeningReviewTests
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
             events.Add("table:upsert");
-            _tables[metadata.Identifier] = metadata;
-            return Task.FromResult(metadata);
+            var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, _tables.GetValueOrDefault(metadata.Identifier));
+            _tables[metadata.Identifier] = stored;
+            return Task.FromResult(stored);
         }
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(
             TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes,
@@ -596,8 +597,9 @@ public sealed class DbtIngestionHardeningReviewTests
         }
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            _map[metadata.Identifier] = metadata;
-            return Task.FromResult(metadata);
+            var stored = Autheris.Tests.Common.Fakes.StoredStateMerge.Apply(metadata, _map.GetValueOrDefault(metadata.Identifier));
+            _map[metadata.Identifier] = stored;
+            return Task.FromResult(stored);
         }
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(
             TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes,

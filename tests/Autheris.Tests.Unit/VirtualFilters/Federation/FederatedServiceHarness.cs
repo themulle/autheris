@@ -104,7 +104,8 @@ internal static class FederatedServiceHarness
         bool consentBypass = false,
         IMandatoryRowFilterResolver? resolverOverride = null,
         Autheris.Application.Common.Quota.IQueryCostQuota? costQuota = null,
-        IReadOnlyList<string>? allowedTransports = null)
+        IReadOnlyList<string>? allowedTransports = null,
+        Autheris.Application.Common.Interfaces.IClassificationRepository? classificationRepository = null)
     {
         var repository = Substitute.For<ITableMetadataRepository>();
         foreach (var (table, _) in tables)
@@ -146,7 +147,8 @@ internal static class FederatedServiceHarness
             consentRepository: consents,
             mandatoryFilters: resolverOverride ?? resolver,
             logger: logs == null ? null : new ListLogger<FederatedDuckDbExecutionService>(logs),
-            vfPlanner: withPlanner ? new VirtualFilterFederationPlanner(keySetProvider, Options.Create(options)) : null);
+            vfPlanner: withPlanner ? new VirtualFilterFederationPlanner(keySetProvider, Options.Create(options)) : null,
+            classificationReader: classificationRepository is null ? null : new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(classificationRepository));
 
         return new Pipeline { Service = service, Audit = audit, KeySetProvider = keySetProvider };
     }

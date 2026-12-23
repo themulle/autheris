@@ -682,7 +682,8 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var internalGrant = await CreateGrantAsync(grantee, internalOrigin.Table, internalOrigin.TableId, internalOrigin.RequestId, assignmentId);
 
         var materializer = new ProfileGrantMaterializer(
-            Store.Services.GetRequiredService<IGrantWriter>(), Store.Services.GetRequiredService<IProfileAssignmentStore>());
+            Store.Services.GetRequiredService<IGrantWriter>(), Store.Services.GetRequiredService<IProfileAssignmentStore>(),
+            Store.Services.GetRequiredService<ITableMetadataRepository>(), Store.Services.GetRequiredService<Autheris.Application.Governance.Requests.IConsentExtrasWriter>());
 
         (await materializer.RevokeAssignmentAsync(assignmentId, actor, "Profile withdrawn")).Should().Be(2);
         (await materializer.RevokeAssignmentAsync(assignmentId, actor, "Profile withdrawn")).Should().Be(0);

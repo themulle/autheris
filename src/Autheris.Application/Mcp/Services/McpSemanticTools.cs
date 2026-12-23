@@ -311,7 +311,7 @@ public static class McpSemanticTools
     internal static MetricQueryRequest ToMetricQueryRequest(QueryMetricsArguments arguments, int? limit)
     {
         TableFilterClause? whereClause = !string.IsNullOrWhiteSpace(arguments.Where)
-            ? TableFilterClause.FromTrinoText(arguments.Where, Array.Empty<string>())
+            ? Autheris.Application.Analytics.ClientFilterPredicate.Parse(arguments.Where)
             : null;
         return new MetricQueryRequest(arguments.Metrics, arguments.GroupBy, whereClause, arguments.TimeGranularity, Limit: limit)
         {

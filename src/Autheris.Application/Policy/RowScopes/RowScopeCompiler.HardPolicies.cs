@@ -28,104 +28,33 @@ public sealed partial class RowScopeCompiler
         Func<int> nextSeq,
         CancellationToken ct)
     {
-        var table = request.Metadata.Identifier;
-        var activeProfiles = snapshot.Profiles
-            .Where(p => p.Status == FilterApprovalStatus.Active)
-            .OrderBy(p => p.Name, StringComparer.Ordinal)
-            .ToList();
+        var selection = HardPolicySelector.Select(
+            snapshot,
+            request.UserSid,
+            request.GroupSids,
+            request.AllUserSids,
+            request.Metadata,
+            request.ObjectKind,
+            allowCrossSourceKeySet: true);
+        if (selection.Denial is { } denial)
+        {
+            return (
+                RowScopeCompileOutcome.Deny(denial.Code, denial.Detail, DecisionStep.ExplicitDeny),
+                null,
+                Array.Empty<string>(),
+                Array.Empty<AppliedVirtualFilterBinding>());
+        }
 
-        var matchedProfiles = activeProfiles
-            .Where(p => GranteeMatcher.MatchesRestriction(p.GranteeType, p.GranteeSid, request.UserSid, request.GroupSids, request.AllUserSids))
-            .ToList();
-
-        if (matchedProfiles.Count == 0)
+        if (selection.Effective.Count == 0)
         {
             return (null, null, Array.Empty<string>(), Array.Empty<AppliedVirtualFilterBinding>());
         }
 
-        var filtersByName = snapshot.Filters
-            .ToDictionary(f => f.Name, StringComparer.Ordinal);
-
-        var applying = new List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)>();
-        foreach (var profile in matchedProfiles)
-        {
-            try
-            {
-                if (!VirtualFilterBindingApplicability.MatchesProfileScope(profile.Scope, table))
-                {
-                    continue;
-                }
-
-                bool covered = false;
-                (VirtualFilter Filter, IReadOnlyList<string> Missing)? missingBinding = null;
-                foreach (var binding in profile.Bindings)
-                {
-                    if (!filtersByName.TryGetValue(binding.FilterName, out var filter))
-                    {
-                        return (
-                            RowScopeCompileOutcome.Deny(
-                                VirtualFilterErrorCodes.BindingMisconfigured,
-                                $"Profile '{profile.Name}' binds unknown row policy '{binding.FilterName}'."),
-                            null,
-                            Array.Empty<string>(),
-                            Array.Empty<AppliedVirtualFilterBinding>());
-                    }
-
-                    var (applies, missing) = CheckHardBinding(filter, binding, profile, request);
-                    if (applies)
-                    {
-                        covered = true;
-                        applying.Add((filter, binding, profile));
-                    }
-                    else if (missing.Count > 0)
-                    {
-                        missingBinding ??= (filter, missing);
-                    }
-                }
-
-                if (!covered && (profile.Uncovered == UncoveredPolicy.Deny || missingBinding != null))
-                {
-                    var detail = missingBinding != null
-                        ? $"{HardPolicyUncoveredCode}: '{table}' matches policy '{missingBinding.Value.Filter.Name}' in profile '{profile.Name}', but lacks required column(s): {string.Join(", ", missingBinding.Value.Missing)}."
-                        : $"{HardPolicyUncoveredCode}: '{table}' is in scope of hard row policy profile '{profile.Name}' but uncovered.";
-                    return (
-                        RowScopeCompileOutcome.Deny(HardPolicyUncoveredCode, detail, DecisionStep.ExplicitDeny),
-                        null,
-                        Array.Empty<string>(),
-                        Array.Empty<AppliedVirtualFilterBinding>());
-                }
-            }
-            catch (VirtualFilterBindingException ex)
-            {
-                return (
-                    RowScopeCompileOutcome.Deny(ex.Code, ex.Message, DecisionStep.ExplicitDeny),
-                    null,
-                    Array.Empty<string>(),
-                    Array.Empty<AppliedVirtualFilterBinding>());
-            }
-            catch (Exception ex) when (ex is RegexMatchTimeoutException or InvalidOperationException or ArgumentException or NotSupportedException)
-            {
-                var code = ex is RegexMatchTimeoutException
-                    ? VirtualFilterErrorCodes.PatternEvaluationFailed
-                    : VirtualFilterErrorCodes.BindingMisconfigured;
-                return (
-                    RowScopeCompileOutcome.Deny(code, ex.Message, DecisionStep.ExplicitDeny),
-                    null,
-                    Array.Empty<string>(),
-                    Array.Empty<AppliedVirtualFilterBinding>());
-            }
-        }
-
-        if (applying.Count == 0)
-        {
-            return (null, null, Array.Empty<string>(), Array.Empty<AppliedVirtualFilterBinding>());
-        }
-
-        var effective = ApplySupersedes(applying);
-        var sorted = effective
+        var sorted = selection.Effective
             .OrderBy(a => a.Filter.Name, StringComparer.Ordinal)
             .ThenBy(a => a.Binding.TargetPattern ?? string.Empty, StringComparer.Ordinal)
             .ThenBy(a => NormalizeColumnMapKey(a.Binding.ColumnMap), StringComparer.Ordinal)
+            .Select(static a => (a.Filter, a.Binding, a.Profile))
             .ToList();
 
         var seenBindings = new HashSet<string>(StringComparer.Ordinal);
@@ -171,56 +100,5 @@ public sealed partial class RowScopeCompiler
         var combined = predicates.Count > 0 ? predicates.Aggregate(static (l, r) => l.And(r)) : null;
         var names = appliedBindings.Select(b => b.Filter.Name).Distinct(StringComparer.Ordinal).ToList();
         return (null, combined, names, appliedBindings);
-    }
-
-    internal static (bool Applies, IReadOnlyList<string> Missing) CheckHardBinding(
-        VirtualFilter filter,
-        FilterBinding binding,
-        VirtualFilterAccessProfile profile,
-        RowScopeCompileRequest request)
-    {
-        var result = VirtualFilterBindingApplicability.Check(
-            filter,
-            binding,
-            profile,
-            request.Metadata,
-            request.ObjectKind,
-            allowCrossSourceKeySet: true);
-        return (result.Applies, result.MissingColumns);
-    }
-
-    internal static bool MatchesScope(string pattern, TableIdentifier table) =>
-        VirtualFilterBindingApplicability.MatchesProfileScope(pattern, table);
-
-    internal static List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)> ApplySupersedes(
-        List<(VirtualFilter Filter, FilterBinding Binding, VirtualFilterAccessProfile Profile)> applying)
-    {
-        var superseded = new HashSet<(string ProfileName, string FilterName, string? TargetPattern)>();
-        foreach (var target in applying)
-        {
-            foreach (var candidate in applying)
-            {
-                if (!candidate.Filter.Supersedes.Contains(target.Filter.Name, StringComparer.Ordinal))
-                {
-                    continue;
-                }
-
-                bool sameContext = string.Equals(candidate.Profile.Name, target.Profile.Name, StringComparison.Ordinal) ||
-                    (candidate.Filter.ManagedBy != null && target.Filter.ManagedBy != null &&
-                     candidate.Filter.ManagedBy.Equals(target.Filter.ManagedBy) &&
-                     candidate.Profile.ManagedBy != null && target.Profile.ManagedBy != null &&
-                     candidate.Profile.ManagedBy.Equals(target.Profile.ManagedBy));
-
-                if (sameContext)
-                {
-                    superseded.Add((target.Profile.Name, target.Binding.FilterName, target.Binding.TargetPattern));
-                    break;
-                }
-            }
-        }
-
-        return applying
-            .Where(a => !superseded.Contains((a.Profile.Name, a.Binding.FilterName, a.Binding.TargetPattern)))
-            .ToList();
     }
 }

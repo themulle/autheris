@@ -19,7 +19,8 @@ public static partial class GatewayGovernanceServiceExtensions
     /// <summary>Data products: creation authority, product-owner rules, base-owner notification and column classification.</summary>
     private static void AddDataProducts(IServiceCollection services)
     {
-        services.AddSingleton<IProductCatalogColumns>(sp => new ProductCatalogColumns(sp.GetRequiredService<ITableMetadataRepository>()));
+        services.AddSingleton<Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader>(sp => new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(sp.GetRequiredService<IClassificationRepository>()));
+        services.AddSingleton<IProductCatalogColumns>(sp => new ProductCatalogColumns(sp.GetRequiredService<ITableMetadataRepository>(), sp.GetRequiredService<Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader>()));
         // the catalog object is persisted by the governance store; a host without it keeps products unpersisted (fail closed)
         services.AddSingleton<IOnDemandProductStore>(sp => new Autheris.Infrastructure.Persistence.Products.OnDemandProductStore(sp.GetRequiredService<Autheris.Infrastructure.Persistence.IGovernanceDbSession>()));
         services.AddSingleton<IProductCatalogObjectWriter>(sp => new Autheris.Infrastructure.Persistence.Products.ProductCatalogObjectWriter(sp.GetRequiredService<Autheris.Infrastructure.Persistence.IGovernanceDbSession>()));

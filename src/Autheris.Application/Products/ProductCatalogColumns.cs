@@ -5,7 +5,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.Discovery;
+using Autheris.Application.Catalog.Services;
+using Autheris.Application.Policy.Classification;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 
@@ -16,7 +17,7 @@ public interface IProductCatalogColumns
     Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default);
 }
 
-public sealed class ProductCatalogColumns(ITableMetadataRepository metadata) : IProductCatalogColumns
+public sealed class ProductCatalogColumns(ITableMetadataRepository metadata, EffectiveColumnClassificationReader? classifications = null) : IProductCatalogColumns
 {
     private readonly ITableMetadataRepository _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
 
@@ -28,12 +29,15 @@ public sealed class ProductCatalogColumns(ITableMetadataRepository metadata) : I
             return null;
         }
 
-        // Hidden columns count as PII: the mapper reports hidden columns as non-PII because it hides them, which is the wrong direction here.
+        // The global and the local classifications decide: a column carrying any classification other than PUBLIC, a hidden column and a
+        // column whose classifications cannot be read count as PII. Unclassified columns fall back to the name heuristic.
+        var effective = classifications is null
+            ? EffectiveColumnClassifications.Merge(meta, null)
+            : await classifications.ReadAsync(meta, ct).ConfigureAwait(false);
+        var protectedColumns = EffectiveColumnClassifications.ProtectedColumns(
+            meta, effective, static c => CatalogPiiDetector.IsPii(c.ColumnName, false));
         return meta.Columns
-            .Select(c => new CatalogColumnInfo(
-                c.ColumnName,
-                c.DataType,
-                c.DiscoveryHidden || DiscoveryAccessMapper.ResolveColumnClassifications(meta, c, isHidden: false).Pii))
+            .Select(c => new CatalogColumnInfo(c.ColumnName, c.DataType, protectedColumns.Contains(c.ColumnName)))
             .ToList();
     }
 }
