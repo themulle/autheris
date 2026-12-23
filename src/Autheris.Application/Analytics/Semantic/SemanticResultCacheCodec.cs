@@ -27,7 +27,7 @@ using TrinoSqlEngine.Governance;
 /// </summary>
 internal static partial class SemanticResultCacheCodec
 {
-    private const string KeyVersion = "autheris.semantic.result-cache.v1";
+    private const string KeyVersion = "autheris.semantic.result-cache.v2";
 
     private const byte TagNull = 0;
     private const byte TagString = 1;

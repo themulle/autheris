@@ -167,8 +167,7 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
         hit.Outcomes[0].AgeSeconds.ShouldBe(7);
         harness.Backend.CallCount.ShouldBe(1);
 
-        var auditEntry = harness.AuditEntries.ShouldHaveSingleItem();
-        auditEntry.EventType.ShouldBe(AuditEventTypes.MetricQuery);
+        var auditEntry = harness.AuditEntries.Single(e => e.EventType == AuditEventTypes.MetricQuery);
         auditEntry.Decision.ShouldBe("ALLOW");
         auditEntry.DetailsJson.ShouldContain("\"resultCache\":\"hit\"");
         auditEntry.DetailsJson.ShouldContain("\"resultCacheAgeSeconds\":7");
@@ -178,6 +177,28 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
         harness.FailAudit = true;
         await Should.ThrowAsync<AuditUnavailableException>(() => harness.ExecuteAsync(RevenueSql));
         harness.Backend.CallCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CacheHit_WritesTheTableEntryAndTheUsageFactOfEachSourceTable()
+    {
+        using var harness = await SemanticCacheTestHarness.CreateAsync(salesTtlSeconds: 60);
+
+        await harness.ExecuteAsync(RevenueSql);
+        harness.AuditEntries.Clear();
+        harness.Usage.Clear();
+
+        var hit = await harness.ExecuteAsync(RevenueSql);
+
+        hit.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        var tableEntry = harness.AuditEntries.Where(e => e.EventType == AuditEventTypes.TableQuery).ShouldHaveSingleItem();
+        tableEntry.TargetTable.ShouldBe(OrdersTable.ToString());
+        tableEntry.DetailsJson.ShouldContain("\"statementEvent\":\"METRIC_QUERY\"");
+        var fact = harness.Usage.Facts.ShouldHaveSingleItem();
+        fact.Table.ShouldBe(OrdersTable);
+        fact.Rows.ShouldBe(2);
+        fact.RowsMeasured.ShouldBeTrue();
     }
 
     [Fact]
@@ -356,6 +377,7 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
         public RowFilterAwareSemanticBackend Backend { get; }
         public List<AuditLogEntry> AuditEntries { get; } = [];
         public bool FailAudit { get; set; }
+        public RecordingUsageRecorder Usage { get; } = new();
 
         private readonly SemanticWebSqlExecutionService _webSql;
         private readonly TableMetadata _ordersMetadata;
@@ -386,7 +408,8 @@ public sealed class SemanticResultCacheGovernanceSecurityTests
                 gatewayOptions: Options.Create(initialOptions),
                 backends: [backend],
                 resultCache: Cache,
-                gatewayOptionsMonitor: Monitor);
+                gatewayOptionsMonitor: Monitor,
+                usageRecorder: Usage);
 
             _webSql = new SemanticWebSqlExecutionService(catalog, metricService, Options.Create(initialOptions));
         }

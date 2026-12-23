@@ -102,8 +102,11 @@ public static class ClientFilterPredicate
         return (expression, collector.Columns.ToList());
     }
 
-    private static string Emit(Expression predicate) =>
-        new PolicyPredicateRenderer().Render(PolicyPredicate.Create(predicate, new Dictionary<string, PolicyValue>()), TargetSqlDialect.Ansi, "t").Sql;
+    internal static string Emit(Expression predicate) => Emit(predicate, new Dictionary<string, PolicyValue>());
+
+    /// <summary>Emits <paramref name="predicate"/> whose <see cref="PolicyParameterExpression"/> nodes are bound by name from <paramref name="values"/>.</summary>
+    internal static string Emit(Expression predicate, IReadOnlyDictionary<string, PolicyValue> values) =>
+        new PolicyPredicateRenderer().Render(PolicyPredicate.Create(predicate, values), TargetSqlDialect.Ansi, "t").Sql;
 
     /// <summary>Replaces each column name with the spelling the resolver returns (the catalog spelling); unknown names stay as written.</summary>
     private sealed class ColumnSpellingRewriter(Func<string, string> resolve) : SqlAstRewriter
