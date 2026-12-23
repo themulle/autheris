@@ -116,8 +116,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         var client = _httpClientFactory.CreateClient(HttpClientName);
 
+        // True when the last page read signalled that more pages follow; the page limit then ends the read with data missing.
+        bool morePagesSignalled = false;
         for (int page = 0; page < config.MaxPages; page++)
         {
+            morePagesSignalled = false;
             ct.ThrowIfCancellationRequested();
 
             string url;
@@ -235,6 +238,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 {
                     break;
                 }
+
+                morePagesSignalled = true;
             }
             else if (config.Strategy == HttpPaginationStrategy.Cursor)
             {
@@ -245,6 +250,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     break;
                 }
                 currentCursor = nextCursor;
+                morePagesSignalled = true;
             }
             else if (config.Strategy == HttpPaginationStrategy.OffsetLimit || config.Strategy == HttpPaginationStrategy.PageNumber)
             {
@@ -253,7 +259,16 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     break; // Last page reached
                 }
                 pageIndex++;
+                morePagesSignalled = true;
             }
+        }
+
+        if (morePagesSignalled)
+        {
+            // The page limit ended the read while the upstream still had pages: a partial result is never returned as complete.
+            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
+                context.Metadata.Identifier,
+                config.MaxStagedRows);
         }
 
         return allRows;
