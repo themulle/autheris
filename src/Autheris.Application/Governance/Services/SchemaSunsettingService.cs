@@ -12,13 +12,45 @@ using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-public sealed class SchemaSunsettingService(ILogger<SchemaSunsettingService>? logger = null) : ISchemaSunsettingService
+public sealed class SchemaSunsettingService(
+    ILogger<SchemaSunsettingService>? logger = null,
+    Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>? options = null) : ISchemaSunsettingService
 {
-    private readonly ConcurrentDictionary<string, FieldSunsettingRule> _rulesByField = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<Guid, string> _fieldKeysById = new();
+    // The rules of Gateway:FieldSunsetting:Rules are evaluated like registered ones.
+    private readonly ConcurrentDictionary<string, FieldSunsettingRule> _rulesByField = SeedRules(options?.Value?.FieldSunsetting?.Rules);
+    private readonly ConcurrentDictionary<Guid, string> _fieldKeysById = SeedIds(options?.Value?.FieldSunsetting?.Rules);
     private readonly ILogger<SchemaSunsettingService> _logger = logger ?? NullLogger<SchemaSunsettingService>.Instance;
 
-    private static string BuildKey(string targetTable, string fieldName) => $"{targetTable.Trim()}:{fieldName.Trim()}";
+    private static ConcurrentDictionary<string, FieldSunsettingRule> SeedRules(IEnumerable<FieldSunsettingRule>? rules)
+    {
+        var map = new ConcurrentDictionary<string, FieldSunsettingRule>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in rules ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(rule.TargetTable) && !string.IsNullOrWhiteSpace(rule.FieldName))
+            {
+                map[BuildKey(rule.TargetTable, rule.FieldName)] = rule;
+            }
+        }
+
+        return map;
+    }
+
+    private static ConcurrentDictionary<Guid, string> SeedIds(IEnumerable<FieldSunsettingRule>? rules)
+    {
+        var map = new ConcurrentDictionary<Guid, string>();
+        foreach (var rule in rules ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(rule.TargetTable) && !string.IsNullOrWhiteSpace(rule.FieldName))
+            {
+                map[rule.Id] = BuildKey(rule.TargetTable, rule.FieldName);
+            }
+        }
+
+        return map;
+    }
+
+    // A table is named dotted (sales.dbo.orders) in a rule and by its underscore form (sales_dbo_orders) in the GraphQL schema: both give one key.
+    private static string BuildKey(string targetTable, string fieldName) => $"{targetTable.Trim().Replace('.', '_')}:{fieldName.Trim()}";
 
     public ValueTask RegisterRuleAsync(FieldSunsettingRule rule, CancellationToken cancellationToken = default)
     {
