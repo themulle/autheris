@@ -350,8 +350,7 @@ public static class TableStreamEndpoints
         bool isArrow = string.Equals(request.Format, "arrow", StringComparison.OrdinalIgnoreCase) ||
             (httpContext.Request.Headers.Accept.ToString()?.Contains(IArrowExportService.ArrowStreamContentType, StringComparison.OrdinalIgnoreCase) == true);
 
-        SourceExecutionStats sourceStats = default;
-        bool inDbMasked = true;
+        SourceExecutionStats sourceStats = default; bool inDbMasked = true;
         var queryRequest = new GovernedSqlQueryRequest(
             Sql: planned.Sql,
             Parameters: planned.Parameters,
@@ -503,10 +502,8 @@ public static class TableStreamEndpoints
 
                 if (lastRowPk != null && (hasMore || truncatedReason != null))
                 {
-                    // Same factory and encoder the planner verifies continuation cursors with.
                     var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
-                    KeysetKeyRule.EnsureNoNullKey(lastRowPk);
-                    nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
+                    nextCursor = EncodeContinuation(cursorEncoder, lastRowPk, cursorContext);
                 }
             }
             else
@@ -632,8 +629,7 @@ public static class TableStreamEndpoints
                 {
                     // Same factory and encoder the planner verifies continuation cursors with.
                     var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
-                    KeysetKeyRule.EnsureNoNullKey(lastRowPk);
-                    nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
+                    nextCursor = EncodeContinuation(cursorEncoder, lastRowPk, cursorContext);
                 }
 
                 if (hasMore || truncatedReason != null || request.IncludeMetadata)
@@ -755,6 +751,13 @@ public static class TableStreamEndpoints
         {
             // Ignore in environments where trailers are unsupported
         }
+    }
+
+    /// <summary>The continuation cursor of the last row, with the same encoder the planner verifies cursors with; a NULL key value cannot continue and is reported.</summary>
+    private static string EncodeContinuation(IKeysetCursorEncoder encoder, Dictionary<string, object?> lastRowKey, KeysetCursorContext context)
+    {
+        KeysetKeyRule.EnsureNoNullKey(lastRowKey);
+        return encoder.EncodeCursor(lastRowKey, context);
     }
 
     private static async Task<bool> IsTableVisibleForStreamAsync(

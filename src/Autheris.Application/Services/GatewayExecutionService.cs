@@ -134,6 +134,14 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         CancellationToken ct = default)
         => ExecuteTableQueryAsync(principal, table, first, after, queryArguments, requestedFields, null, ct);
 
+    /// <summary>Executes the source read; a paged read that ended at its page limit cannot be returned from here (no truncation flag), so it fails.</summary>
+    private static async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteCompleteAsync(IDataSourceExecutor executor, DataSourceExecutionContext context, CancellationToken ct)
+    {
+        var rows = await executor.ExecuteAsync(context, ct);
+        DeclarativeHttpDataSourceExecutor.EnsureComplete(context);
+        return rows;
+    }
+
     public async Task<(IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows, TableAccessDecision Decision)> ExecuteTableQueryAsync(
         ClaimsPrincipal? principal,
         TableIdentifier table,
@@ -401,8 +409,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 EnsureInMemoryFilterIsEnforceable(decision);
             }
 
-            rawRows = await executor.ExecuteAsync(execContext, ct);
-            Autheris.Application.Services.DeclarativeHttpDataSourceExecutor.EnsureComplete(execContext);
+            rawRows = await ExecuteCompleteAsync(executor, execContext, ct);
 
             var attestation = mayAttest ? execContext.Attestation : default;
             rlsPushdownAlreadyOccurred = attestation.RlsPushdownExecuted;
