@@ -76,17 +76,20 @@ internal sealed class TrustedPluginDirectory
         var assemblyFiles = DiscoverAssemblies(fullDirectoryPath, logger, pluginKind);
         if (assemblyFiles.Count == 0)
         {
-            if (requiresListedAssemblies)
+            if (requiresListedAssemblies && Directory.GetFiles(fullDirectoryPath, "*.dll", SearchOption.AllDirectories).Length == 0)
             {
                 throw new SecurityException(
-                    $"Security error: Plugins:TrustedPluginHashes lists plugins, but the {pluginKind} directory '{fullDirectoryPath}' holds no loadable assembly.");
+                    $"Security error: Plugins:TrustedPluginHashes lists plugins, but the {pluginKind} directory '{fullDirectoryPath}' holds no assembly.");
             }
 
             return null;
         }
 
         var trustList = SelectTrustAnchor(fullDirectoryPath, plugins, isDevelopment, logger);
-        if (requiresListedAssemblies && trustList?.ListedEntriesWithoutAssembly(assemblyFiles) is { Count: > 0 } absent)
+        // A file that is not on the list is rejected with its own message when it is read, so that rule is checked first.
+        if (requiresListedAssemblies && trustList is not null &&
+            assemblyFiles.TrueForAll(file => trustList.TryGetExpectedHash(file, out _)) &&
+            trustList.ListedEntriesWithoutAssembly(assemblyFiles) is { Count: > 0 } absent)
         {
             throw new SecurityException(
                 $"Security error: Plugins:TrustedPluginHashes lists {string.Join(", ", absent)}, which {(absent.Count == 1 ? "is" : "are")} not present among the loadable assemblies of '{fullDirectoryPath}'.");

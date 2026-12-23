@@ -91,7 +91,7 @@ The routine reads the latest checkpoint (`MAX(first_surviving_seq)`), requires t
 
 To avoid lock escalation and write-ahead log saturation:
 - Bounded batch size: Purges at most `BatchSize` rows (default: 5,000) per transaction.
-- Inter-batch delay: Waits `InterBatchDelay` (default: 50 ms) between batches to allow concurrent incoming audit writes to proceed without contention.
+- Inter-batch delay: `InterBatchDelay` (default: 50 ms) is the pause between consecutive purge batches.
 - Transaction lock timeout: Enforces `LockTimeout` (default: 30 minutes) to prevent blocking if external queries hold locks.
 
 ---

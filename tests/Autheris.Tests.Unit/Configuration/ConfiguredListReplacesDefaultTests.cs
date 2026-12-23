@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.Configuration;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.Security;
 using Microsoft.Extensions.Configuration;
@@ -63,5 +64,21 @@ public sealed class ConfiguredListReplacesDefaultTests
             .GetEffectiveDocumentationSourcePrecedence().ShouldBe(["dbt", "Manual"]);
         Bind<AccessPolicyOptions>("A", ("A:ReminderDays:0", "14")).GetEffectiveReminderDays().ShouldBe([14]);
         Bind<CatalogLocalizationOptions>("L", ("L:SupportedLanguages:0", "fr")).GetEffectiveSupportedLanguages().ShouldBe(["fr"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ProtectionList_ConfiguredEntriesAddToTheBuiltInOnes()
+    {
+        var builtIn = new Autheris.Domain.Options.Plugins.AuthPluginOptions().ProhibitedRoles.ToArray();
+        builtIn.ShouldNotBeEmpty();
+
+        var bound = Bind<Autheris.Domain.Options.Plugins.AuthPluginOptions>("P", ("P:ProhibitedRoles:0", "CorpExtraRole"));
+
+        bound.ProhibitedRoles.ShouldContain("CorpExtraRole");
+        foreach (var role in builtIn)
+        {
+            bound.ProhibitedRoles.ShouldContain(role);
+        }
     }
 }

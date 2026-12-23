@@ -385,6 +385,7 @@ public sealed partial class GovernedAggregationService
                 Transport: query.Transport ?? SqlTransports.Rest,
                 PlannedTableRead: true)
             {
+                PlannerComposedRead = string.Equals(query.Transport, "graphql", StringComparison.OrdinalIgnoreCase),
                 GatewayParameters = planned.Parameters.Count > 0 ? planned.Parameters : null,
                 // A semantic query hands its own PDP decision (which may rest on a metric or semantic-product consent instead of a base
                 // table consent) to the planned read, as the joined semantic path does; the rewriter applies its row filters and masks.

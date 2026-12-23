@@ -51,7 +51,7 @@ internal static class AggregateExecutionCore
                 Where: where,
                 OrderBy: parsed.OrderBy.Count == 0 ? null : parsed.OrderBy,
                 Limit: parsed.Limit,
-                Transport: Autheris.Application.Sql.Interfaces.SqlTransports.Rest,
+                Transport: "graphql",
                 TimeBuckets: parsed.TimeBuckets);
 
             var result = await ctx.Service<IGovernedAggregationService>()

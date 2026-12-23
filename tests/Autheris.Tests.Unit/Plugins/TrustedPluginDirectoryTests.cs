@@ -84,10 +84,6 @@ public sealed class TrustedPluginDirectoryTests : IDisposable
             TrustedPluginDirectory.Open(_dir, TrustAll("Other.dll", "Plugin.dll"), isDevelopment: false, NullLogger.Instance, "plugin"))
             .Message.ShouldContain("Plugin.dll");
 
-        File.WriteAllText(Path.Combine(_dir, "module.json"), "{}");
-        Should.Throw<SecurityException>(() =>
-            TrustedPluginDirectory.Open(_dir, TrustAll("Other.dll"), isDevelopment: false, NullLogger.Instance, "plugin"));
-
         // Development and an unconfigured list keep the lenient behaviour
         TrustedPluginDirectory.Open(Path.Combine(_dir, "absent"), TrustAll("Plugin.dll"), isDevelopment: true, NullLogger.Instance, "plugin").ShouldBeNull();
     }

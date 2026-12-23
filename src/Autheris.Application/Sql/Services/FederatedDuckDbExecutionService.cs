@@ -333,7 +333,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         // A transport outside the allowlist may only read data products, on the planner-backed ingress transports (confirmed on the resolved tables below).
         bool transportListed = definer is not null || FederatedTransportPolicy.IsTransportListed(crossSourceOptions, request.Transport);
-        bool productExemptionPossible = !transportListed && FederatedTransportPolicy.IsExemptTransport(request.Transport);
+        bool productExemptionPossible = !transportListed && (request.PlannerComposedRead || FederatedTransportPolicy.IsExemptTransport(request.Transport));
         if (!transportListed && !productExemptionPossible)
         {
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
