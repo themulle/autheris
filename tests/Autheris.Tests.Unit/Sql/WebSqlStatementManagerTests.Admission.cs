@@ -149,15 +149,6 @@ public sealed partial class WebSqlStatementManagerTests
         cache.Count.ShouldBe(1);
     }
 
-    private sealed class StubEpochStore : Autheris.Application.Governance.Caching.IGovernanceEpochStore
-    {
-        public long Epoch { get; set; } = 1;
-
-        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Epoch);
-
-        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(++Epoch);
-    }
-
     private async Task<(string StatementId, StubEpochStore Store, Autheris.Application.Governance.Caching.GovernanceEpochProvider Provider)> SubmitRunningStatementAsync(
         TaskCompletionSource<GovernedSqlResult> tcs)
     {
@@ -243,5 +234,14 @@ public sealed partial class WebSqlStatementManagerTests
         }
 
         public Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class StubEpochStore : Autheris.Application.Governance.Caching.IGovernanceEpochStore
+    {
+        public long Epoch { get; set; } = 1;
+
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Epoch);
+
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(++Epoch);
     }
 }
