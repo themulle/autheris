@@ -219,6 +219,8 @@ public static class AuditPolicyTable
         [AuditEventTypes.ContractExported] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ContractImportApplied] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ContractImportRejected] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.GlossaryImportApplied] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.GlossaryImportRejected] = AuditFailurePolicy.FailClosed,
     };
 
     public static IReadOnlyDictionary<string, AuditFailurePolicy> All => Table;

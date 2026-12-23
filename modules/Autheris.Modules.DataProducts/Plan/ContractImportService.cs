@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Discovery;
+using Autheris.Application.Catalog.Glossary;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Audit;
@@ -52,6 +53,12 @@ public enum ContractImportStatus
 /// <summary>The outcome of an import. <paramref name="Applied"/> is set after an apply that started to write.</summary>
 public sealed record ContractImportOutcome(ContractImportStatus Status, ContractPlan Plan, IReadOnlyList<ReadDocument> Documents, ContractApplyResult? Applied = null)
 {
+    /// <summary>
+    /// The bound terms no glossary holds, with their document and place. They are not part of the plan or its hash: a glossary import in between never
+    /// invalidates the plan.
+    /// </summary>
+    public IReadOnlyList<(int Document, string Path, string Term)> UnknownTerms { get; init; } = [];
+
     /// <summary>True when no document and no item is refused, so the plan can be applied with its hash.</summary>
     public bool IsApplicable => Documents.All(d => d.Rejection is null) && !Plan.HasRejections;
 }
@@ -65,6 +72,7 @@ public sealed class ContractImportService(
     ContractPlanApplier applier,
     IDiscoveryService discovery,
     IDataContractSnapshotProvider snapshots,
+    GlossaryProvider glossary,
     IAuditWriter audit,
     IOptions<DataProductsModuleOptions> options,
     TimeProvider? timeProvider = null)
@@ -73,6 +81,7 @@ public sealed class ContractImportService(
     private readonly ContractPlanApplier _applier = applier ?? throw new ArgumentNullException(nameof(applier));
     private readonly IDiscoveryService _discovery = discovery ?? throw new ArgumentNullException(nameof(discovery));
     private readonly IDataContractSnapshotProvider _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
+    private readonly GlossaryProvider _glossary = glossary ?? throw new ArgumentNullException(nameof(glossary));
     private readonly IAuditWriter _audit = audit ?? throw new ArgumentNullException(nameof(audit));
     private readonly DataProductsModuleOptions _options = (options ?? throw new ArgumentNullException(nameof(options))).Value;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -88,7 +97,10 @@ public sealed class ContractImportService(
             new PlanEnvironment(_options.Environment) { DataSources = _options.ServerDataSources },
             (candidates, token) => _discovery.ResolveVisibleColumnsAsync(candidates, caller, token),
             ct).ConfigureAwait(false);
-        var outcome = new ContractImportOutcome(ContractImportStatus.Planned, plan, documents);
+        var outcome = new ContractImportOutcome(ContractImportStatus.Planned, plan, documents)
+        {
+            UnknownTerms = UnknownTerms(documents, await _glossary.GetAsync(ct).ConfigureAwait(false)),
+        };
         if (request.DryRun)
         {
             return outcome;
@@ -119,6 +131,25 @@ public sealed class ContractImportService(
         {
             _snapshots.Invalidate();
         }
+    }
+
+    private static List<(int, string, string)> UnknownTerms(List<ReadDocument> documents, CatalogGlossary glossary)
+    {
+        var unknown = new List<(int, string, string)>();
+        foreach (var document in documents.Where(d => d.Contract is not null))
+        {
+            for (var t = 0; t < document.Contract!.Schema.Count; t++)
+            {
+                var table = document.Contract.Schema[t];
+                unknown.AddRange(table.Controls.Terms.Where(id => !glossary.Knows(id)).Select(id => (document.Index, $"$.schema[{t}]", id)));
+                for (var c = 0; c < table.Properties.Count; c++)
+                {
+                    unknown.AddRange(table.Properties[c].Controls.Terms.Where(id => !glossary.Knows(id)).Select(id => (document.Index, $"$.schema[{t}].properties[{c}]", id)));
+                }
+            }
+        }
+
+        return unknown;
     }
 
     private List<ReadDocument> Read(IReadOnlyList<ImportDocument> documents, CancellationToken ct)

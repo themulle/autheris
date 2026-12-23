@@ -7,7 +7,9 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using Autheris.Application.Catalog.Glossary;
 using Autheris.Application.Common.Yaml;
+using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>Where a <c>customProperties</c> list sits. The level decides which Autheris controls are meaningful there.</summary>
@@ -52,6 +54,9 @@ internal static class CustomPropertyReader
         ["autheris_objectKind"] = [CustomPropertyLevel.Object],
         ["autheris_indexes"] = [CustomPropertyLevel.Object],
         ["autheris_logicalTable"] = [CustomPropertyLevel.Object],
+        ["autheris_tableRole"] = [CustomPropertyLevel.Object],
+        ["autheris_mainTable"] = [CustomPropertyLevel.Object],
+        ["autheris_terms"] = [CustomPropertyLevel.Object, CustomPropertyLevel.Property],
         ["autheris_hierarchies"] = [CustomPropertyLevel.Object],
         ["autheris_schema"] = [CustomPropertyLevel.Product],
         ["autheris_replacementProduct"] = [CustomPropertyLevel.Product],
@@ -228,6 +233,15 @@ internal static class CustomPropertyReader
                 case "autheris_logicalTable":
                     _controls = _controls with { LogicalTable = TextOf(value, 256, item) };
                     break;
+                case "autheris_tableRole":
+                    _controls = _controls with { TableRole = RoleOf(value, item) };
+                    break;
+                case "autheris_mainTable":
+                    _controls = _controls with { MainTable = TextOf(value, GlossaryRules.MaxTableNameLength, item) };
+                    break;
+                case "autheris_terms":
+                    _controls = _controls with { Terms = TermsOf(value, item) };
+                    break;
                 case "autheris_hierarchies":
                     _controls = _controls with { Hierarchies = HierarchiesOf(value, item) };
                     break;
@@ -332,6 +346,16 @@ internal static class CustomPropertyReader
             }
 
             return sequence.Elements.Select(n => TextOf(n, maxLength, item)).ToArray();
+        }
+
+        private static GlossaryTableRole RoleOf(YamlNode? node, RawItem item) => GlossaryRules.TryParseRole(ScalarOf(node, item), out var role)
+            ? role
+            : throw ReadContext.Reject(DocumentRejection.InvalidCustomPropertyValue, item.Path, item.Node, [.. Enum.GetValues<GlossaryTableRole>().Select(GlossaryRules.ToWire)]);
+
+        private static string[] TermsOf(YamlNode? node, RawItem item)
+        {
+            var ids = TextsOf(node, GlossaryRules.MaxTermsPerBinding, GlossaryRules.MaxIdLength, item);
+            return ids.All(GlossaryRules.IsId) && ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() == ids.Length ? ids : throw Bad(item);
         }
 
         private static List<HierarchyDeclaration> HierarchiesOf(YamlNode? node, RawItem item)

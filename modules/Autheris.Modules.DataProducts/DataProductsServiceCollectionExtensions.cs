@@ -28,6 +28,7 @@ public static class DataProductsServiceCollectionExtensions
         services.AddSingleton<Plan.ContractPlanApplier>();
 
         services.AddScoped<Plan.ContractImportService>();
+        services.AddScoped<Glossaries.GlossaryImportService>();
 
         services.AddSingleton<Kpi.ProductKpiService>();
         services.AddScoped<Export.OdcsExporter>();
