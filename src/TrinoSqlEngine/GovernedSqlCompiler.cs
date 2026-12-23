@@ -263,7 +263,7 @@ internal sealed class GovernedSqlCompiler
         Pass("inject");
         var typedLiterals = (SqlStatement)new LiteralColumnTypeAnnotator(policy.Catalog) { CancellationToken = token }.Visit(simplified);
         typedLiterals = (SqlStatement)new IntegralOperandClassifier(policy.Catalog) { CancellationToken = token }.Visit(typedLiterals);
-        var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed)
+        var visitor = new AstSecurityVisitor(BuildOptions(request, typed, _engine.MaxQueryLength), typed, request.MaskedAggregates)
         {
             KeysetKeyColumns = keyset.RequiredColumns,
             // #1681: a read projects only the catalog columns it can reach; null (full projection) when that cannot be determined.
@@ -864,7 +864,6 @@ internal sealed class GovernedSqlCompiler
             MaxQueryLength = maxQueryLength,
             TablesWithConsentRowFilter = CaseInsensitive(request.Policy.TablesWithConsentRowFilter),
             WritePermit = request.Policy.Write,
-            MaskedAggregates = request.MaskedAggregates,
             RejectMaskedColumnsInPredicates = true,
             // DML guards of the request (DmlGuardOptions.Strict by default); the coverage verifier proves what they require.
             EnforceWithCheckOption = guards.EnforceWithCheckOption,

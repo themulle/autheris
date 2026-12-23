@@ -42,10 +42,10 @@ internal sealed class MaskedAggregateHarness
     /// <summary>Native spellings: int, bigint, smallint, double, real, text, date, timestamp, decimal(18,2), an unlisted type.</summary>
     private static string[] Native(TargetSqlDialect dialect) => dialect switch
     {
-        TargetSqlDialect.SqlServer => ["int", "bigint", "smallint", "float", "real", "nvarchar(200)", "date", "datetime2(3)", "decimal(18,2)", "xml"],
-        TargetSqlDialect.PostgreSql => ["integer", "bigint", "smallint", "double precision", "real", "character varying(200)", "date", "timestamp without time zone", "numeric(18,2)", "jsonb"],
+        TargetSqlDialect.SqlServer => ["int", "bigint", "smallint", "float", "real", "nvarchar(200)", "date", "datetime2(3)", "decimal(18,2)", "uniqueidentifier"],
+        TargetSqlDialect.PostgreSql => ["integer", "bigint", "smallint", "double precision", "real", "character varying(200)", "date", "timestamp without time zone", "numeric(18,2)", "uuid"],
         TargetSqlDialect.Oracle => ["NUMBER(10)", "NUMBER(19)", "NUMBER(5)", "BINARY_DOUBLE", "BINARY_FLOAT", "VARCHAR2(200)", "DATE", "TIMESTAMP(6)", "NUMBER(18,2)", "CLOB"],
-        TargetSqlDialect.Databricks => ["int", "bigint", "smallint", "double", "float", "string", "date", "timestamp", "decimal(18,2)", "variant"],
+        TargetSqlDialect.Databricks => ["int", "bigint", "smallint", "double", "float", "string", "date", "timestamp", "decimal(18,2)", "binary"],
         _ => ["INTEGER", "BIGINT", "SMALLINT", "DOUBLE", "FLOAT", "VARCHAR", "DATE", "TIMESTAMP", "DECIMAL(18,2)", "UUID"]
     };
 

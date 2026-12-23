@@ -111,6 +111,7 @@ public sealed partial class SecurityCoverageVerifier
             {
                 case SelectStatement select:
                     walker.Select(select, ImmutableHashSet<string>.Empty, policyScope: false);
+                    if (walker.NullAggregates) new MaskedAggregateCoverage(_requirementOf, _dialect, cancellationToken).Verify(select);
                     break;
                 case InsertStatement insert:
                     walker.Insert(insert);

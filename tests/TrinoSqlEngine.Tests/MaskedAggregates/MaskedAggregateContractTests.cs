@@ -27,7 +27,11 @@ public class MaskedAggregateContractTests
         Assert.Equal(MaskedAggregateMode.Refuse, default);
         var request = new CompileRequest { TargetDialect = TargetSqlDialect.DuckDb, TokenGuards = SqlTokenSecurityOptions.Strict, Policy = _harness.Request(TargetSqlDialect.DuckDb).Policy };
         Assert.Equal(MaskedAggregateMode.Refuse, request.MaskedAggregates);
-        Assert.Equal(MaskedAggregateMode.Refuse, new AstSecurityVisitorOptions { MaskedColumns = null!, TableColumns = null! }.MaskedAggregates);
+        foreach (var type in new[] { typeof(AstSecurityVisitor), typeof(SecurityCoverageVerifier) })
+        {
+            var parameter = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).SelectMany(c => c.GetParameters()).Single(p => p.Name == "maskedAggregates");
+            Assert.Equal(MaskedAggregateMode.Refuse, (MaskedAggregateMode)parameter.DefaultValue!);
+        }
     }
 
     [Fact]
