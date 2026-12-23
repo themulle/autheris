@@ -278,6 +278,8 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException("FORBIDDEN", "IT administrators cannot approve profile assignment grants.", 403);
         }
 
+        await EnsureProfileUnchangedAsync(req, ct).ConfigureAwait(false);
+
         var requiresFiniteEndDate = req.RequestKind is ConsentRequestKind.Data or ConsentRequestKind.Unmask or ConsentRequestKind.ProfileAssignment;
         if (requiresFiniteEndDate && (candidateValidTo == default || candidateValidTo >= DateTimeOffset.MaxValue.AddDays(-1)))
         {
@@ -486,7 +488,8 @@ public sealed partial class PermissionRequestEngine
         var fourEyesStep = !decision.IsFinal || decision.StepNumber > 1;
         var actorKind = PermissionAuditDetails.ResolveActorKind(command.Decider);
 
-        await _auditWriter.RecordRequiredAsync(new AuditLogEntry
+        // The entry commits with the decision (and the event below) or not at all.
+        await RecordInTransactionAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
             OccurredAt = decision.DecidedAt,
@@ -511,7 +514,7 @@ public sealed partial class PermissionRequestEngine
                 ExternalReference: command.External?.ExternalReference,
                 ApprovalStep: fourEyesStep ? decision.StepNumber : null,
                 RequiredApprovals: fourEyesStep ? SecretFourEyesRule.RequiredApprovals : null) { OnBehalfOf = decision.OnBehalfOf }.ToDetailsJson()
-        }, ct).ConfigureAwait(false);
+        }, tx.Transaction, ct).ConfigureAwait(false);
 
         // Issue #1165: event consumers learn about the decision (request.decided) or a recorded first approval on secret data
         // (request.updated) from a thin event appended in the decision transaction: it commits with the decision or not at all.

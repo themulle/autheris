@@ -64,4 +64,5 @@ public sealed record DeclarativeDiffEntry(
     string Target,
     string? Effect,
     DateTimeOffset? ValidUntil,
-    string? Justification);
+    string? Justification,
+    DeclarativeDiffContent? Content = null);

@@ -8,6 +8,12 @@ using Autheris.Application.ConsentRequests.Routing;
 
 internal static class WorkflowRouteDuration
 {
+    /// <summary>True when a finite validity runs longer than the maximum duration of the route.</summary>
+    public static bool Exceeds(ConsentWorkflowRouteResolution route, DateTimeOffset validFrom, DateTimeOffset validTo) =>
+        validTo != default && validTo < DateTimeOffset.MaxValue.AddDays(-1) &&
+        route.MaxDurationDays > 0 && route.MaxDurationDays < int.MaxValue &&
+        validTo > validFrom.AddDays(route.MaxDurationDays);
+
     /// <summary>Refuses an approval whose validity runs longer than the maximum duration of the workflow route of the table.</summary>
     public static async Task EnsureWithinMaximumDurationAsync(
         this IConsentWorkflowRouter? router, TableIdentifier table, DateTimeOffset validFrom, DateTimeOffset validTo, CancellationToken ct)
@@ -18,8 +24,7 @@ internal static class WorkflowRouteDuration
         }
 
         var resolution = await router.ResolveForTableAsync(table, ct).ConfigureAwait(false);
-        if (resolution.MaxDurationDays > 0 && resolution.MaxDurationDays < int.MaxValue &&
-            validTo > validFrom.AddDays(resolution.MaxDurationDays))
+        if (Exceeds(resolution, validFrom, validTo))
         {
             throw new ConsentDecisionException(
                 ConsentDecisionErrorCodes.ValidityExceedsMaximum,

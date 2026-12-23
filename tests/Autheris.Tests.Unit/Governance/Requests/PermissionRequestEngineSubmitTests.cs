@@ -58,7 +58,8 @@ public sealed class PermissionRequestEngineSubmitTests
         InMemoryAuditWriter? audit = null,
         Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter? router = null,
         GatewayOptions? gatewayOptions = null,
-        Autheris.Application.ConsentRequests.Events.IConsentEventOutbox? eventOutbox = null)
+        Autheris.Application.ConsentRequests.Events.IConsentEventOutbox? eventOutbox = null,
+        bool systemEnabled = true)
     {
         metadata ??= DefaultMetadata();
         return new PermissionRequestEngine(
@@ -79,6 +80,10 @@ public sealed class PermissionRequestEngineSubmitTests
             gatewayOptions: gatewayOptions is null ? null : Microsoft.Extensions.Options.Options.Create(gatewayOptions),
             timeProvider: time ?? new FakeTimeProvider(Now),
             workflowRouter: router,
+            workflowConfigRepository: NullFake.Create<IConsentWorkflowConfigRepository>((m, args) =>
+                m.Name == nameof(IConsentWorkflowConfigRepository.GetExternalWorkflowSystemAsync)
+                    ? Task.FromResult<ExternalWorkflowSystem?>(new ExternalWorkflowSystem((Guid)args![0]!, "ticketing", "client", "https://tickets.example/cb", string.Empty, systemEnabled, "admin", Now, null))
+                    : NullFake.UseDefault),
             eventOutbox: eventOutbox);
     }
 
@@ -124,7 +129,7 @@ public sealed class PermissionRequestEngineSubmitTests
                 case nameof(IConsentApprovalRepository.CreateConsentRequestAsync):
                     var req = (ConsentRequest)args![0]!;
                     created[req.Id] = req;
-                    return Task.FromResult(req);
+                    return Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args);
                 case nameof(IConsentApprovalRepository.ActivateConsentForAutoApproveAsync):
                     activated.Add((Guid)args![0]!);
                     created[(Guid)args[0]!].Status = "APPROVED";
@@ -202,8 +207,35 @@ public sealed class PermissionRequestEngineSubmitTests
     private static IConsentApprovalRepository CapturingApprovals() =>
         NullFake.Create<IConsentApprovalRepository>((m, args) =>
             m.Name == nameof(IConsentApprovalRepository.CreateConsentRequestAsync)
-                ? Task.FromResult((ConsentRequest)args![0]!)
+                ? Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args!)
                 : NullFake.UseDefault);
+
+    [Fact]
+    public async Task Route_to_a_disabled_external_system_is_an_internal_route()
+    {
+        var engine = CreateEngine(
+            CapturingApprovals(),
+            router: new StubRouter(Route(ConsentWorkflowMode.External, Guid.NewGuid(), WorkflowRouteScopeKind.Domain)),
+            systemEnabled: false);
+
+        var res = await SubmitOrdersAsync(engine);
+
+        res.Request.WorkflowMode.ShouldBe(ConsentWorkflowMode.Internal);
+        res.Request.ExternalSystemId.ShouldBeNull();
+        res.Request.Status.ShouldBe("PENDING");
+    }
+
+    [Fact]
+    public async Task Submission_longer_than_the_route_maximum_duration_is_refused()
+    {
+        var engine = CreateEngine(
+            CapturingApprovals(),
+            router: new StubRouter(Route(ConsentWorkflowMode.Internal, null, WorkflowRouteScopeKind.Global) with { MaxDurationDays = 10 }));
+
+        var ex = await Should.ThrowAsync<ConsentRequestException>(() => SubmitOrdersAsync(engine));
+
+        ex.Code.ShouldBe(ConsentDecisionErrorCodes.ValidityExceedsMaximum);
+    }
 
     [Fact]
     public async Task Domain_routed_external_request_is_created_with_the_domain_route_system()

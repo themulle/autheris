@@ -184,6 +184,15 @@ public sealed partial class PermissionRequestEngine : IPermissionRequestEngine
             : req.TableId.ToString("D");
     }
 
+    /// <summary>
+    /// Writes a required audit entry in <paramref name="transaction"/> when there is one, so it commits or rolls back with the change it
+    /// records; without a transaction (or a store that can enlist) it is written directly and fails closed.
+    /// </summary>
+    private Task RecordInTransactionAsync(AuditLogEntry entry, System.Data.Common.DbTransaction? transaction, CancellationToken ct) =>
+        transaction is not null && _assignmentStore is not null
+            ? _assignmentStore.RecordAuditInTransactionAsync(transaction, entry, ct)
+            : _auditWriter.RecordRequiredAsync(entry, ct);
+
     private static string GetTraceId() => Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
 
     /// <summary>

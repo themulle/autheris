@@ -44,7 +44,10 @@ public sealed partial class UcProvisioningReconciler
 
     /// <summary>A ledger row nobody wants: not desired, and its principal is not held back by an unfinished plan.</summary>
     private static bool IsUnwanted(UcLedgerEntry row, UcDesiredState desired) =>
-        !desired.Privileges.ContainsKey(row.Key) && !desired.ProtectedExternalIds.Contains(row.PrincipalExternalId);
+        !desired.Privileges.ContainsKey(row.Key) && !desired.IsHeldBack(row);
+
+    private static bool IsHeldBackUnwanted(UcLedgerEntry row, UcDesiredState desired) =>
+        !desired.Privileges.ContainsKey(row.Key) && desired.IsHeldBack(row);
 
     // ---- revokes ----
 

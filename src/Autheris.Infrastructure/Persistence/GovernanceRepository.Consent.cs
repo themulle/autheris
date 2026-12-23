@@ -526,7 +526,29 @@ public partial class GovernanceRepository
         ArgumentNullException.ThrowIfNull(request);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ConsentSqlCore.CreateConsentRequestAsync(conn, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
+        return await ConsentSqlCore.CreateConsentRequestAsync(conn, null, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ConsentRequest> CreateConsentRequestAsync(
+        ConsentRequest request, Func<DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(inTransaction);
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var created = await ConsentSqlCore.CreateConsentRequestAsync(conn, tx, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
+            await inTransaction(tx, created).ConfigureAwait(false);
+            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+            return created;
+        }
+        catch
+        {
+            await RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     public async Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default)
@@ -549,7 +571,7 @@ public partial class GovernanceRepository
 
     private PermissionRequestStore? _permissionRequestStore;
 
-    private PermissionRequestStore PermissionRequests => _permissionRequestStore ??= new PermissionRequestStore(_dialect, TimeProvider.System, _grantLimits);
+    private PermissionRequestStore PermissionRequests => _permissionRequestStore ??= new PermissionRequestStore(_dialect, TimeProvider.System, _grantLimits) { Session = this };
 
     public Task<int> CountPendingRequestsForRequesterAsync(Sid requesterSid, CancellationToken ct = default) =>
         PermissionRequests.CountPendingRequestsForRequesterAsync(requesterSid, ct);

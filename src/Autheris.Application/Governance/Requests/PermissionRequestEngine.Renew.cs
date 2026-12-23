@@ -118,6 +118,7 @@ public sealed partial class PermissionRequestEngine
         try
         {
             var capacity = await EvaluateRenewalWithGrantPolicyAsync(renewer, consent, probe, requestKind, newValidTo, now, ct).ConfigureAwait(false);
+            await _workflowRouter.EnsureWithinMaximumDurationAsync(consent.TableIdentifier, now, newValidTo, ct).ConfigureAwait(false);
 
             var renewedConsentId = Guid.NewGuid();
             var renewedConsent = new Consent

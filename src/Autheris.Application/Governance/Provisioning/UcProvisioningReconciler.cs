@@ -280,7 +280,8 @@ public sealed partial class UcProvisioningReconciler(
             }
         }
 
-        var outstanding = deferRevokes || (unwanted > 0 && (await store.ListLedgerAsync(name, ct).ConfigureAwait(false)).Any(row => IsUnwanted(row, desired)));
+        // A privilege nobody wants that an unfinished plan holds back is still in place: it counts as outstanding.
+        var outstanding = deferRevokes || (await store.ListLedgerAsync(name, ct).ConfigureAwait(false)).Any(row => IsUnwanted(row, desired) || IsHeldBackUnwanted(row, desired));
         var outcome = new UcApplyOutcome(keys, overdue, outstanding);
 
         await UpdateFeedbackAsync(name, provisioning.Mode, desired, outcome, now, ct).ConfigureAwait(false);
@@ -393,7 +394,7 @@ public sealed partial class UcProvisioningReconciler(
             }
         }
 
-        return UcProvisioningPlanner.BuildDesired(evaluated, resolutions, uncertain);
+        return UcProvisioningPlanner.BuildDesired(evaluated, resolutions, uncertain, db.Catalog);
     }
 
     private AuditLogEntry Audit(string eventType, string decision, string dataSource, UcPrivilegeKey key, IEnumerable<Guid> consentIds, string? errorCode = null, int? attempts = null) => new()

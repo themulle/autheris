@@ -594,7 +594,7 @@ public sealed partial class DeclarativeConsentApplyService(
 
             applied++;
             details.Add($"{(dryRun ? "[DryRun] Would apply" : "Applied")} policy for '{tableId}' -> '{policy.GranteeRef}'.");
-            diff.Add(DiffEntry(activeExisting.Count > 0 ? DeclarativeDiffAction.Replace : DeclarativeDiffAction.Add, policy, tableId, description));
+            diff.Add(DiffEntry(activeExisting.Count > 0 ? DeclarativeDiffAction.Replace : DeclarativeDiffAction.Add, policy, tableId, description, DeclarativeDiffContent.For(policy, activeExisting)));
         }
 
         // The whole manifest is refused before datasets and prune are evaluated; nothing is written on any path.
@@ -785,8 +785,9 @@ public sealed partial class DeclarativeConsentApplyService(
             : new TableIdentifier(table.SourceName, table.SchemaName, table.TableName).ToString();
     }
 
-    private static DeclarativeDiffEntry DiffEntry(DeclarativeDiffAction action, DeclarativeConsentPolicy policy, TableIdentifier table, string? justification) =>
-        new(action, policy.GranteeType, policy.GranteeRef, table.ToString(), policy.Effect, policy.ValidUntil, justification);
+    private static DeclarativeDiffEntry DiffEntry(
+        DeclarativeDiffAction action, DeclarativeConsentPolicy policy, TableIdentifier table, string? justification, DeclarativeDiffContent? content = null) =>
+        new(action, policy.GranteeType, policy.GranteeRef, table.ToString(), policy.Effect, policy.ValidUntil, justification, content);
 
     private static string ComputeStateHash(List<string> parts)
     {

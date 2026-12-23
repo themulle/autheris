@@ -40,6 +40,43 @@ public sealed class GrantRenewalTests
     private static H Harness(Consent existing, Sid? owner = null, ProtectionClass cls = ProtectionClass.Internal) => new(cls, ownerGroup: owner) { Existing = existing };
 
     [Fact]
+    public async Task Renewal_refuses_a_validity_longer_than_the_route_maximum_duration()
+    {
+        var c = Grant();
+        var h = new H(workflowRouter: new MaxDurationRouter(30)) { Existing = c };
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(
+            () => h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:dg", "GovernanceAdmin"), days: 90)));
+
+        ex.ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ValidityExceedsMaximum);
+        h.CreatedConsents.ShouldBeEmpty();
+        h.RevokedConsents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Renewal_within_the_route_maximum_duration_succeeds()
+    {
+        var c = Grant();
+        var h = new H(workflowRouter: new MaxDurationRouter(30)) { Existing = c };
+
+        await h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:dg", "GovernanceAdmin"), days: 30));
+
+        h.CreatedConsents.ShouldHaveSingleItem();
+    }
+
+    private sealed class MaxDurationRouter(int maxDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
+    {
+        private Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution Route() =>
+            new(ConsentWorkflowMode.Internal, null, maxDays, 30, true, WorkflowRouteScopeKind.Global);
+
+        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
+            Autheris.Domain.Common.TableIdentifier table, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());
+
+        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
+            System.Collections.Generic.IReadOnlyList<Autheris.Domain.Common.TableIdentifier> tables, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());
+    }
+
+    [Fact]
     public async Task Eligible_approver_renews_with_signed_ledger_entry()
     {
         var c = Grant();

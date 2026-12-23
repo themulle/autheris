@@ -553,19 +553,20 @@ internal static class ConsentSqlCore
         return await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<ConsentRequest> CreateConsentRequestAsync(DbConnection conn, string? findTableIdSql, ConsentRequest request, CancellationToken ct)
+    public static async Task<ConsentRequest> CreateConsentRequestAsync(DbConnection conn, DbTransaction? tx, string? findTableIdSql, ConsentRequest request, CancellationToken ct)
     {
         var skipTableResolution = request.RequestKind is ConsentRequestKind.ProfileAssignment or ConsentRequestKind.Catalog
             && request.TableId == Guid.Empty
             && string.IsNullOrWhiteSpace(request.TableIdentifier.TableName);
         var tableGuid = skipTableResolution
             ? Guid.Empty
-            : await ResolveTableIdOrThrowAsync(conn, null, findTableIdSql, request.TableId, request.TableIdentifier, "consent request", ct).ConfigureAwait(false);
+            : await ResolveTableIdOrThrowAsync(conn, tx, findTableIdSql, request.TableId, request.TableIdentifier, "consent request", ct).ConfigureAwait(false);
         var reqId = request.Id == Guid.Empty ? Guid.NewGuid() : request.Id;
         var reqIdentifiersJson = request.RequesterIdentifiers != null && request.RequesterIdentifiers.Count > 0 ? JsonSerializer.Serialize(request.RequesterIdentifiers) : null;
 
         await using (var cmd = conn.CreateCommand())
         {
+            cmd.Transaction = tx;
             cmd.CommandText = InsertConsentRequestSql;
             cmd.AddBound("@id", reqId.ToString());
             // A request without a table target (profile assignment, catalog) stores NULL, never a sentinel id.

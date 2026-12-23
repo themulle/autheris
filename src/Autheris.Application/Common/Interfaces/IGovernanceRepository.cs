@@ -526,6 +526,37 @@ public interface IPolicyEpochRepository
 public interface IConsentApprovalRepository
 {
     Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates the request and runs <paramref name="inTransaction"/> in the same database transaction (the transaction is
+    /// <see langword="null"/> for a provider without one), so follow-up writes such as the request event commit with the request or not at all.
+    /// The default creates first and removes the request again when the follow-up fails.
+    /// </summary>
+    async Task<ConsentRequest> CreateConsentRequestAsync(
+        ConsentRequest request, Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(inTransaction);
+        var created = await CreateConsentRequestAsync(request, ct).ConfigureAwait(false);
+        try
+        {
+            await inTransaction(null, created).ConfigureAwait(false);
+        }
+        catch
+        {
+            try
+            {
+                await DeleteConsentRequestAsync(created.Id, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Preserve the original failure.
+            }
+
+            throw;
+        }
+
+        return created;
+    }
     Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
