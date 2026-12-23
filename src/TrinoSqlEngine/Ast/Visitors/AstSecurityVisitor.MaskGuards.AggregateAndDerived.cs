@@ -61,6 +61,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 _maskedAggregates.Accept(node, i, scope => CheckAggregationScope(tables, derived, scope));   // refuses again unless the item can be replaced
             }
         }
+
+        _maskedAggregates?.Complete(node);
     }
 
     private void CheckProjectionAggregates(SelectItem item, List<(string TableName, string? Alias)> tables, List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)

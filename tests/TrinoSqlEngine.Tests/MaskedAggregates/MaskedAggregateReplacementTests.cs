@@ -406,6 +406,29 @@ public class MaskedAggregateReplacementTests
         Assert.Throws<MaskedAggregationException>(() => _harness.Compile(dialect, sql)));
 
     [Theory]
+    [InlineData("SELECT SUM(amount) AS amount, AVG(amount) AS avg_amount FROM sales", 2)]
+    [InlineData("SELECT AVG(amount) AS avg_amount, SUM(amount) AS amount FROM sales", 2)]
+    [InlineData("SELECT SUM(qty) AS amount, MAX(amount) AS ratio, MIN(ratio) AS qty FROM sales", 3)]
+    [InlineData("SELECT region, SUM(amount) AS amount, COUNT(*) AS n, SUM(amount) / NULLIF(SUM(price), 0) AS share FROM sales GROUP BY region", 2)]
+    public void TheNameOfAReplacedItem_MayAppearInOtherReplacedItems(string sql, int replaced) => ForEachDialect(dialect =>
+    {
+        var compiled = _harness.Compile(dialect, sql);
+        Assert.Equal(replaced, compiled.OutputColumnMasks.Count(static m => m));
+        Assert.DoesNotMatch("\\b(SUM|AVG|MIN|MAX)\\(", compiled.Sql);
+    });
+
+    [Theory]
+    // one of the items cannot be replaced: the whole statement is refused
+    [InlineData("SELECT SUM(amount) AS amount, MAX(doc) AS d FROM sales")]
+    [InlineData("SELECT MAX(doc) AS d, SUM(amount) AS amount FROM sales")]
+    [InlineData("SELECT SUM(amount) AS amount, SUM(price) FILTER (WHERE amount > 0) AS f FROM sales")]
+    // a third item stays and uses the name
+    [InlineData("SELECT SUM(amount) AS amount, AVG(amount) AS avg_amount, MAX(cnt) + amount AS y FROM sales")]
+    [InlineData("SELECT MAX(cnt) + amount AS y, AVG(amount) AS avg_amount, SUM(amount) AS amount FROM sales")]
+    [InlineData("SELECT SUM(amount) AS amount, AVG(amount) AS avg_amount, (SELECT MAX(weight) FROM regions r WHERE r.weight > avg_amount) AS y FROM sales")]
+    public void TheNameOfAReplacedItem_InAnythingThatStays_KeepsTheRefusal(string sql) => Refused<MaskedAggregationException>(sql);
+
+    [Theory]
     [InlineData("SELECT id, SUM(amount) OVER () AS price FROM sales WHERE price > 1")]
     [InlineData("SELECT SUM(amount) AS price, MAX(price) AS y FROM sales")]
     [InlineData("SELECT s.id, SUM(s.amount) OVER () AS s FROM sales s WHERE s.id > 1")]
