@@ -316,7 +316,7 @@ internal sealed class GovernedSqlCompiler
         Pass("verify");
         var applied = CompilerHooks.IsDisabled(SecurityControl.CoverageVerifier)
             ? System.Collections.Immutable.ImmutableArray<SecurityPredicateId>.Empty
-            : typed.CreateVerifier(request.TargetDialect, preExecutionRowCheck: visitor.PreExecutionRowCheck).Verify(secured, token);
+            : typed.CreateVerifier(request.TargetDialect, preExecutionRowCheck: visitor.PreExecutionRowCheck, maskedAggregates: request.MaskedAggregates).Verify(secured, token);
 
         // 8. dialect capabilities
         Pass("capabilities");
@@ -864,6 +864,7 @@ internal sealed class GovernedSqlCompiler
             MaxQueryLength = maxQueryLength,
             TablesWithConsentRowFilter = CaseInsensitive(request.Policy.TablesWithConsentRowFilter),
             WritePermit = request.Policy.Write,
+            MaskedAggregates = request.MaskedAggregates,
             RejectMaskedColumnsInPredicates = true,
             // DML guards of the request (DmlGuardOptions.Strict by default); the coverage verifier proves what they require.
             EnforceWithCheckOption = guards.EnforceWithCheckOption,

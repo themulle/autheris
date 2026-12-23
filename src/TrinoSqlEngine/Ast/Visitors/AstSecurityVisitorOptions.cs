@@ -77,6 +77,11 @@ internal sealed record AstSecurityVisitorOptions
     /// </summary>
     public bool RejectWholeRowReferencesInSelect { get; init; } = true;
 
+    /// <summary>
+    /// What happens to a projection item that aggregates a masked column (<see cref="RejectMaskedColumnsInAggregates"/>). Default: refused.
+    /// </summary>
+    public MaskedAggregateMode MaskedAggregates { get; init; } = MaskedAggregateMode.Refuse;
+
     /// <summary>Enforces WITH CHECK OPTION semantics on DML writes against row-filtered tables.</summary>
     public bool EnforceWithCheckOption { get; init; } = true;
 

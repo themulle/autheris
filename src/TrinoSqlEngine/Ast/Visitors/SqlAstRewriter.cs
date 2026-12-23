@@ -68,6 +68,7 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
             // INV-3: injected security predicates are opaque; a rewriter never descends into them.
             SecurityPredicateExpression securityPredicate => securityPredicate,
             MaskExpression mask => mask,
+            MaskedAggregateNullExpression maskedAggregate => maskedAggregate,
             LiteralExpression lit => VisitLiteralExpression(lit),
             BinaryExpression b => VisitBinaryExpression(b),
             UnaryExpression un => VisitUnaryExpression(un),
