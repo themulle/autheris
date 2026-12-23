@@ -124,6 +124,20 @@ public sealed class TenantRemovalChainRebaseTests
     }
 
     [Fact]
+    public async Task StepStatements_RunWithTheStepCommandTimeout()
+    {
+        var db = new ScriptedDb();
+        var step = SqlMigrationStep.Parse("postgresql", 7, "long_rebuild", "CREATE INDEX ix_a ON t(a);\nCREATE INDEX ix_b ON t(b);", "{\"ops\":[]}").ToMigrationStep();
+        await using var connection = new ScriptedConnection(db);
+        await using var tx = await connection.BeginTransactionAsync();
+
+        await step.Apply(new MigrationContext(connection, tx, null, CancellationToken.None) { CommandTimeoutSeconds = 900 });
+
+        db.NonQueryTimeouts.ShouldNotBeEmpty();
+        db.NonQueryTimeouts.ShouldAllBe(t => t == 900);
+    }
+
+    [Fact]
     public async Task OtherStepWithVersion4_DoesNotRunTheTenantRemovalPreconditions()
     {
         // A retired step family reused version 4 for another step: only the tenant-removal step itself verifies the legacy chains.
@@ -380,6 +394,8 @@ public sealed class TenantRemovalChainRebaseTests
 
         public List<(string Sql, Dictionary<string, object?> Parameters)> NonQueries { get; } = [];
 
+        public List<int> NonQueryTimeouts { get; } = [];
+
         public DataTable Serve(string sql) =>
             Tables.FirstOrDefault(t => sql.Contains(t.Key, StringComparison.OrdinalIgnoreCase)).Value?.Copy() ?? new DataTable();
     }
@@ -446,6 +462,7 @@ public sealed class TenantRemovalChainRebaseTests
 
         public override int ExecuteNonQuery()
         {
+            connection.Db.NonQueryTimeouts.Add(CommandTimeout);
             connection.Db.NonQueries.Add((CommandText, _parameters.Items.ToDictionary(p => p.ParameterName, p => p.Value, StringComparer.Ordinal)));
             return 1;
         }
