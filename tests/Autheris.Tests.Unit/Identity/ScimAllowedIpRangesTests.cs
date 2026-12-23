@@ -48,8 +48,7 @@ public sealed class ScimAllowedIpRangesTests
     {
         var schemeOptions = Substitute.For<IOptionsMonitor<AuthenticationSchemeOptions>>();
         schemeOptions.Get(Arg.Any<string>()).Returns(new AuthenticationSchemeOptions());
-        var realms = Substitute.For<IOptionsMonitor<IdentityRealmsOptions>>();
-        realms.CurrentValue.Returns(options);
+        var realms = new Autheris.Tests.Common.StaticOptionsMonitor<IdentityRealmsOptions>(options);
         var handler = new ScimAuthenticationHandler(schemeOptions, NullLoggerFactory.Instance, UrlEncoder.Default, realms, resolver);
         var context = new DefaultHttpContext();
         context.Request.Headers["Authorization"] = "Bearer " + token;

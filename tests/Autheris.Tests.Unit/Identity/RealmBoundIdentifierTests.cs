@@ -271,7 +271,7 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
         var updGroupStore = NullFake.Create<IIdentityStoreRepository>((method, _) => method.Name switch
         {
             nameof(IScimGroupStore.GetGroupAsync) => Task.FromResult<ScimGroup?>(new ScimGroup("g-upd", "g-upd", "Admins", null, null, null, oldSid)),
-            nameof(IScimGroupStore.GetGroupMembersAsync) => Task.FromResult<IReadOnlyList<string>>(["u1", "u2"]),
+            nameof(IScimGroupStore.GetGroupMembersAsync) => Task.FromResult<IReadOnlyList<string>>(["u1", "u2", "u3", "u4", "u5", "u6"]),
             nameof(IScimGroupStore.GetChildGroupIdsAsync) => Task.FromResult<IReadOnlyList<string>>([]),
             _ => NullFake.UseDefault
         });
@@ -279,7 +279,11 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
         var updScimSvc = new ScimService(
             updGroupStore,
             NullFake.Create<IIdentityDeprovisioningService>(),
-            membershipValidator: new ScimGroupMembershipValidator(new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),rightRepo),
+            membershipValidator: new ScimGroupMembershipValidator(
+                new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
+                new Autheris.Application.State.InMemoryClusterStateProvider(),
+                new Autheris.Tests.Common.StaticOptionsMonitor<Autheris.Domain.Options.Security.IdentityRealmsOptions>(new Autheris.Domain.Options.Security.IdentityRealmsOptions()),
+                rightRepo),
             realmRegistry: new FakeIdentityRealmRegistry(entraUpdRealm));
 
         await Should.ThrowAsync<MassMembershipChangeQuarantineException>(() => updScimSvc.UpdateGroupAsync(

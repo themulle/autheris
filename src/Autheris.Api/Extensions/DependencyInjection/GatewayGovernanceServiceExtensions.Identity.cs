@@ -95,6 +95,8 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Identity.Services.ScimGroupMembershipValidator>(sp =>
             new Autheris.Application.Identity.Services.ScimGroupMembershipValidator(
                 sp.GetRequiredService<IAuditWriter>(),
+                sp.GetRequiredService<Autheris.Application.State.IDistributedClusterStateProvider>(),
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Autheris.Domain.Options.Security.IdentityRealmsOptions>>(),
                 sp.GetService<IFunctionalRightRepository>(),
                 domainRepository: sp.GetService<Autheris.Application.Common.Interfaces.IGovernanceDomainRepository>(),
                 employeeGroupLookup: sp.GetService<Autheris.Application.Identity.Services.IEmployeeGroupLookup>(),

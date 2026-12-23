@@ -13,6 +13,19 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using static Autheris.Tests.Unit.Databricks.DatabricksTestSupport;
 
+/// <summary>The documented ways a link announces the following chunk.</summary>
+public enum NextForm
+{
+    /// <summary>The tutorial form: relative link with a row_offset query, plus the index.</summary>
+    LinkWithRowOffsetAndIndex,
+
+    /// <summary>The API reference form: relative link without a query string.</summary>
+    LinkOnly,
+
+    /// <summary>Only next_chunk_index.</summary>
+    IndexOnly
+}
+
 internal sealed record StorageRequest(Uri Uri, IReadOnlyDictionary<string, string> Headers);
 
 /// <summary>Fake cloud storage endpoint of EXTERNAL_LINKS results: records every request (URL and headers) and answers from a router.</summary>
@@ -133,15 +146,33 @@ internal static class DatabricksExternalLinksTestSupport
         int? next = null,
         string? url = null,
         DateTimeOffset? expires = null,
-        string? headersJson = null) =>
+        string? headersJson = null,
+        NextForm form = NextForm.LinkWithRowOffsetAndIndex) =>
         "{\"chunk_index\":" + chunk.ToString(CultureInfo.InvariantCulture) +
         ",\"row_offset\":0,\"row_count\":" + rows.ToString(CultureInfo.InvariantCulture) +
         ",\"byte_count\":" + bytes.ToString(CultureInfo.InvariantCulture) +
         ",\"external_link\":\"" + (url ?? StorageUrl($"chunk{chunk.ToString(CultureInfo.InvariantCulture)}")) + "\"" +
         ",\"expiration\":\"" + (expires ?? Now.AddMinutes(15)).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) + "\"" +
         (headersJson is null ? string.Empty : ",\"http_headers\":" + headersJson) +
-        (next is { } n ? ",\"next_chunk_index\":" + n.ToString(CultureInfo.InvariantCulture) + ",\"next_chunk_internal_link\":\"" + ChunkPath(n) + "\"" : string.Empty) +
+        NextFields(next, form) +
         "}";
+
+    private static string NextFields(int? next, NextForm form)
+    {
+        if (next is not { } n)
+        {
+            return string.Empty;
+        }
+
+        var index = ",\"next_chunk_index\":" + n.ToString(CultureInfo.InvariantCulture);
+        var link = ",\"next_chunk_internal_link\":\"" + ChunkPath(n);
+        return form switch
+        {
+            NextForm.IndexOnly => index,
+            NextForm.LinkOnly => link + "\"",
+            _ => index + link + "?row_offset=" + (n * 1000).ToString(CultureInfo.InvariantCulture) + "\""
+        };
+    }
 
     public const string IdNameColumns =
         "[{\"name\":\"id\",\"type_name\":\"INT\",\"position\":0},{\"name\":\"name\",\"type_name\":\"STRING\",\"position\":1}]";

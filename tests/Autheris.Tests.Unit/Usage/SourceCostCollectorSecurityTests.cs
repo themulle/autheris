@@ -310,10 +310,6 @@ public sealed class SourceCostCollectorSecurityTests
         public void EvictToken(DatabricksDataSourceOptions db, DelegationContext? context)
         {
         }
-
-        public void InvalidateSecret(DatabricksDataSourceOptions db)
-        {
-        }
     }
 
     private sealed class FixedCollector(IReadOnlyList<SourceCostSample> samples) : ISourceCostCollector
