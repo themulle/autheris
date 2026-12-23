@@ -222,6 +222,13 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
 
         if (isCrossSource)
         {
+            // A CTE named like a table the statement reads would be taken for that table when the sources are planned.
+            if (metadata.CteNames is { Count: > 0 } cteNames &&
+                resolvedTables.Any(t => cteNames.Contains(t.Target.TableName, StringComparer.OrdinalIgnoreCase)))
+            {
+                throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "a CTE named like a table across data sources");
+            }
+
             // 12 / D-8: no recursive CTE across sources (the staging engine rejects RECURSIVE); decided before planning or staging.
             if (metadata.HasRecursiveCte)
             {

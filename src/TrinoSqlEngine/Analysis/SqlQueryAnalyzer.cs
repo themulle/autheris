@@ -30,6 +30,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
     private readonly List<SqlFunctionCallSite> _functionCallSites = new();
     private readonly List<string> _tableFunctionCalls = new();
     private readonly List<string> _definingNonRecursiveCtes = new();
+    private readonly List<string> _cteNames = new();
     private bool _hasRecursiveCte;
     private bool _hasNonRecursiveSelfReference;
     private bool _hasSessionProperties;
@@ -118,6 +119,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
             FunctionCallSites = _functionCallSites.ToArray(),
             HasRecursiveCte = _hasRecursiveCte,
             HasNonRecursiveSelfReference = _hasNonRecursiveSelfReference,
+            CteNames = _cteNames.Count > 0 ? _cteNames.ToArray() : null,
             CrossJoinCount = _crossJoinCount,
             SetOperationCount = _setOperationCount,
             HasRootOrderBy = _hasRootOrderBy,
@@ -150,6 +152,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         _functionCallSites.Clear();
         _tableFunctionCalls.Clear();
         _definingNonRecursiveCtes.Clear();
+        _cteNames.Clear();
         _hasRecursiveCte = false;
         _hasNonRecursiveSelfReference = false;
         _hasSessionProperties = false;
@@ -301,6 +304,7 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         _cteStack.Push(new CteStats());
 
         string cteKey = SqlIdentifierHelper.FoldIdentifierForScope(context.name.GetText());
+        _cteNames.Add(cteKey);
         if ((context.Parent as SqlBaseParser.WithContext)?.RECURSIVE() != null)
         {
             // Issue #277: in a WITH RECURSIVE the name is visible in its own body (and in later CTEs, never in earlier ones),
