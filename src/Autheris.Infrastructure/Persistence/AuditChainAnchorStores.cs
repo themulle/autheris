@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -386,12 +387,15 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
     private readonly ILogger? _logger;
     private readonly Func<AuditPurgeCheckpoint, bool>? _isValidlySignedPurge;
     private const int LoadWindow = 8;
-    private static readonly TimeSpan StampSettleTime = TimeSpan.FromSeconds(3);
     private readonly object _listLock = new();
     private string[]? _cachedNewest;
-    private DateTime _cachedStamp;
-    private DateTime _cachedListedAt;
+    private DateTime _seenStamp;
+    private long _stampFirstSeen;
+    private long _cachedListedAt;
     private int _directoryListings;
+
+    /// <summary>How long after first seeing a directory time a listing must have been made before it may be reused.</summary>
+    internal TimeSpan StampSettleTime { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <param name="directory">Append-only anchor directory.</param>
     /// <param name="isValidlySigned">
@@ -476,17 +480,28 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
 
     /// <summary>
     /// The newest <see cref="LoadWindow"/> anchor files, newest first. File names start with the zero padded sequence, so the ordinal
-    /// order is the chain order. The directory only grows, so listing all of it on every commit would slow every audited write: the list
-    /// is reused while the directory's last-write time is unchanged and old enough that a later change cannot share its timestamp.
-    /// Any file created, planted or removed changes that time and forces a new listing.
+    /// order is the chain order. The directory only grows, so listing all of it on every commit would slow every audited write: a listing
+    /// is reused while the directory's last-write time is unchanged and the listing was itself made more than <see cref="StampSettleTime"/>
+    /// after that time value was first seen, so a later change that shares the timestamp (coarse granularity, a file server with another
+    /// clock) cannot be missed. Only the local monotonic clock is used for that comparison, never the file server's clock.
+    /// Any file created, planted or removed changes the time; a cached file that is gone forces a new listing.
     /// </summary>
     private string[] NewestAnchorFiles()
     {
         var stamp = Directory.GetLastWriteTimeUtc(_directory);
-        var listedAt = DateTime.UtcNow;
+        var now = Stopwatch.GetTimestamp();
         lock (_listLock)
         {
-            if (_cachedNewest is not null && _cachedStamp == stamp && _cachedListedAt - stamp > StampSettleTime)
+            if (stamp != _seenStamp)
+            {
+                _seenStamp = stamp;
+                _stampFirstSeen = now;
+                _cachedNewest = null;
+            }
+
+            if (_cachedNewest is not null
+                && Stopwatch.GetElapsedTime(_stampFirstSeen, _cachedListedAt) > StampSettleTime
+                && _cachedNewest.All(File.Exists))
             {
                 return _cachedNewest;
             }
@@ -512,9 +527,17 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
 
             Interlocked.Increment(ref _directoryListings);
             _cachedNewest = [.. newest];
-            _cachedStamp = stamp;
-            _cachedListedAt = listedAt;
+            _cachedListedAt = now;
             return _cachedNewest;
+        }
+    }
+
+    private void DropListingCache()
+    {
+        lock (_listLock)
+        {
+            _cachedNewest = null;
+            _seenStamp = default;
         }
     }
 
@@ -609,6 +632,7 @@ public sealed class WormDirectoryAuditChainAnchorStore : IAuditChainAnchorStore
         var suffix = string.IsNullOrEmpty(anchor.ExternalSignature) ? ".json" : ".signed.json";
         var name = string.Create(CultureInfo.InvariantCulture, $"anchor-{anchor.Sequence:D20}-{anchor.UpdatedAt.UtcTicks:D20}{suffix}");
         var path = Path.Combine(_directory, name);
+        DropListingCache();
         try
         {
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
