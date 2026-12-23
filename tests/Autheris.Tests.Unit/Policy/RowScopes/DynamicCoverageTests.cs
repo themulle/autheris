@@ -628,6 +628,10 @@ public sealed class DynamicCoverageTests
     private sealed class FakeApprovalRepo : IConsentApprovalRepository
     {
         public List<ConsentRequest> CreatedRequests { get; } = [];
+        public Task<ConsentRequest> CreateConsentRequestAsync(
+            ConsentRequest request, System.Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
+            Autheris.Tests.Common.Fakes.ConsentRequestCreation.CreateThenFollowUpAsync(this, request, inTransaction, ct);
+
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { CreatedRequests.Add(request); return Task.FromResult(request); }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(null);
         public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);

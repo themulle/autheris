@@ -96,7 +96,8 @@ public sealed class OracleDialectTests
         string sql = _generator.GenerateSql(stmt);
         Assert.Contains(":p1", sql, StringComparison.Ordinal);
         Assert.Contains("1 AS \"FLAG\"", sql, StringComparison.Ordinal);
-        Assert.Contains("CASE WHEN \"VAL\" > 10 THEN 1 ELSE 0 END AS \"IS_GREATER\"", sql, StringComparison.Ordinal);
+        Assert.Contains("CASE WHEN \"VAL\" > 10 THEN 1 WHEN NOT (\"VAL\" > 10) THEN 0 END AS \"IS_GREATER\"", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ELSE 0", sql, StringComparison.Ordinal);   // NULL operands fall through to NULL
         Assert.Contains("OFFSET 10 ROWS FETCH NEXT 50 ROWS ONLY", sql, StringComparison.Ordinal);
     }
 

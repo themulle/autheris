@@ -658,7 +658,7 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         var field = connection.GetProperty("field").GetString()!;
         var (_, text) = await CallRawAsync(client, "query_graphql", new { query = $"{{ {field}(first: 2) {{ edges {{ node {{ label }} }} }} }}" });
         // The runtime refuses the connection of a masked key the same way describe_dataset reports it: no rows are returned.
-        text.ShouldContain("FILTER_ON_MASKED_COLUMN", Case.Insensitive, text);
+        text.ShouldContain("KEYSET_PAGINATION_UNAVAILABLE", Case.Insensitive, text);
         text.ShouldNotContain("\"edges\"", Case.Insensitive);
     }
 

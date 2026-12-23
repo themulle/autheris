@@ -214,6 +214,32 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     }
 
     [Trait("Category", "Security")]
+    [Fact]
+    public async Task RevokeSystemConsent_Pattern_Grant_Of_The_Origin_Request_Is_Revoked()
+    {
+        if (!Available)
+        {
+            return;
+        }
+
+        var pattern = await Repo.CreateConsentAsync(new Consent
+        {
+            TableId = Guid.Empty, ObjectPattern = $"{_table.Domain}.{_table.Schema}.*", DataSource = _table.Domain,
+            ColumnSetMode = ColumnSetMode.AllNonHidden, WorkflowMode = ConsentWorkflowMode.External,
+            GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
+            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
+        });
+        await ScalarAsync("UPDATE CONSENTS SET consent_request_id = @r WHERE id = @id", ("@r", SyncMarker.ToString()), ("@id", pattern.Id.ToString()));
+        var before = await Repo.GetCatalogVersionAsync();
+
+        (await Repo.RevokeSystemConsentAsync(pattern.Id, SystemConsentOwner.OriginRequest(SyncMarker), Admin, "r")).ShouldBeTrue();
+
+        (await IsRevokedAsync(pattern.Id)).ShouldBeTrue();
+        (await Repo.GetCatalogVersionAsync()).ContentVersion.ShouldBeGreaterThan(before.ContentVersion);
+        (await Repo.RevokeSystemConsentAsync(pattern.Id, SystemConsentOwner.OriginRequest(SyncMarker), Admin, "r")).ShouldBeFalse();
+    }
+
+    [Trait("Category", "Security")]
     [Theory]
     [InlineData("RevokeConsentAsync")]
     [InlineData("ReplaceConsentsAsync")]

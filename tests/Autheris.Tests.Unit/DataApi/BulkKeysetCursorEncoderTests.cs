@@ -66,7 +66,8 @@ public sealed class BulkKeysetCursorEncoderTests
     }
     private static TableMetadata CreateTableMetadata(
         IReadOnlyList<string>? primaryKeys = null,
-        IReadOnlyList<TableIndexDefinition>? indexes = null)
+        IReadOnlyList<TableIndexDefinition>? indexes = null,
+        bool uuidNotNull = false)
     {
         return new TableMetadata
         {
@@ -85,7 +86,7 @@ public sealed class BulkKeysetCursorEncoderTests
                 new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
                 new TableColumn { ColumnName = "created_at", DataType = "timestamp" },
                 new TableColumn { ColumnName = "id", DataType = "integer" },
-                new TableColumn { ColumnName = "uuid", DataType = "uuid" },
+                new TableColumn { ColumnName = "uuid", DataType = "uuid", Meta = uuidNotNull ? new Dictionary<string, string> { ["nullable"] = "false" } : new Dictionary<string, string>() },
                 new TableColumn { ColumnName = "amount", DataType = "numeric" }
             ]
         };
@@ -124,7 +125,7 @@ public sealed class BulkKeysetCursorEncoderTests
 
         decoded.Count.ShouldBe(3);
         decoded["tenant_id"].ShouldBe("t1");
-        decoded["created_at"].ShouldBeOfType<DateTimeOffset>();
+        decoded["created_at"].ShouldBeOfType<DateTime>().Kind.ShouldBe(DateTimeKind.Unspecified);
         decoded["id"].ShouldBe(42);
     }
 
@@ -133,7 +134,7 @@ public sealed class BulkKeysetCursorEncoderTests
     {
         var encoder = new KeysetCursorEncoder(TestSigningKey);
         var uniqueIndex = new TableIndexDefinition("idx_orders_uuid", ["uuid"], IsUnique: true);
-        var metadata = CreateTableMetadata(primaryKeys: Array.Empty<string>(), indexes: [uniqueIndex]);
+        var metadata = CreateTableMetadata(primaryKeys: Array.Empty<string>(), indexes: [uniqueIndex], uuidNotNull: true);
         var expectedGuid = Guid.NewGuid();
         var pkValues = new Dictionary<string, object?> { ["uuid"] = expectedGuid };
 

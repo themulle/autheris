@@ -30,6 +30,13 @@ public sealed record ReadOnlyTokenAccessMetadata(string Method, bool StrictRawPa
 
 public sealed record PersistentConnectionMetadata(string? Method = null);
 
+/// <summary>Marks an endpoint that accepts a WebSocket upgrade; only on such an endpoint does a server-verified upgrade count as a long-lived connection.</summary>
+public sealed class UpgradeAcceptingMetadata
+{
+    public static readonly UpgradeAcceptingMetadata Instance = new();
+    private UpgradeAcceptingMetadata() { }
+}
+
 public static class GatewayEndpointMetadata
 {
     public static TBuilder WithHealthProbe<TBuilder>(this TBuilder builder)
@@ -51,6 +58,10 @@ public static class GatewayEndpointMetadata
     public static TBuilder WithPersistentConnection<TBuilder>(this TBuilder builder, string? method = null)
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new PersistentConnectionMetadata(method));
+
+    public static TBuilder WithUpgradeAccepted<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(UpgradeAcceptingMetadata.Instance);
 
     public static bool IsHealthProbe(HttpContext context) =>
         context.GetEndpoint()?.Metadata.GetMetadata<HealthProbeMetadata>() is not null ||

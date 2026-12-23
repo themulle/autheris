@@ -33,7 +33,7 @@ public sealed class GrantWriterCallSiteTests
     {
         var store = new RecordingGrantStore();
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("unit-key");
-        var writer = new GrantWriter(store, signer);
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>());
         using var conn = new StubDbConnection();
         await using var tx = await conn.BeginTransactionAsync();
 
@@ -68,12 +68,38 @@ public sealed class GrantWriterCallSiteTests
         store.InsertedConsentIds.ShouldBe([consent.Id]);
     }
 
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task InsertAndGrantAsync_WhenTheMaterializationGuardRefuses_WritesNeitherRecordNorConsentRow()
+    {
+        var store = new RecordingGrantStore();
+        var writer = new GrantWriter(store, EcdsaGrantRecordSigner.CreateEphemeral("unit-key"), new RefusingGuard());
+        using var conn = new StubDbConnection();
+        await using var tx = await conn.BeginTransactionAsync();
+        var consent = new Consent
+        {
+            Id = Guid.NewGuid(),
+            TableId = Guid.NewGuid(),
+            TableIdentifier = OrdersTable,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("alice"),
+            ValidFrom = FixedNow,
+            ValidTo = FixedNow.AddDays(14)
+        };
+
+        await Should.ThrowAsync<Autheris.Application.Identity.Attributes.ConsentOnAttributeSourceException>(
+            () => writer.InsertAndGrantAsync(tx, consent, new GrantRecordInput("{}", "approver", "{}", FixedNow)));
+
+        store.Events.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task InsertAndGrantAsync_HashesTimestampsAtMicrosecondPrecision_SoAStoreRoundTripStillVerifies()
     {
         // PostgreSQL TIMESTAMPTZ keeps microseconds: a record hashed with 100 ns ticks would no longer verify after it is read back.
         var store = new RecordingGrantStore();
-        var writer = new GrantWriter(store, EcdsaGrantRecordSigner.CreateEphemeral("unit-key"));
+        var writer = new GrantWriter(store, EcdsaGrantRecordSigner.CreateEphemeral("unit-key"), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>());
         using var conn = new StubDbConnection();
         await using var tx = await conn.BeginTransactionAsync();
         var precise = FixedNow.AddTicks(7);
@@ -359,5 +385,11 @@ public sealed class GrantWriterCallSiteTests
         protected override DbParameter GetParameter(string parameterName) => _items[IndexOf(parameterName)];
         protected override void SetParameter(int index, DbParameter value) => _items[index] = value;
         protected override void SetParameter(string parameterName, DbParameter value) { var i = IndexOf(parameterName); if (i >= 0) _items[i] = value; }
+    }
+
+    private sealed class RefusingGuard : Autheris.Application.Identity.Attributes.IConsentMaterializationGuard
+    {
+        public ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) =>
+            throw new Autheris.Application.Identity.Attributes.ConsentOnAttributeSourceException();
     }
 }

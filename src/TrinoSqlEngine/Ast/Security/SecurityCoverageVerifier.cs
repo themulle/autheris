@@ -75,6 +75,7 @@ public sealed partial class SecurityCoverageVerifier
     private readonly DialectCapabilities? _capabilities;
     private readonly DmlWritePermit? _writePermit;
     private readonly PreExecutionRowCheck? _preExecutionRowCheck;
+    private readonly MaskedAggregateMode _maskedAggregates;
 
     public SecurityCoverageVerifier(
         Func<SqlQualifiedName, TableCoverageRequirement?> requirementOf,
@@ -84,8 +85,10 @@ public sealed partial class SecurityCoverageVerifier
         DmlGuardOptions? dml = null,
         DialectCapabilities? capabilities = null,
         DmlWritePermit? writePermit = null,
-        PreExecutionRowCheck? preExecutionRowCheck = null)
+        PreExecutionRowCheck? preExecutionRowCheck = null,
+        MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
+        _maskedAggregates = maskedAggregates;
         _capabilities = capabilities;
         _dml = dml ?? DmlGuardOptions.Strict;
         _requirementOf = requirementOf ?? throw new ArgumentNullException(nameof(requirementOf));
@@ -101,13 +104,14 @@ public sealed partial class SecurityCoverageVerifier
     {
         ArgumentNullException.ThrowIfNull(statement);
         cancellationToken.ThrowIfCancellationRequested();
-        var walker = new Walker(this, cancellationToken);
+        var walker = new Walker(this, cancellationToken) { NullAggregates = _maskedAggregates == MaskedAggregateMode.Null && statement is SelectStatement };
         try
         {
             switch (statement)
             {
                 case SelectStatement select:
                     walker.Select(select, ImmutableHashSet<string>.Empty, policyScope: false);
+                    if (walker.NullAggregates) new MaskedAggregateCoverage(_requirementOf, _dialect, cancellationToken).Verify(select);
                     break;
                 case InsertStatement insert:
                     walker.Insert(insert);
@@ -137,6 +141,7 @@ public sealed partial class SecurityCoverageVerifier
     {
         private SecurityCoverageVerifier Owner => owner;
 
+        public bool NullAggregates { get; init; }
         private int _ticks;
         private int _depth;
         private int _insidePredicate;
@@ -220,9 +225,10 @@ public sealed partial class SecurityCoverageVerifier
         {
             if (!policyScope) VerifyNoWholeRowOfMaskedSource(spec, cte);
 
+            bool physical = spec.From is NamedTableSource source && !IsCte(source, cte);
             foreach (var item in spec.Projections)
             {
-                if (item is ColumnSelectItem col) Expr(col.Expression, cte, policyScope);
+                if (item is ColumnSelectItem col && !MaskedAggregateCoverage.IsPermittedNull(col, NullAggregates, policyScope, physical, owner._dialect)) Expr(col.Expression, cte, policyScope);
             }
 
             if (spec.From is NamedTableSource named && !IsCte(named, cte))

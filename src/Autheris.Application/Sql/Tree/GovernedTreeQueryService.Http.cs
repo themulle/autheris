@@ -55,6 +55,7 @@ public sealed partial class GovernedTreeQueryService
             var childAccess = resolved[cr.Child.Table];
             Autheris.Application.Plugins.PluginTableDefinition.EnsureRelationFederated(_options.WebSql?.CrossSource, rootAccess.Metadata, childAccess.Metadata);
 
+            CrossSourceRelationTargetRule.EnsureSupported(cr, childAccess.Metadata);
             foreach (var parentCol in cr.ParentColumns)
             {
                 var col = rootAccess.Metadata.GetColumn(parentCol);
@@ -123,7 +124,7 @@ public sealed partial class GovernedTreeQueryService
             return;
         }
 
-        if (rootArray.Count > maxRows)
+        if (rootArray.Count > Math.Max(maxRows, root.ExecutionLimit ?? 0))
         {
             throw new RowLimitExceededException($"Cross-source parent row count of {rootArray.Count} exceeds the maximum allowed limit of {maxRows}.");
         }
@@ -141,7 +142,7 @@ public sealed partial class GovernedTreeQueryService
                 var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
                 foreach (var (propName, propVal) in obj)
                 {
-                    dict[propName] = JsonNodeToObject(propVal);
+                    dict[propName] = TreeJsonScalars.JsonNodeToObject(propVal);
                 }
                 parentRowDicts.Add(dict);
             }
@@ -216,7 +217,7 @@ public sealed partial class GovernedTreeQueryService
                             var childObj = new JsonObject();
                             foreach (var (k, v) in childRow)
                             {
-                                childObj[k] = ToJsonNode(v);
+                                childObj[k] = TreeJsonScalars.ToJsonNode(v);
                             }
                             childArray.Add(childObj);
                         }
@@ -237,7 +238,7 @@ public sealed partial class GovernedTreeQueryService
                         var childObj = new JsonObject();
                         foreach (var (k, v) in singleChild)
                         {
-                            childObj[k] = ToJsonNode(v);
+                            childObj[k] = TreeJsonScalars.ToJsonNode(v);
                         }
                         parentObj[cr.ResponseKey] = childObj;
                     }
@@ -340,8 +341,8 @@ public sealed partial class GovernedTreeQueryService
             ct).ConfigureAwait(false);
         sw.Stop();
 
-        var enrichedRows = EnrichOmittedOperationColumns(rawRows, root.OperationArguments, metadata, decision);
-        var policyFiltered = Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(enrichedRows, decision, metadata);
+        var policyFiltered = EnrichOmittedOperationColumns(
+            Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rawRows.ToList(), decision, metadata), root.OperationArguments, metadata, decision);
         var whereFiltered = root.Where is null
             ? policyFiltered
             : policyFiltered.Where(r => EvaluateTreeFilter(r, root.Where, metadata)).ToList();
@@ -364,7 +365,7 @@ public sealed partial class GovernedTreeQueryService
                     _maskingProvider,
                     _options.DataMasking?.HmacKeyId);
 
-                rowObj[colName] = ToJsonNode(val);
+                rowObj[colName] = TreeJsonScalars.ToJsonNode(val);
             }
 
             foreach (var joinCol in requiredJoinParentCols)
@@ -372,7 +373,7 @@ public sealed partial class GovernedTreeQueryService
                 if (!projectedColumns.Contains(joinCol, StringComparer.OrdinalIgnoreCase))
                 {
                     row.TryGetValue(joinCol, out var joinVal);
-                    rowObj[joinCol] = ToJsonNode(joinVal);
+                    rowObj[joinCol] = TreeJsonScalars.ToJsonNode(joinVal);
                 }
             }
 
@@ -399,7 +400,7 @@ public sealed partial class GovernedTreeQueryService
         return JsonDocument.Parse(stream);
     }
 
-    private static void ValidateHttpRootQuery(TreeQueryNode root, TableMetadata metadata, TableAccessDecision decision)
+    internal static void ValidateHttpRootQuery(TreeQueryNode root, TableMetadata metadata, TableAccessDecision decision)
     {
         var effectiveLimit = root.ExecutionLimit ?? root.Limit;
         if (effectiveLimit < 0 || effectiveLimit > TreeSqlCompiler.MaxLimit)
@@ -425,6 +426,7 @@ public sealed partial class GovernedTreeQueryService
         {
             RequireClearColumnForFilterOrOrder(order.Column, metadata, decision);
         }
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(metadata, decision, TreeFilterClauseBuilder.ExtractConstrainedColumns(root.Where));
     }
 
     private static void ValidateFilterColumns(TreeFilter filter, TableMetadata metadata, TableAccessDecision decision)
@@ -792,33 +794,4 @@ public sealed partial class GovernedTreeQueryService
 
         return copy;
     }
-
-    private static object? JsonNodeToObject(JsonNode? node)
-    {
-        if (node == null) return null;
-        if (node is JsonValue val)
-        {
-            if (val.TryGetValue<long>(out var l)) return l;
-            if (val.TryGetValue<double>(out var d)) return d;
-            if (val.TryGetValue<bool>(out var b)) return b;
-            if (val.TryGetValue<string>(out var s)) return s;
-            return val.ToString();
-        }
-        return node;
-    }
-
-    private static JsonNode? ToJsonNode(object? value) => value switch
-    {
-        null or DBNull => null,
-        string s => JsonValue.Create(s),
-        bool b => JsonValue.Create(b),
-        int i => JsonValue.Create(i),
-        long l => JsonValue.Create(l),
-        double d => JsonValue.Create(d),
-        float f => JsonValue.Create(f),
-        decimal m => JsonValue.Create(m),
-        DateTime dt => JsonValue.Create(dt.ToString("O", CultureInfo.InvariantCulture)),
-        DateTimeOffset dto => JsonValue.Create(dto.ToString("O", CultureInfo.InvariantCulture)),
-        _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture))
-    };
 }

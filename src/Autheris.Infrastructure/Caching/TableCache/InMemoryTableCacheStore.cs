@@ -36,6 +36,8 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
     private readonly ConcurrentDictionary<TableIdentifier, IReadOnlyList<string>> _declaredColumns = new();
     private readonly ConcurrentDictionary<TableIdentifier, IReadOnlyList<string>> _declaredPrimaryKeys = new();
     private readonly ConcurrentDictionary<(TableIdentifier Table, long Epoch), IReadOnlyList<string>> _stagedColumns = new();
+    // The generation replaced by the latest swap stays one more cycle so readers that started on it can finish.
+    private readonly ConcurrentDictionary<TableIdentifier, long> _retiredEpochs = new();
     private readonly ConcurrentDictionary<TableIdentifier, string> _activeBackingTables = new();
     private bool _disposed;
 
@@ -254,11 +256,31 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
 
             _metadata[table] = meta;
             _activeBackingTables[table] = shadow;
+            await RetireSupersededGenerationAsync(table, existing?.GenerationEpoch, epoch, ct).ConfigureAwait(false);
             return meta;
         }
         finally
         {
             _lock.Release();
+        }
+    }
+
+    private async Task RetireSupersededGenerationAsync(TableIdentifier table, long? replacedEpoch, long activeEpoch, CancellationToken ct)
+    {
+        if (_retiredEpochs.TryGetValue(table, out var retired) && retired != activeEpoch)
+        {
+            using var cmd = _sharedConnection.CreateCommand();
+            cmd.CommandText = $"DROP TABLE IF EXISTS \"{GetShadowTableName(table, retired)}\";";
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        if (replacedEpoch is { } replaced && replaced != activeEpoch)
+        {
+            _retiredEpochs[table] = replaced;
+        }
+        else
+        {
+            _retiredEpochs.TryRemove(table, out _);
         }
     }
 

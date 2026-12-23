@@ -32,7 +32,11 @@ internal static class WebSqlRequestExecution
         string Sql,
         Dictionary<string, object?>? Parameters,
         string? DataSource,
-        WebSqlEndpoints.WebSqlRequestDto? BodyDto);
+        WebSqlEndpoints.WebSqlRequestDto? BodyDto)
+    {
+        /// <summary>The validated option <c>maskedAggregates</c> (never set together with an output that loses the masked flag).</summary>
+        public TrinoSqlEngine.MaskedAggregateMode MaskedAggregates { get; init; }
+    }
 
     internal static async Task<ParsedWebSqlRequest?> TryParseRequestAsync(
         HttpContext httpContext,
@@ -88,7 +92,12 @@ internal static class WebSqlRequestExecution
             return null;
         }
 
-        return new ParsedWebSqlRequest(sql, parameters, dataSource, bodyDto);
+        if (await WebSqlEndpoints.TryReadMaskedAggregatesAsync(httpContext, sql, bodyDto, ct).ConfigureAwait(false) is not { } maskedAggregates)
+        {
+            return null;
+        }
+
+        return new ParsedWebSqlRequest(sql, parameters, dataSource, bodyDto) { MaskedAggregates = maskedAggregates };
     }
 
     internal static async Task<(bool Ok, string Sql, Autheris.Application.Sql.View.WebSqlViewPlan? ViewPlan)> TryComposeViewAsync(
@@ -320,8 +329,7 @@ internal static class WebSqlRequestExecution
         bool isPagingRequested,
         CancellationToken ct)
     {
-        bool isParquet = ParquetContentNegotiation.IsParquetRequested(httpContext.Request) ||
-            string.Equals(httpContext.Request.Query["format"], "parquet", StringComparison.OrdinalIgnoreCase);
+        bool isParquet = WebSqlEndpoints.IsParquetOutput(httpContext.Request);
 
         if (httpContext.Request.Headers.Accept.Count > 0)
         {

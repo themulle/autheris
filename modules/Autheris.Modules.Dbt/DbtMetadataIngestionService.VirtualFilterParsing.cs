@@ -86,13 +86,14 @@ public sealed partial class DbtMetadataIngestionService
                 {
                     var col = w.TryGetProperty("column", out var wc) ? wc.GetString() ?? "" : "";
                     var opStr = w.TryGetProperty("op", out var wo) ? wo.GetString() ?? "eq" : "eq";
-                    var wVal = w.TryGetProperty("value", out var wv) ? wv.GetString() : null;
+                    var wVal = w.TryGetProperty("value", out var wv) ? ReadConditionValue(wv, name) : null;
                     var op = opStr.ToLowerInvariant() switch
                     {
                         "eq" => FilterConditionOperator.Eq,
                         "neq" => FilterConditionOperator.NotEq,
                         "is_null" => FilterConditionOperator.IsNull,
-                        _ => FilterConditionOperator.IsNotNull
+                        "is_not_null" => FilterConditionOperator.IsNotNull,
+                        _ => throw new ArgumentException($"Filter '{name}': unknown condition operator '{opStr}' (eq, neq, is_null, is_not_null).")
                     };
                     whereConditions.Add(new FilterCondition(col, op, wVal));
                 }
@@ -119,6 +120,14 @@ public sealed partial class DbtMetadataIngestionService
             Supersedes = supersedes
         };
     }
+
+    /// <summary>The condition value: a string or null. Any other JSON type rejects the import instead of being coerced.</summary>
+    private static string? ReadConditionValue(JsonElement value, string filterName) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        _ => throw new ArgumentException($"Filter '{filterName}': a condition value must be a string.")
+    };
 
     private static List<VirtualFilterAccessProfile> ParseAccessProfiles(JsonElement element, List<string> warnings)
     {

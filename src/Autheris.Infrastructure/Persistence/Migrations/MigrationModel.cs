@@ -58,6 +58,25 @@ public sealed record MigrationContext(DbConnection Connection, DbTransaction? Tr
     /// before it changes their layout uses it; null means the chain was written unkeyed (SHA-256).
     /// </summary>
     public byte[]? AuditHmacKey { get; init; }
+
+    /// <summary>
+    /// The client-side command timeout of every statement of the step in seconds (the step statement timeout of the migration options); null keeps
+    /// the driver default (30 s), which would end a long index or key rebuild of a large table.
+    /// </summary>
+    public int? CommandTimeoutSeconds { get; init; }
+
+    /// <summary>A command on the step connection and transaction with the step command timeout.</summary>
+    public DbCommand CreateCommand()
+    {
+        var cmd = Connection.CreateCommand();
+        cmd.Transaction = Transaction;
+        if (CommandTimeoutSeconds is { } timeout)
+        {
+            cmd.CommandTimeout = timeout;
+        }
+
+        return cmd;
+    }
 }
 
 /// <summary>

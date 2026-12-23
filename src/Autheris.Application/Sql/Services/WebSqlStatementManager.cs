@@ -189,9 +189,10 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                     completedAt: null).ConfigureAwait(false);
             }
 
-            var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, sessionToken);
+            var binding = WebSqlStatementBinding.For(user);
+            var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, binding, sessionToken);
 
-            var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag);
+            var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag, binding);
             CommitSession(reservationKey, session);
             committed = true;
 
@@ -241,14 +242,14 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
         // Issue #447: the statement is only served over the ingress that created it, and every page is
         // re-checked against the live source configuration. A denial returns a FAILED status without data.
-        if (await RecheckTransportAsync(session, owner, ingress, ct).ConfigureAwait(false) is { } denied)
+        if (await RecheckTransportAsync(session, user, owner, ingress, ct).ConfigureAwait(false) is { } denied)
         {
             return denied;
         }
 
         var status = await WaitForSessionAsync(session, waitTimeout, ct).ConfigureAwait(false);
         if (status.State == "FINISHED" &&
-            await RecheckTransportAsync(session, owner, ingress, ct).ConfigureAwait(false) is { } deniedAfterWait)
+            await RecheckTransportAsync(session, user, owner, ingress, ct).ConfigureAwait(false) is { } deniedAfterWait)
         {
             return deniedAfterWait;
         }
@@ -257,8 +258,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
     }
 
     private Task<StatementExecutionStatus?> RecheckTransportAsync(
-        StatementSession session, Sid owner, DataSourceTransportFlags ingress, CancellationToken ct) =>
-        RecheckTransportCoreAsync(session.StatementId, session.Ingress, session.Sources.Names, session.Stopwatch.ElapsedMilliseconds, session.CreatedAt, owner, ingress, ct);
+        StatementSession session, ClaimsPrincipal user, Sid owner, DataSourceTransportFlags ingress, CancellationToken ct) =>
+        RecheckTransportCoreAsync(session.StatementId, session.Ingress, session.Sources.Names, session.Stopwatch.ElapsedMilliseconds, session.CreatedAt, owner, ingress, ct, session.Binding, user);
 
     private async Task<StatementExecutionStatus?> RecheckTransportCoreAsync(
         string statementId,
@@ -268,7 +269,9 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         DateTimeOffset createdAt,
         Sid owner,
         DataSourceTransportFlags ingress,
-        CancellationToken ct)
+        CancellationToken ct,
+        WebSqlStatementBinding? binding = null,
+        ClaimsPrincipal? caller = null)
     {
         using var scope = _scopeFactory.CreateScope();
         var provider = scope.ServiceProvider;
@@ -301,6 +304,15 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             if (sourceNames.Count > 0)
             {
                 await gate.EnsureCatalogSourcesAsync(sourceNames, ct).ConfigureAwait(false);
+            }
+
+            // rows are served only while the governance epoch and the caller's privileges are those the statement was authorized under
+            if (binding is not null && caller is not null && !await binding.HoldsAsync(provider, caller, ct).ConfigureAwait(false))
+            {
+                return new StatementExecutionStatus(
+                    statementId, "FAILED", null, null, elapsedMillis,
+                    Failure: new SqlFailure(SqlFailureKind.PolicyDenied, "The result is no longer available because access rules or the caller's privileges changed since the statement ran.", "STATEMENT_RESULT_FORBIDDEN"),
+                    CreatedAt: createdAt);
             }
 
             return null;
@@ -365,6 +377,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         CancelFlag cancelFlag,
         DateTimeOffset createdAt,
         Stopwatch sw,
+        WebSqlStatementBinding binding,
         CancellationToken sessionToken) =>
         Task.Run(async () =>
         {
@@ -374,6 +387,11 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             try
             {
                 sessionToken.ThrowIfCancellationRequested();
+                await binding.CaptureEpochAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
+                TablePolicySnapshots.Collect(binding);
+                binding.SetReferenced(scope.ServiceProvider.GetService<ISqlEngine>() is { } engine
+                    ? (await AnalyzeForCostAsync(scope.ServiceProvider, engine, request, sessionToken).ConfigureAwait(false))?.ReferencedTables
+                    : null);
                 var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
                 if (_clusterStore is not null)
                 {
@@ -556,7 +574,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             metadataBudget.EnsureWithinBudget(metadataResult);
-            return PrepareStatementResult(metadataResult);
+            return Retain(scope.ServiceProvider, PrepareStatementResult(metadataResult));
         }
 
         var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
@@ -565,7 +583,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
             var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             budget.EnsureWithinBudget(result);
-            return PrepareStatementResult(result);
+            return Retain(scope.ServiceProvider, PrepareStatementResult(result));
         }
         finally
         {
@@ -649,6 +667,38 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         var data = ConvertRowsTo2DArray(columns, result.Rows);
         var columnTypes = EncodeTrinoTypes(result.ColumnDescriptions, columns, data);
         return new PreparedStatementResult(columns, data, columnTypes, result.Truncated);
+    }
+
+    /// <summary>A finished result stays in memory until its session is removed; it is charged to the process-wide byte budget for that time.</summary>
+    private static PreparedStatementResult Retain(IServiceProvider services, PreparedStatementResult prepared)
+    {
+        var budget = services.GetService<Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget>();
+        if (budget is null)
+        {
+            return prepared;
+        }
+
+        var reservation = budget.OpenReservation();
+        try
+        {
+            foreach (var row in prepared.Data) { foreach (var cell in row) reservation.ChargeValue(cell); }
+        }
+        catch
+        {
+            reservation.Dispose();
+            throw;
+        }
+
+        return prepared with { Retained = reservation };
+    }
+
+    private static void ReleaseSession(StatementSession session)
+    {
+        try { session.Cts.Dispose(); } catch (ObjectDisposedException) { }
+        if (session.ExecutionTask.IsCompletedSuccessfully)
+        {
+            session.ExecutionTask.Result.Retained?.Dispose();
+        }
     }
 
     private static IReadOnlyList<TrinoColumnType> EncodeTrinoTypes(
@@ -752,7 +802,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 {
                     if (_sessions.TryRemove(old.StatementId, out var removed))
                     {
-                        try { removed.Cts.Dispose(); } catch { }
+                        ReleaseSession(removed);
                     }
                 }
             }
@@ -769,7 +819,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 {
                     if (_sessions.TryRemove(old.StatementId, out var removed))
                     {
-                        try { removed.Cts.Dispose(); } catch { }
+                        ReleaseSession(removed);
                     }
                 }
 
@@ -825,7 +875,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         {
             if (session.CreatedAt < cutoff && session.ExecutionTask.IsCompleted && _sessions.TryRemove(id, out var removed))
             {
-                try { removed.Cts.Dispose(); } catch (ObjectDisposedException) { }
+                ReleaseSession(removed);
             }
         }
     }
@@ -845,7 +895,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         foreach (var (_, session) in _sessions)
         {
             try { session.Cts.Cancel(); } catch { }
-            try { session.Cts.Dispose(); } catch { }
+            ReleaseSession(session);
         }
         _sessions.Clear();
     }
@@ -883,7 +933,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         IReadOnlyList<string> Columns,
         IReadOnlyList<IReadOnlyList<object?>> Data,
         IReadOnlyList<TrinoColumnType> ColumnTypes,
-        bool Truncated);
+        bool Truncated,
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget.InFlightByteReservation? Retained = null);
 
     private sealed class StatementSession(
         string statementId,
@@ -894,8 +945,10 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         Task<PreparedStatementResult> executionTask,
         DataSourceTransportFlags ingress,
         SourceHolder sources,
-        CancelFlag cancelFlag)
+        CancelFlag cancelFlag,
+        WebSqlStatementBinding binding)
     {
+        public WebSqlStatementBinding Binding { get; } = binding;
         public SourceHolder Sources { get; } = sources;
         public string StatementId { get; } = statementId;
         public string UserSid { get; } = userSid;

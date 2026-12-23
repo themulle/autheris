@@ -38,7 +38,8 @@ public static partial class WebSqlEndpoints
         CancellationToken ct,
         Dictionary<string, object?>? parameters = null,
         string? transport = null,
-        IOptions<GatewayOptions>? gatewayOptions = null)
+        IOptions<GatewayOptions>? gatewayOptions = null,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse)
     {
         if (Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql) ||
             bodyDto.View is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ||
@@ -55,7 +56,7 @@ public static partial class WebSqlEndpoints
         if (semanticService is not null && semanticService.CanHandle(sql))
         {
             httpContext.Features.Get<AuditContext>()?.AdditionalDetails["dry_run"] = "true";
-            await HandleSemanticDryRunAsync(httpContext, semanticService, sql, dataSource, parameters, transport, gatewayOptions, logger, ct).ConfigureAwait(false);
+            await HandleSemanticDryRunAsync(httpContext, semanticService, sql, dataSource, parameters, transport, gatewayOptions, maskedAggregates, logger, ct).ConfigureAwait(false);
             return;
         }
 
@@ -72,7 +73,7 @@ public static partial class WebSqlEndpoints
         try
         {
             result = await analysisService.AnalyzeQueriesAsync(
-                [QueryAnalysisItem.FromSql(sql, dataSource: dataSource, name: "dryRun")],
+                [QueryAnalysisItem.FromSql(sql, dataSource: dataSource, name: "dryRun", maskedAggregates: maskedAggregates)],
                 httpContext.User,
                 targetPrincipal: null,
                 ct).ConfigureAwait(false);
@@ -136,12 +137,13 @@ public static partial class WebSqlEndpoints
         Dictionary<string, object?>? parameters,
         string? transport,
         IOptions<GatewayOptions>? gatewayOptions,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
         ILogger logger,
         CancellationToken ct)
     {
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
         var ceiling = WebSqlStatementCost.InstallationCeiling(gatewayOptions?.Value.WebSql?.Cost);
-        var request = new GovernedSqlQueryRequest(sql, parameters, dataSource, Transport: transport);
+        var request = new GovernedSqlQueryRequest(sql, parameters, dataSource, Transport: transport) { MaskedAggregates = maskedAggregates };
 
         SemanticWebSqlDryRunResult result;
         try

@@ -509,6 +509,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     {
         var ws = new DefaultHttpContext();
         ws.Features.Set<IHttpUpgradeFeature>(new UpgradableHttpFeature());
+        ws.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(Autheris.Api.Security.UpgradeAcceptingMetadata.Instance), "graphql"));
         ResourceGroupMiddleware.IsPersistentConnectionRequest(ws).ShouldBeTrue();
 
         var mcpToolCall = new DefaultHttpContext();

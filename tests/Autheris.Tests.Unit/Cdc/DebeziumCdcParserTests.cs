@@ -84,4 +84,34 @@ public sealed class DebeziumCdcParserTests
         cdcEvent.Before.ShouldNotBeNull();
         cdcEvent.Before["id"].ShouldBe(55);
     }
+
+    [Theory]
+    [InlineData("hr", "hr")]
+    [InlineData("sales", "sales")]
+    public void Parse_EventWithDatabaseAndNoSchema_UsesTheDatabaseAsSchema(string db, string expectedSchema)
+    {
+        var json = $$"""
+        {
+            "before": null,
+            "after": { "id": 1, "name": "x" },
+            "source": { "connector": "mysql", "name": "erp", "db": "{{db}}", "table": "employees" },
+            "op": "c"
+        }
+        """;
+
+        var cdcEvent = DebeziumCdcParser.Parse(json);
+
+        cdcEvent.Table.Schema.ShouldBe(expectedSchema);
+        cdcEvent.Table.TableName.ShouldBe("employees");
+    }
+
+    [Fact]
+    public void Parse_EventWithSchemaAndDatabase_KeepsTheSchema()
+    {
+        var json = """
+        { "after": { "id": 1 }, "source": { "name": "salesdb", "db": "salesdb", "schema": "crm", "table": "accounts" }, "op": "c" }
+        """;
+
+        DebeziumCdcParser.Parse(json).Table.Schema.ShouldBe("crm");
+    }
 }

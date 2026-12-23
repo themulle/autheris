@@ -651,7 +651,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
 
             Trace?.Invoke("apply:" + step.Version.ToString(CultureInfo.InvariantCulture));
             phase = "apply";
-            await step.Apply(new MigrationContext(connection, tx, _logger, ct) { AuditHmacKey = AuditHmacKey }).ConfigureAwait(false);
+            await step.Apply(new MigrationContext(connection, tx, _logger, ct) { AuditHmacKey = AuditHmacKey, CommandTimeoutSeconds = Options.StepStatementTimeoutSeconds }).ConfigureAwait(false);
 
             // The shape of this version and the audit post-conditions are checked inside the step before its history row (I388-SC-06, plan D-5 b).
             phase = "shape-verify";

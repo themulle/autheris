@@ -34,7 +34,7 @@ using Microsoft.Extensions.Options;
 /// outbox or the logs. Network delivery is not done here (see <see cref="WebhookDeliveryHostedService"/>); the channel is at-most-once, so
 /// this service only enqueues. Authorisation failures drop the event silently (no reason text above Debug level).
 /// </summary>
-[HostedServiceCoordination(HostedServiceCoordinationMode.Partitioned, "Partitions CDC webhook re-authorization across live replicas via rendezvous hashing over cluster_nodes, with outbox deduplication as safety net.")]
+[HostedServiceCoordination(HostedServiceCoordinationMode.Partitioned, "Partitions CDC webhook re-authorization across live replicas via rendezvous hashing over cluster_nodes, with the two highest-ranked live replicas enqueuing and outbox deduplication absorbing the duplicate.")]
 public sealed class CdcWebhookDeliveryService : BackgroundService
 {
     private const string Topic = "cdc_all";
@@ -269,12 +269,16 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         }
     }
 
+    // Two owners: a replica that died stays in the membership list until its heartbeat is stale, and nobody else would enqueue for its
+    // subscriptions meanwhile. Both owners enqueue; the outbox deduplicates by the deterministic event id.
+    private const int SubscriptionOwnerCount = 2;
+
     private IReadOnlyList<CloudEventWebhookSubscription> OwnedSubscriptions(IReadOnlyList<CloudEventWebhookSubscription> subscriptions)
     {
         var localNodeId = _peerState?.LocalNodeId;
         var liveNodeIds = _peerState?.LiveNodeIds ?? [];
         return subscriptions
-            .Where(s => ClusterRendezvousPartitioner.OwnsKey(s.Id, localNodeId, liveNodeIds))
+            .Where(s => ClusterRendezvousPartitioner.IsAmongOwners(s.Id, localNodeId, liveNodeIds, SubscriptionOwnerCount))
             .ToList();
     }
 

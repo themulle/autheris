@@ -50,10 +50,27 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 AggregateFunctionNames.Contains, PushChildren);
         }
 
+        for (int i = node.Projections.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                CheckProjectionAggregates(node.Projections[i], tables, derived);
+            }
+            catch (MaskedAggregationException) when (_maskedAggregates is not null)
+            {
+                _maskedAggregates.Accept(node, i, scope => CheckAggregationScope(tables, derived, scope));   // refuses again unless the item can be replaced
+            }
+        }
+
+        _maskedAggregates?.Complete(node);
+    }
+
+    private void CheckProjectionAggregates(SelectItem item, List<(string TableName, string? Alias)> tables, List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
+    {
         // The loop below is live while CheckAggregationScope runs, and that call clears _maskGuardStack: this loop must keep its own stack.
         var stack = _projectionGuardStack ??= new Stack<SqlNode>(64);
         stack.Clear();
-        PushAll(node.Projections, stack);
+        stack.Push(item);
         while (stack.Count > 0)
         {
             var current = stack.Pop();

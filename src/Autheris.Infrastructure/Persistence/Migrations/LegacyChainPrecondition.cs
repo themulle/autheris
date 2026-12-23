@@ -105,8 +105,7 @@ internal static class LegacyChainPrecondition
 
     private static DbCommand CreateCommand(MigrationContext ctx, string sql)
     {
-        var cmd = ctx.Connection.CreateCommand();
-        cmd.Transaction = ctx.Transaction;
+        var cmd = ctx.CreateCommand();
         cmd.CommandText = sql;
         return cmd;
     }

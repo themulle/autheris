@@ -326,6 +326,19 @@ public static partial class ProductEndpoints
         return Results.Ok(MixedSyncView(productResult, apiOutcome.Result, combinedPlanHash));
     }
 
+    private static IResult BuildHttpApiPartialApplyResult(HttpApiSyncCompensationOutcome compensation) =>
+        Results.Json(
+            new
+            {
+                code = Autheris.Application.Catalog.Sync.HttpApiSyncPartialApplyException.StableCode,
+                partialApply = true,
+                applied = false,
+                compensationFailedCount = compensation.FailedCount,
+                committed = compensation.CommittedItems.Select(SerializeHttpApiSyncItem),
+                rolledBack = compensation.RolledBackItems.Select(SerializeHttpApiSyncItem)
+            },
+            statusCode: StatusCodes.Status500InternalServerError);
+
     private static IResult BuildMixedPartialApplyResult(
         string commit,
         string combinedPlanHash,

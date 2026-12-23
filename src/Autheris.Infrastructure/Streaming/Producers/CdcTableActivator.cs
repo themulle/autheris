@@ -230,6 +230,12 @@ public sealed class CdcTableActivator : ICdcTableActivator
             return CdcActivationResult.Fail(CdcActivationCodes.NoDeclaredPk);
         }
 
+        // a column type the payload codec cannot carry is reported now, not at the first changed row
+        if (metadata.Columns.Any(c => IsUnsupportedColumnType(c.DataType)))
+        {
+            return CdcActivationResult.Fail(CdcActivationCodes.UnsupportedType);
+        }
+
         // 3..5 need the source; a login without VIEW CHANGE TRACKING / SELECT fails with a stable code, never as a transient error
         try
         {
@@ -269,6 +275,21 @@ public sealed class CdcTableActivator : ICdcTableActivator
 
         _logger.LogInformation("CDC stream of table {Table} activated.", table);
         return CdcActivationResult.Ok(new CdcActivation(settings, descriptor, primaryKey.ToList(), columns, source));
+    }
+
+    /// <summary>SQL Server spatial and hierarchy types arrive as provider objects the payload codec has no tag for.</summary>
+    private static bool IsUnsupportedColumnType(string? dataType)
+    {
+        var name = dataType is null ? string.Empty : dataType.Trim();
+        var paren = name.IndexOf('(', StringComparison.Ordinal);
+        if (paren >= 0)
+        {
+            name = name[..paren].TrimEnd();
+        }
+
+        return name.Equals("geography", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("geometry", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("hierarchyid", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task ProbeKeysAsync(CdcStreamId id, CancellationToken ct)

@@ -183,6 +183,20 @@ principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void Group_typed_grantee_reference_of_the_deciders_own_identity_is_selfgrant()
+    {
+        var sut = new SeparationOfDutiesService();
+        var req = CreateRequest(new Sid("user:requester"), GranteeType.Group, "user:approver");
+        var decider = MakeContext("user:approver");
+
+        var decision = sut.CheckPermissionDecision(decider, req, new HashSet<Sid>());
+
+        decision.Outcome.ShouldBe(SodDecisionOutcome.SelfGrant);
+        decision.Allowed.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Transitive_membership_detected()
     {
         var realm = new IdentityRealm("default", IdentityRealmKind.GenericOidc);

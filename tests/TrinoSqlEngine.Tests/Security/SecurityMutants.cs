@@ -71,6 +71,12 @@ internal static class SecurityMutants
 
         m.Add(new SecurityMutant("client-list-count-check-off", "the binder does not compare the compiled element count with the supplied list", "SEC-128-10", Off(SecurityControl.ClientListCount)));
 
+        // #2022: masked aggregates as NULL
+        m.Add(new SecurityMutant("skip-masked-aggregate-replacement", "an accepted masked aggregate item is not replaced by a typed NULL", "#2022", Off(SecurityControl.MaskedAggregateReplacement)));
+        m.Add(new SecurityMutant("skip-masked-aggregate-replacement+no-verifier", "an accepted masked aggregate item is not replaced (the coverage verifier is off as well)", "#2022",
+            Off(SecurityControl.MaskedAggregateReplacement, SecurityControl.CoverageVerifier)));
+        m.Add(new SecurityMutant("cache-key-omits-masked-aggregate-mode", "the plan-cache key omits the masked aggregate mode", "#2022", OmitFromKey("MaskedAggregates")));
+
         // M-3: the further named mutants
         m.Add(new SecurityMutant("skip-coverage-verifier", "skip the coverage verifier", "M-3, CR-ADG-04", Off(SecurityControl.CoverageVerifier)));
         m.Add(new SecurityMutant("skip-emitted-text-checker", "skip the emitted-text invariant checker", "M-3, CR-ADG-04", Off(SecurityControl.EmittedTextChecker)));

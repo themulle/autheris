@@ -14,7 +14,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository
 {
     internal const string SelectConsentPagePrefix =
-        "SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to, c.is_revoked, c.renewal_count, t.source_name, t.schema_name, t.table_name, c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns, c.revoke_reason FROM CONSENTS c JOIN TABLES t ON c.table_id = t.id WHERE ";
+        "SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to, c.is_revoked, c.renewal_count, t.source_name, t.schema_name, t.table_name, c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns, c.revoke_reason, c.object_pattern, c.data_source FROM CONSENTS c LEFT JOIN TABLES t ON c.table_id = t.id WHERE ";
 
     private const string SelectConsentPageSuffix =
         " ORDER BY c.id OFFSET 0 ROWS FETCH NEXT @take ROWS ONLY";
@@ -25,6 +25,7 @@ public partial class GovernanceRepository
 
         var size = query.EffectivePageSize;
         var where = new StringBuilder("1 = 1");
+        if (!query.IncludePatternGrants) where.Append(" AND c.table_id IS NOT NULL");
         if (query.Table is not null)
         {
             where.Append(" AND LOWER(t.source_name) = LOWER(@domain) AND LOWER(t.schema_name) = LOWER(@schema) AND LOWER(t.table_name) = LOWER(@table)");
@@ -160,20 +161,7 @@ public partial class GovernanceRepository
                         break;
                     }
 
-                    consents.Add(ConsentWorkflowSql.BuildConsent(
-                        Guid.Parse(reader.GetString(0)),
-                        Guid.Parse(reader.GetString(1)),
-                        new TableIdentifier(reader.GetString(10), reader.GetString(11), reader.GetString(12)),
-                        reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
-                        PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
-                        PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
-                        reader.IsDBNull(5) ? (Sid?)null : new Sid(reader.GetString(5)),
-                        UtcTimestamp.Read(reader, 6),
-                        UtcTimestamp.Read(reader, 7),
-                        reader.GetInt32(8) == 1,
-                        reader,
-                        13,
-                        renewalCount: reader.GetInt32(9), revokeReason: reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetString(21) : null));
+                    consents.Add(ConsentWorkflowSql.BuildPageConsent(reader));
                 }
             }
         }

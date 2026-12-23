@@ -40,10 +40,10 @@ public sealed class LocalizedTextsValidator
                 _defaultLanguage = canonicalDefault;
             }
 
-            if (opts.SupportedLanguages != null && opts.SupportedLanguages.Count > 0)
+            if (opts.GetEffectiveSupportedLanguages() is { Count: > 0 } supported)
             {
                 _supportedLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var lang in opts.SupportedLanguages)
+                foreach (var lang in supported)
                 {
                     if (Bcp47LanguageTag.IsValid(lang, out var canonical))
                     {

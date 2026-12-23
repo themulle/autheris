@@ -301,6 +301,14 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             MaskedColumns: MaskedColumnFlags(duckDbResult, plan));
     }
 
+    private static void ReportPolicySnapshots(IReadOnlyList<ResolvedSourceTable> tables, IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions) =>
+        TablePolicySnapshots.Report(
+            () => tables
+                .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
+                .DistinctBy(resolved => resolved.Metadata.Identifier)
+                .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
+            tables.Select(resolved => resolved.Metadata.Identifier));
+
     private async Task<(OlapQueryResult Result, CrossSourcePlan Plan, bool Truncated)> ExecuteFederatedInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
@@ -333,7 +341,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         // A transport outside the allowlist may only read data products, on the planner-backed ingress transports (confirmed on the resolved tables below).
         bool transportListed = definer is not null || FederatedTransportPolicy.IsTransportListed(crossSourceOptions, request.Transport);
-        bool productExemptionPossible = !transportListed && FederatedTransportPolicy.IsExemptTransport(request.Transport);
+        bool productExemptionPossible = !transportListed && (request.PlannerComposedRead || FederatedTransportPolicy.IsExemptTransport(request.Transport));
         if (!transportListed && !productExemptionPossible)
         {
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
@@ -461,7 +469,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
-                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, stepUpPayload: request.StepUpPayload, enforceStepUp: true).ConfigureAwait(false)
+                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, stepUpPayload: request.StepUpPayload, enforceStepUp: true, maskedAggregates: request.MaskedAggregates).ConfigureAwait(false)
                 : await AuthorizeDefinerTablesAsync(definer, routing.Tables, metadata, timeoutCts.Token).ConfigureAwait(false);
 
             // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
@@ -533,6 +541,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             deliveredRows = duckDbResult.Rows.Count;
             NotifyStatementRead(definer, request, routing.Tables, decisions, admission, deliveredRows);
+            if (definer is null) ReportPolicySnapshots(routing.Tables, decisions);
             if (definer is null && request.OnDatasetFacts is not null)
             {
                 var datasetFacts = new List<Autheris.Application.Sql.Tree.DatasetAccessFacts>(routing.Tables.Count);
@@ -684,7 +693,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         ClaimsPrincipal user,
         CancellationToken ct,
         Func<string>? stepUpPayload = null,
-        bool enforceStepUp = true)
+        bool enforceStepUp = true,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse)
     {
         // One read-authorization stage with the rewriter: the identity rule here, every table rule (Virtual Filters included) in the PDP.
         if (!_readAuthorizer.TryResolveSubject(user, out var userSid))
@@ -747,6 +757,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             decisions[decisionKey] = decision;
         }
 
+        // Only a caller who may read every table learns that the option is not supported here; no approval is asked for a refused statement.
+        MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);
         await EnforceFederatedStepUpAsync(enforceStepUp, user, userSid, tables, decisions, stepUpPayload, ct).ConfigureAwait(false);
 
         return (decisions, userSid);

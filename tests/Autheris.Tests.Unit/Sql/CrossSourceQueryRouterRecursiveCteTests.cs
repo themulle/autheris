@@ -151,4 +151,26 @@ public sealed class CrossSourceQueryRouterRecursiveCteTests
 
         ex.Reason.ShouldBe(SqlCompileNotSupportedReason.Construct);
     }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task CteNamedLikeAReadTable_AcrossSources_IsRejected()
+    {
+        var (router, _) = CreateRouter(allowRecursive: false, crossSource: true);
+
+        var ex = await Should.ThrowAsync<SqlCompileNotSupportedException>(() => Route(router,
+            "WITH orders AS (SELECT id FROM crm.public.orders) SELECT o.id FROM orders o JOIN logistics.public.shipments s ON s.id = o.id"));
+
+        ex.Reason.ShouldBe(SqlCompileNotSupportedReason.Construct);
+    }
+
+    [Fact]
+    public async Task CteNamedLikeAReadTable_OnOneSource_IsRouted()
+    {
+        var (router, _) = CreateRouter(allowRecursive: false, crossSource: true);
+
+        var decision = await Route(router, "WITH orders AS (SELECT id FROM crm.public.orders) SELECT id FROM orders");
+
+        decision.SourceClass.ShouldBe(QuerySourceClass.HomogeneousSql);
+    }
 }

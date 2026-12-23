@@ -19,12 +19,20 @@ public static class ClusterRendezvousPartitioner
     /// among <paramref name="liveNodeIds"/>. Falls back to <c>true</c> when membership is single-node, missing,
     /// or does not yet include <paramref name="localNodeId"/> so startup races never drop work.
     /// </summary>
-    public static bool OwnsKey(string key, string? localNodeId, IReadOnlyList<string> liveNodeIds)
+    public static bool OwnsKey(string key, string? localNodeId, IReadOnlyList<string> liveNodeIds) =>
+        IsAmongOwners(key, localNodeId, liveNodeIds, owners: 1);
+
+    /// <summary>
+    /// Returns <c>true</c> when <paramref name="localNodeId"/> is one of the <paramref name="owners"/> highest-weight nodes for
+    /// <paramref name="key"/>. With two owners a node that crashed but is still listed as live never leaves a key without a working owner;
+    /// the work must then be idempotent, because both owners perform it. Falls back to <c>true</c> under the same conditions as <see cref="OwnsKey"/>.
+    /// </summary>
+    public static bool IsAmongOwners(string key, string? localNodeId, IReadOnlyList<string> liveNodeIds, int owners)
     {
         if (string.IsNullOrWhiteSpace(key) ||
             string.IsNullOrWhiteSpace(localNodeId) ||
             liveNodeIds is null ||
-            liveNodeIds.Count <= 1)
+            liveNodeIds.Count <= owners)
         {
             return true;
         }
@@ -44,28 +52,24 @@ public static class ClusterRendezvousPartitioner
             return true;
         }
 
-        string? winner = null;
-        ulong bestWeight = 0;
-
+        var localWeight = ComputeWeight(localNodeId, key);
+        var ahead = 0;
         for (var i = 0; i < liveNodeIds.Count; i++)
         {
             var candidate = liveNodeIds[i];
-            if (string.IsNullOrWhiteSpace(candidate))
+            if (string.IsNullOrWhiteSpace(candidate) || string.Equals(candidate, localNodeId, StringComparison.Ordinal))
             {
                 continue;
             }
 
             var weight = ComputeWeight(candidate, key);
-            if (winner is null ||
-                weight > bestWeight ||
-                (weight == bestWeight && string.CompareOrdinal(candidate, winner) > 0))
+            if (weight > localWeight || (weight == localWeight && string.CompareOrdinal(candidate, localNodeId) > 0))
             {
-                winner = candidate;
-                bestWeight = weight;
+                ahead++;
             }
         }
 
-        return winner is null || string.Equals(winner, localNodeId, StringComparison.Ordinal);
+        return ahead < owners;
     }
 
     private static ulong ComputeWeight(string nodeId, string key)

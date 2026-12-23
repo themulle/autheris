@@ -347,6 +347,29 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task GraphQlQuery_RowPolicyColumnNotEchoedByUpstream_DeniesTheRowEvenWhenTheArgumentMatches()
+    {
+        var tasks = CreateTasksHttpTable(includeJobIdColumn: true);
+        var (executor, _) = BuildGraphQlPipeline(
+            [tasks],
+            [],
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":"t-1","title":"No job column","status":"open"}]""", Encoding.UTF8, "application/json")
+            },
+            decide: id => TableAccessDecision.Allowed(
+                id,
+                tasks.Columns.ToDictionary(c => c.ColumnName, _ => ColumnAccessLevel.Clear, StringComparer.OrdinalIgnoreCase),
+                rowFilterSql: "jobId = 'j-99'",
+                hasUnconstrainedColumnAllow: true));
+
+        var result = await executor.ExecuteAsync("""query { jobs_api_tasks(jobId: "j-99") { id } }""");
+
+        result.ToJson().ShouldNotContain("t-1");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task GraphQlQuery_MissingRequiredArgument_ReturnsNamedCode_AndDeniedCallerNeverSeesArgOracle()
     {
         var tasks = CreateTasksHttpTable();
@@ -443,6 +466,37 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
             "https://jobs.example.com/jobs/j1/tasks?status=open",
             "https://jobs.example.com/jobs/j2/tasks?status=open"
         ], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GraphQlCrossSourceRelation_KeepsTheRowOrderOfTheApi()
+    {
+        var rel = new TableRelation
+        {
+            RelationName = "tasks",
+            ParentTableIdentifier = JobsSqlId,
+            ChildTableIdentifier = TasksHttpId,
+            Cardinality = RelationCardinality.OneToMany,
+            JoinKeysParent = ["id"],
+            JoinKeysChild = ["jobId"],
+            AllowCrossDataSource = true
+        };
+
+        var (executor, _) = BuildGraphQlPipeline(
+            [CreateJobsSqlTable(), CreateTasksHttpTable(includeJobIdColumn: true)],
+            [rel],
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":"t1","title":"a","jobId":"j1"},{"id":"t2","title":"b","jobId":"j1"},{"id":"t3","title":"c","jobId":"j1"}]""", Encoding.UTF8, "application/json")
+            },
+            sqlJsonPayload: """[{"id":"j1","name":"Nightly Build"}]""",
+            crossSourceEnabled: true);
+
+        var json = (await executor.ExecuteAsync("query { jobs_dbo_jobs { id tasks(status: \"open\") { id } } }")).ToJson();
+
+        json.ShouldNotContain("\"errors\"");
+        json.IndexOf("\"t1\"", StringComparison.Ordinal).ShouldBeLessThan(json.IndexOf("\"t2\"", StringComparison.Ordinal));
+        json.IndexOf("\"t2\"", StringComparison.Ordinal).ShouldBeLessThan(json.IndexOf("\"t3\"", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -719,11 +719,41 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         await act.Should().ThrowAsync<GatewayForbiddenException>();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ResolveRelation_ChildRequiresAFilterBeyondTheJoinKey_IsRefused()
+    {
+        var (resolver, relation, _, _) = CreateCustomerResolver(
+            [new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }],
+            c => c with { Table = c.Table with { RequiredFilterColumns = ["region"] } });
+        var parentRows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["customer_id"] = 10 } };
+
+        var act = () => resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
+
+        await act.Should().ThrowAsync<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ResolveRelation_ChildRequiredFilterIsTheJoinKey_IsResolved()
+    {
+        var (resolver, relation, _, _) = CreateCustomerResolver(
+            [new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }],
+            c => c with { Table = c.Table with { RequiredFilterColumns = ["id"] } });
+        var parentRows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["customer_id"] = 10 } };
+
+        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
+
+        result.ManyToOneByParentIndex[0].Should().NotBeNull();
+    }
+
     private static (CrossSourceRelationResolver Resolver, TableRelation Relation, TableMetadata Customers, FakePolicyDecisionPoint Pdp) CreateCustomerResolver(
-        IEnumerable<IReadOnlyDictionary<string, object?>> customerRows)
+        IEnumerable<IReadOnlyDictionary<string, object?>> customerRows,
+        Func<TableMetadata, TableMetadata>? customizeCustomers = null)
     {
         var orders = CreateOrdersTable();
         var customers = CreateCustomersTable();
+        customers = customizeCustomers?.Invoke(customers) ?? customers;
         var pdp = new FakePolicyDecisionPoint();
         pdp.SetDecision(orders.Identifier, TableAccessDecision.Allowed(
             orders.Identifier,

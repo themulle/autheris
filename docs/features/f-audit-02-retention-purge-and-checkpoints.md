@@ -91,8 +91,8 @@ The routine reads the latest checkpoint (`MAX(first_surviving_seq)`), requires t
 
 To avoid lock escalation and write-ahead log saturation:
 - Bounded batch size: Purges at most `BatchSize` rows (default: 5,000) per transaction.
-- Inter-batch delay: Waits `InterBatchDelayMs` (default: 200ms) between batches to allow concurrent incoming audit writes to proceed without contention.
-- Transaction lock timeout: Enforces `LockTimeoutSeconds` (default: 10s) to prevent blocking if external queries hold locks.
+- Inter-batch delay: `InterBatchDelay` (default `00:00:00.050`) is the pause between consecutive purge batches.
+- Transaction lock timeout: Enforces `LockTimeout` (default: 30 minutes) to prevent blocking if external queries hold locks.
 
 ---
 
@@ -106,14 +106,15 @@ Configure audit retention under `Gateway:Audit:Retention` in `appsettings.json`:
     "Audit": {
       "Retention": {
         "Enabled": true,
-        "RetentionDays": 90,
-        "SecurityDays": 365,
-        "DataAccessDays": 90,
+        "RetentionDays": 3650,
+        "SecurityDays": 3650,
+        "DataAccessDays": 400,
+        "AggregatedDays": 90,
         "OperationsDays": 30,
         "BatchSize": 5000,
-        "PurgeIntervalHours": 24,
-        "InterBatchDelayMs": 200,
-        "LockTimeoutSeconds": 10
+        "PurgeInterval": "1.00:00:00",
+        "LockTimeout": "00:30:00",
+        "InterBatchDelay": "00:00:00.050"
       }
     }
   }
@@ -125,13 +126,15 @@ Configure audit retention under `Gateway:Audit:Retention` in `appsettings.json`:
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `Enabled` | `bool` | `true` | Enables or disables the background purge worker. |
-| `RetentionDays` | `int` | `90` | General audit record retention horizon in days. |
-| `SecurityDays` | `int` | `365` | Minimum retention horizon for security-critical audit events. |
-| `DataAccessDays` | `int` | `90` | Retention horizon for table queries and data access events. |
+| `RetentionDays` | `int` | `3650` | General audit record retention horizon in days. |
+| `SecurityDays` | `int` | `3650` | Retention horizon for security-critical audit events. |
+| `DataAccessDays` | `int` | `400` | Retention horizon for table queries and data access events. |
+| `AggregatedDays` | `int` | `90` | Retention horizon for aggregated audit events. |
 | `OperationsDays` | `int` | `30` | Retention horizon for operational and health events. |
 | `BatchSize` | `int` | `5000` | Maximum rows deleted per single transaction. |
-| `PurgeIntervalHours` | `int` | `24` | Frequency of background purge execution. |
-| `InterBatchDelayMs` | `int` | `200` | Throttle delay between consecutive purge batches. |
+| `PurgeInterval` | `TimeSpan` | `1.00:00:00` | Frequency of background purge execution. |
+| `LockTimeout` | `TimeSpan` | `00:30:00` | Lock timeout of a purge transaction. |
+| `InterBatchDelay` | `TimeSpan` | `00:00:00.050` | Throttle delay between consecutive purge batches. |
 
 ---
 

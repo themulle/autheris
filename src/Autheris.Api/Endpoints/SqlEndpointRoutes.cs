@@ -645,23 +645,26 @@ public static class SqlEndpointRoutes
             }
 
             Dictionary<string, object?>? rawInputs = null;
-            if (httpContext.Request.ContentLength > 0)
+            // The body is read whether or not the request declares a Content-Length (chunked and HTTP/2 requests carry none).
+            var (body, bodyError) = await EndpointSecurity.TryReadBodyAsync(httpContext.Request, 2 * 1024 * 1024, "Request body exceeds maximum size limit (2 MB).", ct).ConfigureAwait(false);
+            if (bodyError is not null)
             {
-                using var reader = new StreamReader(httpContext.Request.Body);
-                string body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(body))
+                await bodyError.ExecuteAsync(httpContext).ConfigureAwait(false);
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                try
                 {
-                    try
-                    {
-                        rawInputs = JsonSerializer.Deserialize<Dictionary<string, object?>>(body, JsonOptions);
-                    }
-                    catch (JsonException)
-                    {
-                        // A malformed body is a client error, never a 500: fixed text, and the parser detail (body excerpt) stays out of the log.
-                        logger.LogWarning("SQL endpoint request body is not a valid JSON object. TraceId={TraceId}", httpContext.TraceIdentifier);
-                        await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidJson, InvalidBodyMessage, ct).ConfigureAwait(false);
-                        return;
-                    }
+                    rawInputs = JsonSerializer.Deserialize<Dictionary<string, object?>>(body, JsonOptions);
+                }
+                catch (JsonException)
+                {
+                    // A malformed body is a client error, never a 500: fixed text, and the parser detail (body excerpt) stays out of the log.
+                    logger.LogWarning("SQL endpoint request body is not a valid JSON object. TraceId={TraceId}", httpContext.TraceIdentifier);
+                    await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidJson, InvalidBodyMessage, ct).ConfigureAwait(false);
+                    return;
                 }
             }
 

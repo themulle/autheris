@@ -187,7 +187,8 @@ public sealed partial class GovernedSqlExecutor
                     sqlForRewrite, user, requestedDs, new DmlAuditContext(), ct, fullLimit, probeExtraRow: true,
                     plannedTableRead: request.PlannedTableRead,
                     gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters),
-                    clientLists: shapes, clientNulls: nullShapes, page: null, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport).ConfigureAwait(false);
+                    clientLists: shapes, clientNulls: nullShapes, page: null, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport,
+                    maskedAggregates: request.MaskedAggregates).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {

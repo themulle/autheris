@@ -31,7 +31,14 @@ public static class EntraTokenPolicy
         }
 
         // SG-08: Check for scopes (scp) and roles (roles).
+        // The unscoped "/" value of an app-only token carries no permission: it is dropped before any rule runs, so the token is judged app-only.
         var scopes = TokenAccessScope.GetScopes(principal);
+        if (scopes.Count > 0 && scopes.All(s => string.Equals(s, UnscopedValue, StringComparison.Ordinal)))
+        {
+            RemoveScopeClaims(principal);
+            scopes = [];
+        }
+
         var roles = principal.FindAll(options.RolesClaimType ?? "roles")
             .Concat(principal.FindAll(ClaimTypes.Role))
             .Select(c => c.Value)
@@ -126,10 +133,10 @@ public static class EntraTokenPolicy
         }
 
         var readOnlyScopes = options.GetEffectiveReadOnlyScopes();
-        var selfServiceScopes = options.ReadOnlySelfServiceScopes ?? [];
+        var selfServiceScopes = options.GetEffectiveReadOnlySelfServiceScopes();
         var permittedReadOnlyScopes = readOnlyScopes.Concat(selfServiceScopes).ToList();
 
-        if (scopes.Count > 0 && options.AccessReviewScopes is { Count: > 0 } consentOnlyScopes &&
+        if (scopes.Count > 0 && options.GetEffectiveAccessReviewScopes() is { Count: > 0 } consentOnlyScopes &&
             scopes.Any(s => consentOnlyScopes.Any(c => TokenAccessScope.IsSameScope(c, s))))
         {
             TokenAccessScope.MarkConsentOnly(identity);
@@ -252,9 +259,8 @@ public static class EntraTokenPolicy
     /// <summary>The value Entra puts in <c>scp</c> of an unscoped app-only agent token.</summary>
     private const string UnscopedValue = "/";
 
-    private static void AdmitAgentIdentity(ClaimsPrincipal principal, ClaimsIdentity identity, EntraAgentBlueprintConfig blueprint, IRestrictedScopePolicy restrictedScopes)
+    private static void RemoveScopeClaims(ClaimsPrincipal principal)
     {
-        // The unscoped "/" value carries no permission; removing it keeps the token app-only for every later decision.
         foreach (var source in principal.Identities)
         {
             foreach (var claim in source.Claims.Where(c => TokenAccessScope.IsScopeClaimType(c.Type)).ToList())
@@ -262,6 +268,11 @@ public static class EntraTokenPolicy
                 source.TryRemoveClaim(claim);
             }
         }
+    }
+
+    private static void AdmitAgentIdentity(ClaimsPrincipal principal, ClaimsIdentity identity, EntraAgentBlueprintConfig blueprint, IRestrictedScopePolicy restrictedScopes)
+    {
+        RemoveScopeClaims(principal);
 
         if (blueprint.AccessMode != AgentBlueprintAccess.ReadWrite)
         {

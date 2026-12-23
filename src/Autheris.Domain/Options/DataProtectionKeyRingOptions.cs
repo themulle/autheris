@@ -27,7 +27,7 @@ public sealed class DataProtectionKeyRingOptions
 
     /// <summary>
     /// Previous key encryption certificates, used only to decrypt keys written before a certificate rotation. Keep an old certificate listed
-    /// until every key it encrypted has expired (90 days by default).
+    /// for as long as the key files it encrypted remain in the key directory (keys stop sealing after 90 days by default, but long-lived values still need them).
     /// </summary>
     public IReadOnlyList<DataProtectionCertificateOptions> DecryptionCertificates { get; init; } = [];
 }

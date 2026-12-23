@@ -15,13 +15,21 @@ public sealed class SqlServerProjectionAndNullSafeTests
     private string Generate(string sql, TargetSqlDialect dialect) =>
         AstEmit.Inline(sql, dialect);
 
+    /// <summary>A NULL operand matches neither branch and has no ELSE, so the projected value is NULL as in Trino.</summary>
+    private static void AssertNullStaysNull(string predicate, string sql, string alias)
+    {
+        string expected = $"CASE WHEN {predicate} THEN 1 WHEN NOT ({predicate}) THEN 0 END AS {alias}";
+        Assert.Contains(expected, sql);
+        Assert.DoesNotContain(expected.Replace(" END AS", " ELSE 0 END AS"), sql);
+    }
+
     [Fact]
     public void Case_InProjection_IsNotWrappedTwice()
     {
         string sql = Generate("SELECT CASE WHEN amount > 1 THEN 'x' END AS c, amount > 2 AS f FROM orders", TargetSqlDialect.SqlServer);
 
         Assert.Contains("CASE WHEN [amount] > 1 THEN N'x' END AS [c]", sql);
-        Assert.Contains("CASE WHEN [amount] > 2 THEN 1 ELSE 0 END AS [f]", sql);
+        AssertNullStaysNull("[amount] > 2", sql, "[f]");
         Assert.DoesNotContain("CASE WHEN CASE WHEN", sql);
     }
 
@@ -30,7 +38,7 @@ public sealed class SqlServerProjectionAndNullSafeTests
     {
         string sql = Generate("SELECT (SELECT MAX(id) FROM customers) AS m, amount > 2 AS f FROM orders", TargetSqlDialect.SqlServer);
 
-        Assert.Contains("CASE WHEN [amount] > 2 THEN 1 ELSE 0 END AS [f]", sql);
+        AssertNullStaysNull("[amount] > 2", sql, "[f]");
     }
 
     [Theory]

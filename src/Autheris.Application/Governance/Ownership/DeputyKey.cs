@@ -8,7 +8,7 @@ using Autheris.Domain.Security;
 
 /// <summary>
 /// Normalized lookup keys of deputy relation identities (issue #1126). A stored identity is realm-qualified (<c>realm|userKey</c> or
-/// <c>realm|objectSid</c>); a caller is matched under every identifier form the separation-of-duties rules know, each also qualified with
+/// <c>realm|objectSid</c>); a caller is matched under the identifier forms that may confer authority (the bound user SID and immutable subject identifiers, never display names or e-mail addresses), each also qualified with
 /// the realm the authentication pipeline bound the caller to. A bare identifier is never matched against a stored relation, so a token of
 /// another realm carrying the same bare value never acts as a deputy.
 /// </summary>
@@ -31,7 +31,7 @@ public static class DeputyKey
     public static IReadOnlyCollection<string> ForCaller(SecurityPrincipalContext caller)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        var identifiers = SeparationOfDutiesService.CollectSubjectIdentifiers(caller.Principal, caller.UserSid.Value);
+        var identifiers = SeparationOfDutiesService.CollectAuthorityIdentifiers(caller.Principal, caller.UserSid.Value);
         var realm = caller.Principal?.FindFirst("autheris:realm")?.Value;
         return ForIdentifiers(identifiers, realm);
     }

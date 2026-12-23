@@ -126,9 +126,18 @@ public sealed class CdcWebhookDeliveryPartitioningTests
             await service.ProcessEventAsync(cdcEvent, CancellationToken.None);
         }
 
+        // Two replicas own each subscription (the outbox deduplicates the second insert), so no subscription depends on a single replica.
         var deliveredSubIds = cluster.Values.SelectMany(n => n.Outbox.Rows).Select(r => r.SubscriptionId).ToList();
-        deliveredSubIds.Count.ShouldBe(30);
-        deliveredSubIds.Distinct(StringComparer.Ordinal).Count().ShouldBe(30);
+        deliveredSubIds.Count.ShouldBe(60);
+        deliveredSubIds.GroupBy(id => id, StringComparer.Ordinal).ShouldAllBe(g => g.Count() == 2);
+        // The dedupe key (source, subscription, event id) is the same on both replicas, so the outbox keeps one row per subscription.
+        cluster.Values.SelectMany(n => n.Outbox.Rows).GroupBy(r => (r.Source, r.SubscriptionId, r.EventId))
+            .Count().ShouldBe(30);
+        foreach (var dead in Nodes)
+        {
+            cluster.Where(n => n.Key != dead).SelectMany(n => n.Value.Outbox.Rows).Select(r => r.SubscriptionId)
+                .Distinct(StringComparer.Ordinal).Count().ShouldBe(30, $"every subscription is still enqueued when {dead} is gone");
+        }
     }
 
     [Theory]

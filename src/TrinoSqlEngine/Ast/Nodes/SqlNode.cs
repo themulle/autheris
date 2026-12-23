@@ -31,6 +31,7 @@ public abstract record SqlNode
                 or CurrentDateTimeExpression
                 or TypedLiteralExpression
                 or IntervalLiteralExpression
+                or MaskedAggregateNullExpression
                 or FrameBound:
                 return [];
             case SqlQualifiedName qn:

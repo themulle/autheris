@@ -82,6 +82,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "CROSS_SOURCE_RELATION_NOT_ENABLED",
         "CROSS_SOURCE_RELATION_KEY_NOT_CLEAR",
         "CROSS_SOURCE_SORT_NOT_SUPPORTED",
+        "CROSS_SOURCE_RELATION_ARGUMENT_NOT_SUPPORTED",
         // #306: stable column-scoped code for a missing required filter column.
         "REQUIRED_FILTER_COLUMN_MISSING",
         "HTTP_REQUIRED_ARGUMENT_MISSING",

@@ -162,6 +162,11 @@ public static partial class ProductEndpoints
                 context,
                 SyncRejectionProblem.Extensions(ex.Reason, ex.FileIndex));
         }
+        catch (Autheris.Application.Catalog.Sync.HttpApiSyncPartialApplyException ex)
+        {
+            ApiProblems.LogFailure(context, ex, Autheris.Application.Catalog.Sync.HttpApiSyncPartialApplyException.StableCode);
+            return BuildHttpApiPartialApplyResult(ex.Compensation);
+        }
         catch (Autheris.Application.Catalog.Sync.HttpApiSyncRejectedException ex)
         {
             var filePart = ex.FileIndex is >= 0 ? $", file {ex.FileIndex}" : string.Empty;

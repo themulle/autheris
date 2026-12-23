@@ -495,13 +495,12 @@ public sealed class GovernedAggregationAndMetricsTests
                 SmallGroupStrategyOverride: SmallGroupStrategy.MergeIntoOther,
                 PreEvaluatedDecision: decision.AsPdpEvaluated()));
 
+        // The single small group stays below the minimum after the merge, so the strategy falls back to plain suppression with
+        // complementary suppression: the surviving group would otherwise reveal it as the difference to the ungrouped total.
         suppressedOtherResult.MergedIntoOther.ShouldBeFalse();
         suppressedOtherResult.Suppressed.ShouldBeTrue();
-        suppressedOtherResult.SuppressedGroupsCount.ShouldBe(1);
-        suppressedOtherResult.Groups.Count.ShouldBe(1);
-        suppressedOtherResult.Groups[0].GroupKey["department"].ShouldBe("Sales");
-        suppressedOtherResult.Totals!.Count.ShouldBe(5);
-        suppressedOtherResult.Totals.Sum["amount"].ShouldBe(50m);
+        suppressedOtherResult.SuppressedGroupsCount.ShouldBe(2);
+        suppressedOtherResult.Groups.ShouldBeEmpty();
     }
 
     [Fact]

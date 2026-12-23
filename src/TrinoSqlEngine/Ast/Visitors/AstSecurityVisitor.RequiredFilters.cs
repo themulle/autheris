@@ -83,15 +83,14 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                 throw new RequiredFilterColumnMissingException(_typed.Capabilities.Dialect);
             }
         }
-        else
-        {
-            foreach (var reqCol in entry.RequiredFilterColumns)
-            {
-                if (IsRequiredFilterSatisfied(entry, reqCol, target, scope, where, onPredicates))
-                    continue;
 
-                throw new RequiredFilterColumnMissingException(_typed.Capabilities.Dialect);
-            }
+        // A table that declares columns and groups needs both.
+        foreach (var reqCol in entry.RequiredFilterColumns)
+        {
+            if (IsRequiredFilterSatisfied(entry, reqCol, target, scope, where, onPredicates))
+                continue;
+
+            throw new RequiredFilterColumnMissingException(_typed.Capabilities.Dialect);
         }
     }
 

@@ -221,4 +221,28 @@ public sealed class UsageRequestScopeTests
             lastFact.Grants.Count.ShouldBe(2);
         }
     }
+
+    [Fact]
+    public void Fact_buffer_overflow_for_another_table_is_booked_directly_and_never_merged_into_a_foreign_fact()
+    {
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user1"), new HashSet<Sid>());
+        var aggregator = new UsageAggregator();
+
+        using (var scope = UsageRequestScope.Begin(identity, DataSourceTransportFlags.Rest, null, aggregator))
+        {
+            for (int i = 0; i < 64; i++)
+            {
+                scope.AddFact(new UsageFact(new TableIdentifier("sales", "dbo", $"table_{i}"), "ds", UsageOutcome.Allow, 1, true, 0, [], default));
+            }
+
+            scope.AddFact(new UsageFact(new TableIdentifier("hr", "dbo", "secret"), "ds", UsageOutcome.Allow, 500, true, 0, [], default));
+
+            scope.FactCount.ShouldBe(64);
+            scope.Facts[63].Table.TableName.ShouldBe("table_63");
+            scope.Facts[63].Rows.ShouldBe(1);
+        }
+
+        var snap = aggregator.Swap();
+        snap.Series.Keys.ShouldContain(k => k.TableId.Contains("secret"));
+    }
 }

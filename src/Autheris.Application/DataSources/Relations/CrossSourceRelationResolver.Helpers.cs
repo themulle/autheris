@@ -141,6 +141,9 @@ public sealed partial class CrossSourceRelationResolver
                     $"Target join key column '{childKey}' on table '{childMetadata.Identifier}' must have Clear access for cross-source relation resolution.");
             }
         }
+
+        // The child is read by its join keys; they satisfy a required filter column like they do in the SQL tree.
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(childMetadata, childDecision, relation.JoinKeysChild);
     }
 
     private static IReadOnlyList<string> BuildRequestedChildColumns(

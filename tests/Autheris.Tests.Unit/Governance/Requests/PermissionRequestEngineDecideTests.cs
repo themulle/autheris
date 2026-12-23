@@ -493,12 +493,53 @@ public sealed class PermissionRequestEngineDecideTests
         applied.ShouldBeFalse();
     }
 
-    private sealed class FixedTimeoutRouter(int timeoutDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Decide_refuses_an_approval_longer_than_the_route_maximum_duration()
+    {
+        var req = PendingRequest();
+        var applied = false;
+        var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
+        {
+            if (m.Name == nameof(IConsentApprovalRepository.TryDecideAsync))
+            {
+                var decideFn = (Func<IGovernanceTransaction, ConsentRequest, Task<PermissionDecisionRecord>>)args![2]!;
+                return Task.Run(async () =>
+                {
+                    await decideFn(NullFake.Create<IGovernanceTransaction>(), req);
+                    applied = true;
+                    return new DecisionCasResult(DecisionCasOutcome.Applied, req);
+                });
+            }
+
+            return NullFake.UseDefault;
+        });
+        var engine = new PermissionRequestEngine(
+            approvals,
+            new InMemoryAuditWriter(),
+            new ApproverResolver(),
+            new ApproverEligibility(new GovernanceCapabilities()),
+            new SeparationOfDutiesService(),
+            new GrantPolicy(),
+            GrantValidityPolicy.CreateDefault(),
+            Array.Empty<IGrantEffectApplier>(),
+            timeProvider: new FakeTimeProvider(Now),
+            workflowRouter: new FixedTimeoutRouter(30, maxDurationDays: 10));
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => engine.DecideAsync(
+            new PermissionDecisionCommand(req.Id, 1, ContextFor("user:dg-approver"), Approve: true)));
+
+        ex.ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ValidityExceedsMaximum);
+        ex.StatusCode.ShouldBe(422);
+        applied.ShouldBeFalse();
+    }
+
+    private sealed class FixedTimeoutRouter(int timeoutDays, int maxDurationDays = 60) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
     {
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
             TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, timeoutDays, true, WorkflowRouteScopeKind.Global));
+                ConsentWorkflowMode.Internal, null, maxDurationDays, timeoutDays, true, WorkflowRouteScopeKind.Global));
 
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
             IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>

@@ -421,6 +421,10 @@ public static class ClassificationMetadata
         return result;
     }
 
+    /// <summary>The stored classifications of <paramref name="stored"/> plus a PII classification for each flagged column that has none; stored rows win.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> WithAssignedPii(TableMetadata stored, IEnumerable<TableColumn> flaggedColumns, string source) =>
+        Merge(stored.ColumnClassifications, AssignPii(flaggedColumns, source));
+
     /// <summary>Union of two classification maps (per column, scope and code); a classification of <paramref name="first"/> wins on a duplicate.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> Merge(
         IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> first,

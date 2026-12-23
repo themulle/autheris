@@ -42,9 +42,15 @@ public sealed class AccessPolicyOptions
     public ProtectionClass SelfGrantCeiling { get; init; } = ProtectionClass.Confidential;
 
     /// <summary>
-    /// Days before grant expiry at which reminder notifications are emitted (1 to 365, at most 10 entries).
+    /// Days before grant expiry at which reminder notifications are emitted (1 to 365, at most 10 entries). When not configured, 30 and 7 apply;
+    /// a configured list replaces that default entirely (nullable on purpose, because the configuration binder appends to pre-filled lists).
     /// </summary>
-    public List<int> ReminderDays { get; init; } = [30, 7];
+    public List<int>? ReminderDays { get; init; }
+
+    private static readonly int[] DefaultReminderDays = [30, 7];
+
+    /// <summary>Configured <see cref="ReminderDays"/> or the default (30, 7).</summary>
+    public IReadOnlyList<int> GetEffectiveReminderDays() => ReminderDays ?? (IReadOnlyList<int>)DefaultReminderDays;
 
     /// <summary>
     /// Default catalog visibility mode assigned to new governance containers (default <c>OnRequest</c>).

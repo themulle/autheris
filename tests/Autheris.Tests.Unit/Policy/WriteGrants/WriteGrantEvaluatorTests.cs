@@ -192,6 +192,26 @@ public sealed class WriteGrantEvaluatorTests
         decision.RowScope.ShouldBe(WriteRowScope.OwnRows); // OwnRows wins over AllRows
     }
 
+    [Theory]
+    [InlineData(true, false, WriteRowScope.OwnRows)]
+    [InlineData(false, false, WriteRowScope.AllRows)]
+    [InlineData(false, true, WriteRowScope.AllRows)]
+    [InlineData(true, true, WriteRowScope.OwnRows)]
+    public async Task Update_TwoRulesOnOneColumn_AllRowsOnlyThroughAnUnfilteredAllRowsRule(bool allRowsRuleFiltered, bool ownRowsRuleFiltered, WriteRowScope expected)
+    {
+        var meta = CreateTableMetadata(("amount", false));
+        IReadOnlyList<GrantRowScopeEntry> filter = [new("by_region", new Dictionary<string, System.Text.Json.JsonElement>())];
+        var allRows = new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["amount"], WriteRowScope.AllRows, allRowsRuleFiltered ? filter : null);
+        var ownRows = new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["amount"], WriteRowScope.OwnRows, ownRowsRuleFiltered ? filter : null);
+        var sut = new WriteGrantEvaluator(new TestConsentRepository(CreateConsent(writeRules: [allRows, ownRows])), Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
+
+        var decision = await sut.EvaluateAsync(new WriteGrantQuery(
+            CreateUserPrincipal(), meta, WriteOperation.Update, new HashSet<string>(["amount"], StringComparer.OrdinalIgnoreCase)));
+
+        decision.IsAllowed.ShouldBeTrue();
+        decision.RowScope.ShouldBe(expected);
+    }
+
     [Fact]
     public async Task Update_AllRowsGrant_YieldsAllRowsScope()
     {

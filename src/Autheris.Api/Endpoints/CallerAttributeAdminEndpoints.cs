@@ -126,8 +126,32 @@ public static class CallerAttributeAdminEndpoints
             await service.SaveDefinitionAsync(definition, actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             var hash = definition.ComputeDefinitionHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(hash);
-            return Results.Ok(new { name, status = ApiStatusValues.Active, hash });
+            var report = await BuildSourceConsentReportAsync(context, definition).ConfigureAwait(false);
+            return report.ActiveConsents == 0
+                ? Results.Ok(new { name, status = ApiStatusValues.Active, hash })
+                : Results.Ok(new { name, status = ApiStatusValues.Active, hash, consentsOnSourceTable = report.ActiveConsents, moreConsentsOnSourceTable = report.MoreConsents });
         });
+
+    /// <summary>The consents that exist on the table the saved definition reads; none when they cannot be listed.</summary>
+    private static async Task<AttributeSourceConsentReport> BuildSourceConsentReportAsync(HttpContext context, CallerAttributeDefinition definition)
+    {
+        var consents = context.RequestServices.GetService<Autheris.Application.Common.Interfaces.IConsentRepository>();
+        var options = context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value.CallerAttributes;
+        if (consents is null || options is null)
+        {
+            return AttributeSourceConsentReport.None;
+        }
+
+        try
+        {
+            return await AttributeSourceConsentReport.BuildAsync(definition, options, consents, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The report is advisory: a listing failure never turns a committed save into an error.
+            return AttributeSourceConsentReport.None;
+        }
+    }
 
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, ControlPlanePrivileges.MayChangeCallerAttributes, async (security, actor) =>

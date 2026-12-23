@@ -146,6 +146,9 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         };
     }
 
+    /// <summary>The most query items one analysis request evaluates; every item is parsed, authorized and compiled in turn.</summary>
+    public const int MaxItemsPerRequest = 50;
+
     public Task<QueryAnalysisResult> AnalyzeQueriesAsync(
         IReadOnlyList<QueryAnalysisItem> queries,
         ClaimsPrincipal callerPrincipal,
@@ -495,7 +498,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     tableLookup,
                     compileDataSource: item.DataSource, runCompileParity: true,
                     sqlCost: new StatementCost(sqlContext, queryName, ReportStatement: true, item.PageSize, item.PageOffset),
-                    ct).ConfigureAwait(false);
+                    ct, item.MaskedAggregateMode).ConfigureAwait(false);
 
                 MergeOutcome(
                     sqlOutcome,

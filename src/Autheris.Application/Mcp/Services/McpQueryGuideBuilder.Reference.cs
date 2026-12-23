@@ -94,7 +94,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- **Response Formats & Async:** Query parameters support `?format=objects` (default), `?format=arrays`, `?format=parquet` (or `Accept: application/vnd.apache.parquet`), and `?wait_timeout=<duration>` (async statement polling via `GET /api/v1/sql/statements/{statementId}` and cancellation via `DELETE /api/v1/sql/statements/{statementId}`).");
         sb.AppendLine("- **OpenAPI Contract:** `GET /api/v1/sql/openapi.json` returns the WebSQL OpenAPI schema when enabled.");
         sb.AppendLine("- **Result Materialization:** `POST /api/v1/sql/materializations` (or `\"materialize\": true`) snapshots a governed result handle for follow-up queries against `materialized.\"<handle>\"`; inspect status with `GET /api/v1/sql/materializations/{handle}` (`410 Gone` `MATERIALIZATION_EXPIRED` once expired, evicted, or invalidated by governance changes).");
-        sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes `sql`, `parameters`, `dataSource`, `page` (`{{ \"size\" }}`), `next`, `view`, and `datasetFacts` (no `resultCache`) and returns the same JSON result body.");
+        sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes `sql`, `parameters`, `dataSource`, `page` (`{{ \"size\" }}`), `next`, `view`, `maskedAggregates`, and `datasetFacts` (no `resultCache`) and returns the same JSON result body.");
         sb.AppendLine($"- **Catalog Discovery:** Use `{McpDatasetTools.SearchCatalog}` and `{McpDatasetTools.DescribeDataset}` to find each table's `sqlName` (`<dataSource>.<schema>.<table>`).");
         sb.AppendLine($"- **Effective Limits (Token- & Instance-Independent):** Row caps, statement length limits, offset limits, list-parameter caps, query duration timeouts, and concurrency bounds vary by installation, tier, and scope. Inspect your calling token's active bounds via `{McpDatasetTools.DescribeMyAccess}` (called without a target) or `GET /api/v1/me/limits`.");
         sb.AppendLine("- **The Answer Tells You:** Responses report `truncated: true` (and HTTP header `X-Autheris-Truncated: true`) when more rows existed, `pagingUnavailable` when no `next` token can be issued, and `Retry-After` / `retryAfterSeconds` on HTTP `429` or `503`.");
@@ -519,7 +519,7 @@ public static partial class McpQueryGuideBuilder
 
     private static void AppendMaskedColumnRules(StringBuilder sb, bool includeDescribeMyAccess, bool includeAnalyzeQuery = false)
     {
-        sb.AppendLine("- **Masked Columns (`access: mask`):** Values come back masked. A masked column cannot be used in `where`, `orderBy` or a join (`FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (`AGGREGATION_ON_MASKED_COLUMN`).");
+        sb.AppendLine("- **Masked Columns (`access: mask`):** Values come back masked. A masked column cannot be used in `where`, `orderBy` or a join (`FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (`AGGREGATION_ON_MASKED_COLUMN`). In SQL, `maskedAggregates: \"null\"` returns such an aggregate as a typed `NULL` instead (see the SQL guide).");
         sb.AppendLine("- **Keys Over Masked Columns:** The primary key, key order and indexes are listed even when a key column is masked, so a query can be planned along the key (for example a query that an app later runs under a scope where those columns are clear). Under this token, filter, order and join only on clear columns; a key or index over a denied or hidden column is not listed.");
         if (includeDescribeMyAccess)
         {
