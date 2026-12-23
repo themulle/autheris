@@ -1,0 +1,37 @@
+namespace Autheris.Application.Sql.Paging;
+
+using System;
+using TrinoSqlEngine.Ast.Emit;
+
+/// <summary>
+/// Key values (paging cursors, cross-source join keys) must reach the next statement exactly as stored. A reader returns a number
+/// with more digits than <see cref="decimal"/> keeps rounded, which could skip or repeat rows or join the wrong rows. A decimal key
+/// that fills 28 digits may be such a rounded value, so it is refused with <see cref="GovernedSqlErrorCodes.NumericNotRepresentable"/>.
+/// </summary>
+internal static class NumericKeyGuard
+{
+    private const int MantissaDigitsRefused = 28;
+
+    /// <summary>Throws <see cref="SqlNumericNotRepresentableException"/> when <paramref name="value"/> is a decimal with 28 or more significant digits.</summary>
+    public static void EnsureExact(object? value)
+    {
+        if (value is decimal number && HasRefusedDigits(number))
+        {
+            throw new SqlNumericNotRepresentableException();
+        }
+    }
+
+    internal static bool HasRefusedDigits(decimal value)
+    {
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        var mantissa = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
+        var threshold = UInt128.One;
+        for (var i = 1; i < MantissaDigitsRefused; i++)
+        {
+            threshold *= 10;
+        }
+
+        return mantissa >= threshold;
+    }
+}

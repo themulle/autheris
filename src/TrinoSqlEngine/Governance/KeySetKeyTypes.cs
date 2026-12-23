@@ -102,6 +102,9 @@ public static class KeySetKeyTypes
         };
     }
 
+    /// <summary>The digits a key keeps exactly when a reader returns it as <see cref="decimal"/> (a 28 digit value cannot be told from a rounded longer one).</summary>
+    private const int MaxKeyDigits = 27;
+
     private static KeyTypeInfo WholeNumber(int rank) =>
         new(KeyTypeClass.WholeNumber, rank);
 
@@ -116,8 +119,9 @@ public static class KeySetKeyTypes
         return args.Length switch
         {
             0 => dialect == TargetSqlDialect.SqlServer,   // SQL Server defaults to (18, 0); PostgreSQL and Oracle without precision are unbounded
-            1 => args[0] > 0,                              // precision only: scale 0
-            2 => args[0] > 0 && args[1] == 0,
+            // precision only: scale 0. More than 27 digits do not survive the decimal type of the readers, so such a key is never bound.
+            1 => args[0] is > 0 and <= MaxKeyDigits,
+            2 => args[0] is > 0 and <= MaxKeyDigits && args[1] == 0,
             _ => false
         };
     }

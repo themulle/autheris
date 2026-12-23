@@ -44,6 +44,7 @@ public static class KeyBatcher
                 continue;
             }
 
+            Paging.NumericKeyGuard.EnsureExact(val);
             if (seenKeys.Add(val))
             {
                 distinctKeys.Add(val);

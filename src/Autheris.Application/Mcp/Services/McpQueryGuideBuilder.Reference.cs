@@ -301,6 +301,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- `" + GovernedSqlErrorCodes.ConstructNotSupported + "` (422): SQL construct is unsupported for the data source (`construct`, `hint`).");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.LimitExceeded + "` (422): Statement exceeds a compiler or recursion limit (`limit`).");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.DataError + "` (422): Parameter or data value could not be converted or stored.");
+        sb.AppendLine("- `" + GovernedSqlErrorCodes.NumericNotRepresentable + "` (422): A numeric value of the result is outside the range or precision the gateway returns (Oracle `NUMBER` and PostgreSQL `numeric` with up to 28 digits are returned; an Oracle `NUMBER` with more digits is rounded to 28 digits, a value outside the range of decimal or a PostgreSQL `numeric` with more digits is refused, as is a numeric paging or join key with 28 or more digits). Cast the value to text or a smaller numeric type.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.TimeZoneArgument + "` (422): Invalid `convert_timezone` arguments, call/depth cap exceeded, or masked column.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.FunctionUnsupportedDialect + "` (422): `convert_timezone` form is not supported for this dialect.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed + "` (422): Expression could raise on hidden rows under an active row policy (`hint`).");

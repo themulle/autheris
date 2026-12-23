@@ -103,6 +103,7 @@ internal sealed class KeysetCaptureReader : ResultCacheRowReader, IDbColumnSchem
         {
             int ordinal = _keyOrdinals[i];
             _keys[i] = ordinal < 0 ? null : _buffer[ordinal];
+            NumericKeyGuard.EnsureExact(_keys[i]);
         }
 
         _perRowKeys?.Add((object?[])_keys.Clone());
