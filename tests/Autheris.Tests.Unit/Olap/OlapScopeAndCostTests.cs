@@ -57,7 +57,7 @@ public sealed class OlapScopeAndCostTests : IDisposable
             new Autheris.Application.Audit.AuditWriter(new InMemoryAuditLogRepository(), NullLogger<Autheris.Application.Audit.AuditWriter>.Instance),
             NullLogger<OlapStagingService>.Instance,
             new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options), Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance,
-            scopeGuard: guard, costQuota: _quota);
+            scopeGuard: guard, costQuota: _quota, usageRecorder: new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
     }
 
     private static OlapQueryCommand Command(int? limit = null) => new("SELECT 1", [], limit);

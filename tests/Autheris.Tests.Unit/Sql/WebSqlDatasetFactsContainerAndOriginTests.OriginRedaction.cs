@@ -280,6 +280,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             GovernedTestSupport.Guard,
             new GovernedSqlRewriteDependencies(resolution, tables, null, consents, FastSqlEngine.Default, GovernedTestSupport.PolicyFactory(tables, optsWrap), AccessDecisionPoint: pdp),
             new GovernedSqlExecutionDependencies(new TabularConnectionFactory([], [])),
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
             federatedExecution: new Lazy<IFederatedQueryExecutionService>(() => federated));
 
         var singleReq = JsonSerializer.Serialize(new

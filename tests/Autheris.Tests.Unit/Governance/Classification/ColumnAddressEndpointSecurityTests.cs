@@ -38,10 +38,10 @@ public sealed partial class ColumnAddressEndpointSecurityTests
     private static Task<IResult> Put(ColumnClassificationFixture f, HttpContext http, string address) =>
         ClassificationAdminEndpoints.PutColumnMaskOverrideAsync(
             address, "PII", JsonSerializer.Deserialize<ClassificationAdminEndpoints.MaskRuleRequest>(Rule, Web),
-            null, http, Admin(f), f.Capabilities, f.Domains, f.Tables, CancellationToken.None);
+            null, http, Admin(f), f.Capabilities, new Autheris.Application.Governance.Protection.TableContainerResolver(f.Domains), f.Tables, CancellationToken.None);
 
     private static Task<IResult> Delete(ColumnClassificationFixture f, HttpContext http, string address) =>
-        ClassificationAdminEndpoints.DeleteColumnMaskOverrideAsync(address, "PII", null, http, Admin(f), f.Capabilities, f.Domains, f.Tables, CancellationToken.None);
+        ClassificationAdminEndpoints.DeleteColumnMaskOverrideAsync(address, "PII", null, http, Admin(f), f.Capabilities, new Autheris.Application.Governance.Protection.TableContainerResolver(f.Domains), f.Tables, CancellationToken.None);
 
     private static ClassificationAdminService Admin(ColumnClassificationFixture f) =>
         new(f.Classifications, f.Tables, null, f.Time);

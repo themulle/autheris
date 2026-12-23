@@ -28,7 +28,11 @@ internal sealed record GovernedRewrite(
     IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? DatasetFacts = null,
     UnknownColumnProbe? ColumnProbe = null,
     bool KeysetPage = false,
-    bool InDbColumnMaskingExecuted = true);
+    bool InDbColumnMaskingExecuted = true)
+{
+    /// <summary>The grants that contributed to the decision of each accessed table, keyed by schema and table (audit and usage only).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<Autheris.Domain.Interfaces.DecisionGrantRef>>? AccessedTableGrants { get; init; }
+}
 
 /// <summary>
 /// What the executor needs to name an unknown column after the provider rejected the statement: the original client text and the catalog

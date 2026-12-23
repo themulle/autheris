@@ -35,7 +35,7 @@ public sealed class VirtualFilterProfileEndpointTests
 
     private static VirtualFilterAdministrationService Service(params VirtualFilterAccessProfile[] profiles)
     {
-        return new VirtualFilterAdministrationService(new FixedRepository(new VirtualFilterSnapshot(1, [], profiles)), NullAuditLogRepository.Instance);
+        return new VirtualFilterAdministrationService(new FixedRepository(new VirtualFilterSnapshot(1, [], profiles)), NullAuditLogRepository.Instance, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None);
     }
 
     private sealed class FixedRepository(VirtualFilterSnapshot snapshot) : IVirtualFilterRepository

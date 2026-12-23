@@ -164,7 +164,7 @@ internal sealed class ClientListFixture : IAsyncDisposable
             consentRepository,
             Autheris.Application.Policy.Services.NullConsentCacheService.Instance,
             typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
-            writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(consentRepository, allowDeleteGrants: true));
+            writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(consentRepository, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: true));
 
         var service = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             Options.Create(options), executionGuard: GovernedTestSupport.Guard,

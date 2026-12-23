@@ -361,11 +361,8 @@ public static class GovernedConnectorReader
 
             if (access == ColumnAccessLevel.Mask && !alreadyMasked && !policy.MaskingDisabled)
             {
-                var rule = metadata.ColumnMaskingRules.TryGetValue(col.ColumnName, out var mRule)
-                    ? mRule
-                    : new MaskingRule { RuleType = "REDACT" };
-                rule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, policy.HmacKeyId);
-                value = policy.MaskingProvider.MaskValue(col.ColumnName, value, rule);
+                value = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(
+                    decision, metadata, col.ColumnName, value, policy.MaskingProvider, policy.HmacKeyId);
             }
 
             dict[col.ColumnName] = value;

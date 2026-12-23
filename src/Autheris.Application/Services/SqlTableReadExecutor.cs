@@ -56,7 +56,11 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
             : IngressChannels.FromTransportName(transport);
 
     private GovernedSqlQueryRequest PlannedRead(string sql, IReadOnlyDictionary<string, object?> parameters, string transport, TableMetadata metadata, TableAccessDecision decision) =>
-        PlannedReadRequests.Create(sql, parameters, transport, ChannelOf(transport), metadata, decision);
+        PlannedReadRequests.Create(sql, parameters, transport, ChannelOf(transport), metadata, decision) with
+        {
+            // GatewayExecutionService (and the OLAP staging) record the table audit entry and the usage fact of these reads
+            CallerRecords = CallerRecordedFacts.Both
+        };
 
     /// <param name="planner">The shared table-read planner.</param>
     /// <param name="executionService">
@@ -116,7 +120,11 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
                     DataSourceName: subtreePlan.SourceName,
                     RowLimit: new SqlRowLimit(subtreeLimit, subtreeLimit),
                     Transport: FederationTransport(SqlTransports.WebSql),
-                    PlannedTableRead: true),
+                    PlannedTableRead: true)
+                {
+                    // the cross-source statement this subtree belongs to records the tables and the usage
+                    CallerRecords = CallerRecordedFacts.Both
+                },
                 context.Principal,
                 ct).ConfigureAwait(false);
 

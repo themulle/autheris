@@ -1,9 +1,11 @@
 namespace Autheris.Application.Olap;
 
 using System;
+using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
 using TrinoSqlEngine.Analysis;
@@ -29,12 +31,33 @@ public sealed partial class OlapStagingService
             HasRecursiveCte = inspection.HasRecursiveCte
         };
 
+    /// <summary>One usage fact per staged table of a delivered result; the delivered rows are attached once, to the first table.</summary>
+    private void RecordUsage(Sid actor, IReadOnlyList<ResolvedTable> tables, long rows)
+    {
+        for (int i = 0; i < tables.Count; i++)
+        {
+            var table = tables[i];
+            usageRecorder.Record(
+                new Autheris.Application.Usage.UsageFact(
+                    table.Meta.Identifier,
+                    table.Meta.Table.SourceName ?? table.Meta.Identifier.Domain,
+                    Autheris.Application.Usage.UsageOutcome.Allow,
+                    i == 0 ? rows : 0,
+                    i == 0,
+                    0,
+                    Autheris.Application.Policy.GovernedQueryStages.ToGrantRefs(table.Decision),
+                    default),
+                actor);
+        }
+    }
+
     /// <summary>The cost state of one request: the clamped row limit and the reservation taken before staging.</summary>
     private sealed class OlapCost(int? effectiveLimit)
     {
         public int? EffectiveLimit { get; } = effectiveLimit;
         public Autheris.Application.Common.Quota.QueryCostAdmission? Admission { get; set; }
         public bool Ran { get; set; }
+        public IReadOnlyList<ResolvedTable> Tables { get; set; } = [];
         public long StartTimestamp { get; set; } = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 

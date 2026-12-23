@@ -285,7 +285,7 @@ public static class GovernedQueryStages
         return mapped;
     }
 
-    private static object WithGrantsDetails(object? details, bool allowed, IReadOnlyList<DecisionGrantRef>? grants)
+    internal static object WithGrantsDetails(object? details, bool allowed, IReadOnlyList<DecisionGrantRef>? grants)
     {
         if (details is IReadOnlyDictionary<string, object?> dict)
         {

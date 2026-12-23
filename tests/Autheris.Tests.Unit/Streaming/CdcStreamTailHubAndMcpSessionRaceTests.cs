@@ -30,8 +30,7 @@ public sealed class CdcStreamTailHubAndMcpSessionRaceTests
 
         var crypto = Substitute.For<ICdcStreamCrypto>();
         var signal = new CountingCdcStreamSignal();
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(new GatewayOptions());
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions());
 
         for (var iteration = 0; iteration < 50; iteration++)
         {

@@ -186,6 +186,50 @@ public sealed partial class VirtualFilterAdministrationService
         VirtualFilterSnapshot snapshot, string filterName) =>
         snapshot.Profiles.Where(p => p.Bindings.Any(b => b.FilterName == filterName));
 
+    /// <summary>
+    /// A change of a filter can never grant or widen access for the writer: the grantees of the virtual filter profiles that bind the filter
+    /// and of every active consent and access profile that names it as a row policy are checked. A lookup that fails refuses the change.
+    /// </summary>
+    private async Task EnsureNoSelfWideningOnFilterUsersAsync(
+        VirtualFilterActor actor, VirtualFilterSnapshot snapshot, string filterName, CancellationToken ct)
+    {
+        if (actor.IsSync)
+        {
+            return;
+        }
+
+        EnsureNoSelfWideningOnProfiles(actor, ProfilesUsingFilter(snapshot, filterName));
+
+        IReadOnlyList<RowPolicyGrantee> grantees;
+        try
+        {
+            grantees = await _rowPolicyUsage.GetGranteesAsync(filterName, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new SingleApprovalRefusedException(
+                "SelfWideningUnverifiable",
+                "The grants that use the filter could not be read; the change cannot be verified.",
+                ex);
+        }
+
+        var writer = new SingleApprovalWriter(
+            actor.Sid.Value,
+            (actor.Identifiers ?? Array.Empty<string>()).Concat(actor.Roles?.AsEnumerable() ?? Array.Empty<string>()).ToList(),
+            actor.Groups ?? []);
+        foreach (var grantee in grantees)
+        {
+            if (actor.Groups is null && grantee.Kind == RowPolicyGranteeKind.Group)
+            {
+                throw new SingleApprovalRefusedException(
+                    "SelfWideningUnverifiable",
+                    "The writer's groups could not be resolved; the change cannot be verified.");
+            }
+
+            SelfWideningGuard.EnsureDoesNotWidenOwnAccess(writer, [grantee.Subject]);
+        }
+    }
+
     private static void EnsureNoSelfWideningOnProfiles(VirtualFilterActor actor, IEnumerable<VirtualFilterAccessProfile> profiles)
     {
         if (actor.IsSync)

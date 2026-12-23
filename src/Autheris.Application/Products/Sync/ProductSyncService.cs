@@ -11,6 +11,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.Governance.Protection;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
 using Autheris.Application.VirtualFilters;
@@ -491,13 +492,7 @@ public sealed partial class ProductSyncService(
         {
             if (existing is not null)
             {
-                var currentContainer = await _domains!.GetContainerForTableAsync(existing.Id, ct).ConfigureAwait(false);
-                if (currentContainer.IsValid &&
-                    currentContainer.Container.Kind == ContainerKind.Domain &&
-                    currentContainer.Container.Id != Guid.Empty)
-                {
-                    previousDomainId = currentContainer.Container.Id;
-                }
+                previousDomainId = (await new TableContainerResolver(_domains!, _repository).GetAssignedDomainAsync(existing.Id, ct).ConfigureAwait(false))?.Id;
 
                 domainChanged = previousDomainId != targetDomain.Id;
             }

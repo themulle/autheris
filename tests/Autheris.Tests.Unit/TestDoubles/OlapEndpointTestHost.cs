@@ -40,7 +40,7 @@ internal static class OlapEndpointTestHost
             engine, metadataRepository, connectorRegistry, accessResolver, maskingProvider, gatewayOptions,
             httpContext.RequestServices is null ? new RequestScopedAuditWriter(httpContext) : httpContext.RequestServices.GetRequiredService<IAuditWriter>(), NullLogger<OlapStagingService>.Instance,
             new Autheris.Application.Federation.FederationGate(gatewayOptions), NSubstitute.Substitute.For<TrinoSqlEngine.ISqlEngine>(), new OlapRequestLimiter(gatewayOptions),
-            Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance);
+            Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance, usageRecorder: new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
         return DuckDbOlapEndpoints.HandleOlapQueryAsync(httpContext, service, gatewayOptions, loggerFactory);
     }
 

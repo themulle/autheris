@@ -52,7 +52,7 @@ public sealed class TableWritePolicyService(
     ITableMetadataRepository tables,
     IAuditWriter auditWriter,
     IGovernanceCapabilities capabilities,
-    IRowPolicyDependencyIndex? policyDependencyIndex = null,
+    IRowPolicyDependencyIndex policyDependencyIndex,
     IGovernanceWriteInvalidator? writeInvalidator = null,
     TimeProvider? timeProvider = null)
 {
@@ -60,7 +60,7 @@ public sealed class TableWritePolicyService(
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IAuditWriter _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
     private readonly IGovernanceCapabilities _capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
-    private readonly IRowPolicyDependencyIndex? _policyDependencyIndex = policyDependencyIndex;
+    private readonly IRowPolicyDependencyIndex _policyDependencyIndex = policyDependencyIndex ?? throw new ArgumentNullException(nameof(policyDependencyIndex));
     private readonly IGovernanceWriteInvalidator _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(timeProvider: timeProvider);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -101,7 +101,7 @@ public sealed class TableWritePolicyService(
             return new(TableWritePolicyStatus.NotFound, ErrorCode: "RESOURCE_NOT_FOUND", ErrorMessage: "Dataset was not found.");
         }
 
-        if (input.Mode != TableWriteMode.ReadOnly && _policyDependencyIndex?.IsPolicyDependency(meta.Identifier) == true)
+        if (input.Mode != TableWriteMode.ReadOnly && await _policyDependencyIndex.IsPolicyDependencyAsync(meta.Identifier, ct).ConfigureAwait(false))
         {
             return new(TableWritePolicyStatus.Invalid, ErrorCode: "WRITE_POLICY_DEPENDENCY_TABLE", ErrorMessage: "Tables referenced by row-level policies cannot be opted into writes.");
         }

@@ -84,7 +84,7 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
             withoutItem,
             proposal,
             capabilities,
-            domains,
+            new Autheris.Application.Governance.Protection.TableContainerResolver(domains),
             tables,
             CancellationToken.None);
         (denied.Error as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
@@ -105,7 +105,7 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
             withPreResolved,
             proposal,
             capabilities,
-            domains,
+            new Autheris.Application.Governance.Protection.TableContainerResolver(domains),
             tables,
             CancellationToken.None);
 

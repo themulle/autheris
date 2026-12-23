@@ -152,7 +152,10 @@ public abstract partial class ConsentWorkflowEventsContract
             RequestedAt = requestedAt,
             RequestedValidTo = requestedAt.AddDays(14),
             Status = "PENDING",
-            WorkflowMode = ConsentWorkflowMode.Internal
+            WorkflowMode = ConsentWorkflowMode.Internal,
+            // Read access included: the stored write rules take the envelope form that every sweep must read.
+            RequestedWriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["status"], WriteRowScope.OwnRows, null, 5)],
+            IncludeReadAccess = true
         });
         return request.Id;
     }

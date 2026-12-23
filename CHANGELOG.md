@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
+  kind and repairs them.
 - Databricks data sources with `ResultDisposition = ExternalLinks` download result chunks ahead in parallel while rows are still
   delivered in order (#2024). `ExternalLinkPrefetchChunks` (0 to 8, default 3) sets the number of chunks ahead; `0` restores one chunk
   at a time. Downloading ahead uses at most half of the process-wide in-flight byte budget.
@@ -29,6 +31,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- Step-up approvals are bound to the complete operation: GraphQL document, operation name and variables, or SQL text, parameters, data
+  source and output form. Approvals issued before this version are not accepted; request them again.
+- Usage accounting counts rows, queries and cost of every SQL channel (WebSQL, Trino, REST data, Arrow, Parquet, async jobs, saved
+  queries, metrics, MCP). Configured usage quotas therefore apply to these channels too; review the limits before the upgrade.
+- Governed SQL reads write one `TABLE_QUERY` audit entry per accessed table next to the statement entry, so filters by table and the
+  GDPR disclosure report include them. The report is marked incomplete when its window contains older statement entries without tables,
+  and unknown and hidden tables give the same answer.
+- Row policies on Databricks reads and on all governed writes refuse expressions whose evaluation can fail for single rows, for example
+  text that is not an ISO date compared with a date column. Bounded REST and GraphQL writes check the value the database stores.
+- The owner group of a data product must not be a group of the `DataProductAdmin` or sync identity that names it.
+- A virtual filter change is refused when it would widen the access of its author through consents or access profiles.
+- Approving a request for reading and writing needs the column metadata of the table (otherwise 422).
+- A step-up approval covers exactly one operation: every HTTP request is bound to its method, path, query and body, an async job also to
+  its row limit. Repeat the request unchanged with the approved ticket.
+- Values with a time zone offset are refused for date columns and for timestamp columns without a zone that a row policy checks on write.
 - A realm with `AllowedClientIds` answers 401 for a token of another client or without a client id; until now such a caller was
   authenticated without groups.
 - The access audit (`actor_sid`) names the caller by the canonical user SID instead of the identity provider's session id.
@@ -46,6 +63,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   replicas, and covers group deletion.
 
 ### Fixed
+- Column classifications and mask overrides of the global and local scope are resolved once per access decision and used by every stage
+  and consumer, also on baseline tables, for metric views, step-up, in-memory channels, Envoy ext_authz and Iceberg REST. A decision
+  whose classifications cannot be read is denied. A write to a column of an explicit deny is refused on every transport.
+- Grantees can return grants that give them access; every other consent is ended by its owner, a deputy or Data Governance.
+- An approved request for single columns opens exactly these columns, and an approved request for reading and writing grants both. Grants
+  approved before this version keep their old, narrower rules; the runbook (4.ak2) lists how to find them.
+- The expiry of access requests continues when one stored request cannot be read.
+- Owner grants of domains and data products follow the stored owner for every table of the container, also after an interrupted change.
+  Tables of a data product resolve their container through the product.
+- Tables that row policies read cannot be opened for writes or written through REST and GraphQL.
+- `autheris://api/openapi.json` gives the full API document to gateway administrators only, like the REST route. The checks of GraphQL
+  request documents are bounded in work and time.
+- CDC retention finishes streams with more than one batch of expired events and always deletes their keys; concurrent key reads no longer
+  see a cleared key. A field access on a masked column of a write target counts as a read of that column.
+- Usage flushes accept table and data source ids longer than 128 characters, and usage reports work on SQL Server for every grouping.
+- `LIKE ... ESCAPE` works on Databricks: the escape character is sent as a literal.
+- Lakehouse and Delta Lake reads apply the column masks of the access decision; import samples leave out locally classified columns for
+  restricted scopes; a malformed date or number under a typed mask is redacted instead of failing the read.
+- Usage counts the rows really delivered, also for aborted reads, pages of cached results, OLAP and statements that outlive their request.
+  A usage flush stores row by row only for an error that a single row causes.
 - The Helm chart enables Redis in the gateway (`Gateway__Caching__Redis__Enabled`) when `gateway.redis.enabled` is true, and fails to
   render when its Secret is missing. The container health check probes the port of `ASPNETCORE_URLS`.
 - Databricks: results with several chunks are read with both documented link forms, query tags are sent in the documented form, a

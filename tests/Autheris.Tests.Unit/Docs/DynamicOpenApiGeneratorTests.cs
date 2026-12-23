@@ -91,6 +91,29 @@ public sealed class DynamicOpenApiGeneratorTests
         props.GetProperty("iban").GetProperty("x-sensitive").GetBoolean().ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GenerateOpenApiJsonAsync_LeavesOutTablesAndColumnsThatAreHiddenFromDiscovery()
+    {
+        var tables = CreateSampleTables();
+        tables[0] = tables[0] with
+        {
+            Columns = tables[0].Columns.Select(c => c.ColumnName == "customer_name" ? new TableColumn { ColumnName = c.ColumnName, DataType = c.DataType, DiscoveryHidden = true } : c).ToList()
+        };
+        tables[1] = tables[1] with { Table = new Table { SchemaName = "dbo", TableName = "leads", DiscoveryHidden = true } };
+        var repo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
+            Substitute.For<ITableMetadataRepository>());
+        repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>(tables));
+        var generator = new DynamicOpenApiGenerator(repo, NullLogger<DynamicOpenApiGenerator>.Instance);
+
+        var json = await generator.GenerateOpenApiJsonAsync(null);
+
+        json.ShouldNotContain("leads");
+        json.ShouldNotContain("customer_name");
+        json.ShouldContain("invoices");
+        json.ShouldContain("amount");
+    }
+
     private static async Task<JsonElement> GetInvoiceSchemaAsync(List<TableMetadata> tables)
     {
         var repo = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(

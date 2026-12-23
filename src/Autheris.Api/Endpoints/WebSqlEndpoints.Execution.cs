@@ -233,7 +233,6 @@ public static partial class WebSqlEndpoints
                             string.Equals(formatVal.ToString(), "arrays", StringComparison.OrdinalIgnoreCase);
 
         var stepUpContext = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>();
-        stepUpContext?.BindOperationIfUnbound("http:sql", sql);
 
         var materializationService = httpContext.RequestServices?.GetService<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService>();
         if (bodyDto?.Materialize == true)
@@ -273,7 +272,11 @@ public static partial class WebSqlEndpoints
             OnPageOutcome: isPagingRequested ? outcome => pageOutcome = outcome : null,
             OnIndexHints: hints => indexHints = hints)
         {
-            StepUpTicketId = stepUpContext?.SuppliedTicketId
+            StepUpTicketId = stepUpContext?.SuppliedTicketId,
+            StepUpOutputKind = ParquetContentNegotiation.IsParquetRequested(httpContext.Request) ||
+                string.Equals(httpContext.Request.Query["format"], "parquet", StringComparison.OrdinalIgnoreCase)
+                ? "parquet"
+                : null
         };
 
         if (viewPlan != null)
@@ -288,6 +291,10 @@ public static partial class WebSqlEndpoints
 
             governedRequest = viewPlan.Apply(governedRequest);
         }
+
+        // One approval covers the whole operation: the statement with its parameters, data source and output form. The count query
+        // and the page query of a structured view, and every later read of this request, share it.
+        governedRequest.BindStepUpOperation(stepUpContext);
 
         if (waitTimeout != null)
         {

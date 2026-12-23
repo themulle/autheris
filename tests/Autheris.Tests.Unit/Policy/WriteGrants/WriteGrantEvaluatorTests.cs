@@ -112,7 +112,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -136,7 +136,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -157,7 +157,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -179,7 +179,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [ruleA, ruleB]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -200,7 +200,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -221,7 +221,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo, allowDeleteGrants: false);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: false);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -242,7 +242,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo, allowDeleteGrants: true);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: true);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -264,7 +264,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo, allowDeleteGrants: true);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: true);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -285,7 +285,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(columnRules: [columnRule], writeRules: []);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -303,7 +303,7 @@ public sealed class WriteGrantEvaluatorTests
     {
         var meta = CreateTableMetadata(("id", false));
         var repo = new TestConsentRepository();
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var user = CreateUserPrincipal(role: "ClusterAdmin");
         var query = new WriteGrantQuery(
             user,
@@ -322,7 +322,7 @@ public sealed class WriteGrantEvaluatorTests
     {
         var meta = CreateTableMetadata(("id", false));
         var repo = new TestConsentRepository();
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var user = CreateUserPrincipal(role: "WebSqlWriter");
         var query = new WriteGrantQuery(
             user,
@@ -344,7 +344,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(granteeType: GranteeType.Group, granteeSid: GroupSid, writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var user = CreateUserPrincipal(groupSid: GroupSid, isPluginGroup: false);
         var query = new WriteGrantQuery(
             user,
@@ -367,7 +367,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(granteeType: GranteeType.Group, granteeSid: GroupSid, writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var user = CreateUserPrincipal(groupSid: GroupSid, isPluginGroup: true); // minted with "AuthPlugin" issuer
         var query = new WriteGrantQuery(
             user,
@@ -389,7 +389,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var user = CreateUserPrincipal(groupResolution: GroupResolutionStatus.Degraded);
         var query = new WriteGrantQuery(
             user,
@@ -413,7 +413,7 @@ public sealed class WriteGrantEvaluatorTests
         var expiredConsent = CreateConsent(writeRules: [rule], validTo: DateTimeOffset.UtcNow.AddMinutes(-5));
 
         var repo = new TestConsentRepository(revokedConsent, expiredConsent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -434,7 +434,7 @@ public sealed class WriteGrantEvaluatorTests
         var futureConsent = CreateConsent(writeRules: [rule], validFrom: DateTimeOffset.UtcNow.AddHours(2), validTo: DateTimeOffset.UtcNow.AddHours(4));
 
         var repo = new TestConsentRepository(futureConsent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -453,7 +453,7 @@ public sealed class WriteGrantEvaluatorTests
         var meta = CreateTableMetadata(("id", false));
         var repo = new TestConsentRepository(); // No materialized consent record exists
 
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -478,7 +478,7 @@ public sealed class WriteGrantEvaluatorTests
             validTo: now.AddSeconds(-1));
 
         var repo = new TestConsentRepository(expiredMaterializedGrant);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -520,7 +520,7 @@ public sealed class WriteGrantEvaluatorTests
         var meta = CreateTableMetadata(("id", false));
         var repo = new TestConsentRepository { ShouldThrow = true };
 
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -542,7 +542,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [ruleA, ruleB]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -565,7 +565,7 @@ public sealed class WriteGrantEvaluatorTests
         var consentB = CreateConsent(writeRules: [ruleB]);
 
         var repo = new TestConsentRepository(consentA, consentB);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -588,7 +588,7 @@ public sealed class WriteGrantEvaluatorTests
         var consent = CreateConsent(writeRules: [rule]);
 
         var repo = new TestConsentRepository(consent);
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -609,7 +609,7 @@ public sealed class WriteGrantEvaluatorTests
         await cts.CancelAsync();
 
         var repo = new TestConsentRepository { ThrowOnCancel = true };
-        var sut = new WriteGrantEvaluator(repo);
+        var sut = new WriteGrantEvaluator(repo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
             meta,
@@ -694,6 +694,6 @@ public sealed class WriteGrantEvaluatorTests
 
     private sealed class TestPolicyDependencyIndex(bool isDependency = true) : IRowPolicyDependencyIndex
     {
-        public bool IsPolicyDependency(TableIdentifier table) => isDependency;
+        public ValueTask<bool> IsPolicyDependencyAsync(TableIdentifier table, CancellationToken ct = default) => ValueTask.FromResult(isDependency);
     }
 }

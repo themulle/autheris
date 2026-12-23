@@ -24,6 +24,9 @@ public sealed class GovernanceDataProductRepository(IGovernanceDbSession session
     public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default)
         => DataProductStoreOperations.ListAsync(_session, afterKey, limit, ct);
 
+    public Task<IReadOnlyList<DataProduct>> ListOwnerGrantMismatchesAsync(Guid? afterId, int limit, CancellationToken ct = default)
+        => DataProductStoreOperations.ListOwnerGrantMismatchesAsync(_session, afterId, limit, ct);
+
     public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default)
         => DataProductStoreOperations.ListScheduledAsync(_session, after, limit, ct);
 

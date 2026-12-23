@@ -94,7 +94,7 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
         (await FacetCountAsync(schema)).ShouldBe(0);
         (await GrantedAsync(schema)).ShouldBeEmpty();
 
-        await _fixture.RevokeAsSelfAsync(deny.Id);
+        await _fixture.RevokeAsAdministratorAsync(deny.Id);
         (await GrantedAsync(schema)).ShouldBe(["t1", "t2"]);
     }
 
@@ -235,6 +235,14 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
             var self = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.PrimarySid, UserSid)], "test"));
             return Repo().RevokeConsentAsync(consentId, new Sid(UserSid), "test revoke", ConsentRevocationAuthority.FromPrincipal(self));
+        }
+
+        public Task RevokeAsAdministratorAsync(Guid consentId)
+        {
+            // A deny is not the grantee's to remove: an administrator revokes it.
+            var admin = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-9001-1"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+            return Repo().RevokeConsentAsync(consentId, new Sid("S-1-5-21-9001-1"), "test revoke", ConsentRevocationAuthority.FromPrincipal(admin));
         }
 
         public async Task DeactivateAsync(string schema, string table)

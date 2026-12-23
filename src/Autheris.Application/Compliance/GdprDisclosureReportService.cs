@@ -8,7 +8,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Audit;
+using Autheris.Application.Governance.Paging;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -89,6 +92,8 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
             }
         }
 
+        var meta = await RequireReadableTableAsync(table.Value, isAuthorized, ct).ConfigureAwait(false);
+
         var window = Math.Clamp(timeWindowDays, 1, 3650);
         var since = DateTimeOffset.UtcNow.AddDays(-window);
         var targetTableStr = table.Value.ToString();
@@ -121,37 +126,24 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
 
         if (!isAuthorized)
         {
+            incompletenessReasons.Add("Partial view: the report lists only the caller's own accesses and omits the sensitivity categories.");
             // GHSA-qx32-576x-5cq2: actor visibility
             allowedQuery = allowedQuery.Where(a => string.Equals(a.ActorSid.Value, callerContext.UserSid.Value, StringComparison.OrdinalIgnoreCase));
         }
         else
         {
+            if (_auditRepo != null)
+            {
+                await AddUnattributedStatementReasonAsync(since, incompletenessReasons, ct).ConfigureAwait(false);
+            }
+
             allowedQuery = allowedQuery.Where(a => subjectSid is not { } subject || !string.Equals(a.ActorSid.Value, subject.Value, StringComparison.OrdinalIgnoreCase));
         }
 
         var allowedLogs = allowedQuery.ToList();
 
-        // 2. Determine Data Sensitivity Categories
-        var sensitivityCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyDictionary<string, MaskingRule>? maskingRules = null;
-
-        if (table.HasValue && _tableMetadataRepo != null)
-        {
-            var meta = await _tableMetadataRepo.GetTableMetadataAsync(table.Value, ct).ConfigureAwait(false);
-            if (meta != null)
-            {
-                maskingRules = meta.ColumnMaskingRules;
-                if (ClassificationMetadata.IsTableSensitive(meta))
-                {
-                    sensitivityCategories.Add("PII (Personally Identifiable Information)");
-                    sensitivityCategories.Add("CONFIDENTIAL_BUSINESS_DATA");
-                }
-            }
-        }
-        if (sensitivityCategories.Count == 0)
-        {
-            sensitivityCategories.Add("STANDARD_OPERATIONAL_DATA");
-        }
+        // 2. Determine Data Sensitivity Categories (table metadata: a caller without authority over the table is not told them)
+        var (sensitivityCategories, maskingRules) = isAuthorized ? ClassifyTable(meta) : (new HashSet<string>(), null);
 
         // 3. Aggregate Disclosed Recipients (Art. 15 Abs. 1 Bst. c DSGVO)
         var recipients = allowedLogs
@@ -226,5 +218,90 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
             IsComplete: incompletenessReasons.Count == 0,
             EvidenceLevel: "TableLevel",
             IncompletenessReasons: incompletenessReasons);
+    }
+
+    /// <summary>An unknown table and a table the caller may not see answer alike. Callers with authority over the table see inactive tables too.</summary>
+    private async Task<TableMetadata?> RequireReadableTableAsync(TableIdentifier table, bool isAuthorized, CancellationToken ct)
+    {
+        if (_tableMetadataRepo == null)
+        {
+            return null;
+        }
+
+        var meta = await _tableMetadataRepo.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
+        if (meta == null || (!isAuthorized && (!meta.Table.IsActive || meta.Table.DiscoveryHidden)))
+        {
+            throw new TableNotFoundException(table);
+        }
+
+        return meta;
+    }
+
+    private static (HashSet<string> Categories, IReadOnlyDictionary<string, MaskingRule>? MaskingRules) ClassifyTable(TableMetadata? meta)
+    {
+        var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (meta != null && ClassificationMetadata.IsTableSensitive(meta))
+        {
+            categories.Add("PII (Personally Identifiable Information)");
+            categories.Add("CONFIDENTIAL_BUSINESS_DATA");
+        }
+
+        if (categories.Count == 0)
+        {
+            categories.Add("STANDARD_OPERATIONAL_DATA");
+        }
+
+        return (categories, meta?.ColumnMaskingRules);
+    }
+
+    private static readonly string[] StatementEventTypes = [AuditEventTypes.WebSqlQuery];
+
+    /// <summary>
+    /// A single-source SQL statement entry names its data source, not its tables; from the version that writes one table-level entry per
+    /// table it carries a marker saying so. A statement entry without the marker cannot be attributed to any table, so a window that
+    /// contains one cannot be called complete (cross-source statements always had one source-read entry per table). The scan runs
+    /// newest first and stops at the first such entry; it is bounded by the event cap of the report.
+    /// </summary>
+    private async Task AddUnattributedStatementReasonAsync(DateTimeOffset since, List<string> reasons, CancellationToken ct)
+    {
+        long scanned = 0;
+        long? before = null;
+        while (true)
+        {
+            var page = await _auditRepo.QueryAuditLogPageAsync(
+                new AuditLogPageQuery(Since: since, BeforeSequence: before, PageSize: AuditLogPageQuery.MaxPageSize, EventTypes: StatementEventTypes),
+                ct).ConfigureAwait(false);
+            if (page?.Items is null)
+            {
+                return;
+            }
+
+            foreach (var entry in page.Items)
+            {
+                scanned++;
+                // other WEBSQL_QUERY records (materialization, row writes) are not statement entries and carry no statement digest
+                var details = entry.EffectiveDetailsJson;
+                if (string.Equals(entry.Decision, "ALLOW", StringComparison.OrdinalIgnoreCase) &&
+                    details?.Contains("\"originalSqlHash\"", StringComparison.Ordinal) == true &&
+                    !details.Contains("\"tableEntries\"", StringComparison.Ordinal))
+                {
+                    reasons.Add("The evaluated window contains SQL statement records written before table-level audit entries existed; reads of this table through those statements cannot be attributed to it.");
+                    return;
+                }
+            }
+
+            if (page.NextBeforeSequence is not { } next)
+            {
+                return;
+            }
+
+            if (scanned >= _maxGdprAuditEvents)
+            {
+                reasons.Add($"The window holds more SQL statement records than the audit event cap of {_maxGdprAuditEvents}; whether older statements cannot be attributed to this table could not be checked.");
+                return;
+            }
+
+            before = next;
+        }
     }
 }

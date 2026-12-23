@@ -48,7 +48,7 @@ public sealed class VirtualFilterSyncSecurityTests
     private static (VirtualFilterAdministrationService Service, RecordingRepo Repo) Create()
     {
         var repo = new RecordingRepo();
-        return (new VirtualFilterAdministrationService(repo, NullAuditLogRepository.Instance), repo);
+        return (new VirtualFilterAdministrationService(repo, NullAuditLogRepository.Instance, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None), repo);
     }
 
     [Fact]

@@ -60,15 +60,15 @@ public sealed partial class PreExecutionRowCheckMutationTests
     private static Dictionary<string, object?> Row(string key, object? value) => new(StringComparer.OrdinalIgnoreCase) { [key] = value };
 
     private static void RowMapPasses(Expression predicate, Dictionary<string, object?> row, params string[] policyColumns) =>
-        PreExecutionRowCheck.ValidateRowMap(predicate, Set(policyColumns), NoPol, row, Dialect);
+        PreExecutionRowCheck.ValidateRowMap(predicate, Set(policyColumns), NoPol, row, RowMapTestTypes.For(row), Dialect);
 
     private static void RowMapViolates(Expression predicate, Dictionary<string, object?> row, params string[] policyColumns) =>
         Assert.Throws<DmlCheckOptionViolationException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(predicate, Set(policyColumns), NoPol, row, Dialect));
+            PreExecutionRowCheck.ValidateRowMap(predicate, Set(policyColumns), NoPol, row, RowMapTestTypes.For(row), Dialect));
 
     private static SqlCompileNotSupportedException RowMapUnsupported(Expression predicate) =>
         Assert.Throws<SqlCompileNotSupportedException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(predicate, Set(), NoPol, Row("c", 1), Dialect));
+            PreExecutionRowCheck.ValidateRowMap(predicate, Set(), NoPol, Row("c", 1), RowMapTestTypes.For(Row("c", 1)), Dialect));
 
     // ---- argument guards ----
 
@@ -97,10 +97,10 @@ public sealed partial class PreExecutionRowCheckMutationTests
     {
         var p = Eq(Col("c"), Num(1));
         var row = Row("c", 1);
-        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(null!, Set("c"), NoPol, row, Dialect));
-        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(p, null!, NoPol, row, Dialect));
-        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(p, Set("c"), null!, row, Dialect));
-        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(p, Set("c"), NoPol, null!, Dialect));
+        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(null!, Set("c"), NoPol, row, RowMapTestTypes.For(row), Dialect));
+        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(p, null!, NoPol, row, RowMapTestTypes.For(row), Dialect));
+        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(p, Set("c"), null!, row, RowMapTestTypes.For(row), Dialect));
+        Assert.Throws<ArgumentNullException>(() => PreExecutionRowCheck.ValidateRowMap(p, Set("c"), NoPol, null!, RowMapTestTypes.For(null!), Dialect));
     }
 
     // ---- Compile messages ----
@@ -275,7 +275,7 @@ public sealed partial class PreExecutionRowCheckMutationTests
     {
         var row = new Dictionary<string, object?> { ["C"] = 1 };
         var ex = Assert.Throws<SecurityException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(Eq(Col("c"), Num(1)), Set("C"), NoPol, row, Dialect));
+            PreExecutionRowCheck.ValidateRowMap(Eq(Col("c"), Num(1)), Set("C"), NoPol, row, RowMapTestTypes.For(row), Dialect));
         Assert.Equal("A policy column value could not be resolved for pre-execution row verification.", ex.Message);
     }
 
@@ -283,7 +283,7 @@ public sealed partial class PreExecutionRowCheckMutationTests
     public void ValidateRowMap_PolicyColumnMissing_RejectedWithSpecificMessage()
     {
         var ex = Assert.Throws<SecurityException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(Eq(Col("c"), Num(1)), Set("zzz"), NoPol, Row("c", 1), Dialect));
+            PreExecutionRowCheck.ValidateRowMap(Eq(Col("c"), Num(1)), Set("zzz"), NoPol, Row("c", 1), RowMapTestTypes.For(Row("c", 1)), Dialect));
         Assert.Equal("A bounded write into a table with a row-level policy must supply every column the policy references.", ex.Message);
     }
 
@@ -291,7 +291,7 @@ public sealed partial class PreExecutionRowCheckMutationTests
     public void ValidateRowMap_PredicateColumnMissingWithEmptyPolicySet_RejectedByAstValidation()
     {
         var ex = Assert.Throws<SecurityException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(Eq(Col("zzz"), Num(1)), Set(), NoPol, Row("c", 1), Dialect));
+            PreExecutionRowCheck.ValidateRowMap(Eq(Col("zzz"), Num(1)), Set(), NoPol, Row("c", 1), RowMapTestTypes.For(Row("c", 1)), Dialect));
         Assert.Equal("An INSERT into a table with a row-level policy must supply every column the policy references.", ex.Message);
     }
 
@@ -378,7 +378,7 @@ public sealed partial class PreExecutionRowCheckMutationTests
         };
 
         var ex = Assert.Throws<SecurityException>(() =>
-            PreExecutionRowCheck.ValidateRowMap(nested, Set(), NoPol, Row("c", 1), Dialect));
+            PreExecutionRowCheck.ValidateRowMap(nested, Set(), NoPol, Row("c", 1), RowMapTestTypes.For(Row("c", 1)), Dialect));
         Assert.StartsWith("An INSERT into a table", ex.Message, StringComparison.Ordinal);
     }
 

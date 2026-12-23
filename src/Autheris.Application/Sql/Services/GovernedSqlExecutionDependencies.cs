@@ -50,4 +50,5 @@ public sealed record GovernedSqlExecutionDependencies(
     Autheris.Application.Sql.ResultCache.IWebSqlResultCache? ResultCache = null,
     System.Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>? FunctionReference = null,
     Autheris.Application.DataSources.IDataSourceOptionsResolver? LiveEnablement = null,
-    Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? InFlightBudget = null);
+    Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget? InFlightBudget = null,
+    System.Lazy<Autheris.Application.Analytics.Semantic.ISemanticWebSqlExecutionService>? SemanticWebSql = null);

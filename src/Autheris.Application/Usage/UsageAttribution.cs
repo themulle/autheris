@@ -9,6 +9,33 @@ using Autheris.Domain.Common;
 
 public static class UsageAttribution
 {
+    /// <summary>The width of the <c>table_id</c> and <c>data_source</c> columns of the usage tables.</summary>
+    public const int MaxIdentifierLength = 128;
+
+    private const int IdentifierDigestHexLength = 16;
+
+    /// <summary>
+    /// An identifier that fits the usage columns. A longer value keeps a readable prefix and ends in a separator and a digest of the
+    /// whole value, so two different long identifiers never share a series and a flush never fails on the column width.
+    /// </summary>
+    public static string BoundIdentifier(string value)
+    {
+        if (value.Length <= MaxIdentifierLength)
+        {
+            return value;
+        }
+
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..IdentifierDigestHexLength].ToLowerInvariant();
+        var prefixLength = MaxIdentifierLength - IdentifierDigestHexLength - 1;
+        // do not split a surrogate pair
+        if (char.IsHighSurrogate(value[prefixLength - 1]))
+        {
+            prefixLength--;
+        }
+
+        return string.Concat(value.AsSpan(0, prefixLength), "~", digest);
+    }
+
     public const string NoneGroupSetId = "none";
     public const string UnassignedBillingGroup = "unassigned";
 

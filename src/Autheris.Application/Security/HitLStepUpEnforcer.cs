@@ -10,6 +10,7 @@ using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Requests;
 using Autheris.Application.Mcp.Interfaces;
+using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -45,6 +46,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
     private readonly IHitLStepUpTicketContext? _ticketContext;
     private readonly IAuditWriter? _auditWriter;
     private readonly ILogger<HitLStepUpEnforcer>? _logger;
+    private readonly EffectiveColumnClassificationReader? _classificationReader;
     private int _providerWarned;
 
     public HitLStepUpEnforcer(
@@ -54,8 +56,10 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         ITableMetadataRepository? tableMetadataRepository = null,
         IHitLStepUpTicketContext? ticketContext = null,
         IAuditWriter? auditWriter = null,
-        ILogger<HitLStepUpEnforcer>? logger = null)
+        ILogger<HitLStepUpEnforcer>? logger = null,
+        EffectiveColumnClassificationReader? classificationReader = null)
     {
+        _classificationReader = classificationReader;
         _options = options ?? Options.Create(new GatewayOptions());
         _approvalService = approvalService;
         _protectionProvider = protectionProvider;
@@ -113,7 +117,28 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         }
 
         var stepUpLevels = BuildStepUpSensitivitySet(_options.Value.Classification);
-        foreach (var classifications in metadata.ColumnClassifications.Values)
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> effectiveClassifications;
+        if (decision?.ColumnPolicy is { } resolved)
+        {
+            effectiveClassifications = resolved.Classifications;
+        }
+        else
+        {
+            try
+            {
+                effectiveClassifications = _classificationReader is null
+                    ? EffectiveColumnClassifications.Merge(metadata, null)
+                    : await _classificationReader.ReadAsync(metadata, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // The classifications that decide the step-up cannot be read: the table needs the ticket (fail closed).
+                _logger?.LogError("HitL step-up could not read the column classifications ({ExceptionType}); the table is treated as step-up restricted.", ex.GetType().Name);
+                return true;
+            }
+        }
+
+        foreach (var classifications in effectiveClassifications.Values)
         {
             var effectiveList = ClassificationMetadata.DeduplicateScoped(classifications);
             foreach (var cc in effectiveList)
@@ -178,6 +203,11 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         restrictedTables.Sort(static (left, right) => string.Compare(left.ToQualifiedName(), right.ToQualifiedName(), StringComparison.OrdinalIgnoreCase));
 
+        if (request.ReplaceOperationBinding && _ticketContext is not null)
+        {
+            _ticketContext.BindOperation(request.Surface, request.CanonicalPayload ?? request.CanonicalPayloadFactory?.Invoke());
+        }
+
         var effectiveSurface = !string.IsNullOrWhiteSpace(_ticketContext?.OperationSurface)
             ? _ticketContext.OperationSurface!
             : request.Surface;
@@ -188,7 +218,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
             return Deny(request, restrictedTables[0], "Step-up approval is unavailable.");
         }
 
-        var effectivePayload = _ticketContext?.CanonicalPayload ?? request.CanonicalPayload ?? effectiveSurface;
+        var effectivePayload = _ticketContext?.CanonicalPayload ?? request.CanonicalPayload ?? request.CanonicalPayloadFactory?.Invoke() ?? effectiveSurface;
         var suppliedTicketId = HitLStepUpTicketContext.NormalizeTicketId(request.SuppliedTicketId) ?? _ticketContext?.SuppliedTicketId;
 
         IDisposable? gate = _ticketContext is null
@@ -221,12 +251,14 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
         var states = new List<TableStepUpState>(restrictedTables.Count);
         foreach (var table in restrictedTables)
         {
-            if (_ticketContext?.IsSatisfiedInScope(requesterSid, table) == true)
+            // A consumed ticket satisfies exactly the approval it was bound to (surface, table and payload): another read of the
+            // same table with a different payload needs its own approval.
+            var justification = ComputeJustification(surface, table, payload);
+            if (_ticketContext?.IsSatisfiedInScope(requesterSid, justification) == true)
             {
                 continue;
             }
 
-            var justification = ComputeJustification(surface, table, payload);
             var approved = await approvalService.FindApprovedTicketAsync(surface, requesterSid, table, justification, ct).ConfigureAwait(false);
             var pending = approved is null
                 ? await approvalService.FindPendingTicketAsync(surface, requesterSid, table, justification, ct).ConfigureAwait(false)
@@ -326,7 +358,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         foreach (var state in states)
         {
-            _ticketContext?.MarkSatisfiedInScope(requesterSid, state.Table);
+            _ticketContext?.MarkSatisfiedInScope(requesterSid, state.Justification);
         }
 
         return HitLStepUpOutcome.Allow;

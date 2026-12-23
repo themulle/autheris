@@ -22,6 +22,8 @@ public sealed class McpResourceProviderTests
         "s-1", "sp-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
         UserSid: "S-1-5-21-1", Roles: ["Analyst", "GovernanceAdmin"], GroupSids: ["S-1-5-32-1"], IsReadOnly: true);
 
+    private static readonly McpSessionContext AdminSession = Session with { Roles = ["GatewayAdmin"] };
+
     public McpResourceProviderTests()
     {
         _provider = new McpResourceProvider(_discovery, _dispatcher);
@@ -127,15 +129,40 @@ public sealed class McpResourceProviderTests
     public async Task ReadApiResources_ReturnDispatcherContentWithMimeType()
     {
         _dispatcher.GetOpenApiJsonAsync(Arg.Any<CancellationToken>()).Returns("{\"openapi\":\"3.1.0\"}");
+        _dispatcher.GetStaticOpenApiJsonAsync(Arg.Any<CancellationToken>()).Returns("{\"openapi\":\"3.1.0\",\"static\":true}");
         _dispatcher.GetEndpointsDocumentationAsync(Arg.Any<CancellationToken>()).Returns("# Endpoints");
         _dispatcher.GetMcpToolsDocumentationAsync(Arg.Any<CancellationToken>()).Returns("# Tools");
 
-        var openApi = await _provider.ReadAsync("autheris://api/openapi.json", Session);
+        var openApi = await _provider.ReadAsync("autheris://api/openapi.json", AdminSession);
         var endpoints = await _provider.ReadAsync("autheris://api/docs/endpoints", Session);
         var tools = await _provider.ReadAsync("autheris://api/docs/mcp-tools", Session);
 
         openApi.ShouldBe(new McpResourceContent("autheris://api/openapi.json", "application/json", "{\"openapi\":\"3.1.0\"}"));
         endpoints.ShouldBe(new McpResourceContent("autheris://api/docs/endpoints", "text/markdown", "# Endpoints"));
         tools.ShouldBe(new McpResourceContent("autheris://api/docs/mcp-tools", "text/markdown", "# Tools"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ReadOpenApi_ForACallerWhoMayNotReadItOverRest_ReturnsTheStaticSpecification()
+    {
+        _dispatcher.GetOpenApiJsonAsync(Arg.Any<CancellationToken>()).Returns("{\"full\":true}");
+        _dispatcher.GetStaticOpenApiJsonAsync(Arg.Any<CancellationToken>()).Returns("{\"static\":true}");
+
+        var content = await _provider.ReadAsync("autheris://api/openapi.json", Session);
+
+        content.Text.ShouldBe("{\"static\":true}");
+        await _dispatcher.DidNotReceive().GetOpenApiJsonAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ReadOpenApi_ForAnAnonymousSession_ReturnsTheStaticSpecification()
+    {
+        _dispatcher.GetOpenApiJsonAsync(Arg.Any<CancellationToken>()).Returns("{\"full\":true}");
+        _dispatcher.GetStaticOpenApiJsonAsync(Arg.Any<CancellationToken>()).Returns("{\"static\":true}");
+        var anonymous = new McpSessionContext("s-2", "sp-2", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+
+        (await _provider.ReadAsync("autheris://api/openapi.json", anonymous)).Text.ShouldBe("{\"static\":true}");
     }
 }

@@ -80,6 +80,14 @@ public sealed class UsageRequestScope : IDisposable
     {
         lock (_lock)
         {
+            if (IsCompleted)
+            {
+                // the request ended while its statement still runs: the fact would never reach the aggregator through this scope
+                UsageDiagnostics.UnscopedCounter.Add(1);
+                _aggregator?.Record(Identity, Transport, Caller, 0, 0, 200, [fact]);
+                return;
+            }
+
             if (_factCount < MaxFacts)
             {
                 _facts[_factCount++] = fact;

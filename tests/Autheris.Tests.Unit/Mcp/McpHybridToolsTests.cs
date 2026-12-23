@@ -511,6 +511,8 @@ public sealed class McpHybridToolsTests
 
         _apiDispatcherService.GetOpenApiJsonAsync(Arg.Any<CancellationToken>())
             .Returns("{\"openapi\": \"3.1.0\"}");
+        _apiDispatcherService.GetStaticOpenApiJsonAsync(Arg.Any<CancellationToken>())
+            .Returns("{\"openapi\": \"3.1.0\", \"static\": true}");
         _apiDispatcherService.GetEndpointsDocumentationAsync(Arg.Any<CancellationToken>())
             .Returns("# API Endpoints\n- GET /api/v1/data/{domain}/{table}");
         _apiDispatcherService.GetMcpToolsDocumentationAsync(Arg.Any<CancellationToken>())
@@ -551,7 +553,8 @@ public sealed class McpHybridToolsTests
 
         // 4. autheris://api/openapi.json
         var openApiResult = await GatewayMcpServer.ReadNativeResourceAsync("autheris://api/openapi.json", provider, session, CancellationToken.None);
-        ((TextResourceContents)openApiResult.Contents[0]).Text.ShouldContain("3.1.0");
+        // A caller who is not a gateway administrator gets the static specification, never the document with every table.
+        ((TextResourceContents)openApiResult.Contents[0]).Text.ShouldContain("\"static\"");
 
         // 5. autheris://api/docs/endpoints
         var epDocResult = await GatewayMcpServer.ReadNativeResourceAsync("autheris://api/docs/endpoints", provider, session, CancellationToken.None);

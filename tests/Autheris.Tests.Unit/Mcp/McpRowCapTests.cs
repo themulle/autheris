@@ -55,8 +55,7 @@ public sealed class McpRowCapTests
 
     internal static IOptionsMonitor<GatewayOptions> Options(int maxRows)
     {
-        var monitor = Substitute.For<IOptionsMonitor<GatewayOptions>>();
-        monitor.CurrentValue.Returns(new GatewayOptions { Mcp = new McpOptions { MaxResultRows = maxRows } });
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Mcp = new McpOptions { MaxResultRows = maxRows } });
         return monitor;
     }
 

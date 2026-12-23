@@ -218,8 +218,8 @@ public sealed class UsageAggregator : IUsageAggregator
             for (int i = 0; i < facts.Count; i++)
             {
                 var fact = facts[i];
-                var tableId = fact.Table.ToString();
-                var dataSource = fact.DataSource ?? string.Empty;
+                var tableId = UsageAttribution.BoundIdentifier(fact.Table.ToString());
+                var dataSource = UsageAttribution.BoundIdentifier(fact.DataSource ?? string.Empty);
                 var key = new UsageSeriesKey(
                     dayUtc,
                     userKey,

@@ -129,7 +129,7 @@ public sealed class PermissionRequestEngineDecideTests
             new SeparationOfDutiesService(),
             new GrantPolicy(),
             GrantValidityPolicy.CreateDefault(),
-            [new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>())],
+            [new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>())],
             timeProvider: new FakeTimeProvider(Now));
 
         await Should.ThrowAsync<AuditUnavailableException>(() => engine.DecideAsync(

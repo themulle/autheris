@@ -47,7 +47,7 @@ public sealed partial class RowScopeCompiler
              _classificationResolver.HasRepository))
         {
             (perGrantOutcomes, combinedClassWinners) = await _classificationResolver.ResolveForTableAsync(
-                metadata, contributingAllows, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct).ConfigureAwait(false);
+                metadata, contributingAllows, callerScopes, columnRowPrefetch: query.ColumnRowPrefetch, unmask: query.Unmask, ct: ct, effective: query.ColumnPolicy).ConfigureAwait(false);
         }
 
         // One rule for every path: the column rules of each applicable DENY apply to all rows, its row filters apply in addition.
@@ -348,7 +348,8 @@ public sealed partial class RowScopeCompiler
                 continue;
             }
 
-            var raw = ConsentResolutionService.ResolveConsentColumnLevel(allow, colName, callerScopes);
+            var raw = ConsentResolutionService.ResolveConsentColumnLevel(
+                allow, colName, callerScopes, requireExplicitRule: ConsentResolutionService.RequiresExplicitColumnRule(metadata, metaCol));
             if (hardMasked.Contains(colName) && raw == ColumnAccessLevel.Clear)
             {
                 raw = ColumnAccessLevel.Mask;

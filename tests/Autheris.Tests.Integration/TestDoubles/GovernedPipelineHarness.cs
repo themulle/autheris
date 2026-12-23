@@ -128,7 +128,7 @@ internal static class GovernedPipelineHarness
             consentRepo,
             NullConsentCacheService.Instance,
             typedPolicies: typedPolicies,
-            writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, allowDeleteGrants: true));
+            writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: true));
 
         var rewriteDeps = new GovernedSqlRewriteDependencies(
             consentResolution, tableRepo, null, consentRepo, FastSqlEngine.Default, policyFactory, null,
@@ -144,6 +144,7 @@ internal static class GovernedPipelineHarness
             PassThroughExecutionGuard.Instance,
             rewriteDeps,
             execDeps,
+            new Autheris.Tests.Common.Fakes.RecordingUsageRecorder(),
             logger: NullLogger<GovernedSqlExecutionService>.Instance);
     }
 

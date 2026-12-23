@@ -707,6 +707,7 @@ public sealed partial class McpQuerySqlPagingTests
         public Task<string> DescribeApiAsync(string endpoint, string? method = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> InvokeApiAsync(string endpoint, string method, IReadOnlyDictionary<string, object?>? parameters = null, object? body = null, RequestContext? context = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> GetOpenApiJsonAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string> GetStaticOpenApiJsonAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> GetEndpointsDocumentationAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> GetMcpToolsDocumentationAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> GetQueryGuideDocumentationAsync(CancellationToken ct = default) => throw new NotSupportedException();

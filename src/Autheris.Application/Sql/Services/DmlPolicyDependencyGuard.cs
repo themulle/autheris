@@ -17,7 +17,6 @@ internal static class DmlPolicyDependencyGuard
 {
     public static bool IsReadByRowPolicy(IEnumerable<IRowPolicy?> policies, TableIdentifier target, string dataSource)
     {
-        var wanted = target.ToString();
         foreach (var policy in policies)
         {
             if (policy is null)
@@ -33,12 +32,9 @@ internal static class DmlPolicyDependencyGuard
 
             foreach (var name in PolicySubqueryTables.Names(typed.Predicate))
             {
-                foreach (var candidate in PolicySubqueryTables.Candidates(name, dataSource))
+                if (Autheris.Application.Policy.WriteGrants.RowPolicyDependencyMatch.ReadsTable(PolicySubqueryTables.Candidates(name, dataSource), target))
                 {
-                    if (string.Equals(candidate.ToString(), wanted, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
         }
@@ -54,8 +50,12 @@ internal static class DmlPolicyDependencyGuard
 internal sealed class DmlDependencyScan(
     ITableMetadataRepository repository,
     Func<TableMetadata, TableIdentifier, List<string>, Task<TableAccessDecision>> decide,
-    string dataSource)
+    string dataSource,
+    Func<IReadOnlyList<TableMetadata>, CancellationToken, ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?>>? prefetchColumnRows = null)
 {
+    /// <summary>The column rows of the page read last; a decision uses them only for a table the prefetch covers.</summary>
+    public Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch? ColumnRows { get; private set; }
+
     private readonly List<IRowPolicy?> _seen = [];
     private IReadOnlyList<TableMetadata> _pageItems = [];
     private int _next;
@@ -113,6 +113,11 @@ internal sealed class DmlDependencyScan(
 
             _pagesRead++;
             _pageItems = page.Items;
+            if (prefetchColumnRows is not null)
+            {
+                ColumnRows = await prefetchColumnRows(page.Items, ct).ConfigureAwait(false);
+            }
+
             _next = 0;
 
             if (!page.HasMore || string.IsNullOrEmpty(page.NextAfter))

@@ -39,6 +39,89 @@ public static class EffectiveColumnClassifications
         return Merge(metadata, persisted);
     }
 
+    /// <summary>
+    /// The effective column protection facts of <paramref name="metadata"/> (see <see cref="EffectiveColumnPolicy"/>): the persisted local
+    /// classification and mask override rows come from <paramref name="prefetch"/> when it is fresh and covers the table, otherwise from one batch
+    /// read each. A failing read or a corrupted override row is not swallowed: the caller fails closed.
+    /// </summary>
+    public static async ValueTask<EffectiveColumnPolicy> ResolvePolicyAsync(
+        IClassificationRepository? repository,
+        TableMetadata metadata,
+        ColumnPolicyRowPrefetch? prefetch,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>? persistedClasses = null;
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnMaskOverride>>? persistedOverrides = null;
+        if (repository is not null)
+        {
+            var ids = metadata.Columns.Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
+            if (ids.Count > 0)
+            {
+                if (prefetch is not null && prefetch.Covers(ids, timeProvider.GetUtcNow()))
+                {
+                    persistedClasses = ids.Where(id => prefetch.ClassificationsOf(id).Count > 0).ToDictionary(id => id, id => prefetch.ClassificationsOf(id), StringComparer.OrdinalIgnoreCase);
+                    persistedOverrides = ids.Where(id => prefetch.OverridesOf(id).Count > 0).ToDictionary(id => id, id => prefetch.OverridesOf(id), StringComparer.OrdinalIgnoreCase);
+                }
+                else
+                {
+                    persistedClasses = await repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+                    persistedOverrides = await repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        return Merge(metadata, persistedClasses, persistedOverrides);
+    }
+
+    /// <summary>The effective facts of <paramref name="metadata"/> and the persisted local rows (keyed by column id).</summary>
+    public static EffectiveColumnPolicy Merge(
+        TableMetadata metadata,
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>? persistedClasses,
+        IReadOnlyDictionary<string, IReadOnlyList<ColumnMaskOverride>>? persistedOverrides)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        var classifications = Merge(metadata, persistedClasses);
+        var overrides = new Dictionary<string, IReadOnlyList<ColumnMaskOverride>>(StringComparer.OrdinalIgnoreCase);
+        var rules = new Dictionary<string, MaskingRule>(metadata.ColumnMaskingRules, StringComparer.OrdinalIgnoreCase);
+        foreach (var col in metadata.Columns)
+        {
+            if (string.IsNullOrEmpty(col.ColumnName))
+            {
+                continue;
+            }
+
+            var merged = new List<ColumnMaskOverride>();
+            if (metadata.ColumnMaskOverrides.TryGetValue(col.ColumnName, out var global))
+            {
+                merged.AddRange(global);
+            }
+
+            if (persistedOverrides is not null && col.Id != Guid.Empty && persistedOverrides.TryGetValue(col.Id.ToString(), out var local))
+            {
+                merged.AddRange(local);
+                foreach (var row in local)
+                {
+                    // A local override that applies to every classification of the column masks it like the global rule of the catalog does.
+                    if (row.Code is null && ClassificationScopes.IsLocal(row.Scope))
+                    {
+                        rules[col.ColumnName] = MaskingRuleOverrideMapper.ToRule(
+                            ClassificationMaskFunctions.ToCode(row.MaskFunction), row.ParamsJson, row.KeyRef, col.Id);
+                    }
+                }
+            }
+
+            if (merged.Count > 0)
+            {
+                overrides[col.ColumnName] = merged;
+            }
+        }
+
+        return new EffectiveColumnPolicy(classifications, overrides, rules);
+    }
+
     /// <summary>Merges the global rows of <paramref name="metadata"/> with <paramref name="persistedByColumnId"/> (repository rows keyed by column id).</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> Merge(
         TableMetadata metadata,
@@ -48,6 +131,11 @@ public static class EffectiveColumnClassifications
         var result = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in metadata.Columns)
         {
+            if (string.IsNullOrEmpty(col.ColumnName))
+            {
+                continue;
+            }
+
             var merged = new List<ColumnClassification>();
             if (metadata.ColumnClassifications.TryGetValue(col.ColumnName, out var global))
             {

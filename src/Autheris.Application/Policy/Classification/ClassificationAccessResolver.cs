@@ -175,6 +175,7 @@ public sealed partial class ClassificationAccessResolver
         ClassificationPolicyCatalog? preloadedCatalog = null,
         ColumnPolicyRowPrefetch? columnRowPrefetch = null,
         UnmaskCoverageSource? unmask = null,
+        EffectiveColumnPolicy? effective = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -185,8 +186,10 @@ public sealed partial class ClassificationAccessResolver
             ?? await LoadCatalogAsync(ct).ConfigureAwait(false);
         var dialect = PolicyParameterNamer.ToTargetDialect(metadata.Dialect);
 
-        var colClassifications = await LoadEffectiveColumnClassificationsAsync(metadata, columnRowPrefetch, ct).ConfigureAwait(false);
-        var colOverrides = await LoadEffectiveColumnOverridesAsync(metadata, columnRowPrefetch, ct).ConfigureAwait(false);
+        // The decision point resolved the effective facts once for the decision; a caller without them reads the persisted rows here.
+        effective ??= await LoadEffectivePolicyAsync(metadata, columnRowPrefetch, ct).ConfigureAwait(false);
+        var colClassifications = effective.Classifications;
+        var colOverrides = effective.MaskOverrides;
 
         // Without a coverage source nothing is unmasked (fail closed); the coverage is only resolved when a classified column exists.
         var coverage = unmask is not null && allowGrants.Count > 0 && colClassifications.Count > 0
@@ -575,12 +578,12 @@ public sealed partial class ClassificationAccessResolver
             : current;
     }
 
-    private async ValueTask<Dictionary<string, IReadOnlyList<ColumnClassification>>> LoadEffectiveColumnClassificationsAsync(
+    private async ValueTask<EffectiveColumnPolicy> LoadEffectivePolicyAsync(
         TableMetadata metadata,
         ColumnPolicyRowPrefetch? prefetch,
         CancellationToken ct)
     {
-        var persistedByColumn = _repository is null
+        var classes = _repository is null
             ? null
             : await LoadPerTableAsync(
                 metadata,
@@ -588,17 +591,7 @@ public sealed partial class ClassificationAccessResolver
                 static (p, id) => p.ClassificationsOf(id),
                 (ids, token) => _repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, token),
                 ct).ConfigureAwait(false);
-        return EffectiveColumnClassifications.Merge(metadata, persistedByColumn).ToDictionary(
-            static kv => kv.Key, static kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-    }
-
-    private async ValueTask<Dictionary<string, IReadOnlyList<ColumnMaskOverride>>> LoadEffectiveColumnOverridesAsync(
-        TableMetadata metadata,
-        ColumnPolicyRowPrefetch? prefetch,
-        CancellationToken ct)
-    {
-        var result = new Dictionary<string, IReadOnlyList<ColumnMaskOverride>>(StringComparer.OrdinalIgnoreCase);
-        var persistedByColumn = _repository is null
+        var overrides = _repository is null
             ? null
             : await LoadPerTableAsync(
                 metadata,
@@ -606,26 +599,7 @@ public sealed partial class ClassificationAccessResolver
                 static (p, id) => p.OverridesOf(id),
                 (ids, token) => _repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, token),
                 ct).ConfigureAwait(false);
-        foreach (var col in metadata.Columns)
-        {
-            var merged = new List<ColumnMaskOverride>();
-            if (metadata.ColumnMaskOverrides.TryGetValue(col.ColumnName, out var metaList))
-            {
-                merged.AddRange(metaList);
-            }
-
-            if (persistedByColumn is not null && col.Id != Guid.Empty && persistedByColumn.TryGetValue(col.Id.ToString(), out var persisted))
-            {
-                merged.AddRange(persisted);
-            }
-
-            if (merged.Count > 0)
-            {
-                result[col.ColumnName] = merged;
-            }
-        }
-
-        return result;
+        return EffectiveColumnClassifications.Merge(metadata, classes, overrides);
     }
 
     private static IReadOnlyList<ColumnClassification> DeduplicateScopedClassifications(IReadOnlyList<ColumnClassification> list) =>
@@ -830,26 +804,19 @@ public sealed partial class ClassificationAccessResolver
             }
         }
 
+        var effective = EffectiveColumnClassifications.Merge(metadata, persistedClasses, persistedOverrides);
         foreach (var col in metadata.Columns)
         {
             if (col.DiscoveryHidden) continue;
-            var overrides = metadata.ColumnMaskOverrides.TryGetValue(col.ColumnName, out var memOv) ? memOv : Array.Empty<ColumnMaskOverride>();
-            if (persistedOverrides is not null && col.Id != Guid.Empty && persistedOverrides.TryGetValue(col.Id.ToString(), out var persistedOv) && persistedOv.Count > 0)
-            {
-                overrides = overrides.Count == 0 ? persistedOv : [.. overrides, .. persistedOv];
-            }
-            if (overrides.Any(static o => o.CatalogText == CatalogTextVisibility.Hidden))
+            if (effective.MaskOverrides.TryGetValue(col.ColumnName, out var overrides) &&
+                overrides.Any(static o => o.CatalogText == CatalogTextVisibility.Hidden))
             {
                 (hidden ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(col.ColumnName);
                 continue;
             }
 
-            var classes = metadata.ColumnClassifications.TryGetValue(col.ColumnName, out var memCc) ? memCc : Array.Empty<ColumnClassification>();
-            if (persistedClasses is not null && col.Id != Guid.Empty && persistedClasses.TryGetValue(col.Id.ToString(), out var persistedCc) && persistedCc.Count > 0)
-            {
-                classes = classes.Count == 0 ? persistedCc : [.. classes, .. persistedCc];
-            }
-            if (classes.Any(cc => catalogs.Any(cat => TryResolveRuleFromHierarchy(cc.Code, cat, out var r) && r.CatalogText == CatalogTextVisibility.Hidden)))
+            if (effective.Classifications.TryGetValue(col.ColumnName, out var classes) &&
+                classes.Any(cc => catalogs.Any(cat => TryResolveRuleFromHierarchy(cc.Code, cat, out var r) && r.CatalogText == CatalogTextVisibility.Hidden)))
             {
                 (hidden ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(col.ColumnName);
             }

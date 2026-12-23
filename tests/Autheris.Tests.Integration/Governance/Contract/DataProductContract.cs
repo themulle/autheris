@@ -240,6 +240,58 @@ public abstract class DataProductContract : GovernanceContractBase
             actorSid: Alice);
         entries.Should().Contain(e => e.EventType == AuditEventTypes.ViewDowngraded && e.TargetColumn == "email" && e.Decision == "ALLOW");
     }
+
+    private static Consent OwnerGrant(TableIdentifier table, Sid group) => new()
+    {
+        Id = Guid.NewGuid(),
+        TableIdentifier = table,
+        Effect = ConsentEffect.Allow,
+        GranteeType = GranteeType.Group,
+        GranteeSid = group,
+        ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-10),
+        ValidTo = new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero),
+        GrantSource = ConsentGrantSource.Owner,
+        GrantKind = PermissionGrantKind.Data,
+        ColumnSetMode = ColumnSetMode.Explicit,
+        ColumnRules = []
+    };
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task OwnerGrantMismatches_FindProductsWhoseOwnerGrantsDifferFromTheStoredOwner()
+    {
+        if (!Store.IsAvailable) return;
+        var ok = await CreateAsync("grants_ok");
+        var stale = await CreateAsync("grants_stale");
+        var missing = await CreateAsync("grants_missing");
+        var onPurpose = await CreateAsync("grants_purpose");
+        var retired = await CreateAsync("grants_retired");
+        var products = new[] { ok, stale, missing, onPurpose, retired };
+        foreach (var p in products)
+        {
+            await Store.SeedCatalogTableAsync(p.Id);
+        }
+
+        TableIdentifier Table(DataProduct p) => new("contract", "dbo", "t_" + p.Id.ToString("N"));
+        await Store.Consents.CreateConsentAsync(OwnerGrant(Table(ok), GroupA));
+        await Store.Consents.CreateConsentAsync(OwnerGrant(Table(stale), Bob));
+        var purposeGrant = await Store.Consents.CreateConsentAsync(OwnerGrant(Table(onPurpose), GroupA));
+        await Store.Consents.RevokeSystemConsentByIdAsync(purposeGrant.Id, Bob, "PURPOSE_LIMITATION");
+        await Store.Consents.CreateConsentAsync(OwnerGrant(Table(retired), GroupA));
+        (await Products.ReplaceProductAsync(retired with { Status = DataProductStatus.Retired, Version = 2 }, 1, null)).Status.Should().Be(ProductWriteStatus.Replaced);
+
+        var found = new List<DataProduct>();
+        Guid? after = null;
+        while (true)
+        {
+            var page = await Products.ListOwnerGrantMismatchesAsync(after, 2);
+            found.AddRange(page);
+            if (page.Count < 2) break;
+            after = page[^1].Id;
+        }
+
+        found.Select(p => p.Id).Where(id => products.Any(x => x.Id == id)).Should().BeEquivalentTo([stale.Id, missing.Id, retired.Id]);
+    }
 }
 
 [Collection(GovernancePostgresCollection.Name)]

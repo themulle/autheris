@@ -42,6 +42,24 @@ public sealed class CdcStreamCryptoTests
     private static readonly byte[] Plain = Encoding.UTF8.GetBytes("{\"secret\":\"row value\"}");
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ConcurrentColdReads_NeverReturnAZeroedKey()
+    {
+        _opts = new GatewayOptions { CdcStream = new CdcStreamOptions { Encryption = new CdcStreamEncryptionOptions { MaxCachedDeks = 1 } } };
+        var dek = await Keyring().AcquireForEncryptionAsync(Stream, CdcKeyPurpose.Payload);
+        for (var round = 0; round < 200; round++)
+        {
+            var keyring = Keyring();
+            var results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () => await keyring.GetDekAsync(Stream, dek.DekId))));
+            foreach (var r in results)
+            {
+                r.Any(b => b != 0).ShouldBeTrue();
+                r.SequenceEqual(dek.Key).ShouldBeTrue();
+            }
+        }
+    }
+
+    [Fact]
     public async Task Event_RoundTrips_AndCiphertextHidesPlaintext()
     {
         var crypto = Crypto();

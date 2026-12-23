@@ -70,6 +70,68 @@ public sealed class GraphQlEnumerationShieldMiddleware
         (string.Equals(error.Code, "INVALID_QUERY_OPTION", StringComparison.Ordinal) || string.Equals(error.Code, Code, StringComparison.Ordinal))
         && string.Equals(error.Message, GatewayPageRangeException.FixedMessage, StringComparison.Ordinal);
 
+    /// <summary>The most selections the shield looks at for one request; the document is refused (shielded answer) beyond it.</summary>
+    internal const int MaxWalkedSelections = 200_000;
+
+    /// <summary>
+    /// The work bound of the shield's own walks over a request document: a step counter and the cancellation of the request, which also
+    /// ends with the execution timeout. A walk that runs out of either throws, and the caller answers the shielded result.
+    /// </summary>
+    internal sealed class WalkBudget(CancellationToken cancellationToken, int maxSteps = MaxWalkedSelections)
+    {
+        private int _steps;
+
+        public void Step()
+        {
+            if (++_steps > maxSteps)
+            {
+                throw new WalkBudgetExceededException();
+            }
+
+            if ((_steps & 0xFF) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+    }
+
+    internal sealed class WalkBudgetExceededException : Exception
+    {
+        public WalkBudgetExceededException() : base("The document is larger than the shield evaluates.")
+        {
+        }
+    }
+
+    /// <summary>
+    /// The operation a request selects: the one named by <paramref name="operationName"/>, or the only one of the document. Null when the
+    /// name matches none, or when several operations are present without a name (the request cannot be executed then).
+    /// </summary>
+    internal static OperationDefinitionNode? SelectOperation(DocumentNode document, string? operationName)
+    {
+        OperationDefinitionNode? selected = null;
+        foreach (var op in document.Definitions.OfType<OperationDefinitionNode>())
+        {
+            if (!string.IsNullOrEmpty(operationName))
+            {
+                if (string.Equals(op.Name?.Value, operationName, StringComparison.Ordinal))
+                {
+                    return op;
+                }
+
+                continue;
+            }
+
+            if (selected is not null)
+            {
+                return null;
+            }
+
+            selected = op;
+        }
+
+        return selected;
+    }
+
     private readonly RequestDelegate _next;
 
     public GraphQlEnumerationShieldMiddleware(RequestDelegate next)
@@ -97,7 +159,8 @@ public sealed class GraphQlEnumerationShieldMiddleware
         // the caller may not read answers the single shielded error so that cost limits cannot be used as an existence oracle.
         if (validationFailed && errors.Any(IsStructuralLimitError))
         {
-            var catalogEval = await EvaluateCatalogCostAccessAsync(context, errors, isDevelopment).ConfigureAwait(false);
+            using var work = BeginWork(context);
+            var catalogEval = await EvaluateCatalogCostAccessAsync(context, errors, isDevelopment, work.Token).ConfigureAwait(false);
             if (catalogEval == CatalogCostEvaluation.Allowed)
             {
                 var data = result.ContextData;
@@ -160,7 +223,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
         bool mustShield = validationFailed
             || coercionMustShield
             || (!isDevelopment && (errors.Any(e => e.Code is not null && CatalogAccessCodes.Contains(e.Code))
-                || IsProcedureNotFoundResult(context, errors)));
+                || IsProcedureNotFoundResultWithinBudget(context, errors)));
 
         if (!mustShield)
         {
@@ -187,17 +250,50 @@ public sealed class GraphQlEnumerationShieldMiddleware
         };
     }
 
+    /// <summary>The work token of the shield's evaluation: the request's cancellation plus the execution timeout of the gateway.</summary>
+    private static CancellationTokenSource BeginWork(RequestContext context)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        var seconds = context.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value
+            .HighAvailability?.QueryTimeoutSeconds ?? 0;
+        cts.CancelAfter(TimeSpan.FromSeconds(seconds > 0 ? seconds : 30));
+        return cts;
+    }
+
     private static async ValueTask<CatalogCostEvaluation> EvaluateCatalogCostAccessAsync(
-        RequestContext context, IReadOnlyList<IError> errors, bool isDevelopment)
+        RequestContext context, IReadOnlyList<IError> errors, bool isDevelopment, CancellationToken ct)
+    {
+        try
+        {
+            return await EvaluateCatalogCostAccessCoreAsync(context, errors, isDevelopment, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WalkBudgetExceededException || (ex is OperationCanceledException && !context.RequestAborted.IsCancellationRequested))
+        {
+            // Out of work budget or time: the document is not evaluated and gets the shielded answer.
+            return CatalogCostEvaluation.Denied;
+        }
+    }
+
+    private static async ValueTask<CatalogCostEvaluation> EvaluateCatalogCostAccessCoreAsync(
+        RequestContext context, IReadOnlyList<IError> errors, bool isDevelopment, CancellationToken ct)
     {
         if (ExtractDocument(context) is not { } document || context.Schema?.QueryType is not { } queryType)
             return CatalogCostEvaluation.NotApplicable;
 
+        var budget = new WalkBudget(ct);
         var fragments = document.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
         var opName = context.Request.OperationName;
-        var operations = document.Definitions.OfType<OperationDefinitionNode>()
-            .Where(op => string.IsNullOrEmpty(opName) || string.Equals(op.Name?.Value, opName, StringComparison.Ordinal)).ToList();
-        if (operations.Count == 0) return CatalogCostEvaluation.NotApplicable;
+
+        // Only the selected operation is evaluated: it is the only one that runs. Several operations without a name cannot run at all.
+        var selectedOperation = SelectOperation(document, opName);
+        if (selectedOperation is null)
+        {
+            return document.Definitions.OfType<OperationDefinitionNode>().Count() > 1 && string.IsNullOrEmpty(opName)
+                ? CatalogCostEvaluation.Denied
+                : CatalogCostEvaluation.NotApplicable;
+        }
+
+        var operations = new List<OperationDefinitionNode> { selectedOperation };
 
         bool hasCatalogRootField = false, hasLegacyTableField = false;
         var catalogTables = new Dictionary<TableIdentifier, CatalogTableType>();
@@ -208,7 +304,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
 
         foreach (var op in operations.Where(o => o.Operation == OperationType.Query))
         {
-            foreach (var rootField in SelectFields(op.SelectionSet, fragments))
+            foreach (var rootField in SelectFields(op.SelectionSet, fragments, budget))
             {
                 var fieldName = rootField.Name.Value;
                 if (fieldName.StartsWith("__", StringComparison.Ordinal)) continue;
@@ -223,7 +319,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
                 {
                     hasCatalogRootField = true;
                     if (!errors.All(IsCostError) || !TryCollectRootCatalogField(
-                            rootField, feature.Table, feature.SchemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns))
+                            rootField, feature.Table, feature.SchemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, budget))
                         return CatalogCostEvaluation.Denied;
                     continue;
                 }
@@ -320,8 +416,10 @@ public sealed class GraphQlEnumerationShieldMiddleware
     internal static bool TryCollectRootCatalogField(
         FieldNode rootField, CatalogTableType table, CatalogSchemaModel schemaModel,
         Dictionary<string, FragmentDefinitionNode> fragments, Dictionary<TableIdentifier, CatalogTableType> catalogTables,
-        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns)
+        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns,
+        WalkBudget? budget = null)
     {
+        budget ??= new WalkBudget(default);
         var fieldName = rootField.Name.Value;
         if (string.Equals(fieldName, $"{table.QueryFieldName}Connection", StringComparison.Ordinal))
         {
@@ -330,9 +428,9 @@ public sealed class GraphQlEnumerationShieldMiddleware
             foreach (var pk in table.Metadata.PrimaryKeyColumns)
                 reqCols.Add(table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, pk, StringComparison.OrdinalIgnoreCase))?.ColumnName ?? pk);
 
-            foreach (var cf in SelectFields(rootField.SelectionSet, fragments).Where(f => string.Equals(f.Name.Value, "edges", StringComparison.Ordinal) && f.SelectionSet is not null))
-                foreach (var ef in SelectFields(cf.SelectionSet!, fragments).Where(f => string.Equals(f.Name.Value, "node", StringComparison.Ordinal) && f.SelectionSet is not null))
-                    if (!TryCollectSelectionSet(ef.SelectionSet!, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, 1))
+            foreach (var cf in SelectFields(rootField.SelectionSet, fragments, budget).Where(f => string.Equals(f.Name.Value, "edges", StringComparison.Ordinal) && f.SelectionSet is not null))
+                foreach (var ef in SelectFields(cf.SelectionSet!, fragments, budget).Where(f => string.Equals(f.Name.Value, "node", StringComparison.Ordinal) && f.SelectionSet is not null))
+                    if (!TryCollectSelectionSet(ef.SelectionSet!, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, 1, budget))
                         return false;
             return true;
         }
@@ -349,8 +447,8 @@ public sealed class GraphQlEnumerationShieldMiddleware
             if (timeBucketsArg is not null && !TryCollectColumnInputList(timeBucketsArg.Value, table, reqCols, clearCols)) return false;
             if (rootField.SelectionSet is not null)
             {
-                foreach (var af in SelectFields(rootField.SelectionSet, fragments).Where(f => f.Name.Value is "groupBy" or "sum" or "avg" or "min" or "max" && f.SelectionSet is not null))
-                    foreach (var cf in SelectFields(af.SelectionSet!, fragments).Where(f => !f.Name.Value.StartsWith("__", StringComparison.Ordinal)))
+                foreach (var af in SelectFields(rootField.SelectionSet, fragments, budget).Where(f => f.Name.Value is "groupBy" or "sum" or "avg" or "min" or "max" && f.SelectionSet is not null))
+                    foreach (var cf in SelectFields(af.SelectionSet!, fragments, budget).Where(f => !f.Name.Value.StartsWith("__", StringComparison.Ordinal)))
                     {
                         var col = table.Columns.FirstOrDefault(c => string.Equals(c.FieldName, cf.Name.Value, StringComparison.Ordinal));
                         if (col is null) return false;
@@ -362,20 +460,20 @@ public sealed class GraphQlEnumerationShieldMiddleware
         }
 
         if (string.Equals(fieldName, FlatAggregateRowFields.RootFieldName(table), StringComparison.Ordinal))
-            return TryCollectFlatGroupsField(rootField, table, fragments, catalogTables, requestedColumns, clearRequiredColumns);
+            return TryCollectFlatGroupsField(rootField, table, fragments, catalogTables, requestedColumns, clearRequiredColumns, budget);
 
-        return TryCollectTableField(rootField, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, 0);
+        return TryCollectTableField(rootField, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, 0, budget);
     }
 
     /// <summary>The flat <c>_groups</c> field: group columns and column aggregates count as read and clear columns; row count, merged marker and typename add none.</summary>
     private static bool TryCollectFlatGroupsField(
         FieldNode rootField, CatalogTableType table, Dictionary<string, FragmentDefinitionNode> fragments,
         Dictionary<TableIdentifier, CatalogTableType> catalogTables,
-        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns)
+        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns, WalkBudget budget)
     {
         EnsureTableSets(table, catalogTables, requestedColumns, clearRequiredColumns, out var reqCols, out var clearCols);
         if (!TryCollectWhereAndOrderColumns(rootField, table, reqCols, clearCols) || rootField.SelectionSet is null) return false;
-        foreach (var rowField in SelectFields(rootField.SelectionSet, fragments))
+        foreach (var rowField in SelectFields(rootField.SelectionSet, fragments, budget))
         {
             if (string.Equals(rowField.Name.Value, "__typename", StringComparison.Ordinal)) continue;
             if (FlatAggregateRowFields.Find(table, rowField.Name.Value) is not { } classified) return false;
@@ -390,21 +488,21 @@ public sealed class GraphQlEnumerationShieldMiddleware
     private static bool TryCollectTableField(
         FieldNode field, CatalogTableType table, CatalogSchemaModel schemaModel,
         Dictionary<string, FragmentDefinitionNode> fragments, Dictionary<TableIdentifier, CatalogTableType> catalogTables,
-        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns, int depth)
+        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns, int depth, WalkBudget budget)
     {
         if (depth > 10 || field.SelectionSet is null) return false;
         EnsureTableSets(table, catalogTables, requestedColumns, clearRequiredColumns, out var reqCols, out var clearCols);
         return TryCollectWhereAndOrderColumns(field, table, reqCols, clearCols)
-            && TryCollectSelectionSet(field.SelectionSet, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, depth);
+            && TryCollectSelectionSet(field.SelectionSet, table, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, depth, budget);
     }
 
     private static bool TryCollectSelectionSet(
         SelectionSetNode selectionSet, CatalogTableType table, CatalogSchemaModel schemaModel,
         Dictionary<string, FragmentDefinitionNode> fragments, Dictionary<TableIdentifier, CatalogTableType> catalogTables,
-        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns, int depth)
+        Dictionary<TableIdentifier, HashSet<string>> requestedColumns, Dictionary<TableIdentifier, HashSet<string>> clearRequiredColumns, int depth, WalkBudget budget)
     {
         EnsureTableSets(table, catalogTables, requestedColumns, clearRequiredColumns, out var reqCols, out var clearCols);
-        foreach (var selField in SelectFields(selectionSet, fragments))
+        foreach (var selField in SelectFields(selectionSet, fragments, budget))
         {
             var name = selField.Name.Value;
             if (name.StartsWith("__", StringComparison.Ordinal)) continue;
@@ -415,7 +513,7 @@ public sealed class GraphQlEnumerationShieldMiddleware
                 foreach (var parentCol in rel.ParentColumns) { reqCols.Add(parentCol); clearCols.Add(parentCol); }
                 EnsureTableSets(targetTable, catalogTables, requestedColumns, clearRequiredColumns, out var childReqCols, out var childClearCols);
                 foreach (var childCol in rel.ChildColumns) { childReqCols.Add(childCol); childClearCols.Add(childCol); }
-                if (!TryCollectTableField(selField, targetTable, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, depth + 1)) return false;
+                if (!TryCollectTableField(selField, targetTable, schemaModel, fragments, catalogTables, requestedColumns, clearRequiredColumns, depth + 1, budget)) return false;
                 continue;
             }
             return false;
@@ -423,10 +521,10 @@ public sealed class GraphQlEnumerationShieldMiddleware
         return true;
     }
 
-    private static List<FieldNode> SelectFields(SelectionSetNode selectionSet, Dictionary<string, FragmentDefinitionNode> fragments)
+    private static List<FieldNode> SelectFields(SelectionSetNode selectionSet, Dictionary<string, FragmentDefinitionNode> fragments, WalkBudget budget)
     {
         var list = new List<FieldNode>();
-        CollectFieldNodes(selectionSet, fragments, new HashSet<string>(StringComparer.Ordinal), list);
+        CollectFieldNodes(selectionSet, fragments, new HashSet<string>(StringComparer.Ordinal), list, budget);
         return list;
     }
 
@@ -526,7 +624,26 @@ public sealed class GraphQlEnumerationShieldMiddleware
         return true;
     }
 
-    private static bool IsProcedureNotFoundResult(RequestContext context, IReadOnlyList<IError> errors)
+    private static bool IsProcedureNotFoundResultWithinBudget(RequestContext context, IReadOnlyList<IError> errors)
+    {
+        if (!errors.Any(e => string.Equals(e.Code, "NOT_FOUND", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        using var work = BeginWork(context);
+        try
+        {
+            return IsProcedureNotFoundResult(context, errors, new WalkBudget(work.Token));
+        }
+        catch (Exception ex) when (ex is WalkBudgetExceededException || ex is OperationCanceledException)
+        {
+            // Not evaluated within the bound: shielded.
+            return true;
+        }
+    }
+
+    private static bool IsProcedureNotFoundResult(RequestContext context, IReadOnlyList<IError> errors, WalkBudget budget)
     {
         if (!errors.Any(e => string.Equals(e.Code, "NOT_FOUND", StringComparison.OrdinalIgnoreCase)))
         {
@@ -538,12 +655,12 @@ public sealed class GraphQlEnumerationShieldMiddleware
         {
             var fragments = document.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
             var opName = context.Request.OperationName;
-            var operations = document.Definitions.OfType<OperationDefinitionNode>()
-                .Where(op => op.Operation == OperationType.Query
-                    && (string.IsNullOrEmpty(opName) || string.Equals(op.Name?.Value, opName, StringComparison.Ordinal)));
+            var operations = SelectOperation(document, opName) is { Operation: OperationType.Query } selected
+                ? new[] { selected }
+                : [];
             foreach (var op in operations)
             {
-                foreach (var rootField in SelectFields(op.SelectionSet, fragments))
+                foreach (var rootField in SelectFields(op.SelectionSet, fragments, budget))
                 {
                     var fieldName = rootField.Name.Value;
                     bool isProc = (queryType.Fields.TryGetField(fieldName, out var fieldDef)
@@ -662,18 +779,22 @@ public sealed class GraphQlEnumerationShieldMiddleware
         return false;
     }
 
+    /// <summary>
+    /// Collects the fields of a selection set. A named fragment is expanded once (the fields it adds are the same wherever it is spread, and
+    /// this also stops cycles), so the work is linear in the size of the document, not in the number of ways to reach a fragment.
+    /// </summary>
     private static void CollectFieldNodes(
-        SelectionSetNode selectionSet, Dictionary<string, FragmentDefinitionNode> fragments, HashSet<string> visitedFragments, List<FieldNode> fields)
+        SelectionSetNode selectionSet, Dictionary<string, FragmentDefinitionNode> fragments, HashSet<string> visitedFragments, List<FieldNode> fields, WalkBudget budget)
     {
         foreach (var selection in selectionSet.Selections)
         {
+            budget.Step();
             switch (selection)
             {
                 case FieldNode field: fields.Add(field); break;
-                case InlineFragmentNode inline: CollectFieldNodes(inline.SelectionSet, fragments, visitedFragments, fields); break;
+                case InlineFragmentNode inline: CollectFieldNodes(inline.SelectionSet, fragments, visitedFragments, fields, budget); break;
                 case FragmentSpreadNode spread when fragments.TryGetValue(spread.Name.Value, out var frag) && visitedFragments.Add(spread.Name.Value):
-                    CollectFieldNodes(frag.SelectionSet, fragments, visitedFragments, fields);
-                    visitedFragments.Remove(spread.Name.Value);
+                    CollectFieldNodes(frag.SelectionSet, fragments, visitedFragments, fields, budget);
                     break;
             }
         }

@@ -50,7 +50,7 @@ public sealed class TableWritePermissionTests
             new ConsentResolutionService(),
             consentRepo,
             NullConsentCacheService.Instance,
-            mandatoryFilters: NullMandatoryRowFilterResolver.Instance);
+            mandatoryFilters: NullMandatoryRowFilterResolver.Instance, policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance);
 
         var identity = new ClaimsIdentity(
         [
@@ -109,7 +109,7 @@ public sealed class TableWritePermissionTests
             new ConsentResolutionService(),
             consentRepo,
             NullConsentCacheService.Instance,
-            mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
+            mandatoryFilters: NullMandatoryRowFilterResolver.Instance, policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance,
             contractManager: excludingContractManager);
 
         var subject = SecurityPrincipalContext.FromPrincipal(user);
@@ -123,7 +123,7 @@ public sealed class TableWritePermissionTests
             new ConsentResolutionService(),
             consentRepo,
             NullConsentCacheService.Instance,
-            mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
+            mandatoryFilters: NullMandatoryRowFilterResolver.Instance, policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance,
             contractManager: allowingContractManager);
 
         var allowed = await pdpAllowed.DecideAsync(new AccessRequest(subject, tableMeta, AccessOperation.Update, AccessTransport.WebSql, Columns: ["id"]));

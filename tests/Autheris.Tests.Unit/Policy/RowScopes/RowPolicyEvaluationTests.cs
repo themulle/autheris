@@ -112,7 +112,7 @@ public sealed class RowPolicyEvaluationTests
 
         // SaveProfileAsync also enforces KeySet for cross-source bindings
         var repo = new SingleSnapshotRepo(new VirtualFilterSnapshot(1, [liveFilter], []));
-        var admin = new VirtualFilterAdministrationService(repo, NullAuditLogRepository.Instance);
+        var admin = new VirtualFilterAdministrationService(repo, NullAuditLogRepository.Instance, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None);
         var saveEx = await Should.ThrowAsync<VirtualFilterBindingException>(() =>
             admin.SaveProfileAsync(profile, new VirtualFilterActor(new Sid("S-1-5-21-ADMIN"), IsSync: false)));
         saveEx.Code.ShouldBe(VirtualFilterErrorCodes.RowPolicyCrossSourceRequiresKeySet);
@@ -253,7 +253,7 @@ public sealed class RowPolicyEvaluationTests
                 Federation = new VirtualFilterFederationOptions { MaxAuthorizedKeys = 500 }
             }
         });
-        var admin = new VirtualFilterAdministrationService(repo, NullAuditLogRepository.Instance, opts);
+        var admin = new VirtualFilterAdministrationService(repo, NullAuditLogRepository.Instance, Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None, opts);
         var actor = new VirtualFilterActor(new Sid("S-1-5-21-ADMIN"), IsSync: false);
         var overLimit = new VirtualFilter
         {

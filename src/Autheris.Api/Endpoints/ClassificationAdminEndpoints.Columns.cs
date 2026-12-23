@@ -9,6 +9,7 @@ using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Protection;
 using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Domains;
 using Autheris.Application.Policy.Classification;
@@ -55,7 +56,7 @@ public static partial class ClassificationAdminEndpoints
         HttpContext http,
         [FromServices] IClassificationAdminService service,
         [FromServices] IGovernanceCapabilities capabilities,
-        [FromServices] IGovernanceDomainRepository domainRepo,
+        [FromServices] TableContainerResolver containerResolver,
         [FromServices] ITableMetadataRepository tableMetadataRepo,
         CancellationToken ct)
     {
@@ -69,7 +70,7 @@ public static partial class ClassificationAdminEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The mask override is not valid.", http);
         }
 
-        var (denied, address) = await AuthorizeColumnWriteAsync(http, columnId, capabilities, domainRepo, tableMetadataRepo, ct).ConfigureAwait(false);
+        var (denied, address) = await AuthorizeColumnWriteAsync(http, columnId, capabilities, containerResolver, tableMetadataRepo, ct).ConfigureAwait(false);
         if (denied is not null)
         {
             return denied;
@@ -96,7 +97,7 @@ public static partial class ClassificationAdminEndpoints
         HttpContext http,
         [FromServices] IClassificationAdminService service,
         [FromServices] IGovernanceCapabilities capabilities,
-        [FromServices] IGovernanceDomainRepository domainRepo,
+        [FromServices] TableContainerResolver containerResolver,
         [FromServices] ITableMetadataRepository tableMetadataRepo,
         CancellationToken ct)
     {
@@ -105,7 +106,7 @@ public static partial class ClassificationAdminEndpoints
             return InvalidScope(http);
         }
 
-        var (denied, address) = await AuthorizeColumnWriteAsync(http, columnId, capabilities, domainRepo, tableMetadataRepo, ct).ConfigureAwait(false);
+        var (denied, address) = await AuthorizeColumnWriteAsync(http, columnId, capabilities, containerResolver, tableMetadataRepo, ct).ConfigureAwait(false);
         if (denied is not null)
         {
             return denied;
@@ -236,7 +237,7 @@ public static partial class ClassificationAdminEndpoints
         HttpContext http,
         string columnId,
         IGovernanceCapabilities capabilities,
-        IGovernanceDomainRepository domainRepo,
+        TableContainerResolver containerResolver,
         ITableMetadataRepository tableMetadataRepo,
         CancellationToken ct)
     {
@@ -248,7 +249,7 @@ public static partial class ClassificationAdminEndpoints
 
         var meta = address!.Meta;
         var security = EndpointSecurity.GetSecurityContext(http);
-        var containerDefaults = await domainRepo.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
+        var containerDefaults = await containerResolver.ResolveAsync(meta, ct).ConfigureAwait(false);
         var containerRef = containerDefaults.IsValid ? containerDefaults.Container : ContainerDefaults.Unassigned.Container;
 
         // Every denial is the unknown-column answer: a guessable name must not confirm that a column exists.

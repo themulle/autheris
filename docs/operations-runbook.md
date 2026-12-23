@@ -392,6 +392,17 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
 
+### 4.ak0 Owner grants of domains and data products
+
+Every table of a governance domain, and every data product, carries one automatic owner grant for its current owner group. The gateway keeps these grants equal to the stored owner:
+
+- **After a change:** assigning, replacing or removing an owner group, deleting a domain, or assigning tables to a domain moves the grants of all affected tables, page by page, without a table limit. The work does not depend on the client connection. A call to `PUT .../owner-group` with the owner that is already stored runs the same comparison again, so repeating a call that ended in an error finishes it.
+- **Periodically:** the job `governance:owner-grant-reconcile` (every 15 minutes, one run per cluster under a fenced lease) finds the mismatching objects with one set-based, paged query per container kind (tables of domains, data products) and converges only those: it revokes the active owner grants of any other group and creates the owner's grant where it is missing. A run with nothing to repair costs a small number of statements that does not depend on the number of tables. A grant that an administrator revoked on purpose (any revocation reason other than an ownership change) counts as present, so such a table is not found again and the grant is not created again; only an ownership change creates it.
+- **Products inside a domain:** a data product that is assigned to a domain is governed by its own owner group. Domain owner changes and domain deletion do not touch it, and the reconcile revokes domain owner grants that an earlier release created on a product.
+- **What was repaired:** each revoked or created grant has its own entry in the grant ledger (actor `system:owner-grant-reconcile`, reason `OWNER_GRANT_SUPERSEDED`, `OWNERSHIP_REMOVED`, `DOMAIN_DELETED` or `PRODUCT_RETIRED`) and a `CONSENT_REVOKED` audit event. Each container with changes also has one `OWNER_GRANTS_RECONCILED` audit event with the number of changed grants. A failed owner grant move after a domain change is audited as `OWNER_GRANT_RECONCILIATION_FAILED` and the request answers with an error; the periodic job finishes it.
+- **After an upgrade:** the first run repairs grants that an interrupted owner change left with a former owner, and domain owner grants on products. Check the ledger entries of the actor above, and the job metrics `autheris_scheduled_job_*` (job `OwnerGrantReconcileJob`).
+- **Who may name an owner group:** a caller acting as `DataProductAdmin`, and the synchronisation identity, must not name an owner group of a data product that the caller belongs to, judged on the complete group resolution of the caller; an incomplete resolution refuses (`PRODUCT_OWNER_MUST_DIFFER`). Members of Data Governance are not restricted: a governance team may own a domain or a product through its own group. An owner of all base objects of a product keeps the product in its own group.
+
 ### 4.ak1 Grants approved from access profile requests before 3.4.1
 
 Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server):
@@ -409,6 +420,28 @@ WHERE c.grant_source = 'ACCESS_PROFILE' AND c.is_revoked = 0 AND c.valid_to > CU
 Also check the active `ACCESS_PROFILE` grants of profiles whose `maskingMode` is `Strict` or `Unmasked` (`GET /api/v1/governance/access-profiles`): such a grant applies the catalog masking only.
 
 Revoke the listed grants and request the profile again, or assign the profile directly. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
+
+### 4.ak2 Data grants approved from column-scoped or read-and-write requests before this version
+
+Since this version an approved data request that names target columns opens exactly those columns (every other column is denied), and an approved read-and-write request grants read access to every column next to the write rules. Grants approved earlier keep the rules they were created with: a column-scoped grant carries only deny rules for the other columns and no rule for the requested ones, and a read-and-write grant carries write rules and no column rules. Both give less access than was approved; the gateway fails closed on them and never reads more than they state. A renewal or a new request writes the new form. To restore the approved access before then, list the active grants of this shape (PostgreSQL and SQL Server) and renew them or ask for a new request:
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, c.table_id, c.valid_to, 'ALL_COLUMN_RULES_DENY' AS finding
+FROM CONSENTS c
+WHERE c.grant_source IN ('CONSENT_REQUEST', 'SELF_GRANT') AND c.grant_kind = 'DATA'
+  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+  AND EXISTS (SELECT 1 FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id AND r.access_level <> 0)
+UNION ALL
+SELECT c.id, c.grantee_type, c.grantee_sid, c.table_id, c.valid_to, 'WRITE_RULES_WITHOUT_COLUMN_RULES' AS finding
+FROM CONSENTS c
+WHERE c.grant_source IN ('CONSENT_REQUEST', 'SELF_GRANT') AND c.grant_kind = 'DATA'
+  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+  AND EXISTS (SELECT 1 FROM CONSENT_WRITE_RULES w WHERE w.consent_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id);
+```
+
+The query is read-only. The second finding also lists grants that were requested as write-only on purpose; compare them with the request before renewing.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
@@ -498,6 +531,8 @@ query GetGdprDisclosureReport {
 }
 ```
 Export results to CSV/PDF for compliance documentation.
+
+The report lists the table-level audit entries of the table. SQL reads (WebSQL, Trino, REST data, Arrow, Parquet, async jobs, saved queries, MCP `query_sql`, metrics) write one `TABLE_QUERY` entry per accessed table next to their statement entry; cross-source statements write one source-read entry per table. Statement entries written before table-level entries existed name only their data source: when the evaluated window contains one, the report is marked incomplete (`isComplete: false`) with the reason in `incompletenessReasons`. A caller without authority over the table receives a partial report of their own accesses without sensitivity categories (also marked incomplete). An unknown table and a table the caller may not see answer with the same `NOT_FOUND` error.
 
 ---
 
@@ -696,6 +731,7 @@ Credentials of HTTP datasources (registration, OpenAPI ingestion, access plannin
 Usage accounting is configured under `Gateway:UsageAccounting` (`Enabled`, `FlushIntervalSeconds`, `MaxBuckets`, `IncludeGroupPrefixes`, `BillingGroups`, `GroupDisplayNames`, `RetentionDays`, `PurgeBatchSize`, `DefaultPageSize`, `MaxReportRangeDays`, `FailOpenOnStoreFailure`).
 
 * **Retention & automated purge:** daily aggregated rows older than `Gateway:UsageAccounting:RetentionDays` are purged in bounded batches (`Gateway:UsageAccounting:PurgeBatchSize`) by the background usage flush worker without holding long table locks.
+* **Channels:** every SQL read records one usage fact per accessed table (queries counted once per table; the delivered rows, the admitted cost and the source statistics once per statement, on the first table), unless the calling channel records its own (OData, GraphQL and bulk-stream reads). Quotas on rows, queries and cost therefore apply to REST data, WebSQL, Trino, Arrow, Parquet, async jobs, saved queries, metrics and MCP reads as well. A table or data source id longer than 128 characters is stored shortened with a digest suffix.
 * **User erasure (GDPR Art. 17):** `GatewayAdmin` callers can erase a user's stored usage attribution records via `DELETE /api/v1/usage/users/{userSid}`. Every erasure and every administrative report read is fail-closed audited (`USAGE_DATA_ERASED` / `USAGE_REPORT_READ`) before returning `204`/`200` (`503 USAGE_AUDIT_UNAVAILABLE` if the audit sink fails).
 
 ## 12. HA Checklist (more than one replica)
@@ -726,7 +762,7 @@ The declared topology (`HighAvailability:Replicas`, `HighAvailability:MultiNodeC
 
 ### 12.2 Cluster-wide background work
 
-Periodic jobs that act on shared data run once per cluster under a fenced lease in the cluster state store (with Redis; without Redis the lease is per process and there is only one replica): product schedules and idle drops, Unity Catalog provisioning, CDC stream retention, CDC producers and custom query pollers (one lease per table or poller), the catalog change indexer (one sweep per trigger, lease `catalog:change-indexer`; it sweeps without the lease when Redis is unreachable because the sweep is idempotent and serialized in the database) and the audit chain verification (section 4.x). The audit retention purge also runs under a fenced lease; grant expiry and the pattern coverage monitor take an unfenced cluster lock per run; the governance retention runs on every replica (idempotent deletes); webhook delivery coordinates through database claims on the outbox. The datasource secret maintenance (key re-encryption and purge of expired previous values, section 10.1) runs under the lease `datasource-secrets:maintenance` and without the lease when the store is unreachable (compare-and-replace per row). The remaining background services are per replica by design (caches, warm-up, health monitoring, flushing the replica's own usage counters).
+Periodic jobs that act on shared data run once per cluster under a fenced lease in the cluster state store (with Redis; without Redis the lease is per process and there is only one replica): product schedules and idle drops, the owner grant reconcile (section 4.ak0), Unity Catalog provisioning, CDC stream retention, CDC producers and custom query pollers (one lease per table or poller), the catalog change indexer (one sweep per trigger, lease `catalog:change-indexer`; it sweeps without the lease when Redis is unreachable because the sweep is idempotent and serialized in the database) and the audit chain verification (section 4.x). The audit retention purge also runs under a fenced lease; grant expiry and the pattern coverage monitor take an unfenced cluster lock per run; the governance retention runs on every replica (idempotent deletes); webhook delivery coordinates through database claims on the outbox. The datasource secret maintenance (key re-encryption and purge of expired previous values, section 10.1) runs under the lease `datasource-secrets:maintenance` and without the lease when the store is unreachable (compare-and-replace per row). The remaining background services are per replica by design (caches, warm-up, health monitoring, flushing the replica's own usage counters).
 
 ## 13. Upgrading to the single governance domain
 

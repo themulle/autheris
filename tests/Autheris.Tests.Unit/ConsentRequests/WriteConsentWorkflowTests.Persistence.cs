@@ -64,7 +64,7 @@ public sealed partial class WriteConsentWorkflowTests
             TargetColumns = includeReadAccess ? ["id", "status"] : null
         };
 
-        var applier = new DataGrantApplier(grantWriter, extrasWriter, metaRepo);
+        var applier = new DataGrantApplier(grantWriter, extrasWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(), metaRepo);
         await using var conn = new FakeGovernanceDbConnection(store);
         conn.Open();
 
@@ -82,7 +82,7 @@ public sealed partial class WriteConsentWorkflowTests
         store.WriteRuleInsertCommandCount.ShouldBe(2);
         store.WriteRules.Count.ShouldBe(2);
         store.WriteRules.ShouldAllBe(r => r.ConsentId == grantId);
-        store.ColumnRules.Count.ShouldBe(includeReadAccess ? 2 : 0);
+        store.ColumnRules.Count.ShouldBe(includeReadAccess ? 4 : 0);
 
         var consentToHydrate = new Consent
         {
@@ -109,8 +109,8 @@ public sealed partial class WriteConsentWorkflowTests
 
         if (includeReadAccess)
         {
-            consentToHydrate.ColumnRules.Select(c => c.ColumnName).OrderBy(c => c).ShouldBe(["amount", "created_by"]);
-            consentToHydrate.ColumnRules.ShouldAllBe(c => c.AccessLevel == ColumnAccessLevel.Deny);
+            consentToHydrate.ColumnRules.Where(c => c.AccessLevel == ColumnAccessLevel.Deny).Select(c => c.ColumnName).OrderBy(c => c).ShouldBe(["amount", "created_by"]);
+            consentToHydrate.ColumnRules.Where(c => c.AccessLevel == ColumnAccessLevel.Clear).Select(c => c.ColumnName).OrderBy(c => c).ShouldBe(["id", "status"]);
         }
         else
         {
@@ -158,7 +158,12 @@ public sealed partial class WriteConsentWorkflowTests
         var permissionStore = new PermissionRequestStore(dialect);
         var applier = new DataGrantApplier(
             new DirectConsentGrantWriter(new GrantRecordStore(dialect)),
-            extrasWriter: permissionStore);
+            extrasWriter: permissionStore,
+            classificationRepository: Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IClassificationRepository>(),
+            metadataRepository: NullFake.Create<ITableMetadataRepository>((m, _) =>
+                m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
+                    ? Task.FromResult<TableMetadata?>(CreateOrdersMetadata())
+                    : NullFake.UseDefault));
 
         var decidedAt = DateTimeOffset.UtcNow;
         var cas = await permissionStore.TryDecideAsync(

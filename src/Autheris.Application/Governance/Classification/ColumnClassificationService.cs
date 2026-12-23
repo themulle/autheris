@@ -93,7 +93,7 @@ public sealed class ColumnClassificationService(
         }
 
         var (meta, tableColumn, columnId) = target.Value;
-        var container = await _domain.ResolveContainerForTableAsync(meta, ct).ConfigureAwait(false);
+        var container = await _domain.ContainerResolver.ResolveAsync(meta, ct).ConfigureAwait(false);
         if (caller.RequiresAuthorization)
         {
             var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;

@@ -201,7 +201,8 @@ public sealed class ProductWriteConditionTests
             UserSid = ProductHarness.Admin,
             GroupSids = new HashSet<Sid>(),
             Roles = new HashSet<string>(["DataProductAdmin"]),
-            AuthenticationScheme = "Test"
+            AuthenticationScheme = "Test",
+            GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
         };
         context.Request.QueryString = new QueryString(query);
         if (ifMatch is not null)

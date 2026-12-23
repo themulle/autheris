@@ -74,6 +74,20 @@ public static partial class GatewayGovernanceServiceExtensions
                     timeProvider: sp.GetService<TimeProvider>())
                 : null,
             sp.GetRequiredService<IProductCursorProtector>()));
+        services.AddSingleton(sp => new Autheris.Application.Governance.Grants.ContainerOwnerGrantReconciler(
+            new Autheris.Application.Governance.Grants.OwnerGrantSynchronizer(
+                sp.GetRequiredService<IConsentRepository>(),
+                sp.GetRequiredService<ITableMetadataRepository>(),
+                timeProvider: sp.GetService<TimeProvider>()),
+            sp.GetRequiredService<IGovernanceDomainRepository>(),
+            sp.GetRequiredService<ITableMetadataRepository>(),
+            sp.GetRequiredService<Autheris.Application.Governance.Protection.TableContainerResolver>(),
+            sp.GetRequiredService<IDataProductRepository>(),
+            sp.GetRequiredService<IAuditWriter>(),
+            sp.GetRequiredService<ILogger<Autheris.Application.Governance.Grants.ContainerOwnerGrantReconciler>>(),
+            sp.GetService<TimeProvider>()));
+        services.AddScoped<Autheris.Application.Governance.Grants.OwnerGrantReconcileJob>();
+        services.AddHostedService<Autheris.Application.Governance.Grants.OwnerGrantReconcileService>();
         services.AddSingleton(sp => new ProductSyncService(
             sp.GetRequiredService<DataProductService>(),
             sp.GetRequiredService<IDataProductRepository>(),

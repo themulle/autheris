@@ -359,14 +359,9 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 case ColumnAccessLevel.Mask:
                     if (rawValue != null && !maskingDisabled)
                     {
-                        var rule = metadata.ColumnMaskingRules.TryGetValue(catalogColumn.ColumnName, out var r)
-                            ? r
-                            : DefaultRedactRule;
-
                         // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
-                        rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
-                            rule, _options.DataMasking?.HmacKeyId);
-                        maskedResult[columnName] = _maskingProvider.MaskValue(columnName, rawValue, rule);
+                        maskedResult[columnName] = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(
+                            pdpDecision, metadata, catalogColumn.ColumnName, rawValue, _maskingProvider, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
                     }
                     else
                     {

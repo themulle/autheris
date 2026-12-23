@@ -20,6 +20,19 @@ internal static class AsyncJobLimits
         return new SqlRowLimit(rows, rows);
     }
 
+    /// <summary>The row limit a submitted job runs with: the client <c>maxRows</c> of the tool arguments narrowed by the server limit.</summary>
+    public static long RowLimitOfArguments(string argumentsJson, GatewayOptions? options)
+    {
+        var request = new AsyncQueryJobRequest(string.Empty);
+        using var document = System.Text.Json.JsonDocument.Parse(argumentsJson);
+        if (document.RootElement.TryGetProperty("maxRows", out var value) && value.TryGetInt32(out var rows) && rows >= 1)
+        {
+            request = request with { MaxRows = rows };
+        }
+
+        return ResolveRowLimit(request, options).DefaultMaxRows;
+    }
+
     /// <summary>The job timeout: the default when absent or non-positive, otherwise clamped to the configured maximum.</summary>
     public static TimeSpan ResolveTimeout(AsyncQueryJobRequest request, GatewayOptions? options, AsyncJobOptions? jobOptions = null)
     {

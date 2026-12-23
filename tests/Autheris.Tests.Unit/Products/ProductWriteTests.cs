@@ -124,6 +124,9 @@ public sealed class ProductWriteTests
         return new GovernedProcedureExecutionService(
             _registry, _invoker, Options.Create(options ?? new GatewayOptions()), _audit, _tables, _consents, _resolution,
             concurrencyGate: Gate(), productRepository: _store,
+            accessDecisionPoint: new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                Options.Create(options ?? new GatewayOptions()), _resolution, _consents, null, null, null,
+                policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, productRepository: _store),
             clusterState: noCluster ? null : cluster ?? _cluster);
     }
 

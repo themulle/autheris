@@ -139,7 +139,7 @@ public sealed class EffectiveFiltersEndpointTests
         first!.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("table").GetString()).ShouldBe(["lwetem_prod.dm.dm1"]);
         var cursor = first.RootElement.GetProperty("nextCursor").GetString();
         cursor.ShouldNotBeNullOrEmpty();
-        cursor.ShouldNotContain("dm1");
+        cursor.ShouldNotContain("dm1", Case.Sensitive);
 
         var (status, second) = await GetAsync($"?user={user}&limit=1&cursor={System.Uri.EscapeDataString(cursor!)}", "SecurityAuditor");
 

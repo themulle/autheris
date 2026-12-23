@@ -46,7 +46,7 @@ public sealed partial class OlapStagingServiceTests
         ICrossDomainAccessResolver Resolver,
         IAutherisConnectorRegistry Registry);
 
-    private static Fixture Create(TableAccessDecision decision, Microsoft.Extensions.Logging.ILogger<OlapStagingService>? logger = null, TableMetadata? metadata = null)
+    private static Fixture Create(TableAccessDecision decision, Microsoft.Extensions.Logging.ILogger<OlapStagingService>? logger = null, TableMetadata? metadata = null, Autheris.Application.Usage.IUsageRecorder? usage = null)
     {
         var meta = Substitute.For<ITableMetadataRepository>();
         meta.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(metadata ?? Meta);
@@ -66,7 +66,7 @@ public sealed partial class OlapStagingServiceTests
         var sut = new OlapStagingService(
             engine, meta, registry, resolver, Substitute.For<IColumnMaskingProvider>(), options, audit, logger ?? NullLogger<OlapStagingService>.Instance,
             new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options),
-            Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance);
+            Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance, usageRecorder: usage ?? new Autheris.Tests.Common.Fakes.RecordingUsageRecorder());
         return new Fixture(sut, audit, engine, resolver, registry);
     }
 
@@ -137,6 +137,38 @@ public sealed partial class OlapStagingServiceTests
         outcome.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         outcome.Result.ShouldBeNull();
         await f.Engine.DidNotReceiveWithAnyArgs().ExecuteOlapQueryAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task DeliveredResult_RecordsOneUsageFactPerStagedTable_AndARefusedRequestRecordsNone()
+    {
+        var usage = new Autheris.Tests.Common.Fakes.RecordingUsageRecorder();
+        var f = Create(TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true), usage: usage);
+        var connector = Substitute.For<IAutherisConnector>();
+        var splitManager = Substitute.For<IConnectorSplitManager>();
+        var recordSource = Substitute.For<IConnectorRecordSource>();
+        connector.SplitManager.Returns(splitManager);
+        connector.RecordSource.Returns(recordSource);
+        splitManager.GetSplitsAsync(Arg.Any<TableMetadata>(), Arg.Any<ConnectorSessionContext>(), Arg.Any<CancellationToken>())
+            .Returns([new ConnectorSplit("s1", new Dictionary<string, object?>())]);
+        recordSource.ReadBatchAsync(Arg.Any<ConnectorSplit>(), Arg.Any<ConnectorSessionContext>(), Arg.Any<CancellationToken>())
+            .Returns([(IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["id"] = 1 }]);
+        f.Registry.TryGetConnectorForTable(Orders, out Arg.Any<IAutherisConnector>()!).Returns(x => { x[1] = connector; return true; });
+
+        var outcome = await f.Sut.ExecuteAsync(User(), Caller(), Command("sales.public.orders"), isDevelopment: false, "trace-1", CancellationToken.None);
+
+        outcome.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        var fact = usage.Facts.ShouldHaveSingleItem();
+        fact.Table.ShouldBe(Orders);
+        fact.Rows.ShouldBe(1);
+        fact.RowsMeasured.ShouldBeTrue();
+        usage.Recorded[0].Actor.Value.ShouldBe("S-1-5-21-USER");
+
+        usage.Clear();
+        f.Audit.RecordRequiredAsync(Arg.Is<AuditLogEntry>(e => e.EventType == "OLAP_TABLE_STAGED"), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new AuditUnavailableException("down"));
+        (await f.Sut.ExecuteAsync(User(), Caller(), Command("sales.public.orders"), isDevelopment: false, "trace-2", CancellationToken.None)).Result.ShouldBeNull();
+        usage.Facts.ShouldBeEmpty();
     }
 
     [Fact]

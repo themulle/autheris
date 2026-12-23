@@ -11,6 +11,7 @@ using Autheris.Application.Mcp.Services;
 using Autheris.Application.Runtime.Jobs.Interfaces;
 using Autheris.Application.Runtime.Jobs.Services;
 using Autheris.Application.Security;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -108,9 +109,37 @@ public sealed class McpQueryJobStepUpTests : IDisposable
         // Same binding as the worker's governed SQL check: SQL surface, raw statement, the session principal; consumed by the worker.
         enforcer.Requests.Count.ShouldBe(2);
         enforcer.Requests.ShouldAllBe(r =>
-            r.Surface == HitLStepUpEnforcer.SqlSurface && r.CanonicalPayload == SalariesSql && r.SuppliedTicketId == Ticket &&
+            r.Surface == HitLStepUpEnforcer.SqlSurface && r.CanonicalPayload == JobPayload(SalariesSql, null) && r.SuppliedTicketId == Ticket &&
             r.RequesterSid == "agent-alice" && r.Principal != null && !r.ConsumeTickets);
         executor.Calls.ShouldAllBe(c => !c.ArgumentsJson.Contains(Ticket));
+    }
+
+    private static string JobPayload(string sql, int? maxRows)
+    {
+        var options = new GatewayOptions { Mcp = new McpOptions { Enabled = true }, HitLStepUp = new HitLStepUpOptions { Enabled = true } };
+        var rows = Autheris.Application.Runtime.Jobs.Services.AsyncJobLimits.ResolveRowLimit(new AsyncQueryJobRequest(sql) { MaxRows = maxRows ?? 100_000 }, options).DefaultMaxRows;
+        return HitLStepUpOperationPayload.ForSql(sql, null, null, null, SqlTransports.AsyncJob, null, rows);
+    }
+
+    [Trait("Category", "Security")]
+    [Fact]
+    public async Task SubmitQueryJob_ApprovalPayloadCoversTheRowLimit_AndMatchesTheWorkerPayload()
+    {
+        var enforcer = new RecordingStepUpEnforcer();
+        var guardrail = Pipeline(RecordingJobs(), enforcer, new HitLStepUpTicketContext());
+
+        await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, JsonSerializer.Serialize(new { sql = SalariesSql, maxRows = 10 })), AgentSession());
+        await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(McpDatasetTools.SubmitQueryJob, Args(SalariesSql)), AgentSession());
+
+        enforcer.Requests.Count.ShouldBe(2);
+        enforcer.Requests[0].CanonicalPayload.ShouldBe(JobPayload(SalariesSql, 10));
+        enforcer.Requests[1].CanonicalPayload.ShouldBe(JobPayload(SalariesSql, null));
+        enforcer.Requests[0].CanonicalPayload.ShouldNotBe(enforcer.Requests[1].CanonicalPayload);
+
+        // the worker binds the statement it runs with the same limit
+        new GovernedSqlQueryRequest(SalariesSql, RowLimit: new SqlRowLimit(10, 10), Transport: SqlTransports.AsyncJob).StepUpPayload()
+            .ShouldBe(enforcer.Requests[0].CanonicalPayload);
     }
 
     [Trait("Category", "Security")]

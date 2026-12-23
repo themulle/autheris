@@ -103,7 +103,6 @@ public static partial class TrinoProtocolEndpoints
         var webSqlOptions = gatewayOptions.Value.WebSql ?? new WebSqlOptions();
         var rowLimit = SqlRowLimit.For(webSqlOptions, gatewayOptions.Value.RowLimits?.Trino);
         var stepUpContext = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>();
-        stepUpContext?.BindOperationIfUnbound("http:sql", sql);
         var governedRequest = new GovernedSqlQueryRequest(
             Sql: sql,
             Parameters: null,
@@ -113,6 +112,7 @@ public static partial class TrinoProtocolEndpoints
             RowLimit = rowLimit,
             StepUpTicketId = stepUpContext?.SuppliedTicketId
         };
+        governedRequest.BindStepUpOperation(stepUpContext);
 
         var waitTimeout = TrinoQueryResultsWriter.ParseWaitTimeout(httpContext.Request);
         var statementManager = httpContext.RequestServices?.GetRequiredService<IWebSqlStatementManager>()

@@ -151,7 +151,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 if (normalized.Escape != null)
                 {
                     builder.Append(" ESCAPE ");
-                    GeneratePredicateOperand(normalized.Escape, ref builder, context);
+                    FormatLikeEscape(ref builder, normalized.Escape, context);
                 }
                 else if (TargetDialect is TargetSqlDialect.PostgreSql or TargetSqlDialect.Databricks)
                 {
@@ -351,6 +351,36 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     }
 
     /// <summary>The ESCAPE literal for the backslash escape character. Spark interprets backslash escapes inside quoted literals, so it needs the doubled form.</summary>
+    /// <summary>
+    /// The quoted ESCAPE literal for a Databricks LIKE: exactly one printable ASCII character other than a quote, % and _ (a closed set that
+    /// needs no quoting except the backslash, which Spark reads as an escape inside quoted text). Anything else is refused at compile time.
+    /// </summary>
+    private void FormatLikeEscape(ref ValueStringBuilder builder, Expression escape, SqlEmitterContext context)
+    {
+        if (TargetDialect != TargetSqlDialect.Databricks)
+        {
+            GeneratePredicateOperand(escape, ref builder, context);
+            return;
+        }
+
+        // Databricks SQL accepts only a literal as the escape character, never a parameter marker.
+        int escapeStart = builder.Length;
+        builder.Append(DatabricksEscapeLiteral(escape));
+        context.RegisterConstantFragment(escapeStart, builder.Length - escapeStart);
+    }
+
+    private static string DatabricksEscapeLiteral(Expression escape)
+    {
+        if (escape is LiteralExpression { Type: LiteralType.String, Value: string { Length: 1 } text } && text[0] is >= ' ' and <= '~' and not ('\'' or '"' or '%' or '_'))
+        {
+            return text[0] == '\\' ? "'\\\\'" : "'" + text + "'";
+        }
+
+        throw new SqlCompileNotSupportedException(
+            SqlCompileNotSupportedReason.Construct,
+            "LIKE ESCAPE on Databricks requires a single printable ASCII character literal excluding quotes, % and _");
+    }
+
     private string LikeEscapeLiteral() => TargetDialect == TargetSqlDialect.Databricks ? "'\\\\'" : "'\\'";
 
     protected virtual void FormatBinaryExpression(ref ValueStringBuilder builder, BinaryExpression b, SqlEmitterContext context)

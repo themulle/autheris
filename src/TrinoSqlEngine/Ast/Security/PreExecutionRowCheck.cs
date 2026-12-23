@@ -177,7 +177,8 @@ public sealed class PreExecutionRowCheck
 
     /// <summary>
     /// Validates a single typed row map (used by bounded row write / MERGE upsert) directly against a table's SELECT RLS predicate.
-    /// Throws <see cref="SqlCompileNotSupportedException"/> if the predicate uses unsupported constructs,
+    /// Each value a policy column receives is first normalised to the catalog type of its column in <paramref name="columnTypes"/> (the value
+    /// the database stores), and a string column may only appear in the forms <see cref="InsertCheckPolicy"/> accepts. Throws <see cref="SqlCompileNotSupportedException"/> if the predicate uses unsupported constructs,
     /// <see cref="SecurityException"/> if a policy column is missing from <paramref name="rowValues"/>,
     /// or <see cref="DmlCheckOptionViolationException"/> if the row does not satisfy the predicate.
     /// </summary>
@@ -186,12 +187,14 @@ public sealed class PreExecutionRowCheck
         IReadOnlySet<string> policyColumns,
         IReadOnlyDictionary<string, PolicyValue> policyValues,
         IReadOnlyDictionary<string, object?> rowValues,
+        IReadOnlyDictionary<string, string> columnTypes,
         TargetSqlDialect dialect)
     {
         ArgumentNullException.ThrowIfNull(policyPredicate);
         ArgumentNullException.ThrowIfNull(policyColumns);
         ArgumentNullException.ThrowIfNull(policyValues);
         ArgumentNullException.ThrowIfNull(rowValues);
+        ArgumentNullException.ThrowIfNull(columnTypes);
 
         var indexMap = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.OrdinalIgnoreCase);
         int i = 0;
@@ -211,10 +214,44 @@ public sealed class PreExecutionRowCheck
 
         ValidatePolicyAst(policyPredicate, map);
 
+        var referenced = new HashSet<string>(policyColumns, StringComparer.OrdinalIgnoreCase);
+        foreach (var column in AstReflection.Collect<ColumnReference>(policyPredicate))
+        {
+            referenced.Add(column.Name.SimpleName);
+        }
+
+        foreach (var column in referenced)
+        {
+            if (!columnTypes.TryGetValue(column, out var type) || CatalogValueNormalizer.KindOf(type) == CatalogValueNormalizer.Kind.Unsupported)
+            {
+                throw new SqlCompileNotSupportedException(
+                    SqlCompileNotSupportedReason.Construct,
+                    "pre-execution row-level security evaluation requires a supported catalog type for every policy column");
+            }
+        }
+
+        try
+        {
+            InsertCheckPolicy.RequireExactStringForms(policyPredicate, name => columnTypes.TryGetValue(name, out var type) && CatalogValueNormalizer.IsText(type));
+        }
+        catch (InsertCheckPolicy.UnsupportedStringPredicateException ex)
+        {
+            throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, ex.Message);
+        }
+
         var emptyClient = ImmutableDictionary<string, object?>.Empty;
         try
         {
-            bool? outcome = EvaluatePredicate(policyPredicate, rowValues, policyValues, emptyClient);
+            var stored = new Dictionary<string, object?>(rowValues, rowValues is Dictionary<string, object?> source ? source.Comparer : StringComparer.Ordinal);
+            foreach (var column in referenced)
+            {
+                if (stored.TryGetValue(column, out var raw))
+                {
+                    stored[column] = CatalogValueNormalizer.Normalize(raw, columnTypes[column]);
+                }
+            }
+
+            bool? outcome = EvaluatePredicate(policyPredicate, stored, policyValues, emptyClient);
             if (outcome != true)
             {
                 throw new DmlCheckOptionViolationException(dialect);
@@ -594,6 +631,15 @@ public sealed class PreExecutionRowCheck
         if (TryToNumeric(left, out var lNum) && TryToNumeric(right, out var rNum))
         {
             cmp = lNum.CompareTo(rNum);
+        }
+        else if (left is bool lbn && TryToNumeric(right, out var rbn))
+        {
+            // A bit column is filtered as `flag = 1` where the database has no boolean literal.
+            cmp = (lbn ? 1m : 0m).CompareTo(rbn);
+        }
+        else if (right is bool rbl && TryToNumeric(left, out var lbl))
+        {
+            cmp = lbl.CompareTo(rbl ? 1m : 0m);
         }
         else if (left is string ls && right is string rs)
         {

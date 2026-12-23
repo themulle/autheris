@@ -469,6 +469,7 @@ public class RestMcpHitlAndWebhookSecurityTests
         new(
             new EmptyVirtualFilterRepository(),
             new Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository(),
+            Autheris.Tests.Common.Fakes.FakeRowPolicyUsageReader.None,
             Options.Create(new GatewayOptions()),
             clusterState: clusterState);
 

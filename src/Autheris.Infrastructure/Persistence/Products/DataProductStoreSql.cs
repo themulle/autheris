@@ -26,6 +26,12 @@ internal static class DataProductStoreSql
     private const string ScheduledWhere = " FROM DATA_PRODUCTS WHERE kind = 'VIEW' AND status IN ('ACTIVE', 'STALE', 'INVALID') AND load_json LIKE '%\"Mode\":\"Schedule\"%' AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name";
     public const string ListScheduledPgSql = "SELECT " + Columns + ScheduledWhere + " LIMIT @limit";
     public const string ListScheduledSsSql = "SELECT TOP (@limit) " + Columns + ScheduledWhere;
+    // Products whose owner grants disagree with the stored owner (no owner once retired), see OwnerGrantMismatchSql.
+    private static readonly string OwnerGrantMismatchWhere =
+        " FROM DATA_PRODUCTS WHERE id > @after_id AND EXISTS (SELECT 1 FROM TABLES t WHERE t.id = DATA_PRODUCTS.id) AND " +
+        OwnerGrantMismatchSql.Condition("DATA_PRODUCTS.id", "(CASE WHEN DATA_PRODUCTS.status = 'RETIRED' THEN NULL ELSE DATA_PRODUCTS.owner_group_sid END)") + " ORDER BY id";
+    public static readonly string ListOwnerGrantMismatchesPgSql = "SELECT " + Columns + OwnerGrantMismatchWhere + " LIMIT @limit";
+    public static readonly string ListOwnerGrantMismatchesSsSql = "SELECT TOP (@limit) " + Columns + OwnerGrantMismatchWhere;
     public const string ExistsSql = "SELECT 1 FROM DATA_PRODUCTS WHERE product_schema = @product_schema AND product_name = @product_name";
     public const string InsertSql = "INSERT INTO DATA_PRODUCTS (" + Columns + ") VALUES (@id, @product_schema, @product_name, @kind, @definition, @definition_hash, @base_objects_json, @columns_json, @created_by, @authority, @status, @managed_by, @load_json, @limits_json, @description, @owner_group_sid, @default_class, @visibility, @version, @created_at, @updated_at, @source_meta_json)";
     public const string UpdateSql = "UPDATE DATA_PRODUCTS SET definition = @definition, definition_hash = @definition_hash, base_objects_json = @base_objects_json, columns_json = @columns_json, status = @status, managed_by = @managed_by, load_json = @load_json, limits_json = @limits_json, description = @description, owner_group_sid = @owner_group_sid, default_class = @default_class, visibility = @visibility, version = @version, updated_at = @updated_at, source_meta_json = @source_meta_json WHERE id = @id AND product_schema = @product_schema AND product_name = @product_name AND version = @expected_version";

@@ -548,7 +548,7 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
             consentRepository,
             Autheris.Application.Policy.Services.NullConsentCacheService.Instance,
             typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
-            writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(consentRepository, allowDeleteGrants: permissiveWrite));
+            writeGrantEvaluator: new Autheris.Application.Policy.WriteGrants.WriteGrantEvaluator(consentRepository, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance, allowDeleteGrants: permissiveWrite));
 
         return global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             Options.Create(options), executionGuard: GovernedTestSupport.Guard,

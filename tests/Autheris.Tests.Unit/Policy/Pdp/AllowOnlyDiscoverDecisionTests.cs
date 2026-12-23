@@ -341,7 +341,7 @@ public sealed class AllowOnlyDiscoverDecisionTests
                 resolutionService: new ConsentResolutionService(logger: NullLogger<ConsentResolutionService>.Instance, timeProvider: time),
                 consentRepository: Consents,
                 cacheService: NullConsentCacheService.Instance,
-                mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
+                mandatoryFilters: NullMandatoryRowFilterResolver.Instance, policyDependencyIndex: Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance,
                 typedPolicies: typed,
                 authPluginHost: hooks,
                 timeProvider: time,

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.ConsentRequests;
+using Autheris.Application.Governance.Protection;
 using Autheris.Application.Identity;
 using Autheris.Application.Products;
 using Autheris.Domain.Common;
@@ -202,7 +203,7 @@ public sealed class ApproverResolver(
                 var meta = await _metadataRepository.GetTableMetadataAsync(target.Table!.Value, ct).ConfigureAwait(false);
                 if (meta is not null)
                 {
-                    var defaults = await _domainRepository.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
+                    var defaults = await TableContainerResolver.Create(_domainRepository, _productRepository).ResolveAsync(meta, ct).ConfigureAwait(false);
                     return (defaults.Container, defaults.OwnerGroupSid);
                 }
             }

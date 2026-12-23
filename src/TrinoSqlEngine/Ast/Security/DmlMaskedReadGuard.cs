@@ -46,9 +46,19 @@ internal static class DmlMaskedReadGuard
         _ => null
     };
 
-    // An unqualified name may be the target's column (or an inner table's: rejecting it is the safe direction); a qualified name
-    // is the target's column only when the qualifier names the target (alias or table), never a source alias.
-    private static bool IsTargetColumn(SqlQualifiedName name, ISet<string> masked, ICollection<string> targetNames) =>
-        masked.Contains(name.SimpleName) &&
-        (name.Parts.Count == 1 || targetNames.Contains(name.Parts[^2].Value, StringComparer.OrdinalIgnoreCase));
+    // A name part that is a masked column is a read when it starts the name (unqualified) or follows the target's name: the parts after it
+    // are then a field access on the masked value (loc.Lat on a masked column loc). A qualifier that names a source alias is never the target's.
+    private static bool IsTargetColumn(SqlQualifiedName name, ISet<string> masked, ICollection<string> targetNames)
+    {
+        var parts = name.Parts;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (masked.Contains(parts[i].Value) && (i == 0 || targetNames.Contains(parts[i - 1].Value, StringComparer.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

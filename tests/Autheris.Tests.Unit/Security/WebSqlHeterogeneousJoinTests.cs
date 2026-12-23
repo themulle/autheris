@@ -199,6 +199,7 @@ public sealed class WebSqlHeterogeneousJoinTests
             sqlEngine: sqlEngine,
             logger: NullLogger<FederatedDuckDbExecutionService>.Instance);
 
+        var usage = new Autheris.Tests.Common.Fakes.RecordingUsageRecorder();
         var governedSqlService = global::Autheris.Tests.Unit.TestDoubles.GovernedSqlExecutionServiceFactory.Create(
             Options.Create(options),
             auditRepo,
@@ -206,7 +207,8 @@ public sealed class WebSqlHeterogeneousJoinTests
             tableRepository: tableRepo, policyFactory: global::Autheris.Tests.Unit.GovernedTestSupport.PolicyFactory(tableRepo), typedPolicies: global::Autheris.Tests.Unit.GovernedTestSupport.TypedPolicies(),
             sqlEngine: sqlEngine,
             logger: NullLogger<GovernedSqlExecutionService>.Instance,
-            federatedExecutionService: federatedService);
+            federatedExecutionService: federatedService,
+            usageRecorder: usage);
 
         var query = "SELECT o.id, o.amount, s.carrier, s.status " +
                     "FROM crm.public.orders o " +
@@ -233,6 +235,14 @@ public sealed class WebSqlHeterogeneousJoinTests
         // 2. Source read audits (WEBSQL_CROSS_SOURCE_SOURCE_READ) for both tables
         auditRepo.Entries.Count(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead && e.TargetTable == ordersMeta.Identifier.ToString()).ShouldBe(1);
         auditRepo.Entries.Count(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead && e.TargetTable == shipmentsMeta.Identifier.ToString()).ShouldBe(1);
+
+        // the source reads are the table-level entries of a cross-source statement: no second entry per table
+        auditRepo.Entries.Count(e => e.EventType == AuditEventTypes.TableQuery).ShouldBe(0);
+
+        // one usage fact per accessed table; the delivered rows are attached once
+        usage.Facts.Select(f => f.Table).ShouldBe([ordersMeta.Identifier, shipmentsMeta.Identifier], ignoreOrder: true);
+        usage.Facts.Sum(f => f.Rows).ShouldBe(1);
+        usage.Facts.ShouldAllBe(f => f.Outcome == Autheris.Application.Usage.UsageOutcome.Allow);
     }
 
     [Fact]

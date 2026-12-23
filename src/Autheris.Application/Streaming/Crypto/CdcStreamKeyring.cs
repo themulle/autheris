@@ -266,7 +266,7 @@ public sealed class CdcStreamKeyring : IDisposable
         }
 
         Cache(id, dekId, dek);
-        return new CdcDek(dekId, (byte[])dek.Clone());
+        return new CdcDek(dekId, dek);
     }
 
     /// <summary>True only when the active KEK is positively resolved at full length. Any failure (including exceptions) is false (INF-13).</summary>
@@ -348,6 +348,7 @@ public sealed class CdcStreamKeyring : IDisposable
         }
     }
 
+    /// <summary>Returns a private copy: the cached array is never handed out, so an eviction cannot zero a key that is in use.</summary>
     private byte[] Unwrap(CdcWrappedKey key)
     {
         var cacheKey = CacheKey(key.StreamId, key.DekId);
@@ -357,7 +358,7 @@ public sealed class CdcStreamKeyring : IDisposable
             {
                 _lru.Remove(node);
                 _lru.AddFirst(node);
-                return node.Value.Dek;
+                return (byte[])node.Value.Dek.Clone();
             }
         }
 
@@ -406,6 +407,7 @@ public sealed class CdcStreamKeyring : IDisposable
         return blob;
     }
 
+    /// <summary>Stores a private copy of <paramref name="dek"/>; an entry that is already cached is kept.</summary>
     private void Cache(CdcStreamId id, string dekId, byte[] dek)
     {
         var key = CacheKey(id, dekId);
@@ -414,13 +416,11 @@ public sealed class CdcStreamKeyring : IDisposable
             if (_cache.TryGetValue(key, out var existing))
             {
                 _lru.Remove(existing);
-                _cache.Remove(key);
-                if (!ReferenceEquals(existing.Value.Dek, dek))
-                {
-                    CryptographicOperations.ZeroMemory(existing.Value.Dek);
-                }
+                _lru.AddFirst(existing);
+                return;
             }
 
+            dek = (byte[])dek.Clone();
             _cache[key] = _lru.AddFirst((key, dek));
             var max = Math.Max(1, Opt.MaxCachedDeks);
             while (_lru.Count > max)

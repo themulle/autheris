@@ -82,8 +82,7 @@ public sealed class CdcWebhookDeliveryPartitioningTests
     private static Dictionary<string, (CdcWebhookDeliveryService Service, RecordingOutbox Outbox)> CreateCluster(ICloudEventSubscriptionStore store)
     {
         var scopeFactory = CreateScopeFactory();
-        var monitor = Substitute.For<IOptionsMonitor<CdcWebhooksOptions>>();
-        monitor.CurrentValue.Returns(new CdcWebhooksOptions { Enabled = true, SubscriptionCacheSeconds = 5 });
+        var monitor = new Autheris.Tests.Common.StaticOptionsMonitor<CdcWebhooksOptions>(new CdcWebhooksOptions { Enabled = true, SubscriptionCacheSeconds = 5 });
         var time = new FakeTimeProvider(Now);
         var cluster = new Dictionary<string, (CdcWebhookDeliveryService, RecordingOutbox)>(StringComparer.Ordinal);
 
