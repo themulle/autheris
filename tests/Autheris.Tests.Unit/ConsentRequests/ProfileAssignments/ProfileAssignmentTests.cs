@@ -227,7 +227,7 @@ public sealed class ProfileAssignmentTests
                 Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 60, 30, false, "admin", FixedNow));
             }
 
-            var writer = new GrantWriter(this, Signer, Clock);
+            var writer = new GrantWriter(this, Signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), Clock);
             var router = new ConsentWorkflowRouter(this, adminRepository: this, timeProvider: Clock);
             var grantPolicy = new GrantPolicy();
             var validityPolicy = GrantValidityPolicy.CreateDefault();
