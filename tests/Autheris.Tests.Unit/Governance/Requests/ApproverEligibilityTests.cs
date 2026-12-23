@@ -180,7 +180,7 @@ public sealed class ApproverEligibilityTests
         var audit = new InMemoryAuditWriter();
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
             m.Name == nameof(IConsentApprovalRepository.CreateConsentRequestAsync)
-                ? Task.FromResult((ConsentRequest)args![0]!)
+                ? Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args!)
                 : NullFake.UseDefault);
 
         var workflowConfig = new RemovedScopeRouteRepo(

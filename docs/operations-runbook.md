@@ -443,6 +443,24 @@ WHERE c.grant_source IN ('CONSENT_REQUEST', 'SELF_GRANT') AND c.grant_kind = 'DA
 
 The query is read-only. The second finding also lists grants that were requested as write-only on purpose; compare them with the request before renewing.
 
+### 4.ak3 Deputy relations and grantee references stored with a user name or e-mail address
+
+Deputy and grantee authority is matched on the identifiers the authentication pipeline bound to the caller (the user SID, the realm user key and the directory id). Display names, user names and e-mail addresses never confer authority. Deputy relations are resolved to the realm-qualified user key when they are saved, so relations written through the gateway already carry bound identifiers. A relation whose stored key is an e-mail address or user name, or a grant whose grantee reference is one, no longer lets that person act as deputy or revoke as grantee after the upgrade. List them (PostgreSQL and SQL Server):
+
+```sql
+SELECT d.id, d.source, d.external_id, d.principal_ref, d.deputy_ref, d.valid_to, 'DEPUTY_RELATION' AS finding
+FROM GOVERNANCE_DEPUTY_RELATIONS d
+WHERE d.valid_to > CURRENT_TIMESTAMP
+  AND (d.principal_lookup LIKE '%@%' OR d.deputy_lookup LIKE '%@%')
+UNION ALL
+SELECT c.id, c.grant_source, NULL, NULL, c.grantee_sid, c.valid_to, 'GRANTEE_REFERENCE'
+FROM CONSENTS c
+WHERE c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+  AND c.grantee_type = 'USER' AND c.grantee_sid LIKE '%@%' AND c.grantee_sid NOT LIKE '%|%';
+```
+
+The query is read-only. Remedy for a deputy relation: send it again from its source system (`PUT /api/v1/governance/deputies/sources/{source}/relations/{externalId}` or the next reconciliation) naming both persons by realm-qualified user key, SID or directory id; the gateway resolves them and replaces the stored keys. Remedy for a grant: revoke it and request it again for the bound identifier of the user (the SID or realm-qualified key). A grant with such a reference never opened data access, because data access also matches bound identifiers only.
+
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
 A governed aggregation that groups by a column whose type cannot be grouped is refused with the fixed `AGGREGATION_NOT_SUPPORTED` answer. Every refusal writes one Required-tier audit entry with event type `AGGREGATE_QUERY` and decision `DENY`. The details of that entry carry, in this order, `is_allowed`, `reasons`, `group_by`, `filter`, `refusal_reason` and `group_key_type_family`.

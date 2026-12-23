@@ -29,7 +29,7 @@ internal static class GovernanceStoreFactory
     internal static string GrantSigningKeyPem => TestGrantSigningKeyPem.Value;
 
     internal static IGrantWriter CreateGrantWriter(IGovernanceSqlDialect dialect) =>
-        new GrantWriter(new GrantRecordStore(dialect), TestGrantSigner.Value);
+        new GrantWriter(new GrantRecordStore(dialect), TestGrantSigner.Value, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>());
 
     public static PostgreSqlGovernanceRepository CreatePostgreSql(
         IEpochValidationService epochValidationService,

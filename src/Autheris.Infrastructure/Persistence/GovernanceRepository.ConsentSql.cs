@@ -512,7 +512,7 @@ internal static class ConsentSqlCore
         await using var reader = await getCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return (null, null);
 
-        var tableId = new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
+        var tableId = reader.IsDBNull(0) ? default : new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
         var tableGuid = reader.FieldCount > 3 && !reader.IsDBNull(3) ? Guid.Parse(reader.GetString(3)) : Guid.Empty;
         var effect = reader.FieldCount > 4 && !reader.IsDBNull(4) ? PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(4)) : ConsentEffect.Allow;
         var granteeType = reader.FieldCount > 5 && !reader.IsDBNull(5) ? PersistedVocabularies.GranteeType.FromStored(reader.GetString(5)) : GranteeType.User;
@@ -533,7 +533,9 @@ internal static class ConsentSqlCore
             ValidFrom = validFrom,
             ValidTo = validTo,
             GrantSource = grantSource,
-            ProfileAssignmentId = profileAssignmentId
+            ProfileAssignmentId = profileAssignmentId,
+            ObjectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 11),
+            DataSource = ConsentWorkflowSql.ReadOptionalString(reader, 12)
         };
         return (tableId, consent);
     }
@@ -551,19 +553,20 @@ internal static class ConsentSqlCore
         return await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<ConsentRequest> CreateConsentRequestAsync(DbConnection conn, string? findTableIdSql, ConsentRequest request, CancellationToken ct)
+    public static async Task<ConsentRequest> CreateConsentRequestAsync(DbConnection conn, DbTransaction? tx, string? findTableIdSql, ConsentRequest request, CancellationToken ct)
     {
         var skipTableResolution = request.RequestKind is ConsentRequestKind.ProfileAssignment or ConsentRequestKind.Catalog
             && request.TableId == Guid.Empty
             && string.IsNullOrWhiteSpace(request.TableIdentifier.TableName);
         var tableGuid = skipTableResolution
             ? Guid.Empty
-            : await ResolveTableIdOrThrowAsync(conn, null, findTableIdSql, request.TableId, request.TableIdentifier, "consent request", ct).ConfigureAwait(false);
+            : await ResolveTableIdOrThrowAsync(conn, tx, findTableIdSql, request.TableId, request.TableIdentifier, "consent request", ct).ConfigureAwait(false);
         var reqId = request.Id == Guid.Empty ? Guid.NewGuid() : request.Id;
         var reqIdentifiersJson = request.RequesterIdentifiers != null && request.RequesterIdentifiers.Count > 0 ? JsonSerializer.Serialize(request.RequesterIdentifiers) : null;
 
         await using (var cmd = conn.CreateCommand())
         {
+            cmd.Transaction = tx;
             cmd.CommandText = InsertConsentRequestSql;
             cmd.AddBound("@id", reqId.ToString());
             // A request without a table target (profile assignment, catalog) stores NULL, never a sentinel id.

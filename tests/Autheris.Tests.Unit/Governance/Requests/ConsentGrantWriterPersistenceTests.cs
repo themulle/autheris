@@ -32,7 +32,7 @@ public sealed class ConsentGrantWriterPersistenceTests
     public async Task GrantRecord_GranteeType_StaysPascalCase()
     {
         var store = new CapturingStore();
-        var writer = new GrantWriter(store, EcdsaGrantRecordSigner.CreateEphemeral("test-key"), new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
+        var writer = new GrantWriter(store, EcdsaGrantRecordSigner.CreateEphemeral("test-key"), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now));
         var consent = new Consent
         {
             Id = Guid.NewGuid(),

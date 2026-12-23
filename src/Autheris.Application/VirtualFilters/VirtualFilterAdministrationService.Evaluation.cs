@@ -22,6 +22,11 @@ public sealed partial class VirtualFilterAdministrationService
                 nameof(filter));
         }
         RowPolicyParameterBinder.ValidateFilterDeclarations(filter);
+        if (filter.EvaluationMode == RowPolicyEvaluationMode.KeySet && filter.Parameters.Count > 0)
+        {
+            throw new ArgumentException("A key-set policy cannot declare parameters; use the live evaluation mode.", nameof(filter));
+        }
+
         if (filter.Sql == null && filter.Structured == null)
         {
             return filter;

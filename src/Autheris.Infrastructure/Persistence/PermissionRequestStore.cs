@@ -24,6 +24,18 @@ public sealed class PermissionRequestStore(
     IIndividualGrantLimits? grantLimits = null) : IConsentExtrasWriter
 {
     private readonly IIndividualGrantLimits _grantLimits = grantLimits ?? IndividualGrantLimits.Unbounded;
+
+    /// <summary>
+    /// The governance session that commits and rolls back a decision transaction, so the audit entries enlisted in it are written with it.
+    /// Without one (a store used on its own) the transaction is committed directly.
+    /// </summary>
+    public IGovernanceDbSession? Session { get; init; }
+
+    private Task CommitAsync(DbTransaction tx, CancellationToken ct) =>
+        Session is { } session ? session.CommitTransactionAsync(tx, ct) : tx.CommitAsync(ct);
+
+    private Task RollbackAsync(DbTransaction tx) =>
+        Session is { } session ? session.RollbackTransactionAsync(tx) : TransactionRollback.RollbackAsync(tx);
     private const int SubjectBatchSize = 100;
 
     private static readonly string LockRequestPgSql =
@@ -218,13 +230,13 @@ public sealed class PermissionRequestStore(
             var req = await ReadLockedRequestAsync(conn, tx, requestId, ct).ConfigureAwait(false);
             if (req is null)
             {
-                await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                await RollbackAsync(tx).ConfigureAwait(false);
                 return new DecisionCasResult(DecisionCasOutcome.NotFound);
             }
 
             if (!IsDecidableStatus(req.Status) || req.Version != expectedVersion)
             {
-                await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                await RollbackAsync(tx).ConfigureAwait(false);
                 return new DecisionCasResult(DecisionCasOutcome.AlreadyDecided, Request: req);
             }
 
@@ -260,7 +272,7 @@ public sealed class PermissionRequestStore(
 
             if (affected != 1)
             {
-                await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                await RollbackAsync(tx).ConfigureAwait(false);
                 return new DecisionCasResult(DecisionCasOutcome.AlreadyDecided, Request: req);
             }
 
@@ -341,12 +353,12 @@ public sealed class PermissionRequestStore(
             };
 
             var createdGrants = await applyEffect(govTx, decision, updatedReq).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
+            await CommitAsync(tx, ct).ConfigureAwait(false);
             return new DecisionCasResult(DecisionCasOutcome.Applied, updatedReq, createdGrants);
         }
         catch
         {
-            await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+            await RollbackAsync(tx).ConfigureAwait(false);
             throw;
         }
     }

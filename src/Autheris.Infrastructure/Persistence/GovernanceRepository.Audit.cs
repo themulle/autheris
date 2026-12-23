@@ -304,22 +304,14 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
 
     public async Task FlushAuditChannelAsync(CancellationToken ct = default)
     {
+        // Entries taken out of the channel are persisted or dead-lettered whatever happens to the caller; the token only stops taking more.
         var batch = new List<AuditLogEntry>();
-        async Task FlushBatchAsync()
-        {
-            if (batch.Count == 0) return;
-            await _auditLock.WaitAsync(ct).ConfigureAwait(false);
-            try { await RecordAuditEventsBatchInternalAsync(batch, ct).ConfigureAwait(false); }
-            finally { _auditLock.Release(); }
-            batch.Clear();
-        }
-
-        while (_auditChannel.Reader.TryRead(out var entry))
+        while (!ct.IsCancellationRequested && _auditChannel.Reader.TryRead(out var entry))
         {
             batch.Add(entry);
-            if (batch.Count >= 250) await FlushBatchAsync().ConfigureAwait(false);
+            if (batch.Count >= 250) await PersistOrDeadLetterAsync(batch, "ReadFlushFailure").ConfigureAwait(false);
         }
-        await FlushBatchAsync().ConfigureAwait(false);
+        await PersistOrDeadLetterAsync(batch, "ReadFlushFailure").ConfigureAwait(false);
     }
 
     private const int ShutdownFlushTimeoutSeconds = 5;

@@ -73,10 +73,9 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        return TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: false) with
-        {
-            WriteGrant = new TableWriteDecision(grant.RowScope, grant.WritableColumns, grant.MaxRowsPerStatement, grant.GrantIds, grant.DenyCode),
-            EvaluatedByPdp = true
-        };
+        var hooks = _options.Value.Plugins?.Auth is { Enabled: true, AllowAuthorizationHooks: true } ? _authPluginHost : null;
+        return await ProcedureWriteGuard.CheckAsync(
+            request, principal, matching.DenyRowFilters.Count > 0, new TableWriteDecision(grant.RowScope, grant.WritableColumns, grant.MaxRowsPerStatement, grant.GrantIds, grant.DenyCode),
+            _contractManager, hooks, _typedPolicies?.RowPolicies, subject.ClientIp ?? _clientIpResolver?.ResolveClientIp() ?? System.Net.IPAddress.None, ct).ConfigureAwait(false);
     }
 }

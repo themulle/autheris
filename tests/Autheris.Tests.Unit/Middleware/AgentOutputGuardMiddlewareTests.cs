@@ -8,6 +8,7 @@ using Autheris.Api.Security;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.Domain.Options.DataSources;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -462,6 +463,26 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("Agent.Reader", "scp", false)]
     public void IsAgentCaller_MatchesBareScopeNames(string scopes, string claimType, bool expected) =>
         AgentOutputGuardMiddleware.IsAgentCaller(Principal(scopes, claimType), new GatewayOptions()).ShouldBe(expected);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsAgentCaller_AgentIdentityTokenOfAnUnrestrictedBlueprint_IsNotAgent()
+    {
+        var identity = new ClaimsIdentity([new Claim("idtyp", "app"), new Claim("xms_act_fct", "11")], "Bearer");
+        TokenAccessScope.MarkAgentUnrestricted(identity);
+
+        AgentOutputGuardMiddleware.IsAgentCaller(new ClaimsPrincipal(identity), new GatewayOptions()).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsAgentCaller_AgentIdentityTokenWithoutScopeClaims_IsAgent()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("idtyp", "app"), new Claim("xms_act_fct", "11"), new Claim("autheris:restricted_scope", "Data.Read")], "Bearer"));
+
+        AgentOutputGuardMiddleware.IsAgentCaller(principal, new GatewayOptions()).ShouldBeTrue();
+    }
 
     [Fact]
     public void IsAgentCaller_NoScopes_OrNoPrincipal_IsNotAgent()
