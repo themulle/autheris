@@ -181,7 +181,7 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
             Arg.Any<Func<object, Exception?, string>>())).Do(Capture);
         var registry = new IdentityRealmRegistry();
         registry.Initialize(realmsOptions);
-        realmsOptions.Realms[RealmId].ResolverChain.ShouldBe([Autheris.Application.Identity.Providers.ScimStoreRoleProvider.Id, "toggle-exit-provider"]);
+        realmsOptions.Realms[RealmId].GetEffectiveResolverChain().ShouldBe(["toggle-exit-provider"]);
         var store = Substitute.For<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
         store.GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new Autheris.Domain.Interfaces.EffectiveScimGroupsResult(

@@ -27,11 +27,11 @@ public static class SessionPinning
         """;
 
     /// <summary>
-    /// ANSI_WARNINGS, ANSI_NULLS, ANSI_PADDING, CONCAT_NULL_YIELDS_NULL, ARITHABORT and QUOTED_IDENTIFIER on, NUMERIC_ROUNDABORT off.
-    /// SqlClient resets pooled sessions with sp_reset_connection, so this runs on every rental.
+    /// ANSI_WARNINGS, ANSI_NULLS, ANSI_PADDING, CONCAT_NULL_YIELDS_NULL, ARITHABORT and QUOTED_IDENTIFIER on, NUMERIC_ROUNDABORT off, and the
+    /// default READ COMMITTED isolation level (a pooled session keeps the level an earlier renter set). This runs on every rental.
     /// </summary>
     public const string SqlServerAnsiPinSql =
-        "SET ANSI_WARNINGS ON; SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF;";
+        "SET ANSI_WARNINGS ON; SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF; SET TRANSACTION ISOLATION LEVEL READ COMMITTED;";
 
     /// <summary>@@OPTIONS bits: ANSI_WARNINGS 8, ANSI_PADDING 16, ANSI_NULLS 32, ARITHABORT 64, QUOTED_IDENTIFIER 256, CONCAT_NULL_YIELDS_NULL 4096, NUMERIC_ROUNDABORT 8192.</summary>
     public const string SqlServerAnsiVerifySql =

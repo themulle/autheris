@@ -301,6 +301,14 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             MaskedColumns: MaskedColumnFlags(duckDbResult, plan));
     }
 
+    private static void ReportPolicySnapshots(IReadOnlyList<ResolvedSourceTable> tables, IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions) =>
+        TablePolicySnapshots.Report(
+            () => tables
+                .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
+                .DistinctBy(resolved => resolved.Metadata.Identifier)
+                .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
+            tables.Select(resolved => resolved.Metadata.Identifier));
+
     private async Task<(OlapQueryResult Result, CrossSourcePlan Plan, bool Truncated)> ExecuteFederatedInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
@@ -333,7 +341,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         // A transport outside the allowlist may only read data products, on the planner-backed ingress transports (confirmed on the resolved tables below).
         bool transportListed = definer is not null || FederatedTransportPolicy.IsTransportListed(crossSourceOptions, request.Transport);
-        bool productExemptionPossible = !transportListed && FederatedTransportPolicy.IsExemptTransport(request.Transport);
+        bool productExemptionPossible = !transportListed && (request.PlannerComposedRead || FederatedTransportPolicy.IsExemptTransport(request.Transport));
         if (!transportListed && !productExemptionPossible)
         {
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
@@ -533,6 +541,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             deliveredRows = duckDbResult.Rows.Count;
             NotifyStatementRead(definer, request, routing.Tables, decisions, admission, deliveredRows);
+            if (definer is null) ReportPolicySnapshots(routing.Tables, decisions);
             if (definer is null && request.OnDatasetFacts is not null)
             {
                 var datasetFacts = new List<Autheris.Application.Sql.Tree.DatasetAccessFacts>(routing.Tables.Count);

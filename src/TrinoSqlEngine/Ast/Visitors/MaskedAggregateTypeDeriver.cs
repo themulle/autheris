@@ -281,7 +281,8 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
             case "sum" when count == 1:
                 return Sum(Argument());
             case "avg" when count == 1:
-                return Average(Argument());
+                // A widened average is computed in floating point: the generator casts its integral operand.
+                return call.WidenIntegralOperand ? new MaskedAggregateType(Kind.Double) : Average(Argument());
             case "stddev" or "stddev_pop" or "stddev_samp" or "variance" or "var_pop" or "var_samp" or "stdev" or "stdevp" or "var" or "varp" when count == 1:
                 return OnlyNumeric(Argument()).Type is not { } input ? MaskedAggregateDerivedType.Unknown
                     : DropsDecimalArguments && !IsFloating(input) ? Unconstrained

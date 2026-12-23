@@ -17,7 +17,6 @@ using Xunit;
 /// and BitSet popcount monotonicity.
 /// </summary>
 [Trait("Category", "Security")]
-[Trait("Category", "Metamorphic")]
 public sealed class CatalogSearchMetamorphicTests
 {
     #region 1. BM25 Ranking Metamorphic Invariants

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using Autheris.Application.DataSources.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using TrinoSqlEngine;
@@ -37,7 +38,7 @@ public sealed partial class GovernedSqlRewriter
         if (table.PrimaryKeyColumns.Count > 0)
         {
             if (table.PrimaryKeyColumns.Count > KeysetLimits.MaxKeyColumns
-                || !AreKeyColumnsEligibleForDialect(table, table.PrimaryKeyColumns, dialect, requireNonNullable: false))
+                || !AreKeyColumnsEligibleForDialect(table, table.PrimaryKeyColumns, dialect))
             {
                 return null;
             }
@@ -81,16 +82,9 @@ public sealed partial class GovernedSqlRewriter
     private static List<ImmutableArray<string>> ResolveEligibleUniqueIndexes(TableMetadata table, TargetSqlDialect? dialect)
     {
         var eligible = new List<ImmutableArray<string>>();
-        if (table.Indexes.Count == 0)
+        foreach (var index in KeysetKeyRule.EligibleUniqueIndexes(table))
         {
-            return eligible;
-        }
-
-        foreach (var index in table.Indexes
-                     .Where(static i => i is { IsUnique: true, Columns.Count: >= 1 and <= KeysetLimits.MaxKeyColumns })
-                     .OrderBy(static i => i.Columns.Count))
-        {
-            if (AreKeyColumnsEligibleForDialect(table, index.Columns, dialect, requireNonNullable: true))
+            if (AreKeyColumnsEligibleForDialect(table, index.Columns, dialect))
             {
                 eligible.Add(index.Columns.ToImmutableArray());
             }
@@ -102,18 +96,12 @@ public sealed partial class GovernedSqlRewriter
     private static bool AreKeyColumnsEligibleForDialect(
         TableMetadata table,
         IReadOnlyList<string> keyColumns,
-        TargetSqlDialect? dialect,
-        bool requireNonNullable)
+        TargetSqlDialect? dialect)
     {
         foreach (var key in keyColumns)
         {
             var column = table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, key, StringComparison.OrdinalIgnoreCase));
             if (column is null || column.DiscoveryHidden)
-            {
-                return false;
-            }
-
-            if (requireNonNullable && IsColumnDeclaredNullable(column))
             {
                 return false;
             }
@@ -126,38 +114,5 @@ public sealed partial class GovernedSqlRewriter
         }
 
         return true;
-    }
-
-    private static bool IsColumnDeclaredNullable(TableColumn column)
-    {
-        if (column.Meta is null || !TryGetMetaValue(column.Meta, "nullable", out var raw) || string.IsNullOrWhiteSpace(raw))
-        {
-            return true;
-        }
-
-        var trimmed = raw.Trim();
-        return !(string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "0", StringComparison.Ordinal)
-            || string.Equals(trimmed, "no", StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool TryGetMetaValue(IReadOnlyDictionary<string, string> meta, string key, out string? value)
-    {
-        if (meta.TryGetValue(key, out value))
-        {
-            return true;
-        }
-
-        foreach (var entry in meta)
-        {
-            if (string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase))
-            {
-                value = entry.Value;
-                return true;
-            }
-        }
-
-        value = null;
-        return false;
     }
 }

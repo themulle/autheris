@@ -124,7 +124,6 @@ public sealed class AgentOutputGuardCoverageTests
     [InlineData("GET", "/api/v1/queries/openapi.json")]
     [InlineData("GET", "/api/v1/procedures/openapi.json")]
     [InlineData("GET", "/odata/v4/$metadata")]
-    [InlineData("GET", "/api/v1/catalog/datasets")]
     public void Allowlisted_non_data_routes_pass_through(string method, string path)
     {
         var middleware = CreateMiddleware();

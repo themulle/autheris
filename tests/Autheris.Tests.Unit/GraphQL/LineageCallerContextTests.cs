@@ -133,13 +133,13 @@ public sealed class LineageCallerContextTests
         var sut = new LineageImpactAnalyzerService(consentRepo, ownershipRepo, graphStore, NullLogger<LineageImpactAnalyzerService>.Instance);
 
         var tableId = new TableIdentifier("finance", "dbo", "orders");
-        var rootNode = new LineageNode(tableId.ToString(), "orders", LineageNodeType.Table, ["downstream_app"], "Finance Team", "owner@corp.local");
-        var childNode = new LineageNode("downstream_app", "downstream_app", LineageNodeType.ExternalService, [], "Ops Team", "ops@corp.local");
+        var rootNode = new LineageNode(tableId.ToString(), "orders", LineageNodeType.Table, ["finance.dbo.report"], "Finance Team", "owner@corp.local");
+        var childNode = new LineageNode("finance.dbo.report", "report", LineageNodeType.Table, [], "Ops Team", "ops@corp.local");
         graphStore.UpdateGraph([rootNode, childNode]);
 
         // ForwardAuth caller is not a gateway administrator and is not data owner
         var accessor = CreateAccessor("ForwardAuth", "S-1-5-21-USER", "ClusterAdmin");
-        var callerContext = CreateCallerContext(accessor);
+        var callerContext = CreateCallerContext(accessor) with { IsDatasetVisible = (_, _) => Task.FromResult(true) };
 
         var report = await sut.GetTableConsumersAsync(tableId, 30, callerContext);
         report.DownstreamConsumers.Count.ShouldBeGreaterThan(0);

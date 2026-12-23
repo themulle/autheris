@@ -12,6 +12,7 @@ using Autheris.Api.Errors;
 using Autheris.Api.Extensions;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.DataSources.Interfaces;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
@@ -472,7 +473,7 @@ public static class DatasetDataEndpoints
             foreach (var (k, v) in row)
             {
                 writer.WritePropertyName(k);
-                WriteValue(writer, v);
+                WebSqlValueWriter.Write(writer, v);
             }
             writer.WriteEndObject();
         }
@@ -480,59 +481,5 @@ public static class DatasetDataEndpoints
 
         writer.WriteEndObject();
         await writer.FlushAsync(ct).ConfigureAwait(false);
-    }
-
-    private static void WriteValue(Utf8JsonWriter writer, object? val)
-    {
-        if (val is null or DBNull)
-        {
-            writer.WriteNullValue();
-            return;
-        }
-
-        switch (val)
-        {
-            case bool b:
-                writer.WriteBooleanValue(b);
-                break;
-            case byte by:
-                writer.WriteNumberValue(by);
-                break;
-            case short s:
-                writer.WriteNumberValue(s);
-                break;
-            case int i:
-                writer.WriteNumberValue(i);
-                break;
-            case long l:
-                writer.WriteNumberValue(l);
-                break;
-            case float f:
-                if (float.IsFinite(f)) writer.WriteNumberValue(f);
-                else writer.WriteNullValue();
-                break;
-            case double d:
-                if (double.IsFinite(d)) writer.WriteNumberValue(d);
-                else writer.WriteNullValue();
-                break;
-            case decimal dec:
-                writer.WriteNumberValue(dec);
-                break;
-            case DateTime dt:
-                writer.WriteStringValue(dt.ToString("o"));
-                break;
-            case DateTimeOffset dto:
-                writer.WriteStringValue(dto.ToString("o"));
-                break;
-            case Guid g:
-                writer.WriteStringValue(g.ToString());
-                break;
-            case byte[] bytes:
-                writer.WriteBase64StringValue(bytes);
-                break;
-            default:
-                writer.WriteStringValue(val.ToString());
-                break;
-        }
     }
 }

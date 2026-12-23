@@ -132,7 +132,7 @@ public sealed class ClaimsAttributeProvider : ICallerAttributeProvider, INonCach
     }
 
     private bool IsAllowed(Claim claim) =>
-        claim.Subject?.AuthenticationType is { Length: > 0 } scheme && _options.AllowedSchemes.Contains(scheme, StringComparer.OrdinalIgnoreCase);
+        claim.Subject?.AuthenticationType is { Length: > 0 } scheme && _options.GetEffectiveAllowedSchemes().Contains(scheme, StringComparer.OrdinalIgnoreCase);
 
     private static bool TryParseArray(string text, List<string> into)
     {

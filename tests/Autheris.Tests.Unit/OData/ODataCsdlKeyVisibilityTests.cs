@@ -31,7 +31,7 @@ public sealed class ODataCsdlKeyVisibilityTests
         var repo = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
             Substitute.For<ITableMetadataRepository>());
         repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
-        var exec = Substitute.For<IGatewayExecutionService>();
+        var exec = new Autheris.Tests.Common.Fakes.StubGatewayExecutionService();
         var policyEnforcer = new Autheris.Tests.Common.Fakes.DelegatingODataQueryPolicyEnforcer((_, _, _, _) =>
             ValueTask.FromResult(TableAccessDecision.Allowed(
                 Id,
@@ -58,6 +58,33 @@ public sealed class ODataCsdlKeyVisibilityTests
         Table = new Table { SchemaName = "sales", TableName = "orders", SourceName = "corp" },
         Columns = cols
     };
+
+    [Fact]
+    public async Task MaskedColumnWhoseCatalogTextIsHidden_IsPublishedWithoutDescription()
+    {
+        var table = Table(Col("id"), Col("diagnosis_code"), Col("note")) with
+        {
+            Columns = [Col("id"), new TableColumn { ColumnName = "diagnosis_code", DataType = "varchar", Description = "Secret diagnosis wording" }, new TableColumn { ColumnName = "note", DataType = "varchar", Description = "Free note" }]
+        };
+        var repo = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(Substitute.For<ITableMetadataRepository>());
+        repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
+        var policyEnforcer = new Autheris.Tests.Common.Fakes.DelegatingODataQueryPolicyEnforcer((_, _, _, _) =>
+            ValueTask.FromResult(TableAccessDecision.Allowed(
+                Id,
+                new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["diagnosis_code"] = ColumnAccessLevel.Mask },
+                hasUnconstrainedColumnAllow: true) with
+            {
+                HiddenCatalogTextColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "diagnosis_code" }
+            }));
+        var handler = Autheris.Tests.Common.Fakes.ODataHandlerTestFactory.Create(
+            repo, new Autheris.Tests.Common.Fakes.StubGatewayExecutionService(), NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-94")], "TestAuth"));
+
+        var csdl = await handler.GetMetadataCsdlAsync(user);
+
+        csdl.ShouldNotContain("Secret diagnosis wording");
+        csdl.ShouldContain("Free note");
+    }
 
     [Fact]
     public async Task DeniedKeyOrIndexColumn_NotEmitted_CandidateDroppedWhole()

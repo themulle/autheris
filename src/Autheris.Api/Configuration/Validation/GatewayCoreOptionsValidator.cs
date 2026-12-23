@@ -73,10 +73,10 @@ public sealed class GatewayCoreOptionsValidator : IValidateOptions<GatewayOption
         var failures = new List<string>();
 
         // Issue #1280: a scope must not appear in both ReadOnlyScopes and AccessReviewScopes.
-        if (opts.Authentication?.EntraId is { AccessReviewScopes.Count: > 0 } entraAuth)
+        if (opts.Authentication?.EntraId is { } entraAuth)
         {
             var roScopes = entraAuth.GetEffectiveReadOnlyScopes();
-            foreach (var review in entraAuth.AccessReviewScopes)
+            foreach (var review in entraAuth.GetEffectiveAccessReviewScopes())
             {
                 if (roScopes.Any(ro => TokenAccessScope.IsSameScope(ro, review)))
                 {

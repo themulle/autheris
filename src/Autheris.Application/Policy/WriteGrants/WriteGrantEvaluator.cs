@@ -161,9 +161,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
 
         if (query.Operation == WriteOperation.Delete)
         {
-            var deleteScope = opRulesWithGrant.Any(r => r.Rule.RowScope == WriteRowScope.AllRows)
-                ? WriteRowScope.AllRows
-                : WriteRowScope.OwnRows;
+            var deleteScope = CombinedScope(opRulesWithGrant.Select(r => r.Rule));
 
             var deleteCaps = opRulesWithGrant
                 .Where(r => r.Rule.MaxRowsPerStatement.HasValue)
@@ -220,9 +218,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
                     return WriteGrantDecision.Denied("unauthorized_column");
                 }
 
-                var colScope = covering.Any(r => r.Rule.RowScope == WriteRowScope.AllRows)
-                    ? WriteRowScope.AllRows
-                    : WriteRowScope.OwnRows;
+                var colScope = CombinedScope(covering.Select(r => r.Rule));
 
                 columnScopes.Add(colScope);
                 contributingRulesWithGrant.AddRange(covering);
@@ -312,5 +308,19 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
     {
         return GroupResolutionClaims.IsMarkedDegraded(user) ||
                user.HasClaim(c => c.Type == GroupResolutionClaims.StatusClaimType && c.Value == GroupResolutionClaims.DegradedValue);
+    }
+
+    /// <summary>
+    /// The scope of rules that cover the same target. Rules that differ in scope reach all rows only through an all-rows rule that has
+    /// no row filter itself: the row filters of the covering rules are applied together, so a filtered all-rows rule next to an
+    /// own-rows rule stays own-rows.
+    /// </summary>
+    private static WriteRowScope CombinedScope(IEnumerable<WriteRule> rules)
+    {
+        var list = rules as IReadOnlyCollection<WriteRule> ?? rules.ToList();
+        return list.All(static r => r.RowScope == WriteRowScope.AllRows)
+            || list.Any(static r => r.RowScope == WriteRowScope.AllRows && r.RowFilter is not { Count: > 0 })
+            ? WriteRowScope.AllRows
+            : WriteRowScope.OwnRows;
     }
 }

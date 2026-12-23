@@ -205,6 +205,27 @@ public sealed class ResourceGroupScopeTierTests
             .ShouldBe(ResourceGroupTier.Interactive);
     }
 
+    [Fact]
+    public void ClassifyWorkloadTier_AgentIdentityTokenOfAnUnrestrictedBlueprint_KeepsThePathTier()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/v1/sql";
+        context.User = CreateUser(new Claim("idtyp", "app"), new Claim("xms_act_fct", "11"),
+            new Claim(Autheris.Domain.Security.TokenAccessScope.ClaimType, Autheris.Domain.Security.TokenAccessScope.AgentUnrestrictedValue, ClaimValueTypes.String, Autheris.Domain.Security.TokenAccessScope.Issuer));
+
+        ResourceGroupMiddleware.ClassifyWorkloadTier(context, new GatewayOptions()).ShouldNotBe(ResourceGroupTier.AutonomousAgents);
+    }
+
+    [Fact]
+    public void ClassifyWorkloadTier_AgentIdentityTokenOnAnInteractivePath_RunsInTheAutonomousAgentsTier()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/v1/sql";
+        context.User = CreateUser(new Claim("idtyp", "app"), new Claim("xms_act_fct", "11"));
+
+        ResourceGroupMiddleware.ClassifyWorkloadTier(context, new GatewayOptions()).ShouldBe(ResourceGroupTier.AutonomousAgents);
+    }
+
     [Theory]
     [InlineData("", false)]
     [InlineData("   ", false)]

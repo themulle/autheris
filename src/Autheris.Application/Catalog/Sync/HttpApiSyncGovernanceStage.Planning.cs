@@ -109,7 +109,8 @@ public sealed partial class HttpApiSyncGovernanceStage
             PlanMaskingRule(existing, column, declaredColumn.MaskingRule, !string.IsNullOrWhiteSpace(maskCategory), fileIndex, Line);
         }
 
-        var declaresSecret = governance.Classification == ProtectionClass.Secret ||
+        // A table created by the commit takes the default class of the container the owner assigns; an Allow consent on it is judged against that.
+        var declaresSecret = (governance.Classification ?? baseline) == ProtectionClass.Secret ||
             (governance.Columns ?? new Dictionary<string, ParsedColumnGovernance>()).Values.Any(static c => c.Classification == ProtectionClass.Secret);
         return new GovernedTable(
             id,

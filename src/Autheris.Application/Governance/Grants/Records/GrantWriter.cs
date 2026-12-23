@@ -2,11 +2,13 @@ namespace Autheris.Application.Governance.Grants.Records;
 
 using System.Data.Common;
 using System.Text;
+using Autheris.Application.Identity.Attributes;
 using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
 
-public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner signer, TimeProvider? timeProvider = null) : IGrantWriter
+public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner signer, IConsentMaterializationGuard materializationGuard, TimeProvider? timeProvider = null) : IGrantWriter
 {
+    private readonly IConsentMaterializationGuard _materializationGuard = materializationGuard ?? throw new ArgumentNullException(nameof(materializationGuard));
     private readonly IGrantRecordStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IGrantRecordSigner _signer = signer ?? throw new ArgumentNullException(nameof(signer));
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -14,6 +16,9 @@ public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner sign
     public async Task<GrantRecord> InsertAndGrantAsync(DbTransaction transaction, Consent consent, GrantRecordInput input, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(consent);
+
+        // Every stored consent row passes the one materialisation guard, whichever path created it.
+        await _materializationGuard.EnsureMayMaterializeAsync(consent.TableIdentifier, consent.RowFilters, ct).ConfigureAwait(false);
         var type = input?.RecordType is GrantRecordType.Renewed ? GrantRecordType.Renewed : GrantRecordType.Issued;
         var signed = await AppendAsync(transaction, BuildRecord(consent, input, type), null, ct).ConfigureAwait(false);
         await _store.InsertConsentRowAsync(transaction, consent, signed.Seq, ct).ConfigureAwait(false);

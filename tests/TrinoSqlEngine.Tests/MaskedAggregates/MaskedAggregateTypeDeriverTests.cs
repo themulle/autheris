@@ -21,7 +21,7 @@ public class MaskedAggregateTypeDeriverTests
     private static string Derive(TargetSqlDialect dialect, string sql)
     {
         var catalog = Catalog(dialect);
-        var statement = (SelectStatement)new IntegralOperandClassifier(catalog).Visit(CompilerTestHelpers.Build(sql));
+        var statement = (SelectStatement)new IntegralOperandClassifier(catalog, dialect == TargetSqlDialect.SqlServer).Visit(CompilerTestHelpers.Build(sql));
         MaskedAggregateCteScope? ctes = null;
         foreach (var cte in statement.With?.Ctes ?? [])
         {
@@ -46,9 +46,9 @@ public class MaskedAggregateTypeDeriverTests
     [InlineData("SUM(DISTINCT amount)", "decimal(38,2)", "decimal", "decimal", "decimal(28,2)", "decimal(38,2)")]
     [InlineData("SUM(ratio)", "double", "double", "double", "double", "double")]
     [InlineData("SUM(rate)", "double", "real", "real", "double", "double")]
-    [InlineData("AVG(small)", "integer", "decimal", "decimal", "double", "double")]
-    [InlineData("AVG(qty)", "integer", "decimal", "decimal", "double", "double")]
-    [InlineData("AVG(big)", "bigint", "decimal", "decimal", "double", "double")]
+    [InlineData("AVG(small)", "double", "decimal", "decimal", "double", "double")]
+    [InlineData("AVG(qty)", "double", "decimal", "decimal", "double", "double")]
+    [InlineData("AVG(big)", "double", "decimal", "decimal", "double", "double")]
     [InlineData("AVG(amount)", "decimal(38,6)", "decimal", "decimal", "decimal(22,6)", "double")]
     [InlineData("AVG(ratio)", "double", "double", "double", "double", "double")]
     [InlineData("AVG(rate)", "double", "double", "real", "double", "double")]

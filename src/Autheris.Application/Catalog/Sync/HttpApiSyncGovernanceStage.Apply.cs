@@ -143,7 +143,8 @@ public sealed partial class HttpApiSyncGovernanceStage
     /// <summary>
     /// Applies the planned governance after the table writes of the same commit (protection, then owner container, then consent). Every check
     /// that can fail on the declaration ran in the plan; a failure here (a concurrent change or an unavailable service) throws, and the sync
-    /// compensates its table writes. Governance changes already written stay; they are tightenings only.
+    /// compensates its table writes and reverts the consents and owner assignments through <see cref="UndoAsync"/>. Protection classes already
+    /// written stay; they are tightenings only.
     /// </summary>
     internal static Task ApplyAsync(HttpApiSyncGovernanceStage? stage, HttpApiSyncRequest request, HttpApiSyncGovernancePlan? plan, string planHash, CancellationToken ct)
     {
@@ -158,6 +159,56 @@ public sealed partial class HttpApiSyncGovernanceStage
         }
 
         return stage.ApplyCoreAsync(request, plan, planHash, ct);
+    }
+
+    /// <summary>
+    /// Reverts what <see cref="ApplyAsync"/> wrote beyond the table metadata when the commit is not applied completely: the consents it
+    /// created are revoked and the tables it assigned to an owner container return to the unassigned container (which removes the owner
+    /// grants). Protection classes stay: they only tighten. Returns the number of reverts that failed.
+    /// </summary>
+    internal static async Task<int> UndoAsync(HttpApiSyncGovernanceStage? stage, HttpApiSyncRequest request, HttpApiSyncGovernancePlan? plan)
+    {
+        if (plan is null || plan.Undo.IsEmpty || stage is null)
+        {
+            return 0;
+        }
+
+        var security = request.Caller?.Security;
+        var consents = plan.Undo.Consents.ToList();
+        var assigned = plan.Undo.Assigned.ToList();
+        plan.Undo.Consents.Clear();
+        plan.Undo.Assigned.Clear();
+        var failed = 0;
+        if (consents.Count > 0)
+        {
+            try
+            {
+                failed += security?.Principal is { } principal
+                    ? await stage._consentPlanner.RevokeCreatedAsync(consents, principal, CancellationToken.None).ConfigureAwait(false)
+                    : consents.Count;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failed += consents.Count;
+            }
+        }
+
+        for (var i = assigned.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                if (security is null || !await stage._ownerAssigner.AssignAsync(security, Guid.Empty, assigned[i].ToString(), CancellationToken.None).ConfigureAwait(false))
+                {
+                    failed++;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failed++;
+            }
+        }
+
+        return failed;
     }
 
     private async Task ApplyCoreAsync(HttpApiSyncRequest request, HttpApiSyncGovernancePlan plan, string planHash, CancellationToken ct)
@@ -192,8 +243,13 @@ public sealed partial class HttpApiSyncGovernanceStage
                 skippedByPrecedence += result.SkippedByPrecedence ? 1 : 0;
             }
 
-            if (table.AssignToDomain is { } domainId &&
-                (security is null || !await _ownerAssigner.AssignAsync(security, domainId, table.Identifier.ToString(), ct).ConfigureAwait(false)))
+            if (table.AssignToDomain is { } domainId)
+            {
+                plan.Undo.Assigned.Add(table.Identifier);
+            }
+
+            if (table.AssignToDomain is { } assignDomainId &&
+                (security is null || !await _ownerAssigner.AssignAsync(security, assignDomainId, table.Identifier.ToString(), ct).ConfigureAwait(false)))
             {
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.GovernanceApplyFailed, detail: "The table could not be assigned to the owner group's container.");
             }
@@ -212,6 +268,7 @@ public sealed partial class HttpApiSyncGovernanceStage
 
             var applied = await RunConsentAsync(() => _consentPlanner.ApplyAsync(consentPlan, principal, ct)).ConfigureAwait(false);
             consent = applied.Applied + applied.Updated;
+            plan.Undo.Consents.AddRange(applied.CreatedConsentIds ?? []);
         }
         else if (plan.Manifest is not null)
         {

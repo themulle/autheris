@@ -304,22 +304,14 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
 
     public async Task FlushAuditChannelAsync(CancellationToken ct = default)
     {
+        // Entries taken out of the channel are persisted or dead-lettered whatever happens to the caller; the token only stops taking more.
         var batch = new List<AuditLogEntry>();
-        async Task FlushBatchAsync()
-        {
-            if (batch.Count == 0) return;
-            await _auditLock.WaitAsync(ct).ConfigureAwait(false);
-            try { await RecordAuditEventsBatchInternalAsync(batch, ct).ConfigureAwait(false); }
-            finally { _auditLock.Release(); }
-            batch.Clear();
-        }
-
-        while (_auditChannel.Reader.TryRead(out var entry))
+        while (!ct.IsCancellationRequested && _auditChannel.Reader.TryRead(out var entry))
         {
             batch.Add(entry);
-            if (batch.Count >= 250) await FlushBatchAsync().ConfigureAwait(false);
+            if (batch.Count >= 250) await PersistOrDeadLetterAsync(batch, "ReadFlushFailure").ConfigureAwait(false);
         }
-        await FlushBatchAsync().ConfigureAwait(false);
+        await PersistOrDeadLetterAsync(batch, "ReadFlushFailure").ConfigureAwait(false);
     }
 
     private const int ShutdownFlushTimeoutSeconds = 5;
@@ -664,22 +656,22 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
     public async Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        if (_auditChainViolation != null)
-        {
-            return false;
-        }
+        return _auditChainViolation == null && await AuditChainScanRetry.RunAsync(flag => VerifyAuditHashChainOnceAsync(flag, ct), FlagAuditChainViolation, _logger).ConfigureAwait(false);
+    }
 
+    private async Task<bool> VerifyAuditHashChainOnceAsync(Action<string> flagViolation, CancellationToken ct)
+    {
         var checkpoint = AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditKeyRing, _logger, out bool checkpointInvalid, out var checkpointKey);
         if (checkpointInvalid)
         {
-            FlagAuditChainViolation("External audit purge checkpoint has an invalid signature or format.");
+            flagViolation("External audit purge checkpoint has an invalid signature or format.");
             return false;
         }
 
         AuditChainAnchor? anchor = AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditKeyRing, _logger, out bool anchorInvalid, out var anchorKey);
         if (anchorInvalid)
         {
-            FlagAuditChainViolation("External audit chain anchor has an invalid signature or format.");
+            flagViolation("External audit chain anchor has an invalid signature or format.");
             return false;
         }
 
@@ -712,7 +704,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
             knownSeq,
             knownHash,
             _auditKeyRing,
-            FlagAuditChainViolation,
+            flagViolation,
             ct,
             rebase, anchorKey, checkpointKey).ConfigureAwait(false);
 

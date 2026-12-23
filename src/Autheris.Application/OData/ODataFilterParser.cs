@@ -689,12 +689,19 @@ public static class ODataFilterParser
     {
         public AstNode Inner { get; } = inner;
 
+        private static bool IsEquality(BinaryOpNode node) =>
+            node.Op.Equals("eq", StringComparison.OrdinalIgnoreCase) && node.Left is not NullLiteralNode && node.Right is not NullLiteralNode;
+
         public override string ToSql(SqlGenerationContext ctx)
         {
             ctx.EnterDepth();
             try
             {
-                return $"NOT ({Inner.ToSql(ctx)})";
+                // not (a eq b) is a ne b in OData: a null operand makes eq false, so its negation is true.
+                var negated = Inner is GroupingNode { Inner: var inside } ? inside : Inner;
+                return negated is BinaryOpNode eq && IsEquality(eq)
+                    ? eq.NotEqualSql(ctx)
+                    : $"NOT ({Inner.ToSql(ctx)})";
             }
             finally
             {
@@ -748,7 +755,7 @@ public static class ODataFilterParser
                     {
                         return $"({Right.ToSql(ctx)} IS NOT NULL)";
                     }
-                    return $"({Left.ToSql(ctx)} <> {Right.ToSql(ctx)})";
+                    return NotEqualSql(ctx);
                 }
 
                 var sqlOp = Op.ToLowerInvariant() switch
@@ -768,6 +775,21 @@ public static class ODataFilterParser
             {
                 ctx.ExitDepth();
             }
+        }
+
+        /// <summary>
+        /// OData v4 <c>ne</c>: true when the operands differ, including when exactly one of them is null (SQL <c>&lt;&gt;</c> is unknown then).
+        /// </summary>
+        internal string NotEqualSql(SqlGenerationContext ctx)
+        {
+            var left = Left.ToSql(ctx);
+            var right = Right.ToSql(ctx);
+            return (Left, Right) switch
+            {
+                (_, LiteralNode) => $"({left} <> {right} OR {left} IS NULL)",
+                (LiteralNode, _) => $"({left} <> {right} OR {right} IS NULL)",
+                _ => $"({left} <> {right} OR ({left} IS NULL AND {right} IS NOT NULL) OR ({left} IS NOT NULL AND {right} IS NULL))",
+            };
         }
 
         public override void CollectReferencedColumns(List<string> columns, int depth = 0)

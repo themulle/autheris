@@ -146,6 +146,9 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         };
     }
 
+    /// <summary>The most query items one analysis request evaluates; every item is parsed, authorized and compiled in turn.</summary>
+    public const int MaxItemsPerRequest = 50;
+
     public Task<QueryAnalysisResult> AnalyzeQueriesAsync(
         IReadOnlyList<QueryAnalysisItem> queries,
         ClaimsPrincipal callerPrincipal,

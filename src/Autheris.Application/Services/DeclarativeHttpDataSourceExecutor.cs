@@ -95,6 +95,18 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return await ExecuteSingleRequestAsync(descriptor, context, context.Arguments, ct);
     }
 
+    /// <summary>Set in the execution context items when the page limit ended a paged read while the upstream still had pages.</summary>
+    public const string PartialResultItemKey = "Autheris.HttpPagedResultPartial";
+
+    /// <summary>For a caller that cannot carry the partial mark (an aggregate over a prefix, a read without a truncation flag): fails instead of answering from a prefix.</summary>
+    public static void EnsureComplete(DataSourceExecutionContext context)
+    {
+        if (context.Items.TryGetValue(PartialResultItemKey, out var partial) && partial is true)
+        {
+            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(context.Metadata.Identifier, context.Metadata.Table.HttpEndpoint?.Pagination?.MaxStagedRows ?? 0);
+        }
+    }
+
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecutePagedRequestsAsync(
         HttpEndpointDescriptor descriptor,
         DataSourceExecutionContext context,
@@ -116,8 +128,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         var client = _httpClientFactory.CreateClient(HttpClientName);
 
+        // True when the last page read signalled that more pages follow; the page limit then ends the read with data missing.
+        bool morePagesSignalled = false;
         for (int page = 0; page < config.MaxPages; page++)
         {
+            morePagesSignalled = false;
             ct.ThrowIfCancellationRequested();
 
             string url;
@@ -135,45 +150,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             }
             else
             {
-                var pageArgs = new Dictionary<string, object?>(context.Arguments, StringComparer.OrdinalIgnoreCase);
-
-                // Values the gateway sets itself (offset, page, upstream cursor) are not caller input: they skip the
-                // caller-argument validation but are still percent-encoded as query values.
-                var gatewayArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                void SetGatewayArg(string name, object value)
-                {
-                    pageArgs[name] = value;
-                    gatewayArgs.Add(name);
-                }
-
-                if (config.Strategy == HttpPaginationStrategy.OffsetLimit)
-                {
-                    var offsetParam = config.PageParamName ?? "offset";
-                    var limitParam = config.SizeParamName ?? "limit";
-                    int offset = (pageIndex - (config.ZeroIndexedPage ? 0 : 1)) * config.DefaultPageSize;
-                    SetGatewayArg(offsetParam, offset);
-                    SetGatewayArg(limitParam, config.DefaultPageSize);
-                }
-                else if (config.Strategy == HttpPaginationStrategy.PageNumber)
-                {
-                    var pageParam = config.PageParamName ?? "page";
-                    var sizeParam = config.SizeParamName ?? "size";
-                    SetGatewayArg(pageParam, pageIndex);
-                    SetGatewayArg(sizeParam, config.DefaultPageSize);
-                }
-                else if (config.Strategy == HttpPaginationStrategy.Cursor)
-                {
-                    if (!string.IsNullOrWhiteSpace(config.SizeParamName))
-                    {
-                        SetGatewayArg(config.SizeParamName, config.DefaultPageSize);
-                    }
-                    if (!string.IsNullOrWhiteSpace(currentCursor))
-                    {
-                        var cursorParam = config.PageParamName ?? "cursor";
-                        SetGatewayArg(cursorParam, currentCursor);
-                    }
-                }
-                url = BuildUrl(descriptor, pageArgs, gatewayArgs);
+                url = BuildPageUrl(descriptor, config, context, pageIndex, currentCursor);
             }
 
             await ValidateDestinationUrl(url, ct);
@@ -235,6 +212,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 {
                     break;
                 }
+
+                morePagesSignalled = true;
             }
             else if (config.Strategy == HttpPaginationStrategy.Cursor)
             {
@@ -245,6 +224,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     break;
                 }
                 currentCursor = nextCursor;
+                morePagesSignalled = true;
             }
             else if (config.Strategy == HttpPaginationStrategy.OffsetLimit || config.Strategy == HttpPaginationStrategy.PageNumber)
             {
@@ -253,10 +233,60 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     break; // Last page reached
                 }
                 pageIndex++;
+                morePagesSignalled = true;
             }
         }
 
+        if (morePagesSignalled)
+        {
+            // The page limit ended the read while the upstream still had pages: the rows read so far are returned and marked partial.
+            context.Items[PartialResultItemKey] = true;
+        }
+
         return allRows;
+    }
+
+    private string BuildPageUrl(HttpEndpointDescriptor descriptor, HttpPaginationConfig config, DataSourceExecutionContext context, int pageIndex, string? currentCursor)
+    {
+        var pageArgs = new Dictionary<string, object?>(context.Arguments, StringComparer.OrdinalIgnoreCase);
+
+        // Values the gateway sets itself (offset, page, upstream cursor) are not caller input: they skip the
+        // caller-argument validation but are still percent-encoded as query values.
+        var gatewayArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void SetGatewayArg(string name, object value)
+        {
+            pageArgs[name] = value;
+            gatewayArgs.Add(name);
+        }
+
+        if (config.Strategy == HttpPaginationStrategy.OffsetLimit)
+        {
+            var offsetParam = config.PageParamName ?? "offset";
+            var limitParam = config.SizeParamName ?? "limit";
+            int offset = (pageIndex - (config.ZeroIndexedPage ? 0 : 1)) * config.DefaultPageSize;
+            SetGatewayArg(offsetParam, offset);
+            SetGatewayArg(limitParam, config.DefaultPageSize);
+        }
+        else if (config.Strategy == HttpPaginationStrategy.PageNumber)
+        {
+            var pageParam = config.PageParamName ?? "page";
+            var sizeParam = config.SizeParamName ?? "size";
+            SetGatewayArg(pageParam, pageIndex);
+            SetGatewayArg(sizeParam, config.DefaultPageSize);
+        }
+        else if (config.Strategy == HttpPaginationStrategy.Cursor)
+        {
+            if (!string.IsNullOrWhiteSpace(config.SizeParamName))
+            {
+                SetGatewayArg(config.SizeParamName, config.DefaultPageSize);
+            }
+            if (!string.IsNullOrWhiteSpace(currentCursor))
+            {
+                var cursorParam = config.PageParamName ?? "cursor";
+                SetGatewayArg(cursorParam, currentCursor);
+            }
+        }
+        return BuildUrl(descriptor, pageArgs, gatewayArgs);
     }
 
     internal static string ResolveNextLinkUrl(string currentNextLink, Uri? baseUri, bool enforceSameHost)
@@ -894,7 +924,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return results;
     }
 
-    private static IReadOnlyDictionary<string, object?> FlattenJsonObject(JsonElement obj)
+    internal static IReadOnlyDictionary<string, object?> FlattenJsonObject(JsonElement obj)
     {
         var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
@@ -906,6 +936,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return dict;
     }
 
+    private static bool IsIntegerText(string raw) => raw.AsSpan().IndexOfAny('.', 'e', 'E') < 0;
+
     private static object? ConvertJsonElement(JsonElement elem)
     {
         return elem.ValueKind switch
@@ -914,7 +946,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.String => elem.GetString(),
-            JsonValueKind.Number => elem.TryGetInt64(out var l) ? l : elem.GetDouble(),
+            JsonValueKind.Number => elem.TryGetInt64(out var l) ? l
+                : IsIntegerText(elem.GetRawText()) && elem.TryGetDecimal(out var big) ? big // an integer beyond Int64 keeps every digit
+                : elem.GetDouble(),
             _ => elem.GetRawText()
         };
     }

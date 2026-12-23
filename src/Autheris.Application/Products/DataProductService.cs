@@ -215,7 +215,14 @@ public sealed partial class DataProductService(
             : 0;
         await AuditAsync(
             existing is null ? AuditEventTypes.ProductCreated : AuditEventTypes.ProductDefinitionChanged,
-            caller, stored, new { authority = decision.Authority.ToString(), baseOwnersNotified = notified, definitionChanged }, now, ct).ConfigureAwait(false);
+            caller, stored, new
+            {
+                authority = decision.Authority.ToString(),
+                baseOwnersNotified = notified,
+                definitionChanged,
+                defaultClassBefore = existing?.DefaultClass?.ToString(),
+                defaultClassAfter = stored.DefaultClass?.ToString()
+            }, now, ct).ConfigureAwait(false);
         return stored;
     }
 

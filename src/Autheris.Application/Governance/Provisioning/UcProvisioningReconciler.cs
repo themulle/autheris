@@ -280,7 +280,7 @@ public sealed partial class UcProvisioningReconciler(
             }
         }
 
-        var outstanding = deferRevokes || (unwanted > 0 && (await store.ListLedgerAsync(name, ct).ConfigureAwait(false)).Any(row => IsUnwanted(row, desired)));
+        var outstanding = deferRevokes || ledger.Any(desired.HoldsBackUnwanted) || (unwanted > 0 && (await store.ListLedgerAsync(name, ct).ConfigureAwait(false)).Any(row => IsUnwanted(row, desired)));
         var outcome = new UcApplyOutcome(keys, overdue, outstanding);
 
         await UpdateFeedbackAsync(name, provisioning.Mode, desired, outcome, now, ct).ConfigureAwait(false);
@@ -309,7 +309,7 @@ public sealed partial class UcProvisioningReconciler(
         var plans = consents.Where(c => c.IsActive(now, _grantLimits))
             .Select(c => new UcConsentPlan(c, [], ProvisioningOffReason, null, null))
             .ToList();
-        return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), plans);
+        return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), plans, new HashSet<(string, UcSecurableType, string)>());
     }
 
     /// <summary>Evaluates every active consent on the source and resolves the principals of the provisionable ones.</summary>
@@ -320,7 +320,7 @@ public sealed partial class UcProvisioningReconciler(
             .ToList();
         if (consents.Count == 0)
         {
-            return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), []);
+            return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), [], new HashSet<(string, UcSecurableType, string)>());
         }
 
         var patterns = (await context.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false)).Where(c => c.IsActive(now, _grantLimits)).ToList();
@@ -393,7 +393,7 @@ public sealed partial class UcProvisioningReconciler(
             }
         }
 
-        return UcProvisioningPlanner.BuildDesired(evaluated, resolutions, uncertain);
+        return UcProvisioningPlanner.BuildDesired(evaluated, resolutions, uncertain, db.Catalog);
     }
 
     private AuditLogEntry Audit(string eventType, string decision, string dataSource, UcPrivilegeKey key, IEnumerable<Guid> consentIds, string? errorCode = null, int? attempts = null) => new()

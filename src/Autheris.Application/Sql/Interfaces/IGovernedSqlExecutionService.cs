@@ -117,6 +117,13 @@ public sealed record GovernedSqlQueryRequest(
     internal bool StructuredViewRead { get; init; }
 
     /// <summary>
+    /// True when the planner composed this read from a table or data product query that entered through GraphQL (internal; never from
+    /// client input). It lets the read pass the data product exemption of the federated transport gate while <see cref="Transport"/>
+    /// keeps the name the quota, cost and audit paths see.
+    /// </summary>
+    internal bool PlannerComposedRead { get; init; }
+
+    /// <summary>
     /// Pre-evaluated PDP access decisions for gateway-planned semantic queries (including metric-scoped or semantic-object consents).
     /// Internal to <c>Autheris.Application</c>; honored only when <see cref="PlannedTableRead"/> is true and every decision carries PDP provenance.
     /// </summary>
@@ -234,6 +241,9 @@ public sealed record GovernedSqlQueryRequest(
     /// </summary>
     public Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? OnDatasetFacts { get; init; }
     public Action<Autheris.Application.Usage.SourceExecutionStats>? OnSourceStats { get; init; }
+
+    /// <summary>Called with the result description (including whether the database already applied the column masks) before the first row of a streamed read reaches the row writer.</summary>
+    public Action<GovernedResultInfo>? OnResultInfo { get; init; }
 
     /// <summary>
     /// The table-level facts the calling channel already records itself (set by server code, never from client input). Every other read

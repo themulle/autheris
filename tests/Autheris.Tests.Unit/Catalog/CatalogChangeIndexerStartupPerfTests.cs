@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Catalog;
 
+using Autheris.Application.Catalog.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -131,6 +132,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
             displayName = table.Table.DisplayName,
             description = table.Table.Description,
             protectionClass = protection.TableClass.ToCanonicalName(),
+            container = $"{protection.Container.Kind}:{protection.Container.Id}",
             isActive = table.Table.IsActive,
             discoveryHidden = table.Table.DiscoveryHidden,
             samplesDisabled = table.Table.SamplesDisabled,
@@ -150,7 +152,10 @@ public sealed class CatalogChangeIndexerStartupPerfTests
                     c.WriteProtected,
                     masking = c.ColumnName == "beta_hmac"
                         ? "pseudonymised"
-                        : (c.ColumnName == "clear_id" ? "clear" : "masked")
+                        : (c.ColumnName == "clear_id" ? "clear" : "masked"),
+                    columnProtectionClass = (ClassificationMetadata.IsColumnSensitive(table, c) || CatalogPiiDetector.IsPii(c.ColumnName, ClassificationMetadata.IsColumnSensitive(table, c)) ? ProtectionClass.Confidential : ProtectionClass.Secret).ToCanonicalName(),
+                    role = (string?)null,
+                    columnMaskCategory = (string?)null
                 })
                 .ToArray(),
             artifactsHash = artifacts.ContentSha256
@@ -375,5 +380,26 @@ public sealed class CatalogChangeIndexerStartupPerfTests
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
         public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+    [Fact]
+    public void ComputeAdminRepresentationHash_ChangesWithContainerColumnClassAndMaskCategory()
+    {
+        var table = DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("email", false, false)]);
+        var owners = new List<ContainerOwnerEntry>();
+        EffectiveProtection Protection(ContainerRef container, ProtectionClass columnClass) => new(
+            container, OwnerGroup, ProtectionClass.Internal, ProtectionClass.Internal, null,
+            new Dictionary<string, ColumnProtection> { ["email"] = new(columnClass, null) },
+            CatalogVisibilityMode.OnRequest);
+        var first = new ContainerRef(ContainerKind.Domain, Guid.NewGuid());
+        var baseline = ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, Protection(first, ProtectionClass.Confidential));
+
+        ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, Protection(new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), ProtectionClass.Confidential)).ShouldNotBe(baseline);
+        ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, Protection(first, ProtectionClass.Secret)).ShouldNotBe(baseline);
+
+        var withMask = Protection(first, ProtectionClass.Confidential) with
+        {
+            Columns = new Dictionary<string, ColumnProtection> { ["email"] = new(ProtectionClass.Confidential, "EMAIL") }
+        };
+        ExternalCatalogReader.ComputeAdminRepresentationHash(table, owners, null, withMask).ShouldNotBe(baseline);
     }
 }

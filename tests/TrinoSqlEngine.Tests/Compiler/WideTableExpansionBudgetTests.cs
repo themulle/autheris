@@ -201,7 +201,8 @@ public sealed class WideTableExpansionBudgetTests
     [Trait("Category", "Security")]
     public void WideTableReferencedManyTimes_IsBoundedByTheEmittedLengthCap()
     {
-        var request = Request(TargetSqlDialect.SqlServer);
+        // The longest allowed time budget, so a slow runner cannot hit the time limit before the length cap.
+        var request = Request(TargetSqlDialect.SqlServer) with { CompileTimeout = CompileLimits.MaxCompileTimeout };
         var engine = new FastSqlEngine();
 
         Assert.NotNull(engine.Compile(ManyReferences(3).AsMemory(), request, CancellationToken.None));

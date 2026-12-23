@@ -195,7 +195,7 @@ public static class GatewayApplicationBuilderExtensions
         var gqlEndpoint = app.MapGraphQL(endpoint)
             .WithOptions((NitroAppOptions nitro) => nitro.Enable = false)
             .WithIngressTransport(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.GraphQL) // Issue #447
-            .WithReadOnlyTokenAccess(HttpMethods.Post)
+            .WithReadOnlyTokenAccess(HttpMethods.Post).WithUpgradeAccepted()
             .WithAudit(AuditLevel.Delegated, AuditEventTypes.TableQuery);
         // SEC H-02: Only the Development-only anonymous mode allows anonymous /graphql.
         // (SEC M-03: with the authenticated-user FallbackPolicy the anonymous mode must opt out explicitly.)

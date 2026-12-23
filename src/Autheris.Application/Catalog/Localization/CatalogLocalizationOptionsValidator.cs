@@ -19,11 +19,12 @@ public sealed class CatalogLocalizationOptionsValidator : IValidateOptions<Catal
         if (!Bcp47LanguageTag.IsValid(options.DefaultLanguage, out var canonicalDefault))
             return ValidateOptionsResult.Fail($"DefaultLanguage '{options.DefaultLanguage}' is not a valid BCP 47 language tag.");
 
-        if (options.SupportedLanguages == null || options.SupportedLanguages.Count == 0 || options.SupportedLanguages.Count > 16)
+        var supportedLanguages = options.GetEffectiveSupportedLanguages();
+        if (supportedLanguages.Count == 0 || supportedLanguages.Count > 16)
             return ValidateOptionsResult.Fail("SupportedLanguages must contain between 1 and 16 entries.");
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var lang in options.SupportedLanguages)
+        foreach (var lang in supportedLanguages)
         {
             if (!Bcp47LanguageTag.IsValid(lang, out var canonicalTag))
                 return ValidateOptionsResult.Fail($"SupportedLanguage '{lang}' is not a valid BCP 47 language tag.");

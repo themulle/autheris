@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.Governance;
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
@@ -59,16 +60,29 @@ public sealed class QueryAnalysisSimulationTests
     }
 
     [Fact]
+    public async Task TooManyQueryItems_AreRefusedBeforeAnyEvaluation()
+    {
+        var service = new CountingAnalysisService();
+        var items = Enumerable.Range(0, QueryAnalysisService.MaxItemsPerRequest + 1).Select(_ => Queries[0]).ToList();
+        var http = new DefaultHttpContext { User = Principal("consumer-1", "Consumer") };
+
+        var result = await QueryAnalysisAndProfilingEndpoints.HandleAnalyzeQueriesAsync(new AnalyzeQueriesHttpRequest(items), http, service, CancellationToken.None);
+
+        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        service.Calls.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task OwnSid_WithTargetRoles_WithoutPrivilege_Throws()
     {
-        var service = Substitute.For<IQueryAnalysisService>();
+        var service = new CountingAnalysisService();
         var request = new AnalyzeQueriesHttpRequest(Queries, TargetSubjectId: "consumer-1", TargetRoles: ["Reader"]);
         var http = new DefaultHttpContext { User = Principal("consumer-1", "Consumer") };
 
         var result = await QueryAnalysisAndProfilingEndpoints.HandleAnalyzeQueriesAsync(request, http, service, CancellationToken.None);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await service.DidNotReceiveWithAnyArgs().AnalyzeQueriesAsync(default!, default!, default, default);
+        service.Calls.ShouldBe(0);
     }
 
     [Theory]
@@ -125,5 +139,29 @@ public sealed class QueryAnalysisSimulationTests
 
         await consents.Received().GetAllActiveConsentsForSubjectsAsync(
             Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Counts the evaluations a request reaches; the refused requests of these tests must reach none.</summary>
+    private sealed class CountingAnalysisService : IQueryAnalysisService
+    {
+        public int Calls { get; private set; }
+
+        public Task<QueryAnalysisResult> AnalyzeQueriesAsync(
+            IReadOnlyList<QueryAnalysisItem> queries, ClaimsPrincipal callerPrincipal, ClaimsPrincipal? targetPrincipal = null, CancellationToken ct = default) =>
+            Refuse<QueryAnalysisResult>();
+
+        public Task<QueryAnalysisResult> AnalyzeQueriesAsync(
+            IReadOnlyList<QueryAnalysisItem> queries, ClaimsPrincipal callerPrincipal, ClaimsPrincipal? targetPrincipal, string? targetScope, CancellationToken ct = default) =>
+            Refuse<QueryAnalysisResult>();
+
+        public Task<IReadOnlyList<DatasetGrantGapSummary>> EvaluateGroupAccessRequirementsAsync(
+            IReadOnlyList<QueryAnalysisItem> queries, IReadOnlyList<ClaimsPrincipal> groupMembers, ClaimsPrincipal callerPrincipal, CancellationToken ct = default) =>
+            Refuse<IReadOnlyList<DatasetGrantGapSummary>>();
+
+        private Task<T> Refuse<T>()
+        {
+            Calls++;
+            throw new InvalidOperationException("The request must be refused before any evaluation.");
+        }
     }
 }

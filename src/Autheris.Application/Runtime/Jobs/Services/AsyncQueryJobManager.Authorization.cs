@@ -84,7 +84,7 @@ public sealed partial class AsyncQueryJobManager
 
         foreach (var tableId in tables)
         {
-            var (meta, decision) = await TryDecideTableReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
+            var (meta, decision) = await TablePolicySnapshots.TryDecideReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
             if (meta is null || decision is null)
                 await FailForbiddenAsync(job, userSid, $"Async job result download denied: referenced table '{tableId}' is unavailable.", "Access to async job result is denied.", ct).ConfigureAwait(false);
 
@@ -95,7 +95,7 @@ public sealed partial class AsyncQueryJobManager
             }
 
             if (job.SubmittedTableSnapshots is { Count: > 0 } snapshots &&
-                (!snapshots.TryGetValue(tableId.ToString(), out var snapshot) || !IsPolicySnapshotCompatible(snapshot, decision, meta!)))
+                (!snapshots.TryGetValue(tableId.ToString(), out var snapshot) || !TablePolicySnapshots.IsCompatible(snapshot, decision, meta!)))
                 await FailForbiddenAsync(job, userSid, $"Async job result download denied: column masking or row-level policy changed for '{tableId}' since execution.", "Access to async job result is denied because column or row protections changed since execution.", ct).ConfigureAwait(false);
         }
     }
@@ -104,22 +104,6 @@ public sealed partial class AsyncQueryJobManager
     {
         await DenyResultAsync(job, userSid, auditMessage, ct).ConfigureAwait(false);
         throw new GatewayForbiddenException(clientMessage, "JOB_RESULT_FORBIDDEN");
-    }
-
-    private static async Task<(TableMetadata? Meta, TableAccessDecision? Decision)> TryDecideTableReadAsync(
-        SecurityPrincipalContext secCtx,
-        TableIdentifier tableId,
-        IAccessDecisionPoint decisionPoint,
-        ITableMetadataRepository metadataRepository,
-        CancellationToken ct)
-    {
-        TableMetadata? meta;
-        try { meta = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false); }
-        catch (TableMetadataUnavailableException) { meta = null; }
-        if (meta is null || !meta.Table.IsActive) return (null, null);
-
-        var decision = await decisionPoint.DecideAsync(new AccessRequest(secCtx, meta, AccessOperation.Read, AccessTransport.WebSql), ct).ConfigureAwait(false);
-        return (meta, decision);
     }
 
     internal async Task<IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>?> CaptureExecutionSnapshotsAsync(
@@ -134,20 +118,10 @@ public sealed partial class AsyncQueryJobManager
         var snapshots = new Dictionary<string, AsyncJobTablePolicySnapshot>(StringComparer.OrdinalIgnoreCase);
         foreach (var tableId in tables)
         {
-            var (meta, decision) = await TryDecideTableReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
+            var (meta, decision) = await TablePolicySnapshots.TryDecideReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
             if (meta is null || decision is null) return null;
 
-            var cols = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
-            foreach (var col in meta.Columns) cols[col.ColumnName] = decision.GetEffectiveColumnAccess(col.ColumnName, meta);
-            foreach (var colKey in decision.ColumnAccess.Keys) cols.TryAdd(colKey, decision.GetEffectiveColumnAccess(colKey, meta));
-            snapshots[tableId.ToString()] = new AsyncJobTablePolicySnapshot(
-                decision.IsAllowed,
-                cols,
-                decision.ColumnMasks?.Fingerprint,
-                decision.CombinedRowFilterSql,
-                decision.RowPolicy?.Fingerprint,
-                decision.MandatoryRowPolicy?.Fingerprint,
-                decision.AppliedVirtualFilters);
+            snapshots[tableId.ToString()] = TablePolicySnapshots.Capture(meta, decision);
         }
 
         return snapshots;
@@ -160,33 +134,6 @@ public sealed partial class AsyncQueryJobManager
 
     private static bool SetEquals(IReadOnlyList<string> expected, IEnumerable<string> actual, StringComparer comparer) =>
         new HashSet<string>(expected, comparer).SetEquals(new HashSet<string>(actual, comparer));
-
-    private static bool IsPolicySnapshotCompatible(AsyncJobTablePolicySnapshot snapshot, TableAccessDecision current, TableMetadata meta)
-    {
-        if (!snapshot.IsAllowed || !current.IsAllowed ||
-            !string.Equals(snapshot.CombinedRowFilterSql ?? string.Empty, current.CombinedRowFilterSql ?? string.Empty, StringComparison.Ordinal) ||
-            !string.Equals(snapshot.RowPolicyFingerprint ?? string.Empty, current.RowPolicy?.Fingerprint ?? string.Empty, StringComparison.Ordinal) ||
-            !string.Equals(snapshot.MandatoryRowPolicyFingerprint ?? string.Empty, current.MandatoryRowPolicy?.Fingerprint ?? string.Empty, StringComparison.Ordinal) ||
-            !SequenceEqualsOrdinal(snapshot.AppliedVirtualFilters, current.AppliedVirtualFilters) ||
-            !string.Equals(snapshot.ColumnMasksFingerprint ?? string.Empty, current.ColumnMasks?.Fingerprint ?? string.Empty, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var columns = new HashSet<string>(snapshot.ColumnAccess.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var col in meta.Columns) columns.Add(col.ColumnName);
-        foreach (var col in current.ColumnAccess.Keys) columns.Add(col);
-        foreach (var col in columns)
-        {
-            var prev = snapshot.ColumnAccess.TryGetValue(col, out var lvl) ? lvl : (current.HasUnconstrainedColumnAllow ? ColumnAccessLevel.Clear : ColumnAccessLevel.Mask);
-            if (current.GetEffectiveColumnAccess(col, meta) != prev) return false;
-        }
-
-        return true;
-    }
-
-    private static bool SequenceEqualsOrdinal(IReadOnlyList<string>? left, IReadOnlyList<string>? right) =>
-        (left ?? []).SequenceEqual(right ?? [], StringComparer.Ordinal);
 
     private IReadOnlyList<TableIdentifier> ResolveTablesForReauthorization(AsyncJobDescriptor job, TrinoSqlEngine.ISqlEngine sqlEngine)
     {
@@ -258,13 +205,16 @@ public sealed partial class AsyncQueryJobManager
             ? TableIdentifierNormalizer.DefaultSchema
             : configuredSchema;
         var parts = rawName.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return parts.Length switch
+        var parsed = parts.Length switch
         {
             3 => new TableIdentifier(UnquotePart(parts[0]), UnquotePart(parts[1]), UnquotePart(parts[2])),
             2 => new TableIdentifier(defaultDomain, UnquotePart(parts[0]), UnquotePart(parts[1])),
             1 => new TableIdentifier(defaultDomain, defaultSchema, UnquotePart(parts[0])),
             _ => throw new InvalidOperationException($"Unsupported table identifier '{rawName}'.")
         };
+
+        // Execution names a short product (products.<schema>.<name>) by its catalog identity; so does the re-authorization.
+        return Autheris.Application.Catalog.CatalogObjectNames.Expand(parsed);
     }
 
     private static string UnquotePart(string part)

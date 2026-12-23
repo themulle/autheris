@@ -95,6 +95,14 @@ public static class QueryAnalysisAndProfilingEndpoints
             return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", "At least one query item is required.", httpContext);
         }
 
+        if (request.Queries.Count > QueryAnalysisService.MaxItemsPerRequest)
+        {
+            return SafeErrorResults.BadRequest(
+                "INVALID_ANALYSIS_REQUEST",
+                $"At most {QueryAnalysisService.MaxItemsPerRequest.ToString(System.Globalization.CultureInfo.InvariantCulture)} query items are allowed per request.",
+                httpContext);
+        }
+
         var pageError = ValidateAnalysisPages(request.Queries, httpContext.RequestServices?.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value);
         if (pageError is not null)
         {

@@ -364,8 +364,7 @@ public sealed class AccessAuditMiddleware
             return false;
         }
 
-        if (context.WebSockets.IsWebSocketRequest ||
-            ResourceGroupMiddleware.IsPersistentConnectionRequest(context, _options.Value))
+        if (ResourceGroupMiddleware.IsPersistentConnectionRequest(context, _options.Value))
         {
             return false;
         }

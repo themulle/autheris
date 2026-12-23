@@ -6,7 +6,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 
 /// <summary>
-/// Decides whether a principal is an agent caller: a scope claim (<c>scp</c>, the Microsoft scope URI or <c>scope</c>) names a
+/// Decides whether a principal is an agent caller: an agent identity token that is a restricted caller (<see cref="TokenAccessScope.IsRestrictedAgentIdentity"/>, a blueprint with <c>Restricted=false</c> is exempt), or a scope claim (<c>scp</c>, the Microsoft scope URI or <c>scope</c>) names a
 /// configured MCP agent scope or a scope mapped to the <see cref="ResourceGroupTier.AutonomousAgents"/> tier. Shared by the HTTP agent
 /// output guard and the WebSocket <c>connection_init</c> authentication, so both decide on the same rule.
 /// </summary>
@@ -18,6 +18,12 @@ public static class AgentCallerClassifier
         if (principal is null)
         {
             return false;
+        }
+
+        // An admitted agent identity is an agent whatever scopes it carries: its scope claims are replaced by the restricted-scope marker.
+        if (TokenAccessScope.IsRestrictedAgentIdentity(principal.Claims))
+        {
+            return true;
         }
 
         var agentScopes = options.Mcp.GetEffectiveAgentScopes();

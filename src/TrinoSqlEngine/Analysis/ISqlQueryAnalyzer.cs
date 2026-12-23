@@ -68,6 +68,9 @@ public sealed record SqlQueryMetadata(
     /// </summary>
     public bool HasNonRecursiveSelfReference { get; init; }
 
+    /// <summary>The names of the CTEs of the statement (any nesting level), as written; a federated plan refuses a CTE named like a table it reads.</summary>
+    public IReadOnlyList<string>? CteNames { get; init; }
+
     public int CrossJoinCount { get; init; }
     public int SetOperationCount { get; init; }
     public bool HasRootOrderBy { get; init; }

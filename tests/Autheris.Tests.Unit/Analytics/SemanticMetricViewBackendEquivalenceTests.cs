@@ -595,9 +595,9 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             new MetricQueryRequest(["total_revenue"], GroupBy: ["region"]));
 
         result.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
-        // US has only 1 completed order (< DefaultMinGroupSize = 5 on the dbt-created view), so only EU (5 rows) is returned.
-        result.Groups.ShouldHaveSingleItem();
-        result.Groups[0].GroupKey["region"].ShouldBe("EU");
+        // US has only 1 completed order (< DefaultMinGroupSize = 5 on the dbt-created view). With US hidden, EU is the only other group and is
+        // withheld too (complementary suppression: never exactly one hidden group), so nothing is returned and the result reports the suppression.
+        result.Groups.ShouldBeEmpty();
         result.Suppressed.ShouldBeTrue();
     }
 
