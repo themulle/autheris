@@ -1435,8 +1435,40 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 var flaggedColumns = new List<TableColumn>();
                 var updatedMaskingRules = new Dictionary<string, MaskingRule>(existingMeta.ColumnMaskingRules, StringComparer.OrdinalIgnoreCase);
 
-                JsonElement colsElement = default;
-                if (item.TryGetProperty("columns", out var ce)) colsElement = ce;
+                // Payload columns match the catalog case-insensitively (like the manifest sync); a payload column that carries
+                // protection and matches no column rejects the import instead of being dropped.
+                var payloadColumns = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                if (item.TryGetProperty("columns", out var ce))
+                {
+                    if (ce.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var payloadColumn in ce.EnumerateObject())
+                        {
+                            payloadColumns.TryAdd(payloadColumn.Name, payloadColumn.Value);
+                        }
+                    }
+                    else if (ce.ValueKind != JsonValueKind.Null)
+                    {
+                        rejections.Add($"Table '{tableId}': 'columns' must be an object.");
+                    }
+                }
+
+                foreach (var (payloadName, payloadValue) in payloadColumns)
+                {
+                    if (!existingMeta.Columns.Any(c => string.Equals(c.ColumnName, payloadName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var protects = payloadValue.ValueKind == JsonValueKind.Object &&
+                            (payloadValue.TryGetProperty("masking_rule", out _) || payloadValue.TryGetProperty("sensitivity", out _));
+                        if (protects)
+                        {
+                            rejections.Add($"Column '{tableId}.{payloadName}': the table has no such column, so its declared protection cannot be applied.");
+                        }
+                        else
+                        {
+                            warnings.Add($"Column '{tableId}.{payloadName}' does not match a column of the table and was ignored.");
+                        }
+                    }
+                }
 
                 foreach (var col in existingMeta.Columns)
                 {
@@ -1445,7 +1477,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     var colDesc = col.Description;
                     var colMeta = new Dictionary<string, string>(col.Meta ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
 
-                    if (colsElement.ValueKind == JsonValueKind.Object && colsElement.TryGetProperty(col.ColumnName, out var colObj))
+                    if (payloadColumns.TryGetValue(col.ColumnName, out var colObj))
                     {
                         if (colObj.TryGetProperty("sensitivity", out var csProp))
                         {
@@ -1664,6 +1696,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         // R-50: virtual filters and access profiles are saved as the calling user (never as the sync), so the approval
         // workflow and the managed-resource lock of VirtualFilterAdministrationService apply.
+        var savedFilters = 0;
+        var savedProfiles = 0;
         if (!dryRun && _virtualFilterAdmin != null)
         {
             foreach (var filter in filters)
@@ -1671,6 +1705,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 try
                 {
                     await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct: ct).ConfigureAwait(false);
+                    savedFilters++;
                 }
                 catch (Exception ex)
                 {
@@ -1684,6 +1719,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 try
                 {
                     await _virtualFilterAdmin.SaveProfileAsync(profile, caller.Actor, ct: ct).ConfigureAwait(false);
+                    savedProfiles++;
                 }
                 catch (Exception ex)
                 {
@@ -1698,8 +1734,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             UpdatedTablesCount: updatedTables,
             UpdatedColumnsCount: updatedColumns,
             MaskingRulesCount: maskingRulesCount,
-            VirtualFiltersCount: virtualFiltersCount,
-            AccessProfilesCount: accessProfilesCount,
+            VirtualFiltersCount: !dryRun && _virtualFilterAdmin != null ? savedFilters : virtualFiltersCount,
+            AccessProfilesCount: !dryRun && _virtualFilterAdmin != null ? savedProfiles : accessProfilesCount,
             Warnings: warnings,
             RemovedMaskingRulesCount: removedMaskingRulesCount,
             RelaxedMaskingRulesCount: relaxedMaskingRulesCount

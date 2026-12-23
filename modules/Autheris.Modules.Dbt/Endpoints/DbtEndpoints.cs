@@ -409,8 +409,21 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        // The actor carries the caller's roles, groups and Data Governance capacity, like every other writer of virtual filters and profiles.
+        var actorRoles = new HashSet<string>(security.Roles, StringComparer.OrdinalIgnoreCase);
+        if (security.HasRole(GatewayRole.GovernanceAdmin))
+        {
+            actorRoles.Add(nameof(GatewayRole.GovernanceAdmin));
+        }
+
+        var actorGroups = security.GroupResolutionStatus == Autheris.Domain.Identity.GroupResolutionStatus.Complete
+            ? security.GroupSids.Select(g => g.Value).ToArray()
+            : null;
+        var capabilities = context.RequestServices.GetService<Autheris.Application.Common.Interfaces.IGovernanceCapabilities>();
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
+            new VirtualFilterActor(
+                security.UserSid, IsSync: false, context.User?.GetUserIdentifiers(), actorRoles, actorGroups,
+                IsDataGovernance: capabilities is not null && capabilities.IsGovernance(context.User)),
             IsGatewayAdministrator: Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User),
             IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User));
 
