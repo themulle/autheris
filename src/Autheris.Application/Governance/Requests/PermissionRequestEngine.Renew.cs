@@ -118,7 +118,6 @@ public sealed partial class PermissionRequestEngine
         try
         {
             var capacity = await EvaluateRenewalWithGrantPolicyAsync(renewer, consent, probe, requestKind, newValidTo, now, ct).ConfigureAwait(false);
-            await _workflowRouter.EnsureWithinMaximumDurationAsync(consent.TableIdentifier, now, newValidTo, ct).ConfigureAwait(false);
 
             var renewedConsentId = Guid.NewGuid();
             var renewedConsent = new Consent
@@ -273,6 +272,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException("SOD_VIOLATION", sod.Reason ?? "Separation of duties violated.", 403);
         }
 
+        await _workflowRouter.EnsureWithinMaximumDurationAsync(consent.TableIdentifier, now, newValidTo, ct).ConfigureAwait(false);
         var policy = await GetTenantPolicyAsync(ct).ConfigureAwait(false);
         var protectionClass = await ResolveMaxClassAsync(probe, ct).ConfigureAwait(false);
 

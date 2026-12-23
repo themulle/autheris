@@ -181,6 +181,22 @@ public sealed partial class PermissionRequestEngine
         }
     }
 
+    /// <summary>A profile assignment is never approved by IT administrators, and only for the profile content that was submitted.</summary>
+    private async Task EnsureProfileAssignmentApprovableAsync(ConsentRequest req, ApproverCapacity capacity, CancellationToken ct)
+    {
+        if (req.RequestKind != ConsentRequestKind.ProfileAssignment)
+        {
+            return;
+        }
+
+        if (capacity == ApproverCapacity.ItAdmin)
+        {
+            throw new ConsentDecisionException("FORBIDDEN", "IT administrators cannot approve profile assignment grants.", 403);
+        }
+
+        await ProfileContentBinding.EnsureUnchangedAsync(_accessProfileRepository, req, ct).ConfigureAwait(false);
+    }
+
     private async Task<PermissionDecisionRecord> EvaluateDecisionInTransactionAsync(
         PermissionDecisionCommand command,
         ConsentRequest req,
@@ -273,12 +289,7 @@ public sealed partial class PermissionRequestEngine
                 StepNumber: nextStepNumber) { OnBehalfOf = eligible.OnBehalfOf };
         }
 
-        if (req.RequestKind == ConsentRequestKind.ProfileAssignment && capacity.Value == ApproverCapacity.ItAdmin)
-        {
-            throw new ConsentDecisionException("FORBIDDEN", "IT administrators cannot approve profile assignment grants.", 403);
-        }
-
-        await EnsureProfileUnchangedAsync(req, ct).ConfigureAwait(false);
+        await EnsureProfileAssignmentApprovableAsync(req, capacity.Value, ct).ConfigureAwait(false);
 
         var requiresFiniteEndDate = req.RequestKind is ConsentRequestKind.Data or ConsentRequestKind.Unmask or ConsentRequestKind.ProfileAssignment;
         if (requiresFiniteEndDate && (candidateValidTo == default || candidateValidTo >= DateTimeOffset.MaxValue.AddDays(-1)))

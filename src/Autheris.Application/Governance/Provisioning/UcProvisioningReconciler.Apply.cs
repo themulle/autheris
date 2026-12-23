@@ -46,9 +46,6 @@ public sealed partial class UcProvisioningReconciler
     private static bool IsUnwanted(UcLedgerEntry row, UcDesiredState desired) =>
         !desired.Privileges.ContainsKey(row.Key) && !desired.IsHeldBack(row);
 
-    private static bool IsHeldBackUnwanted(UcLedgerEntry row, UcDesiredState desired) =>
-        !desired.Privileges.ContainsKey(row.Key) && desired.IsHeldBack(row);
-
     // ---- revokes ----
 
     /// <summary>

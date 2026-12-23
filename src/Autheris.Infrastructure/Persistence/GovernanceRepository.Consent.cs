@@ -529,27 +529,9 @@ public partial class GovernanceRepository
         return await ConsentSqlCore.CreateConsentRequestAsync(conn, null, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
     }
 
-    public async Task<ConsentRequest> CreateConsentRequestAsync(
-        ConsentRequest request, Func<DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(inTransaction);
-
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        try
-        {
-            var created = await ConsentSqlCore.CreateConsentRequestAsync(conn, tx, ConsentSql.FindTableIdSql, request, ct).ConfigureAwait(false);
-            await inTransaction(tx, created).ConfigureAwait(false);
-            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
-            return created;
-        }
-        catch
-        {
-            await RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
-    }
+    public Task<ConsentRequest> CreateConsentRequestAsync(
+        ConsentRequest request, Func<DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
+        ConsentRequestTransaction.CreateAsync(this, request, inTransaction, ct);
 
     public async Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default)
     {

@@ -64,18 +64,6 @@ public sealed class GrantRenewalTests
         h.CreatedConsents.ShouldHaveSingleItem();
     }
 
-    private sealed class MaxDurationRouter(int maxDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
-    {
-        private Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution Route() =>
-            new(ConsentWorkflowMode.Internal, null, maxDays, 30, true, WorkflowRouteScopeKind.Global);
-
-        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
-            Autheris.Domain.Common.TableIdentifier table, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());
-
-        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
-            System.Collections.Generic.IReadOnlyList<Autheris.Domain.Common.TableIdentifier> tables, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());
-    }
-
     [Fact]
     public async Task Eligible_approver_renews_with_signed_ledger_entry()
     {
@@ -448,5 +436,17 @@ public sealed class GrantRenewalTests
         existing.ColumnRules[0].Id.ShouldBe(origColRule1);
         existing.RowFilters[0].Id.ShouldBe(origFilter1);
         existing.WriteRules[0].Id.ShouldBe(origWrite1);
+    }
+
+    private sealed class MaxDurationRouter(int maxDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
+    {
+        private Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution Route() =>
+            new(ConsentWorkflowMode.Internal, null, maxDays, 30, true, WorkflowRouteScopeKind.Global);
+
+        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
+            Autheris.Domain.Common.TableIdentifier table, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());
+
+        public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
+            System.Collections.Generic.IReadOnlyList<Autheris.Domain.Common.TableIdentifier> tables, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());
     }
 }

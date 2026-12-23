@@ -130,8 +130,8 @@ public sealed partial class PermissionRequestEngine
             requestedValidTo,
             ct).ConfigureAwait(false);
 
-        var route = await ResolveWorkflowRouteAsync(tableIdentifier, ct).ConfigureAwait(false);
-        EnsureWithinRouteMaximum(route, validFrom, requestedValidTo);
+        var route = await WorkflowRouteSelector.ResolveAsync(_workflowRouter, _workflowConfigRepository, tableIdentifier, ct).ConfigureAwait(false);
+        WorkflowRouteSelector.EnsureWithinMaximum(route, validFrom, requestedValidTo);
         var (workflowMode, externalSystemId) = (route.Mode, route.ExternalSystemId);
         var grantKind = MapGrantKind(submission.RequestKind);
         var requesterIds = SeparationOfDutiesService.CollectSubjectIdentifiers(submission.Caller, callerCtx.UserSid.Value).ToList();
@@ -160,14 +160,14 @@ public sealed partial class PermissionRequestEngine
             RequestKind = submission.RequestKind,
             GrantKind = grantKind,
             ProfileId = profileId,
-            ContextJson = await BuildProfileContextAsync(profileId, ct).ConfigureAwait(false),
+            ContextJson = await ProfileContentBinding.BuildContextAsync(_accessProfileRepository, profileId, ct).ConfigureAwait(false),
             TargetColumns = normalizedColumns,
             ContainerKind = containerKind,
             ContainerId = containerId,
             BundleId = bundleIdOverride ?? submission.BundleId
         };
 
-        await EnsureResolvableApproverAsync(route, submission.RequestKind, draft, ct).ConfigureAwait(false);
+        await WorkflowRouteSelector.EnsureResolvableApproverAsync(_approverResolver, route, submission.RequestKind, draft, ct).ConfigureAwait(false);
         return new PreparedPermissionSubmission(draft, callerCtx, normalizedJustification, grantKind, now, policyRequest);
     }
 

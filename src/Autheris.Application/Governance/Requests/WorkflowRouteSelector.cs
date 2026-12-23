@@ -9,33 +9,35 @@ using Autheris.Domain.Model;
 
 namespace Autheris.Application.Governance.Requests;
 
-public sealed partial class PermissionRequestEngine
+/// <summary>Resolves the workflow route of a new request and applies the limits of the route (maximum duration, resolvable approver).</summary>
+internal static class WorkflowRouteSelector
 {
     /// <summary>
     /// The route that directs a new request: the same resolution as the external decision uses (domain, then global; removed or unknown
     /// scope kinds are inert). Requests without a table target fall back to the global route. A route to an external system that is
     /// disabled, unknown or not a workflow system is an internal route.
     /// </summary>
-    private async Task<ConsentWorkflowRouteResolution> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct)
+    public static async Task<ConsentWorkflowRouteResolution> ResolveAsync(
+        IConsentWorkflowRouter? router, IConsentWorkflowConfigRepository? config, TableIdentifier table, CancellationToken ct)
     {
-        var route = _workflowRouter is not null && table.TableName is not null
-            ? await _workflowRouter.ResolveForTableAsync(table, ct).ConfigureAwait(false)
-            : await ResolveGlobalWorkflowRouteAsync(ct).ConfigureAwait(false);
+        var route = router is not null && table.TableName is not null
+            ? await router.ResolveForTableAsync(table, ct).ConfigureAwait(false)
+            : await ResolveGlobalAsync(config, ct).ConfigureAwait(false);
         if (route is not { Mode: ConsentWorkflowMode.External, ExternalSystemId: { } systemId })
         {
             return route with { Mode = ConsentWorkflowMode.Internal, ExternalSystemId = null };
         }
 
-        var system = _workflowConfigRepository is null
+        var system = config is null
             ? null
-            : await _workflowConfigRepository.GetExternalWorkflowSystemAsync(systemId, ct).ConfigureAwait(false);
+            : await config.GetExternalWorkflowSystemAsync(systemId, ct).ConfigureAwait(false);
         return system is { IsActiveWorkflow: true }
             ? route
             : route with { Mode = ConsentWorkflowMode.Internal, ExternalSystemId = null };
     }
 
     /// <summary>Refuses a submission whose requested validity runs longer than the maximum duration of its workflow route.</summary>
-    private static void EnsureWithinRouteMaximum(ConsentWorkflowRouteResolution route, DateTimeOffset validFrom, DateTimeOffset validTo)
+    public static void EnsureWithinMaximum(ConsentWorkflowRouteResolution route, DateTimeOffset validFrom, DateTimeOffset validTo)
     {
         if (WorkflowRouteDuration.Exceeds(route, validFrom, validTo))
         {
@@ -49,8 +51,8 @@ public sealed partial class PermissionRequestEngine
     /// A route that requires a resolvable approver refuses a submission for which no eligible decider is named
     /// (no owner group and neither Data Governance nor IT administrators); only an explicitly configured route imposes the check.
     /// </summary>
-    private async Task EnsureResolvableApproverAsync(
-        ConsentWorkflowRouteResolution route, ConsentRequestKind kind, ConsentRequest draft, CancellationToken ct)
+    public static async Task EnsureResolvableApproverAsync(
+        ApproverResolver approverResolver, ConsentWorkflowRouteResolution route, ConsentRequestKind kind, ConsentRequest draft, CancellationToken ct)
     {
         if (route is not { Mode: ConsentWorkflowMode.Internal, RequireResolvableApprover: true, MatchedScopeKind: not null })
         {
@@ -60,7 +62,7 @@ public sealed partial class PermissionRequestEngine
         var target = draft.ContainerId is { } containerId && draft.ContainerKind is { } containerKind
             ? PermissionTarget.ForContainer(containerKind, containerId)
             : PermissionTarget.ForTable(draft.TableIdentifier);
-        var set = await _approverResolver.ResolveAsync(kind, target, draft.RequesterSid, draft.RequestedGranteeRef, ct).ConfigureAwait(false);
+        var set = await approverResolver.ResolveAsync(kind, target, draft.RequesterSid, draft.RequestedGranteeRef, ct).ConfigureAwait(false);
         if (!set.HasEligibleDecider)
         {
             throw new ConsentRequestException(
@@ -68,18 +70,18 @@ public sealed partial class PermissionRequestEngine
         }
     }
 
-    private async Task<ConsentWorkflowRouteResolution> ResolveGlobalWorkflowRouteAsync(CancellationToken ct)
+    private static async Task<ConsentWorkflowRouteResolution> ResolveGlobalAsync(IConsentWorkflowConfigRepository? config, CancellationToken ct)
     {
         var internalRoute = new ConsentWorkflowRouteResolution(
             ConsentWorkflowMode.Internal, null, ConsentWorkflowRouter.FallbackMaxDurationDays,
             ConsentWorkflowRouter.FallbackRequestTimeoutDays, true, MatchedScopeKind: null);
-        if (_workflowConfigRepository is null)
+        if (config is null)
         {
             return internalRoute;
         }
 
         ConsentWorkflowRoute? global;
-        if (_workflowConfigRepository is IConsentWorkflowAdminRepository adminRepository)
+        if (config is IConsentWorkflowAdminRepository adminRepository)
         {
             // Removed or unknown route scopes are inert: only the global route may direct a new request.
             global = (await adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false))
@@ -87,7 +89,7 @@ public sealed partial class PermissionRequestEngine
         }
         else
         {
-            global = await _workflowConfigRepository.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);
+            global = await config.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);
             global = global is { ScopeKind: WorkflowRouteScopeKind.Global } ? global : null;
         }
 

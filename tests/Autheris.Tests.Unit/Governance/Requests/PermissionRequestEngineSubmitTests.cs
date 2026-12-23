@@ -518,7 +518,7 @@ public sealed class PermissionRequestEngineSubmitTests
     {
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
             m.Name == nameof(IConsentApprovalRepository.CreateConsentRequestAsync)
-                ? Task.FromResult((ConsentRequest)args![0]!)
+                ? Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args!)
                 : NullFake.UseDefault);
         var audit = new InMemoryAuditWriter();
         var engine = CreateEngine(approvals, audit: audit);

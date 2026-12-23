@@ -28,17 +28,18 @@ public sealed record UcConsentPlan(
 public sealed record UcDesiredState(
     IReadOnlyDictionary<UcPrivilegeKey, UcDesiredPrivilege> Privileges,
     IReadOnlyList<UcConsentPlan> Consents,
-    IReadOnlySet<string>? Protected = null,
-    IReadOnlySet<(string ExternalId, UcSecurableType Type, string FullName)>? ProtectedSecurables = null)
+    IReadOnlySet<(string ExternalId, UcSecurableType Type, string FullName)> ProtectedSecurables,
+    IReadOnlySet<string>? Protected = null)
 {
     public IReadOnlySet<string> ProtectedExternalIds { get; } = Protected ?? new HashSet<string>(StringComparer.Ordinal);
 
-    public IReadOnlySet<(string ExternalId, UcSecurableType Type, string FullName)> HeldSecurables { get; } =
-        ProtectedSecurables ?? new HashSet<(string, UcSecurableType, string)>();
 
     /// <summary>Whether an unfinished plan holds the ledger row back from revocation.</summary>
     public bool IsHeldBack(UcLedgerEntry row) =>
-        ProtectedExternalIds.Contains(row.PrincipalExternalId) || HeldSecurables.Contains((row.PrincipalExternalId, row.SecurableType, row.FullName));
+        ProtectedExternalIds.Contains(row.PrincipalExternalId) || ProtectedSecurables.Contains((row.PrincipalExternalId, row.SecurableType, row.FullName));
+
+    /// <summary>Whether a privilege nobody wants is still in place because an unfinished plan holds it back.</summary>
+    public bool HoldsBackUnwanted(UcLedgerEntry row) => !Privileges.ContainsKey(row.Key) && IsHeldBack(row);
 }
 
 /// <summary>
@@ -160,7 +161,7 @@ public static class UcProvisioningPlanner
         var desired = wanted.ToDictionary(
             kv => kv.Key,
             kv => new UcDesiredPrivilege(kv.Key, kv.Value.Principal, kv.Value.Consents.Distinct().OrderBy(id => id).ToList()));
-        return new UcDesiredState(desired, plans, protectedIds, heldSecurables);
+        return new UcDesiredState(desired, plans, heldSecurables, protectedIds);
     }
 
     /// <summary>The Unity Catalog schema and table names a consent on <paramref name="table"/> would be provisioned under.</summary>
