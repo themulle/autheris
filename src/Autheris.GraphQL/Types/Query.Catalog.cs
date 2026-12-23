@@ -729,6 +729,6 @@ public sealed partial class Query
             ? null
             : async (id, token) => await visibilityService.FindVisibleAsync(
                 new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), id, token).ConfigureAwait(false) is not null;
-        return await lineageService.GetTableConsumersAsync(tableId, timeWindowDays, callerContext, ct, isDatasetVisible);
+        return await lineageService.GetTableConsumersAsync(tableId, timeWindowDays, callerContext, isDatasetVisible, ct);
     }
 }

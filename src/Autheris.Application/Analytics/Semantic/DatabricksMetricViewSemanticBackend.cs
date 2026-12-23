@@ -145,12 +145,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             }
 
             bool countExpected = effectiveMinGroupSize > 1 && !string.IsNullOrWhiteSpace(countMeasureCol);
-            if (effectiveMinGroupSize > 1 && (hasCount || countExpected) && groupCount < effectiveMinGroupSize)
-            {
-                suppressedGroups++;
-                suppressedRows += groupCount;
-                continue;
-            }
+            bool belowMin = effectiveMinGroupSize > 1 && (hasCount || countExpected) && groupCount < effectiveMinGroupSize;
 
             var key = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             foreach (var dim in plan.GroupByDimensions)

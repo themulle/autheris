@@ -29,7 +29,7 @@ public interface ILineageImpactAnalyzerService
         TableIdentifier table,
         int timeWindowDays = 30,
         CallerSecurityContext? callerContext = null,
-        CancellationToken ct = default,
-        Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible = null);
+        Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible = null,
+        CancellationToken ct = default);
 }
 
