@@ -68,6 +68,8 @@ public sealed class McpQueryGuideSqlExamplesTests
     /// <summary>The SQL fragments of the guide and how each is compiled. The keys are the spans exactly as the guide renders them.</summary>
     private static readonly Dictionary<string, Probe[]> Fragments = new(StringComparer.Ordinal)
     {
+        // Masked aggregates
+        ["COALESCE(SUM(x), 0)"] = [new("SELECT COALESCE(SUM(x), 0) AS s FROM t", All(Ok))],
         // Dialect & Names
         ["TOP n"] = [new("SELECT TOP 5 x FROM t", All(GovernedSqlErrorCodes.SyntaxError))],
         ["OFFSET 10 LIMIT 50"] = [new("SELECT x FROM t ORDER BY x OFFSET 10 LIMIT 50", All(Ok))],
@@ -188,6 +190,7 @@ public sealed class McpQueryGuideSqlExamplesTests
         "EXTRACT(...)", "date_trunc(...)", "concat(...)", "||", "CASE @sort WHEN ... THEN <column> END", "SELECT *", "SELECT t.*",
         "JOIN ... ON", "LIKE '%date%'", "convert_timezone(to_zone, zoned_ts)", "convert_timezone(from_zone, to_zone, ts)",
         "decimal(12,2)", "timestamp(3) with time zone", "COUNT(*)", "ORDER BY ... LIMIT",
+        "OVER (...)", "CAST(... AS type)",
     };
 
     /// <summary>The guide with recursive CTEs enabled and disabled, so the examples of both variants of the recursion section are checked.</summary>

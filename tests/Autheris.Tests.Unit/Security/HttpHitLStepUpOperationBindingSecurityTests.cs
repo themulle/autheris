@@ -99,6 +99,18 @@ public sealed class HttpHitLStepUpOperationBindingSecurityTests
     }
 
     [Fact]
+    public void SqlPayload_MaskedAggregatesOption_ChangesThePayload_AndOnlyWhenSet()
+    {
+        static string Payload(TrinoSqlEngine.MaskedAggregateMode mode) =>
+            new Autheris.Application.Sql.Interfaces.GovernedSqlQueryRequest("select 1", Transport: "WebSql") { MaskedAggregates = mode }.StepUpPayload();
+
+        Payload(TrinoSqlEngine.MaskedAggregateMode.Refuse).ShouldBe(Sql());
+        Payload(TrinoSqlEngine.MaskedAggregateMode.Null).ShouldBe(Sql() + "|ma=null");
+        // the marker is no part of the statement text: a text that ends with it gives another payload
+        Sql("select 1|ma=null").ShouldNotBe(Payload(TrinoSqlEngine.MaskedAggregateMode.Null));
+    }
+
+    [Fact]
     public void SqlPayload_ParameterOrderDoesNotMatter()
     {
         var a = HitLStepUpOperationPayload.ForSql("s", new Dictionary<string, object?> { ["a"] = 1, ["b"] = 2 }, null, null, null, null);

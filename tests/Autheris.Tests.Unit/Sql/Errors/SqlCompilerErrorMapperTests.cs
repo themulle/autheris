@@ -159,6 +159,18 @@ public sealed partial class SqlCompilerErrorMapperTests
     }
 
     [Fact]
+    public void Map_MaskedAggregation_CarriesTheFixedHintOnlyWhenTheTypeIsUnknown()
+    {
+        SqlCompilerErrorMapper.TryMap(new MaskedAggregationException(), out var plain).ShouldBeTrue();
+        SqlCompilerErrorMapper.TryMap(new MaskedAggregationException(MaskedAggregationException.UnknownTypeHint), out var hinted).ShouldBeTrue();
+
+        plain.Hint.ShouldBeNull();
+        hinted.ShouldBe(plain with { Hint = "Wrap the item in CAST(... AS type) or leave it out." });
+        hinted.Status.ShouldBe(403);
+        hinted.Code.ShouldBe("AGGREGATION_ON_MASKED_COLUMN");
+    }
+
+    [Fact]
     public void Map_DepthBeyondEight_IsNotWalked()
     {
         Exception deep = new ParseCanceledException("x");
