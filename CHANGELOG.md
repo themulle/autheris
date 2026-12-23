@@ -67,6 +67,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
 - The removal guard for privileged SCIM groups starts at 5 removals within the mass-change window, counted per group across requests and
   replicas, and covers group deletion.
+- A configured list replaces the built-in default instead of extending it. Lists that protect something (for example blocked headers)
+  still add to the default. Review such lists before the upgrade.
+- Outside Development, a configured plugin hash list requires its plugins to be present.
+- A Git sync commit is refused when a `tables:` key declares governance but matches no table, and when it declares tables under a source
+  that another repository owns. A plan (dry run) shows both.
+- A Git sync that fails after partial writes answers `HTTP_API_SYNC_PARTIAL_APPLY`, lists what was applied, takes back consents and
+  assignments, and leaves new tables inactive.
+- The dbt governance import refuses unknown filter operators and protected columns that match no table column, and fails when a filter or
+  profile was not saved.
+- Any `x-sensitive` value other than an explicit negative classifies the column.
+- Tables with required filter columns and required filter groups need both, on every read path including HTTP tables and relations across
+  data sources.
+- Relations across data sources refuse `where`, `orderBy` and nested relations on their target.
+- Text ranges and negative filters are pushed down to a data source only when the column has `exact_compare`.
+- A common table expression named like a table is refused in queries across data sources.
+- Scalar parameters of SQL endpoints use the strict number and date grammar of list parameters: no thousands separators, and an instant
+  without offset is UTC.
+- A paged HTTP table that still has more pages at the page limit fails instead of returning a partial result.
+- The query analysis endpoint accepts at most 50 queries per request.
+- Approving a profile assignment needs the profile content that was submitted; after an edit the approval answers `PROFILE_CHANGED`.
+- The maximum duration of a workflow route applies at submission, decision and renewal. A route to a disabled external system acts as an
+  internal route.
+- Write procedures are refused when a deny rule or a plugin restricts rows, and they honour schema contracts and authorization hooks.
+- Finished WebSQL and Trino statements are served only while the caller's privileges and the policy of every table they read are
+  unchanged; otherwise repeat the query.
+- The agent output guard also covers the catalog routes. Agent identities of a restricted blueprint count as agent callers.
+- The external catalog change feed also announces changes of container, protection class, role and masking. After the upgrade it announces
+  every object once.
+- CDC activation answers `CDC_UNSUPPORTED_TYPE` for geography, geometry and hierarchyid columns.
 
 ### Fixed
 - Semantic WebSQL filters keep their grouping and `LIKE ... ESCAPE`. Measures with different time dimensions are queried separately when
@@ -141,6 +170,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Startup next to rows of recently stopped replicas waits up to one liveness window before the cluster topology check aborts the start
   (a startup with a real second replica still aborts, about 31 seconds later).
 - YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h).
+- OData `ne` and `not (… eq …)` return rows with NULL, as OData v4 defines.
+- Bulk streams and connection pages no longer end early without `hasMore`; Arrow exports report truncation with `X-Autheris-Truncated`.
+- REST datasets, bulk and WebSQL results use one JSON value format (ISO dates, numeric unsigned integers, JSON arrays).
+- Keyset paging seeks only on keys that cannot be NULL; Oracle `NUMBER` keys and timestamp keys without a zone page correctly.
+- Generated SQL keeps the grouping of nested joins and of null tests over negated predicates. SQL Server and Oracle keep NULL for
+  projected comparisons.
+- SQL Server averages of integer columns keep their fraction, and row caps work with `DISTINCT` and set operations.
+- Oracle `DATE` values with a time of day are sent as timestamps. SQL Server time values pass the CDC payload.
+- `information_schema` queries of BI tools evaluate aliases, filters, `ORDER BY` and `LIMIT`; aggregates, functions and joins are refused.
+- Metric filters apply the time grain of a dbt time dimension, and metric views treat several grants as alternatives.
+- The minimum group size applies before `ORDER BY` and `LIMIT`, and also to semantic queries over joins, time grains and metric views.
+- Finished statement results count against the byte budget for results in memory.
+- Rows of HTTP relations across data sources stay with the parent key that requested them, in the order of the API, with exact integers
+  beyond 64 bits.
+- GraphQL aggregates work on data products. Configured field sunsetting rules are evaluated.
+- Saved query endpoints read chunked request bodies.
+- Pattern grants are listed, and an external system can revoke them. Such a revocation reaches all replicas at once.
+- A request, its audit entry and its event are stored in one transaction, as are a decision and its audit entry.
+- Deputies and grantees are matched on bound identifiers. Saving an attribute definition reports existing consents on its source table.
+- Unity Catalog revocations are held back only for the table and schema that could not be planned.
+- Catalog resources, semantic models, lineage consumers, OData metadata and procedure outputs name only what the caller may see.
+- Catalog search and paging no longer fail on invalid Unicode characters or a single unreadable row.
+- An explicitly configured base URL wins over the server named in an OpenAPI 3 document.
+- Audit: failed sign-ins are written on a timer and at shutdown, queued query entries are kept when a read empties the queue, and a chain
+  scan that overlaps a retention purge is repeated once before it is reported.
+- Audited writes no longer slow down with the number of files in the external anchor directory.
+- Usage entries that overflow the request buffer are booked to their own table.
+- Expired Data Protection keys are resolved against the configured certificates. An app-only Entra token with an empty scope value has no
+  scope.
+- A shared OTLP HTTP endpoint gets the path of each signal. A draining server reports not ready before it stops listening.
+- Migration steps use the configured statement timeout, and pooled SQL Server connections return to the default isolation level.
+- Replaced generations of the table cache are removed from disk and memory.
+- Embedding calls to Ollama time out after 10 seconds and stop after three failures in a row.
+- Helm: a revocation lookup grace of 0 is rendered.
 
 ## [3.4.0] - 2026-12-20
 

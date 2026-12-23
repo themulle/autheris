@@ -31,7 +31,7 @@ public sealed class ODataCsdlKeyVisibilityTests
         var repo = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(
             Substitute.For<ITableMetadataRepository>());
         repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
-        var exec = Substitute.For<IGatewayExecutionService>();
+        var exec = new Autheris.Tests.Common.Fakes.StubGatewayExecutionService();
         var policyEnforcer = new Autheris.Tests.Common.Fakes.DelegatingODataQueryPolicyEnforcer((_, _, _, _) =>
             ValueTask.FromResult(TableAccessDecision.Allowed(
                 Id,
@@ -77,7 +77,7 @@ public sealed class ODataCsdlKeyVisibilityTests
                 HiddenCatalogTextColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "diagnosis_code" }
             }));
         var handler = Autheris.Tests.Common.Fakes.ODataHandlerTestFactory.Create(
-            repo, Substitute.For<IGatewayExecutionService>(), NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
+            repo, new Autheris.Tests.Common.Fakes.StubGatewayExecutionService(), NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-94")], "TestAuth"));
 
         var csdl = await handler.GetMetadataCsdlAsync(user);
