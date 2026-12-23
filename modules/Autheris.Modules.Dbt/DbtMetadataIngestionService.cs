@@ -1663,6 +1663,14 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         // R-50: virtual filters and access profiles are saved as the calling user (never as the sync), so the approval
         // workflow and the managed-resource lock of VirtualFilterAdministrationService apply.
+        var failedSaves = 0;
+        if (!dryRun)
+        {
+            // The reported counts are the items that were saved.
+            virtualFiltersCount = 0;
+            accessProfilesCount = 0;
+        }
+
         if (!dryRun && _virtualFilterAdmin != null)
         {
             foreach (var filter in filters)
@@ -1670,11 +1678,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 try
                 {
                     await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct: ct).ConfigureAwait(false);
+                    virtualFiltersCount++;
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Failed to import virtual filter '{FilterName}'", filter.Name);
                     warnings.Add($"Failed to import virtual filter '{filter.Name}'.");
+                    failedSaves++;
                 }
             }
 
@@ -1683,17 +1693,28 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 try
                 {
                     await _virtualFilterAdmin.SaveProfileAsync(profile, caller.Actor, ct: ct).ConfigureAwait(false);
+                    accessProfilesCount++;
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Failed to import access profile '{ProfileName}'", profile.Name);
                     warnings.Add($"Failed to import access profile '{profile.Name}'.");
+                    failedSaves++;
                 }
+            }
+        }
+        else if (!dryRun)
+        {
+            failedSaves = filters.Count + profiles.Count;
+            if (failedSaves > 0)
+            {
+                warnings.Add("Virtual filters and access profiles cannot be saved on this deployment.");
             }
         }
 
         return new DbtGovernanceSyncResult(
-            Success: true,
+            Success: failedSaves == 0,
+            ErrorMessage: failedSaves == 0 ? null : $"{failedSaves} virtual filter(s) or access profile(s) could not be saved; the other governance changes were applied.",
             UpdatedTablesCount: updatedTables,
             UpdatedColumnsCount: updatedColumns,
             MaskingRulesCount: maskingRulesCount,

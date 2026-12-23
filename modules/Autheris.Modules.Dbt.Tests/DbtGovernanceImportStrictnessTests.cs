@@ -62,6 +62,20 @@ public sealed class DbtGovernanceImportStrictnessTests
         (await repo.GetTableMetadataAsync(Customers))!.ColumnMaskingRules.ShouldBeEmpty();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FilterThatCannotBeSaved_IsNotCountedAndFailsTheImport()
+    {
+        var (service, _) = Create();
+        using var stream = Json("""{ "virtual_filters": { "eu_only": { "source": "postgres", "from": { "table": "analytics.customers", "alias": "c" }, "where": [ { "column": "region", "op": "eq", "value": "EU" } ] } } }""");
+
+        var result = await service.IngestGovernanceStreamAsync(stream, Caller, dryRun: false);
+
+        result.Success.ShouldBeFalse();
+        result.VirtualFiltersCount.ShouldBe(0);
+        result.Warnings.ShouldNotBeEmpty();
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("=")]
