@@ -157,6 +157,40 @@ public static class SemanticTimeGrainHelper
             string.Equals(d.Type, "time", StringComparison.OrdinalIgnoreCase) &&
             string.Equals(d.Name, dimName, StringComparison.OrdinalIgnoreCase)));
 
+    /// <summary>
+    /// The time dimension that buckets one measure: the measure's own <c>agg_time_dimension</c>, then the metric's, then the model default.
+    /// Two measures of one model can resolve to different time dimensions.
+    /// </summary>
+    public static DbtDimension? ResolveTimeDimensionForMeasure(DbtSemanticModel model, DbtMeasure measure, DbtMetric? metric)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(measure);
+
+        if (!string.IsNullOrWhiteSpace(measure.AggTimeDimension) && FindTimeDim(model, measure.AggTimeDimension) is { } own)
+        {
+            return own;
+        }
+
+        if (metric is not null)
+        {
+            if (metric.AggregationParams?.AggTimeDimension is { } aggDim && !string.IsNullOrWhiteSpace(aggDim) && FindTimeDim(model, aggDim) is { } fromParams)
+            {
+                return fromParams;
+            }
+
+            if (metric.Meta.TryGetValue("agg_time_dimension", out var metaDim) && !string.IsNullOrWhiteSpace(metaDim) && FindTimeDim(model, metaDim) is { } fromMeta)
+            {
+                return fromMeta;
+            }
+        }
+
+        return ResolveTimeDimensionForModel(model);
+    }
+
+    /// <summary>The model with <paramref name="timeDimension"/> as its default time dimension, when the model declares it; otherwise the model unchanged.</summary>
+    public static DbtSemanticModel WithDefaultTimeDimension(DbtSemanticModel model, string timeDimension) =>
+        FindTimeDim(model, timeDimension) is { } found ? model with { DefaultAggTimeDimension = found.Name } : model;
+
     public static DbtDimension? ResolveTimeDimensionForModel(DbtSemanticModel model, DbtMetric? metric = null)
     {
         ArgumentNullException.ThrowIfNull(model);

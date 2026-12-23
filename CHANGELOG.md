@@ -31,6 +31,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- `metric_time` buckets every measure by its own aggregation time dimension, also when it is queried alone. Cached metric results of older
+  versions are not reused.
+- A dbt semantic manifest with a cumulative metric over an average, minimum, maximum or distinct count is rejected
+  (`CUMULATIVE_NON_ADDITIVE`).
+- Metric queries accept only declared names in group by, order by and filters (filters also catalog columns). Semantic WebSQL refuses
+  expressions that it cannot compute exactly. Time conditions with cumulative or offset metrics must use the grouped time dimension.
 - Step-up approvals are bound to the complete operation: GraphQL document, operation name and variables, or SQL text, parameters, data
   source and output form. Approvals issued before this version are not accepted; request them again.
 - Usage accounting counts rows, queries and cost of every SQL channel (WebSQL, Trino, REST data, Arrow, Parquet, async jobs, saved
@@ -63,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   replicas, and covers group deletion.
 
 ### Fixed
+- Semantic WebSQL filters keep their grouping and `LIKE ... ESCAPE`. Measures with different time dimensions are queried separately when
+  `metric_time` is used.
 - Column classifications and mask overrides of the global and local scope are resolved once per access decision and used by every stage
   and consumer, also on baseline tables, for metric views, step-up, in-memory channels, Envoy ext_authz and Iceberg REST. A decision
   whose classifications cannot be read is denied. A write to a column of an explicit deny is refused on every transport.

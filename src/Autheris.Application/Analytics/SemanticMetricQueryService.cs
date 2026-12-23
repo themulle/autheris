@@ -58,6 +58,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly TimeProvider _timeProvider;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
     private readonly IProtectionSnapshotProvider? _protectionProvider;
+    private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
 
     [ActivatorUtilitiesConstructor]
     public SemanticMetricQueryService(
@@ -69,7 +70,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IConsentRepository? consentRepository = null,
         IAuditWriter? auditWriter = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
-        IPolicyExpressionParser? policyParser = null,
         ILogger<SemanticMetricQueryService>? logger = null,
         IEnumerable<ISemanticQueryBackend>? backends = null,
         IGovernedSqlExecutionService? sqlExecutionService = null,
@@ -80,8 +80,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IProtectionSnapshotProvider? protectionProvider = null,
         TimeProvider? timeProvider = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
-        IIndividualGrantLimits? individualGrantLimits = null)
+        IIndividualGrantLimits? individualGrantLimits = null,
+        Autheris.Application.Usage.IUsageRecorder? usageRecorder = null)
     {
+        _usageRecorder = usageRecorder;
         _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         ArgumentNullException.ThrowIfNull(auditLogRepository);
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
@@ -91,7 +93,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _resultCache = resultCache;
         _transportGate = transportGate;
         _tenancy = SemanticCatalogScope.Instance;
-        _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
+        _policyParser = PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -113,7 +115,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IConsentRepository? consentRepository = null,
         IAuditWriter? auditWriter = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
-        IPolicyExpressionParser? policyParser = null,
         ILogger<SemanticMetricQueryService>? logger = null,
         IEnumerable<ISemanticQueryBackend>? backends = null,
         IGovernedSqlExecutionService? sqlExecutionService = null,
@@ -124,8 +125,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IProtectionSnapshotProvider? protectionProvider = null,
         TimeProvider? timeProvider = null,
         Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
-        IIndividualGrantLimits? individualGrantLimits = null)
+        IIndividualGrantLimits? individualGrantLimits = null,
+        Autheris.Application.Usage.IUsageRecorder? usageRecorder = null)
     {
+        _usageRecorder = usageRecorder;
         _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
         _hitlStepUpEnforcer = hitlStepUpEnforcer;
         _gatewayOptions = gatewayOptions?.Value;
@@ -134,7 +137,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _resultCache = resultCache;
         _transportGate = transportGate;
         _tenancy = SemanticCatalogScope.Instance;
-        _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
+        _policyParser = PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
@@ -281,14 +284,14 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         // Re-validate every stored filter template (metric & input filters) against the live base tables so schema drift fails closed.
         EnsureStoredTemplatesStillParse(evalPlan.FilterValidations, allModels, resolvedTables);
 
-        var requestWhere = request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where;
-        var (executionWhere, postTimeWhereAst) = PartitionWhereForTimeWindowedEvaluation(
+        var requestWhere = ValidateRequestNames(request, request.TypedWhere is { } typed ? BuildTypedWhere(typed, tableMetadata, targetModel) : request.Where, allModels, resolvedTables, resolvedMetrics, evalPlan);
+        var (executionWhere, postTimeWhereAst) = SemanticTimeConditionRules.PartitionWhereForTimeWindowedEvaluation(
             requestWhere,
             evalPlan,
             request.GroupBy,
             allInvolvedModels,
             resolvedTables,
-            tableDecisions);
+            tableDecisions, request.TimeGranularity);
         bool deferLimitToPostEval = postTimeWhereAst is not null || evalPlan.HasCumulativeMetrics || evalPlan.HasOffsetInputs;
 
         var preparedGroups = await BuildPreparedFilterGroupsAsync(
@@ -417,7 +420,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         if (postTimeWhereAst is not null)
         {
-            enrichedGroups = ApplyPostTimeWhereFilter(
+            enrichedGroups = SemanticTimeConditionRules.ApplyPostTimeWhereFilter(
                 enrichedGroups,
                 postTimeWhereAst,
                 requestWhere?.Parameters,
@@ -470,11 +473,11 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ["minimum_group_size"] = backendResult.Metadata.MinimumGroupSize,
             ["min_group_size_source"] = backendResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
             ["suppressed"] = backendResult.Metadata.Suppressed,
-            ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount,
-            ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
+            ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount, ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
             ["metric_scoped_consent"] = anyMetricConsent
         };
         AddResultCacheAuditFields(auditDetails, cachePlan, cacheLookup, servedFromCache);
+        await RecordCachedReadAsync(servedFromCache, userSid, resolvedTables, tableDecisions, backendResult.Groups.Count, ct).ConfigureAwait(false);
 
         await RecordMetricAuditAsync(
             userSid,
@@ -734,12 +737,33 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         return result;
     }
 
+    private static TableFilterClause? ValidateRequestNames(
+        MetricQueryRequest request,
+        TableFilterClause? requestWhere,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
+        SemanticMetricEvaluationPlan evalPlan)
+    {
+        var names = new SemanticRequestNames(allModels, resolvedTables.Values);
+        names.ValidateGroupBy(request.GroupBy);
+        SemanticRequestNames.ValidateOrderBy(
+            request.OrderBy,
+            request.GroupBy,
+            resolvedMetrics.Keys
+                .Concat(evalPlan.AllDependencyMetrics.Keys)
+                .Concat(evalPlan.AllRequiredMeasures.Keys)
+                .Concat(evalPlan.AllDependencyMetrics.Values.SelectMany(m => m.Measures)));
+        names.ValidateFilter(requestWhere);
+        return requestWhere;
+    }
+
     private static void ValidateRequestedDimensions(
         DbtMetric metric,
         IReadOnlyList<string>? groupBy,
         IReadOnlyList<DbtSemanticModel> allModels)
     {
-        if (groupBy is not { Count: > 0 } || metric.Dimensions.Count == 0)
+        if (groupBy is not { Count: > 0 })
         {
             return;
         }
@@ -773,7 +797,9 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 !modelDims.Contains(leaf))
             {
                 throw new ArgumentException(
-                    $"Dimension '{dim}' is not declared on metric '{metric.Name}'. Declared dimensions: {string.Join(", ", metric.Dimensions)}.",
+                    metric.Dimensions.Count == 0
+                        ? $"Dimension '{dim}' is not a declared dimension or entity of the semantic models of metric '{metric.Name}'."
+                        : $"Dimension '{dim}' is not declared on metric '{metric.Name}'. Declared dimensions: {string.Join(", ", metric.Dimensions)}.",
                     nameof(groupBy));
             }
         }
