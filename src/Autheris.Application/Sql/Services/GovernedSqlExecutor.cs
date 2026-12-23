@@ -422,7 +422,7 @@ public sealed partial class GovernedSqlExecutor
         }
 
         request.OnDatasetFacts?.Invoke(rewrite.DatasetFacts ?? []);
-        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots);
+        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables);
 
         var cachePlan = await PlanResultCacheAsync(request, user, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, ct, nullShapes).ConfigureAwait(false);
         var result = await ExecuteRewrittenAsync(request, user, rewrite, dmlContext, clientValues, rowWriter, ct, cachePlan).ConfigureAwait(false);

@@ -388,7 +388,10 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             {
                 sessionToken.ThrowIfCancellationRequested();
                 await binding.CaptureEpochAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
-                TablePolicySnapshots.Collect(binding.AddSnapshots);
+                TablePolicySnapshots.Collect(binding);
+                binding.SetReferenced(scope.ServiceProvider.GetService<ISqlEngine>() is { } engine
+                    ? (await AnalyzeForCostAsync(scope.ServiceProvider, engine, request, sessionToken).ConfigureAwait(false))?.ReferencedTables
+                    : null);
                 var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
                 if (_clusterStore is not null)
                 {

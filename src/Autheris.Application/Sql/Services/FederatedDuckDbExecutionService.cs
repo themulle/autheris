@@ -538,7 +538,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 TablePolicySnapshots.Report(() => routing.Tables
                     .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
                     .DistinctBy(resolved => resolved.Metadata.Identifier)
-                    .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])));
+                    .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
+                    routing.Tables.Select(resolved => resolved.Metadata.Identifier));
             }
 
             if (definer is null && request.OnDatasetFacts is not null)

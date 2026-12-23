@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using TrinoSqlEngine.Analysis;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Policy.Pdp;
@@ -29,6 +30,8 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     private long _epoch = -1;
     private readonly object _snapshotLock = new();
     private Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>? _snapshots;
+    private bool _incomplete;
+    private IReadOnlyList<TableAccessTarget>? _referenced;
 
     public static WebSqlStatementBinding For(ClaimsPrincipal user) =>
         new(DigestOf(user), SecurityPrincipalContext.FromPrincipal(user).GroupResolutionStatus == GroupResolutionStatus.Complete);
@@ -43,15 +46,25 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     }
 
     /// <summary>Records the policy of every table the execution read; a statement that never reports it cannot be served after an epoch change.</summary>
-    public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots)
+    public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots, bool complete = true)
     {
         lock (_snapshotLock)
         {
+            _incomplete |= !complete;
             _snapshots ??= [];
             foreach (var (table, snapshot) in snapshots)
             {
                 _snapshots[table] = snapshot;
             }
+        }
+    }
+
+    /// <summary>The tables the analysis found in the statement; every one of them must be covered by a reported snapshot, else the binding is incomplete. Null (not analysable) is incomplete.</summary>
+    public void SetReferenced(IReadOnlyList<TableAccessTarget>? referenced)
+    {
+        lock (_snapshotLock)
+        {
+            _referenced = referenced;
         }
     }
 
@@ -78,7 +91,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[] snapshots;
         lock (_snapshotLock)
         {
-            if (_snapshots is null)
+            if (_snapshots is null || _incomplete || _referenced is null || !_referenced.All(IsCovered))
             {
                 return false;
             }
@@ -120,6 +133,11 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         Volatile.Write(ref _epoch, currentEpoch);
         return true;
     }
+
+    private bool IsCovered(TableAccessTarget target) => _snapshots!.Keys.Any(id =>
+        string.Equals(id.TableName, target.TableName, StringComparison.OrdinalIgnoreCase)
+        && (target.Schema is null || string.Equals(id.Schema, target.Schema, StringComparison.OrdinalIgnoreCase))
+        && (target.Catalog is null || string.Equals(id.Domain, target.Catalog, StringComparison.OrdinalIgnoreCase)));
 
     private static string DigestOf(ClaimsPrincipal user)
     {

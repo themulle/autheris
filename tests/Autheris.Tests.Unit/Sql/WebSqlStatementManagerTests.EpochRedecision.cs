@@ -29,6 +29,34 @@ public sealed partial class WebSqlStatementManagerTests
         Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "name" }]
     };
 
+    private static readonly TableIdentifier OtherTable = new("default", "dbo", "other_table");
+
+    private static TableMetadata OtherTableMeta() => new()
+    {
+        Table = new Table { SourceType = "SqlServer", SourceName = "default", SchemaName = "dbo", TableName = "other_table", IsActive = true },
+        Identifier = OtherTable,
+        Columns = [new TableColumn { ColumnName = "id" }]
+    };
+
+    private static AsyncJobTablePolicySnapshot SnapshotOf(TableMetadata meta) =>
+        TablePolicySnapshots.Capture(meta, TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }));
+
+    private const string JoinSql = "SELECT a.id FROM default.dbo.big_table a JOIN default.dbo.other_table b ON a.id = b.id";
+
+    private void ServeTables(Func<TableMetadata, TableAccessDecision> decide)
+    {
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint(decide));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta(), OtherTableMeta()));
+    }
+
+    private static TableAccessDecision AllowOnly(TableMetadata meta, TableIdentifier revoked) =>
+        meta.Identifier == revoked
+            ? TableAccessDecision.Denied(meta.Identifier, "NO_GRANT")
+            : TableAccessDecision.Allowed(meta.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear });
+
+    private static Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> BothTables() =>
+        new() { [BigTable] = SnapshotOf(BigTableMeta()), [OtherTable] = SnapshotOf(OtherTableMeta()) };
+
     private static TableAccessDecision Decision(string? rowFilter = null, ColumnAccessLevel name = ColumnAccessLevel.Clear) =>
         TableAccessDecision.Allowed(
             BigTable,
@@ -118,6 +146,76 @@ public sealed partial class WebSqlStatementManagerTests
         await AssertNoRowsAsync(id);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CrossSourceStatement_WithOnlyTheSecondGrantRevoked_ServesNoRowsAfterAnEpochChange()
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), JoinSql);
+        ServeTables(meta => AllowOnly(meta, OtherTable));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        await AssertNoRowsAsync(id);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CrossSourceStatement_WithBothGrantsUnchanged_ServesTheRowsAfterAnEpochChange()
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), JoinSql);
+        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PathThatOmitsAReferencedTable_ServesNoRowsAfterAnEpochChange()
+    {
+        // the statement references two tables; the path reports only the first and does not know about the second
+        var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = SnapshotOf(BigTableMeta()) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, JoinSql);
+        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        await AssertNoRowsAsync(id);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PathThatResolvedMoreTablesThanItReported_ServesNoRowsAfterAnEpochChange()
+    {
+        var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = SnapshotOf(BigTableMeta()) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, "SELECT * FROM default.dbo.big_table", [BigTable, OtherTable]);
+        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        await AssertNoRowsAsync(id);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ConcurrentStatements_NeverCollectEachOthersTables()
+    {
+        var (idA, store, provider) = await SubmitRunningStatementAsync(
+            new TaskCompletionSource<GovernedSqlResult>(),
+            new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = SnapshotOf(BigTableMeta()) });
+        var idB = await SubmitStatementAsync(
+            new TaskCompletionSource<GovernedSqlResult>(),
+            new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [OtherTable] = SnapshotOf(OtherTableMeta()) },
+            "SELECT * FROM default.dbo.other_table", null);
+        ServeTables(meta => AllowOnly(meta, OtherTable));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(idA, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        await AssertNoRowsAsync(idB);
+    }
+
     private async Task AssertNoRowsAsync(string id)
     {
         var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));
@@ -126,8 +224,10 @@ public sealed partial class WebSqlStatementManagerTests
         status.Data.ShouldBeNull();
     }
 
-    private sealed class CountingDecisionPoint(Func<TableAccessDecision> decide) : IAccessDecisionPoint
+    private sealed class CountingDecisionPoint(Func<TableMetadata, TableAccessDecision> decideTable) : IAccessDecisionPoint
     {
+        public CountingDecisionPoint(Func<TableAccessDecision> decide) : this(_ => decide()) { }
+
         private int _calls;
 
         public int Calls => Volatile.Read(ref _calls);
@@ -135,7 +235,7 @@ public sealed partial class WebSqlStatementManagerTests
         public ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
-            return ValueTask.FromResult(decide());
+            return ValueTask.FromResult(decideTable(request.Object));
         }
 
         public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(SecurityPrincipalContext subject, IReadOnlyList<TableMetadata> objects, AccessOperation operation, AccessTransport transport, CancellationToken ct = default) =>

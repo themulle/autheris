@@ -20,17 +20,22 @@ using Autheris.Domain.Security;
 /// </summary>
 internal static class TablePolicySnapshots
 {
-    private static readonly AsyncLocal<Action<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>>?> Sink = new();
+    private static readonly AsyncLocal<WebSqlStatementBinding?> Sink = new();
 
-    /// <summary>Routes the snapshots reported by the executions started from this async flow to <paramref name="sink"/>.</summary>
-    public static void Collect(Action<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> sink) => Sink.Value = sink;
+    /// <summary>Routes the snapshots reported by the executions started from this async flow to <paramref name="binding"/> (and to no other statement).</summary>
+    public static void Collect(WebSqlStatementBinding binding) => Sink.Value = binding;
 
-    /// <summary>Reports the policy the statement just authorized was decided under; builds it only when a collector is listening.</summary>
-    public static void Report(Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> snapshots)
+    /// <summary>
+    /// Reports the policy the statement just authorized was decided under; builds it only when a collector is listening. The reporter names
+    /// the tables it resolved for the statement: a table without a snapshot marks the binding incomplete, so it is never served after a
+    /// policy change on the strength of the tables that were reported.
+    /// </summary>
+    public static void Report(Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> snapshots, IEnumerable<TableIdentifier> resolvedTables)
     {
-        if (Sink.Value is { } sink)
+        if (Sink.Value is { } binding)
         {
-            sink(snapshots());
+            var reported = snapshots();
+            binding.AddSnapshots(reported, resolvedTables.All(reported.ContainsKey));
         }
     }
 

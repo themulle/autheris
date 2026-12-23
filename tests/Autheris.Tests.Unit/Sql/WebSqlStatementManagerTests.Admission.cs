@@ -151,22 +151,31 @@ public sealed partial class WebSqlStatementManagerTests
     }
 
     private async Task<(string StatementId, StubEpochStore Store, Autheris.Application.Governance.Caching.GovernanceEpochProvider Provider)> SubmitRunningStatementAsync(
-        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots = null)
+        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots = null,
+        string sql = "SELECT * FROM default.dbo.big_table", IEnumerable<TableIdentifier>? resolved = null)
     {
         var store = new StubEpochStore();
         var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
         _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
-        var request = new GovernedSqlQueryRequest("SELECT * FROM default.dbo.big_table");
+        var id = await SubmitStatementAsync(tcs, snapshots, sql, resolved);
+        return (id, store, provider);
+    }
+
+    private async Task<string> SubmitStatementAsync(
+        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots, string sql, IEnumerable<TableIdentifier>? resolved)
+    {
+        _serviceProvider.GetService(typeof(TrinoSqlEngine.ISqlEngine)).Returns(TrinoSqlEngine.FastSqlEngine.Default);
+        var request = new GovernedSqlQueryRequest(sql);
         _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots);
+            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots, resolved ?? snapshots.Keys);
             return tcs.Task;
         });
 
         var running = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(50));
         running.State.ShouldBe("RUNNING");
         tcs.SetResult(new GovernedSqlResult(request.Sql, ["val"], [new Dictionary<string, object?> { ["val"] = 42 }], 1, 5));
-        return (running.StatementId, store, provider);
+        return running.StatementId;
     }
 
     [Fact]
