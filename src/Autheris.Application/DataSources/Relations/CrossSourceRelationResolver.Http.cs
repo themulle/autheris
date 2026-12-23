@@ -90,22 +90,11 @@ public sealed partial class CrossSourceRelationResolver
                     await throttle.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
-                        var perKeyArgs = request.OperationArguments is { Count: > 0 }
-                            ? new Dictionary<string, object?>(request.OperationArguments, StringComparer.OrdinalIgnoreCase)
-                            : new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-
-                        foreach (var (joinIndex, _, paramName) in mappedJoinIndices)
+                        // an explicit child operation argument that conflicts with the parent join key fails closed to zero rows for this key
+                        var perKeyArgs = BindKeyArguments(request.OperationArguments, mappedJoinIndices, key);
+                        if (perKeyArgs is null)
                         {
-                            var keyVal = key.Values[joinIndex];
-                            if (perKeyArgs.TryGetValue(paramName, out var existingVal) &&
-                                existingVal is not null &&
-                                !HttpKeyValuesEqual(existingVal, keyVal))
-                            {
-                                // Explicit child operation argument conflicts with parent join key; fail closed to zero rows for this parent key.
-                                return;
-                            }
-
-                            perKeyArgs[paramName] = keyVal;
+                            return;
                         }
 
                         var rows = await executionService.ExecuteDeclarativeHttpReadAsync(
@@ -209,6 +198,29 @@ public sealed partial class CrossSourceRelationResolver
             BatchesExecuted: batchesExecuted,
             TargetRowsMaterialized: totalMaterialized,
             QueryCost: queryCost);
+    }
+
+    /// <summary>The operation arguments of one key-bound request: the explicit ones plus the parent key; null when an explicit argument conflicts with the key.</summary>
+    private static Dictionary<string, object?>? BindKeyArguments(
+        IReadOnlyDictionary<string, object?>? operationArguments,
+        List<(int JoinIndex, string JoinColumn, string ParamName)> mappedJoinIndices,
+        CompositeKey key)
+    {
+        var args = operationArguments is { Count: > 0 }
+            ? new Dictionary<string, object?>(operationArguments, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (joinIndex, _, paramName) in mappedJoinIndices)
+        {
+            var keyVal = key.Values[joinIndex];
+            if (args.TryGetValue(paramName, out var existingVal) && existingVal is not null && !HttpKeyValuesEqual(existingVal, keyVal))
+            {
+                return null;
+            }
+
+            args[paramName] = keyVal;
+        }
+
+        return args;
     }
 
     internal static IReadOnlyDictionary<string, object?>? VerifyAndEnrichMappedHttpKeys(
