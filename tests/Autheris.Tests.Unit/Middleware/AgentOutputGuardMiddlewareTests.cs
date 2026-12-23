@@ -464,6 +464,16 @@ public sealed class AgentOutputGuardMiddlewareTests
         AgentOutputGuardMiddleware.IsAgentCaller(Principal(scopes, claimType), new GatewayOptions()).ShouldBe(expected);
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void IsAgentCaller_AgentIdentityTokenWithoutScopeClaims_IsAgent()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("idtyp", "app"), new Claim("xms_act_fct", "11"), new Claim("autheris:restricted_scope", "Data.Read")], "Bearer"));
+
+        AgentOutputGuardMiddleware.IsAgentCaller(principal, new GatewayOptions()).ShouldBeTrue();
+    }
+
+    [Fact]
     public void IsAgentCaller_NoScopes_OrNoPrincipal_IsNotAgent()
     {
         AgentOutputGuardMiddleware.IsAgentCaller(null, new GatewayOptions()).ShouldBeFalse();
