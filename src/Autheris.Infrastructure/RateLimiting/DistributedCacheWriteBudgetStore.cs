@@ -110,8 +110,9 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
 
         long nowSec = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
         string callerHash = InMemoryWriteBudgetStore.BuildCallerKey(subjectSid);
-        string stmtKey = $"{_keyPrefix}stmt:{callerHash}:{nowSec / 60}";
-        string rowsKey = $"{_keyPrefix}rows:{callerHash}:{nowSec / 3600}";
+        // The caller hash is a Redis Cluster hash tag: both keys of the acquire script must live in one slot.
+        string stmtKey = $"{_keyPrefix}stmt:{{{callerHash}}}:{nowSec / 60}";
+        string rowsKey = $"{_keyPrefix}rows:{{{callerHash}}}:{nowSec / 3600}";
 
         if (_redisDb is not null)
         {
@@ -191,7 +192,7 @@ public sealed class DistributedCacheWriteBudgetStore : IWriteBudgetStore
 
         long nowSec = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
         string callerHash = InMemoryWriteBudgetStore.BuildCallerKey(subjectSid);
-        string rowsKey = $"{_keyPrefix}rows:{callerHash}:{nowSec / 3600}";
+        string rowsKey = $"{_keyPrefix}rows:{{{callerHash}}}:{nowSec / 3600}";
 
         if (_redisDb is not null)
         {
