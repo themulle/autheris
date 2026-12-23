@@ -41,7 +41,7 @@ Enable the module with `Gateway:Modules:Enabled = ["dataproducts"]`. Without it 
 | `proposals` | Changes a second person decides (`PROPOSE`) |
 | `notApplied` | The `NOT_APPLIED` items per field with their number and the reason `WRITE_PATH_NOT_AVAILABLE` |
 | `rejections` | Why the import cannot be applied. An unknown value of a closed vocabulary carries `allowedValues`. |
-| `findings` | What was read and is not used, for example `IGNORED_TEAM` or `LINK_NOT_STORED` |
+| `findings` | What was read and is not used, for example `IGNORED_TEAM` or `LINK_NOT_STORED`. `UNKNOWN_TERM` names a glossary term (`term`) that no glossary holds; it is not part of the plan hash. |
 
 Every entry names the document index and the place in it, for example `$.schema[3].properties[7]`. The current text of a table or column is not returned; the reason `CHANGED` says that a stored text would be replaced.
 
@@ -108,7 +108,7 @@ A proposal is never stored as approved without its catalog change. When a change
 
 `filter` takes `table`, `sourceDocument`, `runId` and `kind`; without a filter all pending proposals are meant. The preview returns the number of proposals, the number per kind and the `selectionHash`. The decision sends the same body with this hash and `dryRun=false`. The hash covers the proposals with their current and proposed values, so any change since the preview answers `409 METADATA_PROPOSAL_SELECTION_CHANGED` and decides nothing.
 
-- An approval covers names, descriptions, search terms, granularity and relationships. Changes of a control or a contract are approved one by one; `needSingleApproval` counts them. A rejection covers every kind.
+- An approval covers names, descriptions, search terms, granularity, glossary bindings and relationships. Changes of a control or a contract are approved one by one; `needSingleApproval` counts them. A rejection covers every kind.
 - Proposals the caller submitted are left out and counted in `ownProposals`.
 - The set is worked through in parts of up to 1,000 proposals. The texts of a part and their approvals are stored together or not at all.
 - `complete` is `false` when a proposal could not be decided. `conflictCounts` counts these per reason, `conflicts` lists the first 100. They stay pending.
@@ -119,9 +119,9 @@ Every table with a decision has an audit entry `METADATA_PROPOSAL_DECIDED` with 
 
 ### Approved texts and other sources
 
-An approved name, description, list of search terms or granularity stays when a later dbt synchronization brings another value or none. Texts nobody approved follow dbt as before. An import with a changed text creates a new proposal, and its approval replaces the earlier one. A column description in a table definition that a person writes replaces an approved one.
+An approved name, description, list of search terms, granularity or glossary binding stays when a later dbt synchronization brings another value or none. Texts nobody approved follow dbt as before. An import with a changed text creates a new proposal, and its approval replaces the earlier one. A column description in a table definition that a person writes replaces an approved one.
 
-The granularity is stored with the table. The search and the dataset description do not show it.
+The granularity is stored with the table. The search and the dataset description show it (see [Business glossary](glossary.md#search)).
 
 ## Tables and contracts
 
@@ -142,12 +142,14 @@ The granularity is stored with the table. The search and the dataset description
 | `description` of a table or column | `table.description`, `column.description` | Proposal, at most 2,000 characters |
 | `synonyms[]` | `table.searchTerms`, `column.searchTerms` | Proposal, at most 20 terms of 64 characters |
 | `dataGranularityDescription` | `table.granularity` | Proposal, at most 2,000 characters |
+| `autheris_terms` | `table.terms`, `column.terms` | Proposal: the glossary terms of the table or column |
+| `autheris_logicalTable`, `autheris_tableRole`, `autheris_mainTable` | `table.logicalTable`, `table.tableRole`, `table.mainTable` | Proposal: the copies of one logical table |
 | `relationships[]` | `table.relation` | Proposal in the shape of a declared relation (see below) |
 | `classification` of a column | `column.classification` | Planned: a stricter value is `NOT_APPLIED`, a weaker one a proposal. A classification set by a person wins. |
 | `authoritativeDefinitions[]` | none | Must be an absolute `https` link. Reported as `LINK_NOT_STORED`, because the catalog has no place for it. Never fetched. |
 | `team`, `roles`, `examples`, `enum`, transformation fields | none | Ignored with a finding |
 
-Texts are untrusted: control and invisible characters are removed and longer texts are cut. Proposals for texts and relationships never change what a caller may read.
+Texts are untrusted: control and invisible characters are removed and longer texts are cut. Proposals for texts, glossary bindings and relationships never change what a caller may read.
 
 ### Relationships
 
@@ -192,7 +194,8 @@ An unknown `autheris_` key, a key at the wrong level or a value of the wrong sha
 | `autheris_maskingRule` | column | Name of the masking rule. Replacing one is a proposal. |
 | `autheris_enforcement` | contract, table | `WARN` (default) or `BLOCK`. Lowering is a proposal. |
 | `autheris_resultMaxAgeMinutes` | contract | 1 to 525,600. Lengthening is a proposal. |
-| `autheris_objectKind`, `autheris_indexes`, `autheris_logicalTable`, `autheris_hierarchies` | table | Informational |
+| `autheris_terms`, `autheris_logicalTable`, `autheris_tableRole`, `autheris_mainTable` | table; `autheris_terms` also column | Glossary bindings, without an effect on access. See [Business glossary](glossary.md#bindings). |
+| `autheris_objectKind`, `autheris_indexes`, `autheris_hierarchies` | table | Informational |
 
 Keys of other organisations are accepted only when `InformationalCustomProperties` lists the key, or a prefix that ends with `_`, `-` or `.` followed by `*`. They are never interpreted.
 
