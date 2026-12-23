@@ -87,6 +87,19 @@ public sealed class SqlVirtualFilterKeySetProviderTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Get_DeclaredParameters_ThrowsKeySourceUnsupported()
+    {
+        var parameterised = Filter("parameterised", "auth", "assignment", "a", "client_id") with
+        {
+            Parameters = [new RowPolicyParameter("excluded", RowPolicyParameterType.String)]
+        };
+
+        (await Should.ThrowAsync<GatewaySecurityException>(() => _db.Provider().GetAsync(parameterised, IntegerKey).AsTask()))
+            .ErrorCode.ShouldBe("VF_KEY_SOURCE_UNSUPPORTED");
+    }
+
+    [Fact]
     public async Task Get_ValidityWindow_ThrowsKeySourceUnsupported()
     {
         var windowed = Filter("windowed", "auth", "assignment", "a", "client_id") with { ValidToColumn = "a.revoked_at" };

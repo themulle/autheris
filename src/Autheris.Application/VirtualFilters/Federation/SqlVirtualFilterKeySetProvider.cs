@@ -107,6 +107,12 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
             throw Unsupported(filter, "it has a validity window");
         }
 
+        if (filter.Parameters.Count > 0)
+        {
+            // The key query is evaluated once per definition and cached without caller values, so it cannot bind parameters.
+            throw Unsupported(filter, "it declares parameters");
+        }
+
         try
         {
             // the repository load path does not validate; every identifier used below must be safe.
