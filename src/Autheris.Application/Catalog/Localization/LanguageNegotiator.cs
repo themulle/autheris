@@ -40,15 +40,12 @@ public sealed class LanguageNegotiator : ILanguageNegotiator
         _supportedLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _canonicalToConfiguredMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        if (opts.SupportedLanguages != null)
+        foreach (var lang in opts.GetEffectiveSupportedLanguages())
         {
-            foreach (var lang in opts.SupportedLanguages)
+            if (Bcp47LanguageTag.IsValid(lang, out var canonical))
             {
-                if (Bcp47LanguageTag.IsValid(lang, out var canonical))
-                {
-                    _supportedLanguages.Add(canonical);
-                    _canonicalToConfiguredMap[canonical] = lang;
-                }
+                _supportedLanguages.Add(canonical);
+                _canonicalToConfiguredMap[canonical] = lang;
             }
         }
 

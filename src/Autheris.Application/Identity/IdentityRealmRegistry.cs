@@ -197,7 +197,7 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                     UserKeyClaim: config.UserKeyClaim,
                     UpnClaim: config.UpnClaim,
                     GroupSource: config.GroupSource,
-                    ResolverChain: config.ResolverChain,
+                    ResolverChain: config.GetEffectiveResolverChain(),
                     Provisioning: config.Provisioning,
                     AllowedGatewayRoles: allowedRoles,
                     Delegable: config.Delegable

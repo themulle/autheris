@@ -59,5 +59,5 @@ public sealed class CallerAttributeMcpSchemeGateTests
 
     [Fact]
     public void ST_129_01_DefaultAllowedSchemes_DoNotListMcpAuth() =>
-        new CallerAttributeClaimsOptions().AllowedSchemes.ShouldNotContain("McpAuth");
+        new CallerAttributeClaimsOptions().GetEffectiveAllowedSchemes().ShouldNotContain("McpAuth");
 }

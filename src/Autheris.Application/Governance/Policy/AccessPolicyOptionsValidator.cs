@@ -46,7 +46,7 @@ public sealed class AccessPolicyOptionsValidator : IValidateOptions<AccessPolicy
             failures.Add("AccessPolicy:DefaultContainerVisibility must be Open or OnRequest.");
         }
 
-        ValidateReminderDays(options.ReminderDays, failures);
+        ValidateReminderDays(options.GetEffectiveReminderDays(), failures);
         ValidateInternalSettings(options.Internal, failures);
 
         return failures;

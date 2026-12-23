@@ -11,5 +11,11 @@ public sealed class CatalogLocalizationOptions
     public string DefaultLanguage { get; set; } = "en";
 
     /// <summary>List of supported ISO language codes for catalog metadata localization.</summary>
-    public IReadOnlyList<string> SupportedLanguages { get; set; } = ["en", "de"];
+    /// When not configured, en and de apply; a configured list replaces that default entirely (the configuration binder appends to pre-filled lists).
+    public IReadOnlyList<string>? SupportedLanguages { get; set; }
+
+    private static readonly string[] DefaultSupportedLanguages = ["en", "de"];
+
+    /// <summary>Configured <see cref="SupportedLanguages"/> or the default (en, de).</summary>
+    public IReadOnlyList<string> GetEffectiveSupportedLanguages() => SupportedLanguages ?? DefaultSupportedLanguages;
 }
