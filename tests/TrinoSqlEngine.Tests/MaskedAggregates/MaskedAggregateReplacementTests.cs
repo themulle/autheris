@@ -140,6 +140,18 @@ public class MaskedAggregateReplacementTests
         }
     });
 
+    [Theory]
+    [InlineData("SELECT region, COUNT_BIG(amount) AS n FROM sales GROUP BY region", "SELECT [region], CAST(NULL AS bigint) AS [n] FROM (")]
+    [InlineData("SELECT COUNT_BIG(DISTINCT note) AS n FROM sales", "SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS bigint) END AS [n] FROM (")]
+    [InlineData("SELECT SUM(amount) OVER () + COUNT_BIG(*) AS n FROM sales", "SELECT CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS decimal(38,2)) END AS [n] FROM (")]
+    public void CountBig_IsTreatedLikeCount_InBothModes(string sql, string expected)
+    {
+        Assert.Throws<MaskedAggregationException>(() => _harness.Compile(TargetSqlDialect.SqlServer, sql, MaskedAggregateMode.Refuse));
+        Assert.StartsWith(expected, _harness.Compile(TargetSqlDialect.SqlServer, sql).Sql, StringComparison.Ordinal);
+        Assert.Contains("COUNT_BIG(*)", _harness.Compile(TargetSqlDialect.SqlServer, "SELECT COUNT_BIG(*) AS n FROM sales").Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Throws<MaskedAggregationException>(() => _harness.Compile(TargetSqlDialect.SqlServer, "SELECT region, COUNT(*) AS n FROM sales GROUP BY region, note"));
+    }
+
     // ---- one row without GROUP BY ----
 
     [Theory]

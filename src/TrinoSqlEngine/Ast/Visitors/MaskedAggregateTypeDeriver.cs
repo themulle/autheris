@@ -276,6 +276,8 @@ internal sealed class MaskedAggregateTypeDeriver(ITableCatalog catalog, TargetSq
                     TargetSqlDialect.Oracle => Unconstrained,
                     _ => new MaskedAggregateType(Kind.BigInt)
                 };
+            case "count_big" when call.IsStar || count == 1:
+                return new MaskedAggregateType(Kind.BigInt);
             case "sum" when count == 1:
                 return Sum(Argument());
             case "avg" when count == 1:

@@ -119,10 +119,9 @@ internal sealed class MaskedAggregateReplacer(ITableCatalog catalog, TargetSqlDi
                     if (scope.Resolve(column) is null) return false;
                     continue;
                 case FunctionCallExpression call:
-                    if ((call.IsStar && !Is(call, "count")) || ClausesOf(call).Any(readsMasked)) return false;
+                    if ((call.IsStar && !Is(call, "count") && !Is(call, "count_big")) || ClausesOf(call).Any(readsMasked)) return false;
                     bool isAggregate = SqlAggregateFunctions.Names.Contains(call.Name.SimpleName);
-                    // COUNT_BIG is an aggregate the shared list does not have; it decides the row count like any other.
-                    aggregatesTheBlock |= call.Window is null && (isAggregate || Is(call, "count_big"));
+                    aggregatesTheBlock |= call.Window is null && isAggregate;
                     readsMaskedArgument |= (isAggregate || call.Window is not null) && call.Arguments.Any(readsMasked);
                     break;
             }
