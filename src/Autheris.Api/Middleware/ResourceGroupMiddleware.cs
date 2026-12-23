@@ -179,7 +179,7 @@ public sealed class ResourceGroupMiddleware
         var pathTier = ResolvePathTier(context, options);
         var scopeTier = ResolveScopeTier(context.User, options);
         var resolved = scopeTier is { } s && PrivilegeRank(s) > PrivilegeRank(pathTier) ? s : pathTier;
-        if (AgentIdentityClaims.IsAgentIdentity(context.User.Claims) && PrivilegeRank(ResourceGroupTier.AutonomousAgents) > PrivilegeRank(resolved))
+        if (TokenAccessScope.IsRestrictedAgentIdentity(context.User.Claims) && PrivilegeRank(ResourceGroupTier.AutonomousAgents) > PrivilegeRank(resolved))
         {
             resolved = ResourceGroupTier.AutonomousAgents;
         }
