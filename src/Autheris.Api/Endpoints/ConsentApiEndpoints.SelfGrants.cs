@@ -12,6 +12,7 @@ using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -40,6 +41,14 @@ public static partial class ConsentApiEndpoints
         if (body is null)
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
+        }
+
+        if (context.User.IsReadOnly() || ExternalApiPermissions.IsServicePrincipal(context.User))
+        {
+            return ApiProblems.Forbidden(
+                ConsentDecisionErrorCodes.DecisionNotPermitted,
+                "Service principals and read-only tokens cannot renew grants.",
+                context);
         }
 
         var renewer = context.GetSecurityContext();
@@ -81,6 +90,14 @@ public static partial class ConsentApiEndpoints
         if (body is null)
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
+        }
+
+        if (context.User.IsReadOnly() || ExternalApiPermissions.IsServicePrincipal(context.User))
+        {
+            return ApiProblems.Forbidden(
+                ConsentDecisionErrorCodes.DecisionNotPermitted,
+                "Service principals and read-only tokens cannot create self-grants.",
+                context);
         }
 
         var actor = context.GetSecurityContext();
