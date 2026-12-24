@@ -39,6 +39,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
     private readonly WebSqlMaterializationHandleCodec _handleCodec;
     private readonly IAuditWriter _auditWriter;
     private readonly IOptions<GatewayOptions> _options;
+    private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
     private readonly GovernanceEpochProvider? _governanceEpochs;
     private readonly IEpochValidationService? _tableEpochs;
     private readonly TimeProvider _time;
@@ -51,6 +52,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         WebSqlMaterializationHandleCodec handleCodec,
         IAuditWriter auditWriter,
         IOptions<GatewayOptions> options,
+        Autheris.Application.Common.Quota.IScopeQueryExecutionGuard scopeGuard,
         GovernanceEpochProvider? governanceEpochs = null,
         IEpochValidationService? tableEpochs = null,
         TimeProvider? timeProvider = null,
@@ -62,6 +64,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         _handleCodec = handleCodec ?? throw new ArgumentNullException(nameof(handleCodec));
         _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _scopeGuard = scopeGuard ?? throw new ArgumentNullException(nameof(scopeGuard));
         _governanceEpochs = governanceEpochs;
         _tableEpochs = tableEpochs;
         _time = timeProvider ?? TimeProvider.System;
@@ -285,12 +288,15 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             Metadata: entry.StagingMetadata,
             StagingTableName: WebSqlMaterializationSqlRewriter.InternalTableName);
 
-        var olapResult = await _duckDbEngine.ExecuteOlapQueryAsync(
-            new OlapQueryRequest(
-                Sql: rewrittenDuckDbSql,
-                Sources: [source],
-                Limit: effectiveLimit,
-                CrossSource: true),
+        // the follow-up is a query like any other: it runs inside the caller's scope limits (concurrency, duration, rows)
+        var olapResult = await _scopeGuard.RunAsync(user, apiKey: null, clientIp: null, async (lease, scopedCt) =>
+            await _duckDbEngine.ExecuteOlapQueryAsync(
+                new OlapQueryRequest(
+                    Sql: rewrittenDuckDbSql,
+                    Sources: [source],
+                    Limit: lease.ClampRows(effectiveLimit),
+                    CrossSource: true),
+                scopedCt).ConfigureAwait(false),
             ct).ConfigureAwait(false);
 
         await AuditEventAsync(
