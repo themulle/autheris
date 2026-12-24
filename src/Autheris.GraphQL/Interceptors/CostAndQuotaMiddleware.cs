@@ -885,33 +885,22 @@ public sealed partial class CostAndQuotaMiddleware
         if (services?.GetService<IUsageRecorder>() is not { } usageRecorder) return;
 
         usageRecorder.Record(
-            new UsageFact(ExtractTableFromDocument(doc), string.Empty, outcome, 0, false, calculatedCost, Array.Empty<GrantRef>(), default),
+            new UsageFact(ExtractTableFromDocument(doc, ResolveTableMetadataLookup(services)), string.Empty, outcome, 0, false, calculatedCost, Array.Empty<GrantRef>(), default),
             principal.GetUserSid() ?? new Sid(principal?.Identity?.Name ?? "anonymous"));
     }
 
-    private static TableIdentifier ExtractTableFromDocument(DocumentNode? doc)
+    /// <summary>
+    /// The table of the first root field, resolved through the catalog (the same lookup the cost analysis uses). A field the catalog does not
+    /// resolve is booked on a fixed neutral identifier, never on a name guessed from the field text.
+    /// </summary>
+    private static TableIdentifier ExtractTableFromDocument(DocumentNode? doc, Func<string, TableMetadata?>? lookup)
     {
-        if (doc != null)
+        var field = doc?.Definitions.OfType<OperationDefinitionNode>().FirstOrDefault()?.SelectionSet.Selections.OfType<FieldNode>().FirstOrDefault();
+        if (field is not null && !string.IsNullOrWhiteSpace(field.Name.Value) && lookup?.Invoke(field.Name.Value) is { } table)
         {
-            var op = doc.Definitions.OfType<OperationDefinitionNode>().FirstOrDefault();
-            var field = op?.SelectionSet.Selections.OfType<FieldNode>().FirstOrDefault();
-            if (field != null && !string.IsNullOrWhiteSpace(field.Name.Value))
-            {
-                var val = field.Name.Value;
-                if (val.Contains('_', StringComparison.Ordinal))
-                {
-                    var parts = val.Split('_', 2);
-                    if (TableIdentifier.TryCreate(parts[0], "public", parts[1], out var qualified))
-                    {
-                        return qualified;
-                    }
-                }
-                else if (TableIdentifier.TryCreate("graphql", "public", val, out var plain))
-                {
-                    return plain;
-                }
-            }
+            return table.Identifier;
         }
+
         return new TableIdentifier("graphql", "query", "graphql");
     }
 }
