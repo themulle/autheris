@@ -248,6 +248,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             {
                 DiscoveryFailureKind.Unauthenticated => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Unauthenticated, null, ex.Code, ex.Message),
                 DiscoveryFailureKind.Forbidden => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Forbidden, null, ex.Code, ex.Message),
+                DiscoveryFailureKind.RateLimited => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.RateLimited, null, ex.Code, ex.Message, ex.RetryAfterSeconds),
                 _ => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Unavailable, null, ex.Code, ex.Message)
             };
         }
