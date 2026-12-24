@@ -320,6 +320,7 @@ public sealed partial class GovernanceClassificationRepository(IGovernanceDbSess
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
+                await LockTableRowAsync(conn, tx, normalized.TableColumnId, ct).ConfigureAwait(false);
                 var sql = normalized.Code is null
                     ? _session.Dialect.SelectSql(
                         ClassificationsSql.UpsertColumnMaskOverrideAllSqlPg,
@@ -384,6 +385,7 @@ public sealed partial class GovernanceClassificationRepository(IGovernanceDbSess
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
+                await LockTableRowAsync(conn, tx, tableColumnId, ct).ConfigureAwait(false);
                 var sql = code is null
                     ? ClassificationsSql.DeleteColumnMaskOverrideAllSql
                     : ClassificationsSql.DeleteColumnMaskOverrideWithCodeSql;
@@ -500,6 +502,17 @@ public sealed partial class GovernanceClassificationRepository(IGovernanceDbSess
         ArgumentException.ThrowIfNullOrWhiteSpace(tableColumnId);
         await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await TryReadTableIdentifierByColumnIdAsync(_session, conn, null, tableColumnId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Takes the row lock of the column's table, the lock a catalog merge holds while it reads the stored masks, so an override
+    /// write and a merge of the same table never interleave.
+    /// </summary>
+    private async Task LockTableRowAsync(DbConnection conn, DbTransaction tx, string tableColumnId, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(tx, _session.Dialect.SelectSql(ClassificationsSql.LockTableByColumnIdSqlPg, ClassificationsSql.LockTableByColumnIdSqlSs));
+        cmd.AddBound("@table_column_id", tableColumnId);
+        await _session.ExecuteScalarAsync(cmd, "Classifications.LockTable", ct).ConfigureAwait(false);
     }
 
     internal static async Task<TableIdentifier?> TryReadTableIdentifierByColumnIdAsync(
