@@ -56,7 +56,6 @@ public sealed class ApiDispatcherService : IApiDispatcherService
 
     // 115 A-5: what each branch reaches. Without switches (direct construction) everything is allowed, as before.
     private bool DataBranchAllowed => _switches is null || (_switches.RestDataEndpointEnabled && _switches.IsGroupEnabled(McpToolGroup.Query));
-
     private bool CatalogBranchAllowed => _switches?.IsGroupEnabled(McpToolGroup.Catalog) ?? true;
     private bool StatementBranchAllowed => _switches is null || (_switches.IsGroupEnabled(McpToolGroup.Query) && _switches.IsToolEnabled(McpDatasetTools.QuerySql));
     private bool AccessBranchAllowed => _switches?.IsGroupEnabled(McpToolGroup.Access) ?? true;
@@ -112,7 +111,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 1. Governed REST Data API: /api/v1/data/{domain}/{schema}/{table} or /api/v1/data/{datasetId}
         if (normEndpoint.StartsWith("/api/v1/data", StringComparison.OrdinalIgnoreCase))
         {
-            if (!DataBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
+            if (!DataBranchAllowed || normMethod != "GET" || !IsDataReadPath(normEndpoint)) return UnknownEndpoint(endpoint, method);
             if (_dataQueryService == null)
             {
                 return SerializeError("ServiceUnavailable", 503, "GovernedDataQueryService is not registered.");
@@ -462,6 +461,13 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         }
 
         return sql;
+    }
+
+    /// <summary>True for <c>/api/v1/data</c> with at most domain, schema and table; a longer path is another operation of the data API.</summary>
+    private static bool IsDataReadPath(string endpoint)
+    {
+        var segments = endpoint.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length is >= 3 and <= 6 && segments[2] == "data";
     }
 
     internal static TableIdentifier? ExtractTableIdentifier(string endpoint, IReadOnlyDictionary<string, object?> parameters)
