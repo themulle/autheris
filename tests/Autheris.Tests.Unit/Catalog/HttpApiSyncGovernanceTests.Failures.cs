@@ -30,6 +30,20 @@ public sealed partial class HttpApiSyncGovernanceTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Apply_FailureWhenTheStoredTableCannotBeRead_CountsItAsNotRolledBack()
+    {
+        var h = Create();
+        var plan = await h.Service.PlanAsync(Request(GovernedTable));
+        h.Consent.FailOnApply = new GrantPolicyViolationException(GrantDecision.Deny(GrantErrorCodes.FourEyesRequired, "refused"));
+        h.Tables.FailReadsAfterUpsert = true;
+
+        var partial = await Should.ThrowAsync<HttpApiSyncPartialApplyException>(() => h.Service.ApplyAsync(Request(GovernedTable, planHash: plan.PlanHash)));
+
+        partial.Compensation.FailedCount.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Apply_FailureAfterTheConsentWasWritten_RevokesTheConsentAndReturnsTheTableToTheUnassignedContainer()
     {
         var h = Create();

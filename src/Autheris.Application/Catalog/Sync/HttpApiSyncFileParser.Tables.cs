@@ -212,6 +212,10 @@ internal static partial class HttpApiSyncFileParser
 
         var zeroIndexed = ReadOptionalBool(node, "zeroIndexedPage", index) ?? false;
         var enforceSameHost = ReadOptionalBool(node, "enforceSameHost", index) ?? true;
+        if (!enforceSameHost)
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{sectionLabel}.enforceSameHost must remain true.");
+        }
 
         var (effectivePageParam, effectiveSizeParam) = HttpEndpointConfigRules.ResolveParamNamesForStrategy(
             strategy,

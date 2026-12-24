@@ -26,8 +26,14 @@ public sealed partial class HttpApiSyncGovernanceTests
     {
         public Dictionary<TableIdentifier, TableMetadata> Items { get; } = new();
 
+        /// <summary>Once set, every read fails like a dropped database connection.</summary>
+        public bool FailReads { get; set; }
+
+        /// <summary>Turns <see cref="FailReads"/> on with the first write.</summary>
+        public bool FailReadsAfterUpsert { get; set; }
+
         public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(Items.TryGetValue(table, out var meta) ? meta : null);
+            FailReads ? throw new InvalidOperationException("connection lost") : Task.FromResult(Items.TryGetValue(table, out var meta) ? meta : null);
 
         public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(Items.Values.ToList());
@@ -39,6 +45,7 @@ public sealed partial class HttpApiSyncGovernanceTests
 
             var stored = metadata with { Table = metadata.Table with { Id = tableId } };
             Items[metadata.Identifier] = stored;
+            if (FailReadsAfterUpsert) FailReads = true;
             return Task.FromResult(stored);
         }
 
