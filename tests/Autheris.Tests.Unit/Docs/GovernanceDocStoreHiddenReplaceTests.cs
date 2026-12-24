@@ -30,5 +30,6 @@ public sealed class GovernanceDocStoreHiddenReplaceTests
 
         replaced.Success.ShouldBeTrue();
         (await search.SearchAsync("zebrawordz", DocAccessScope.ForUser())).ShouldBeEmpty();
+        (await repo.GetAsync(new DocKey(false, "app", DocCategory.Guide, "runbook")))!.DiscoveryHidden.ShouldBeTrue();
     }
 }

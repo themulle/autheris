@@ -310,7 +310,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             var allChunks = new List<DocChunk>();
             foreach (var record in records)
             {
-                var chunks = await BuildChunksAsync(record, ct).ConfigureAwait(false);
+                var chunks = await BuildChunksAsync(await WithStoredVisibilityAsync(record, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
                 allChunks.AddRange(chunks);
             }
 
