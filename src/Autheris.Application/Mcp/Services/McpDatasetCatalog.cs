@@ -794,6 +794,8 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase), bypass: options?.Value.IsMcpAuthBypassed == true);
 
+        var hiddenText = await ResolveFallbackHiddenColumnsAsync(resMeta, levels, activeConsents, principal, ct).ConfigureAwait(false);
+
         // Project columns: Denied columns completely omitted; Masked -> "mask"; Clear -> "clear"
         var projectedColumns = new List<McpDatasetColumn>();
         foreach (var col in resMeta.Columns)
@@ -808,7 +810,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             projectedColumns.Add(new McpDatasetColumn(
                 Name: col.ColumnName,
                 Type: col.DataType,
-                Description: col.Description,
+                Description: hiddenText.Contains(col.ColumnName) ? null : DiscoveryTextSanitizer.SanitizeText(col.Description, DiscoveryTextSanitizer.MaxDescriptionRunes),
                 Sensitive: ClassificationMetadata.IsColumnSensitive(resMeta, col),
                 PrimaryKey: false,
                 Access: access));
