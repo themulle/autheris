@@ -139,7 +139,7 @@ make up / make down  # start or stop the core stack
 
 - the rate limiter fails open (requests proceed through the in-memory fallback),
 - governance fails closed (unauthorized access is still rejected),
-- `/health/ready` reports `503` while Redis is down and `200` again after recovery.
+- `/health/ready` stays `200` while Redis is down: a dependency that all replicas share never fails readiness (see the operations runbook). The script records a differing answer but does not fail on it.
 
 ---
 

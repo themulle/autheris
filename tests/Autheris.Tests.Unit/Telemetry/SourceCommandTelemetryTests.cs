@@ -139,10 +139,23 @@ public sealed class SourceCommandTelemetryTests
             CompiledSql: null,
             Dialect: DatabaseDialect.SqlServer);
 
+        var started = 0;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Autheris.Core",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStarted = _ => started++
+        };
+        ActivitySource.AddActivityListener(listener);
+
         // Calling Start and disposing should execute cleanly with zero activity
-        using var scope = SourceCommandTelemetry.Start(descriptor, provider);
-        scope.SetRows(100);
-        scope.SetBytes(2000);
+        using (var scope = SourceCommandTelemetry.Start(descriptor, provider))
+        {
+            scope.SetRows(100);
+            scope.SetBytes(2000);
+        }
+
+        started.ShouldBe(0);
     }
 
     [Fact]

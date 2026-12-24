@@ -853,8 +853,8 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 
 | Key | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `DuckDbOlap:Enabled` | `bool` | `true \| false` | `true` | Enables the embedded in-memory DuckDB vector engine (`F-DATA-03`). |
-| `DuckDbOlap:MaxMemory` | `string` | e.g. `"512MB"`, `"2GB"` | `"1GB"` | Maximum RAM quota per DuckDB session (`PRAGMA max_memory`). |
+| `DuckDbOlap:Enabled` | `bool` | `true \| false` | `false` | Enables the embedded in-memory DuckDB vector engine (`F-DATA-03`). |
+| `DuckDbOlap:MaxMemory` | `string` | e.g. `"512MB"`, `"2GB"` | `"256MB"` | Maximum RAM quota per DuckDB session (`PRAGMA max_memory`). |
 | `DuckDbOlap:MaxThreads` | `int` | `1 .. 8` | `2` | Maximum thread count for parallel SIMD execution. |
 | `DuckDbOlap:MaxStagedRowsPerTable` | `int` | `1000 .. 5000000` | `250000` | Upper limit of staged rows per temporary source table. |
 | `DuckDbOlap:MaxResultRows` | `int` | `1 ..` | `50000` | Upper limit of the rows of an OLAP result; a smaller `limit` in the request is kept. |
@@ -863,7 +863,7 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `DuckDbOlap:MaxTableCount` | `int` | `1 ..` | `10` | Maximum distinct tables of one request. |
 | `DuckDbOlap:MaxTotalStagedRows` | `int` | `1 ..` | `500000` | Maximum staged rows across all tables of one request. |
 | `DuckDbOlap:MaxStagedBytesPerTable` | `long` | `1 ..` | `67108864` | Maximum estimated bytes staged from one table (every request). |
-| `DuckDbOlap:MaxTotalStagedBytes` | `long` | `1 ..` | `268435456` | Maximum estimated bytes staged by one request (every request). |
+| `DuckDbOlap:MaxTotalStagedBytes` | `long` | `1 ..` | `67108864` | Maximum estimated bytes staged by one request (every request). |
 | `DuckDbOlap:MaxConcurrentQueries` | `int` | `1 .. 64` | `2` | Cap on concurrent OLAP requests per replica. |
 | `DuckDbOlap:MaxSqlLength` | `int` | `1 ..` | `32768` | Maximum length of the client SQL text. |
 | `ArrowExport:Enabled` | `bool` | `true \| false` | `false` | Enables the binary zero-copy Apache Arrow export (`F-DATA-04`). |
@@ -907,7 +907,7 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `WebSql:Enabled` | `bool` | `true` | Enables the WebSQL and Trino statement endpoints. |
+| `WebSql:Enabled` | `bool` | `false` | Enables the WebSQL and Trino statement endpoints. |
 | `WebSql:DefaultDataSourceName` | `string` | `"default"` | Default data source when no catalog/data source is specified explicitly. |
 | `WebSql:DefaultMaxRows` | `long` | `1000` | Rows of a query without `LIMIT` (`POST /api/v1/sql`). |
 | `WebSql:MaxAllowedRows` | `long` | `10000` | Upper limit for an explicit `LIMIT` (`0` = no upper limit). |

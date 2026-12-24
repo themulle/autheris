@@ -313,6 +313,15 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         h.PdpRequests.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void RowWrite_DecimalLiteralBeyondDoublePrecision_KeepsItsPrecision()
+    {
+        DatasetRowWriteEndpoints.TryParseRow("""{"amount":12345678901234567.89,"small":0.5}""", out var row).ShouldBeTrue();
+
+        row["amount"].ShouldBe(12345678901234567.89m);
+        row["small"].ShouldBe(0.5d);
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("""{"param_id":9223372036854775808}""")]
