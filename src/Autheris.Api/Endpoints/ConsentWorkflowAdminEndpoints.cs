@@ -262,7 +262,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
         }
 
-        var deleted = await adminRepo.DeleteWorkflowRouteAsync(parsedScope, normalizedScopeRef, ct).ConfigureAwait(false);
+        var deleted = await adminRepo.DeleteWorkflowRouteAsync(parsedScope, normalizedScopeRef, ResolveActor(context), ct).ConfigureAwait(false);
         return deleted
             ? Results.NoContent()
             : ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Workflow route was not found.");
@@ -412,7 +412,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         ExternalWorkflowSystem saved;
         try
         {
-            saved = await adminRepo.UpsertExternalWorkflowSystemAsync(system, existing?.RowVersion ?? 0, ct).ConfigureAwait(false);
+            saved = await adminRepo.UpsertExternalWorkflowSystemAsync(system, existing?.RowVersion ?? 0, actorSid, ct).ConfigureAwait(false);
         }
         catch (ResourcePreconditionFailedException)
         {
