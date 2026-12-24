@@ -15,6 +15,7 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Common;
 using Autheris.Tests.Unit.Security;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -41,9 +42,11 @@ public sealed class JwtSocketTokenValidatorTests
         bool isDev = false,
         bool enableTestAuth = false,
         IIdentityPipeline? pipeline = null,
-        AuthenticationOptions? authentication = null)
+        AuthenticationOptions? authentication = null,
+        GenericOidcSchemeMap? realms = null,
+        JwtBearerOptions? bearer = null)
     {
-        var jwtOptions = new JwtBearerOptions
+        var jwtOptions = bearer ?? new JwtBearerOptions
         {
             TokenValidationParameters = new TokenValidationParameters
             {
@@ -75,7 +78,7 @@ public sealed class JwtSocketTokenValidatorTests
             new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(),
             pipeline ?? TestIdentityPipeline.Create(Registry(), options: gatewayOptions.Value),
             Autheris.Domain.Security.RestrictedScopePolicy.Default,
-            new Autheris.Api.Security.GenericOidcSchemeMap());
+            realms ?? new GenericOidcSchemeMap());
 
         return (validator, env);
     }
@@ -197,6 +200,37 @@ public sealed class JwtSocketTokenValidatorTests
             NullLogger<JwtSocketTokenValidator>.Instance, new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(), null!, Autheris.Domain.Security.RestrictedScopePolicy.Default, new Autheris.Api.Security.GenericOidcSchemeMap()));
         Should.Throw<ArgumentNullException>(() => new JwtSocketTokenValidator(monitor, Options.Create(new GatewayOptions()), env,
             NullLogger<JwtSocketTokenValidator>.Instance, new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(), new Autheris.Tests.Unit.Security.FakeIdentityPipeline(), null!, new Autheris.Api.Security.GenericOidcSchemeMap()));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("Agent.Read", true)]
+    [InlineData("Agent.Read Data.Write", false)]
+    public async Task Websocket_realm_token_uses_the_key_resolver_and_scope_policy_of_its_realm(string scopes, bool readOnly)
+    {
+        const string issuer = "https://kubernetes.example.com";
+        var scheme = GenericOidcSchemeMap.SchemeName("workload");
+        var realms = new GenericOidcSchemeMap();
+        realms.Add(issuer, scheme);
+        realms.AddRealm(scheme, new Autheris.Domain.Options.Security.IdentityRealmConfigOptions { Kind = IdentityRealmKind.GenericOidc, ReadOnlyScopes = ["Agent.Read"] });
+        var bearer = new JwtBearerOptions
+        {
+            TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidIssuer = issuer,
+                ValidateAudience = false,
+                ValidateLifetime = false,
+                IssuerSigningKeyResolver = (_, _, _, _) => [_signingKey]
+            }
+        };
+        var (validator, _) = CreateValidator(realms: realms, bearer: bearer);
+
+        var (isValid, principal) = await validator.ValidateTokenAsync(GenerateToken("job-1", issuer: issuer, extra: new Claim("scope", scopes)));
+
+        isValid.ShouldBeTrue();
+        principal!.IsReadOnly().ShouldBe(readOnly);
+        var forged = GenerateToken("job-1", new SymmetricSecurityKey(Encoding.UTF8.GetBytes("an-entirely-different-secret-key-32-chars-long!")), issuer);
+        (await validator.ValidateTokenAsync(forged)).IsValid.ShouldBeFalse();
     }
 
     private static AuthenticationOptions EntraAndAdfs() => new()

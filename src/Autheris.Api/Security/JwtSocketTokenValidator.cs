@@ -69,7 +69,8 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
             }
 
             // SEC H-2 / Low-17: Resolve dynamic signing keys from OIDC metadata ConfigurationManager if not statically configured
-            if (validationParameters.IssuerSigningKey == null &&
+            // A realm with a static key file resolves its keys per token (IssuerSigningKeyResolver), as on the HTTP path.
+            if (validationParameters.IssuerSigningKeyResolver == null && validationParameters.IssuerSigningKey == null &&
                 (validationParameters.IssuerSigningKeys == null || !validationParameters.IssuerSigningKeys.Any()) &&
                 jwtOptions.ConfigurationManager != null)
             {
@@ -87,7 +88,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
                 }
             }
 
-            if (validationParameters.IssuerSigningKey == null && (validationParameters.IssuerSigningKeys == null || !validationParameters.IssuerSigningKeys.Any()))
+            if (validationParameters.IssuerSigningKeyResolver == null && validationParameters.IssuerSigningKey == null && (validationParameters.IssuerSigningKeys == null || !validationParameters.IssuerSigningKeys.Any()))
             {
                 _logger.LogWarning("WebSocket token rejected: No cryptographic IssuerSigningKey configured.");
                 return (false, null);

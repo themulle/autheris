@@ -178,6 +178,8 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogTableMetadataLookup>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogSchemaFreshness>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton(sp => new Autheris.Api.Endpoints.SchemaStatusAuditSampler(sp.GetService<TimeProvider>()));
+        // Empty unless the authentication registration supplies the realm schemes; the validator then uses the built-in schemes only.
+        services.TryAddSingleton<GenericOidcSchemeMap>();
         services.AddSingleton<ISocketTokenValidator, JwtSocketTokenValidator>();
         AddSecurityOptionValidation(services, gatewayOptions);
         services.AddSingleton<WebSocketAuthInterceptor>();
