@@ -116,7 +116,7 @@ public sealed partial class AiDataGuardrailService
 
     /// <summary>
     /// Discover decisions of the datasets a golden query read actually reaches, made lazily in batches. A dataset without a decision is
-    /// unusable (<c>null</c> hidden columns), so an undecided dataset can never contribute an entry. A column is hidden when it is denied or
+    /// unusable (<c>null</c> hidden columns), so an undecided dataset can never contribute an entry. A column is hidden when it is withheld, denied or
     /// when <c>describe_dataset</c> withholds its catalog text (<see cref="Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper"/>,
     /// including <c>HideMaskedColumnCatalogTextForRestrictedScopes</c>), so both drop the same examples.
     /// </summary>
@@ -157,13 +157,13 @@ public sealed partial class AiDataGuardrailService
                 foreach (var d in decided ?? [])
                 {
                     if (d is null) continue;
-                    var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var hidden = tablesById.TryGetValue(d.Table, out var decidedTable) ? ExampleHiddenColumns.Of(decidedTable) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var column in d.HiddenCatalogTextColumns ?? new HashSet<string>())
                     {
                         if (d.IsCatalogTextHidden(column)) hidden.Add(column);
                     }
 
-                    if (tablesById.TryGetValue(d.Table, out var decidedTable))
+                    if (decidedTable is not null)
                     {
                         foreach (var column in decidedTable.Columns)
                         {

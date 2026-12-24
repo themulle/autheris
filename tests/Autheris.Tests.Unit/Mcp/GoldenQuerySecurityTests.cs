@@ -181,6 +181,33 @@ public sealed class GoldenQuerySecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetGoldenQueries_EntryNamingAColumnTheConsentWithholds_IsLeftOut()
+    {
+        var table = _ordersTable with { Columns = [.. _ordersTable.Columns, new TableColumn { ColumnName = "margin", DataType = "decimal" }] };
+        _metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
+        _goldenService.RegisterGoldenQuery(new GoldenQuery("golden-margin", "sales", "orders", "Margins", "d", "SELECT id, margin FROM sales.dbo.orders"));
+        _consentRepo.GetAllActiveConsentsForSubjectsAsync(
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                new Consent
+                {
+                    Id = Guid.NewGuid(),
+                    TableIdentifier = table.Identifier,
+                    Effect = ConsentEffect.Allow,
+                    GranteeSid = new Sid("S-1-5-21-AGENT4"),
+                    ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+                }
+            ]);
+        var session = new McpSessionContext("sess-4", "sp-4", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-AGENT4", Roles: ["AiAgent"], GroupSids: []);
+
+        var result = await CreateGuardrail().ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", session.SessionId), session);
+
+        ExtractQueryIds(result.ContentJson).ShouldBe(["golden-orders"]);
+    }
+
+    [Fact]
     public async Task GetGoldenQueries_CallerWithConsent_ReturnsGoldenQueries()
     {
         // MCP-5: Caller with active consent for finance.customers receives golden queries

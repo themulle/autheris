@@ -21,7 +21,8 @@ public sealed partial class McpDatasetCatalog
     private readonly record struct ResolvedTargetVisibility(
         HashSet<string> VisibleDatasetIds,
         HashSet<TableIdentifier> VisibleTables,
-        Dictionary<TableIdentifier, IReadOnlySet<string>?>? ColumnsByTarget);
+        Dictionary<TableIdentifier, IReadOnlySet<string>?>? ColumnsByTarget,
+        Dictionary<TableIdentifier, TableMetadata> LoadedTables);
 
     /// <summary>
     /// The <c>graphql</c> block of a dataset. Its relations are the declared relations of the table (independent of which tables the
@@ -99,7 +100,8 @@ public sealed partial class McpDatasetCatalog
             return new ResolvedTargetVisibility(
                 new HashSet<string>(StringComparer.Ordinal),
                 new HashSet<TableIdentifier>(),
-                new Dictionary<TableIdentifier, IReadOnlySet<string>?>());
+                new Dictionary<TableIdentifier, IReadOnlySet<string>?>(),
+                []);
         }
 
         if (IsBypassed)
@@ -107,7 +109,7 @@ public sealed partial class McpDatasetCatalog
             var found = await _metadataRepository.GetTablesAsync(distinctTargets, ct).ConfigureAwait(false);
             var ids = found.Select(t => DatasetId(t.Identifier)).ToHashSet(StringComparer.Ordinal);
             var tableSet = found.Select(t => t.Identifier).ToHashSet();
-            return new ResolvedTargetVisibility(ids, tableSet, ColumnsByTarget: null);
+            return new ResolvedTargetVisibility(ids, tableSet, ColumnsByTarget: null, []);
         }
 
         if (visibility == null)
@@ -115,12 +117,14 @@ public sealed partial class McpDatasetCatalog
             return new ResolvedTargetVisibility(
                 new HashSet<string>(StringComparer.Ordinal),
                 new HashSet<TableIdentifier>(),
-                new Dictionary<TableIdentifier, IReadOnlySet<string>?>());
+                new Dictionary<TableIdentifier, IReadOnlySet<string>?>(),
+                []);
         }
 
         var caller = CallerOf(principal);
         var visibleIds = new HashSet<string>(StringComparer.Ordinal);
         var visibleTables = new HashSet<TableIdentifier>();
+        var loadedTables = new Dictionary<TableIdentifier, TableMetadata>();
         Dictionary<TableIdentifier, IReadOnlySet<string>?>? preloadedColumns = [];
         var allAuthoritative = true;
 
@@ -135,6 +139,7 @@ public sealed partial class McpDatasetCatalog
                     {
                         visibleTables.Add(target);
                         visibleIds.Add(DatasetId(target));
+                        loadedTables[target] = visibleRow.Table;
                         if (allAuthoritative)
                         {
                             preloadedColumns![target] = visibleRow.Shape == CatalogOutputShape.Full
@@ -161,32 +166,31 @@ public sealed partial class McpDatasetCatalog
             }
         }
 
-        return new ResolvedTargetVisibility(visibleIds, visibleTables, allAuthoritative ? preloadedColumns : null);
+        return new ResolvedTargetVisibility(visibleIds, visibleTables, allAuthoritative ? preloadedColumns : null, loadedTables);
     }
 
     /// <summary>
     /// Columns of a relation target that the caller may see (Full shape only; the visibility engine already drops denied columns).
     /// Null when the target is not visible or only a summary (I392-SC-05). The bypass path reads the metadata repository, as elsewhere.
     /// </summary>
-    private async ValueTask<IReadOnlySet<string>?> VisibleTargetColumnsAsync(ClaimsPrincipal principal, TableIdentifier target, CancellationToken ct)
+    private async ValueTask<IReadOnlySet<string>?> VisibleTargetColumnsAsync(ClaimsPrincipal principal, TableIdentifier target, CancellationToken ct) =>
+        (await VisibleTargetTableAsync(principal, target, ct).ConfigureAwait(false))?.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private async ValueTask<TableMetadata?> VisibleTargetTableAsync(ClaimsPrincipal principal, TableIdentifier target, CancellationToken ct)
     {
-        TableMetadata? table;
         if (IsBypassed)
         {
             var found = await _metadataRepository.GetTableMetadataAsync(target, ct).ConfigureAwait(false);
-            table = found is { Table.IsActive: true } && Shape(true, found) == CatalogOutputShape.Full ? found : null;
+            return found is { Table.IsActive: true } && Shape(true, found) == CatalogOutputShape.Full ? found : null;
         }
-        else if (visibility == null)
+
+        if (visibility == null)
         {
             return null;
         }
-        else
-        {
-            var row = await visibility.FindVisibleAsync(CallerOf(principal), target, ct).ConfigureAwait(false);
-            table = row is { Shape: CatalogOutputShape.Full } full ? full.Table : null;
-        }
 
-        return table?.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var row = await visibility.FindVisibleAsync(CallerOf(principal), target, ct).ConfigureAwait(false);
+        return row is { Shape: CatalogOutputShape.Full } full ? full.Table : null;
     }
 
     private void LogDescribeTiming(bool brief, long examplesMs, long graphQlMs, long startedAt, int relationCount, int exampleCount)

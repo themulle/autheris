@@ -638,7 +638,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         if (narrowing is null || narrowing.WantsExamples)
         {
             var examplesStart = Stopwatch.GetTimestamp();
-            var exampleHidden = new HashSet<string>(hiddenCols, StringComparer.OrdinalIgnoreCase);
+            var exampleHidden = ExampleHiddenColumns.Of(table, hiddenCols);
             exampleHidden.UnionWith(columnAccessLevels.Where(kv => kv.Value == Autheris.Domain.Interfaces.ColumnAccessLevel.Deny).Select(kv => kv.Key));
             examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, exampleHidden, ct).ConfigureAwait(false);
             examplesMs = (long)Stopwatch.GetElapsedTime(examplesStart).TotalMilliseconds;

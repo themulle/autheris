@@ -40,11 +40,11 @@ public sealed partial class McpDatasetCatalog
             return [];
         }
 
-        var preloadedColumns = new Dictionary<TableIdentifier, IReadOnlySet<string>?>();
+        var visibleTargets = new Dictionary<TableIdentifier, TableMetadata>();
         var view = await GoldenQueryCallerView.BuildAsync(
             [new GoldenQueryCallerView.Seed(owner.Domain, owner.TableName, owner, graphQl)],
             graphQlMap,
-            (targets, token) => FilterVisibleTargetsWithColumnsAsync(principal, targets, preloadedColumns, token),
+            (targets, token) => FilterVisibleTargetsAsync(principal, targets, visibleTargets, token),
             async (id, domain, table, mapping, token) =>
             {
                 if (string.Equals(domain, owner.Domain, StringComparison.OrdinalIgnoreCase) &&
@@ -58,12 +58,12 @@ public sealed partial class McpDatasetCatalog
                     return null;
                 }
 
-                if (!preloadedColumns.TryGetValue(target, out var visibleColumns))
+                if (!visibleTargets.TryGetValue(target, out var visibleTable))
                 {
-                    visibleColumns = await VisibleTargetColumnsAsync(principal, target, token).ConfigureAwait(false);
+                    visibleTable = await VisibleTargetTableAsync(principal, target, token).ConfigureAwait(false);
                 }
 
-                return visibleColumns is null ? null : await ExampleHiddenColumns.ForTargetAsync(_metadataRepository, target, visibleColumns, token).ConfigureAwait(false);
+                return visibleTable is null ? null : ExampleHiddenColumns.Of(visibleTable);
             },
             candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
             ct).ConfigureAwait(false);
@@ -81,10 +81,10 @@ public sealed partial class McpDatasetCatalog
         return examples;
     }
 
-    private async Task<IReadOnlySet<TableIdentifier>> FilterVisibleTargetsWithColumnsAsync(
+    private async Task<IReadOnlySet<TableIdentifier>> FilterVisibleTargetsAsync(
         ClaimsPrincipal principal,
         IReadOnlyList<TableIdentifier> targets,
-        Dictionary<TableIdentifier, IReadOnlySet<string>?> preloadedColumns,
+        Dictionary<TableIdentifier, TableMetadata> visibleTargets,
         CancellationToken ct)
     {
         if (IsBypassed)
@@ -98,12 +98,9 @@ public sealed partial class McpDatasetCatalog
         }
 
         var resolved = await ResolveVisibleTargetsAndColumnsAsync(principal, targets, ct).ConfigureAwait(false);
-        if (resolved.ColumnsByTarget is { } columnsByTarget)
+        foreach (var (targetId, table) in resolved.LoadedTables)
         {
-            foreach (var (targetId, cols) in columnsByTarget)
-            {
-                preloadedColumns[targetId] = cols;
-            }
+            visibleTargets[targetId] = table;
         }
 
         return resolved.VisibleTables;
