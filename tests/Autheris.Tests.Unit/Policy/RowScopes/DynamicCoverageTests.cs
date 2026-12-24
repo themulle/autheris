@@ -319,6 +319,34 @@ public sealed class DynamicCoverageTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task PatternCoverageMonitor_retries_an_owner_request_that_failed_to_file()
+    {
+        var epoch = new FakeCatalogVersionProvider(new CatalogVersion(1, 0));
+        var consents = new FakeConsentRepo([BuildPatternGrant("pg.hr.*", ConsentWorkflowMode.Internal, approvingOwners: [OwnerA.Value])]);
+        var catalog = new FakeCatalogRepo(BuildTable("pg", "hr", "salaries", col("id")));
+        var owners = new FakeOwnershipRepo();
+        owners.SetOwners(new TableIdentifier("pg", "hr", "salaries"), OwnerB);
+        var approvals = new FakeApprovalRepo { FailCreate = true };
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConsentRepository>(consents);
+        services.AddSingleton<ITableMetadataRepository>(catalog);
+        services.AddSingleton<IContainerOwnership>(owners);
+        services.AddSingleton<IConsentApprovalRepository>(approvals);
+        using var provider = services.BuildServiceProvider();
+        var monitor = new PatternCoverageMonitor(
+            provider.GetRequiredService<IServiceScopeFactory>(), epoch, new InMemoryClusterStateProvider(), NullLogger<PatternCoverageMonitor>.Instance);
+
+        await monitor.RunOnceAsync(CancellationToken.None);
+        approvals.CreatedRequests.ShouldBeEmpty();
+
+        approvals.FailCreate = false;
+        await monitor.RunOnceAsync(CancellationToken.None);
+        approvals.CreatedRequests.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task PatternCoverageMonitor_WhenLeaseBusy_SkipsCycleWithoutAdvancingVersion()
     {
         var epoch = new FakeCatalogVersionProvider(new CatalogVersion(1, 0));
@@ -632,7 +660,13 @@ public sealed class DynamicCoverageTests
             ConsentRequest request, System.Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
             Autheris.Tests.Common.Fakes.ConsentRequestCreation.CreateThenFollowUpAsync(this, request, inTransaction, ct);
 
-        public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { CreatedRequests.Add(request); return Task.FromResult(request); }
+        public bool FailCreate { get; set; }
+        public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default)
+        {
+            if (FailCreate) throw new InvalidOperationException("database unavailable");
+            CreatedRequests.Add(request);
+            return Task.FromResult(request);
+        }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(null);
         public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
