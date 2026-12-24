@@ -162,6 +162,27 @@ public sealed class RedisLuaScriptsIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task ClusterState_Increment_GivesACounterWithoutLifetimeItsExpiry()
+    {
+        var connStr = await SharedDatabaseServers.RedisServerAsync();
+        await using var mux = await ConnectionMultiplexer.ConnectAsync(connStr);
+        var db = mux.GetDatabase();
+        var prefix = UniquePrefix();
+        var cluster = new RedisClusterStateProvider(mux, Options.Create(RedisOptions(prefix).Value.Caching), NullLogger<RedisClusterStateProvider>.Instance);
+        var key = prefix + "state:totp-failures";
+
+        // A counter that lost its expiry (the first expire call never arrived).
+        await db.StringSetAsync(key, 2);
+        (await db.KeyTimeToLiveAsync(key)).ShouldBeNull();
+
+        (await cluster.IncrementAsync("totp-failures", 1, TimeSpan.FromMinutes(5))).ShouldBe(3);
+
+        var ttl = await db.KeyTimeToLiveAsync(key);
+        ttl.ShouldNotBeNull();
+        ttl.Value.ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(5));
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task ClusterState_Revocation_Epoch_And_BasicAuth_LuaScripts_WorkOnRealRedis()
     {
         var connStr = await SharedDatabaseServers.RedisServerAsync();
