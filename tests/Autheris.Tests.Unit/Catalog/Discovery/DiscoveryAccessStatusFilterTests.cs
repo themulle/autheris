@@ -19,6 +19,7 @@ using Microsoft.Extensions.Options;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Shouldly;
 using Xunit;
 
@@ -385,6 +386,24 @@ public sealed class DiscoveryAccessStatusFilterTests
         }
     }
 
+    [Fact]
+    public async Task List_Granted_IncludesTablesTheProtectionBaselineAllowsWithoutConsent()
+    {
+        var repo = new FakeDiscoveryTableRepository();
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "t000"));
+        repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "t001"));
+        var pdp = new FakeAccessDecisionPoint(r => r.Object.TableName == "t001"
+            ? TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
+            : TableAccessDecision.Denied(r.Object.Identifier, "Denied"));
+        var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp, protectionProvider: new ClassByNameProvider(("t001", ProtectionClass.Public)));
+
+        var granted = await service.ListAsync(new DiscoveryQuery(First: 50, Access: DiscoveryAccessState.Granted), CallerOf(Caller));
+        var all = await service.ListAsync(new DiscoveryQuery(First: 50), CallerOf(Caller));
+
+        granted.Items.Select(o => o.Name).ShouldBe(["t001"]);
+        all.Items.Single(o => o.Name == "t001").Access.ShouldBe(DiscoveryAccessState.Granted);
+    }
+
     private const string GroupSid = "S-1-5-21-1000-2000-3000-5001";
 
     private static Consent Grant(
@@ -432,4 +451,15 @@ public sealed class DiscoveryAccessStatusFilterTests
         FakeAccessDecisionPoint Pdp,
         FakeDiscoveryConsentRepository Consents,
         List<TableMetadata> Tables);
+
+    private sealed class ClassByNameProvider(params (string Table, ProtectionClass Class)[] classes) : Autheris.Application.Common.Interfaces.IProtectionSnapshotProvider
+    {
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, System.Threading.CancellationToken ct = default)
+        {
+            var tableClass = classes.Where(c => c.Table == table.TableName).Select(c => c.Class).DefaultIfEmpty(ProtectionClass.Confidential).First();
+            return ValueTask.FromResult(new EffectiveProtection(
+                ContainerDefaults.Unassigned.Container, null, tableClass, tableClass, null,
+                new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest));
+        }
+    }
 }

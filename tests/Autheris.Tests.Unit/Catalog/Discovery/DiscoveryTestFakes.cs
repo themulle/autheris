@@ -115,7 +115,8 @@ internal static class DiscoveryTestBuilder
         GatewayOptions? gatewayOptions = null,
         CatalogDiscoveryOptions? discoveryOptions = null,
         IRateLimiterService? rateLimiter = null,
-        ITableRowRestrictionProbe? rowRestrictionProbe = null)
+        ITableRowRestrictionProbe? rowRestrictionProbe = null,
+        Autheris.Application.Common.Interfaces.IProtectionSnapshotProvider? protectionProvider = null)
     {
         return new DiscoveryService(
             tables ?? new FakeDiscoveryTableRepository(),
@@ -129,7 +130,8 @@ internal static class DiscoveryTestBuilder
             Options.Create(discoveryOptions ?? new CatalogDiscoveryOptions()),
             rateLimiter,
             logger: NullLogger<DiscoveryService>.Instance,
-            rowRestrictionProbe: rowRestrictionProbe);
+            rowRestrictionProbe: rowRestrictionProbe,
+            protectionProvider: protectionProvider);
     }
 }
 
