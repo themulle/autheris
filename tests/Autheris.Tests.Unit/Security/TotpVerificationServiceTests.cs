@@ -48,8 +48,8 @@ public class TotpVerificationServiceTests
         enrollment.FormattedKey.ShouldNotBeNullOrWhiteSpace();
         enrollment.FormattedKey.ShouldContain(" ");
 
-        enrollment.RecoveryCodes.ShouldNotBeNull();
-        enrollment.RecoveryCodes.Count.ShouldBeGreaterThanOrEqualTo(8);
+        // Nothing verifies recovery codes, so enrollment hands none out.
+        enrollment.RecoveryCodes.ShouldBeEmpty();
     }
 
     [Fact]
