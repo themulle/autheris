@@ -282,7 +282,8 @@ public sealed class CatalogSearchWarmupService : BackgroundService
                     {
                         var snapshot = await _snapshotProvider.GetSnapshotAsync(ct).ConfigureAwait(false);
                         tables = snapshot.Tables;
-                        targetVersion ??= snapshot.Version;
+                        // The index holds the tables of the snapshot: record the version of the snapshot, not a newer one read before it.
+                        targetVersion = snapshot.Version;
                     }
                     catch (Autheris.Domain.Exceptions.CatalogSnapshotNotReadyException)
                     {
