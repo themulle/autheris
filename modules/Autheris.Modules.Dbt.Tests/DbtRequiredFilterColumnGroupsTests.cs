@@ -26,4 +26,13 @@ public sealed class DbtRequiredFilterColumnGroupsTests
         var nested = DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(Meta("[[\"a\"],[\"b\",\"c\"]]"));
         nested!.Value.Length.ShouldBe(2);
     }
+
+    [Fact]
+    public void Malformed_json_is_reported_and_not_read_as_no_requirement_silently()
+    {
+        DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(Meta("[[\"a\"")).ShouldBeTrue();
+        DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(Meta("{\"a\":1}")).ShouldBeTrue();
+        DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(Meta("[[\"a\"]]")).ShouldBeFalse();
+        DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(Meta("[[\"a\"")).ShouldNotBeNull().IsEmpty.ShouldBeTrue();
+    }
 }

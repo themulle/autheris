@@ -124,7 +124,32 @@ public sealed class GrantRecordExportAndVerifyTests
 
         var head = (await store.ReadChainAsync())[0];
         store.LegacyHead = new Autheris.Domain.Audit.LegacyChainHead("migration", head.Seq, head.RecordHash);
-        (await service.ExportForGrantAsync(grantId))!.ChainVerified.ShouldBeTrue();
+        var verified = (await service.ExportForGrantAsync(grantId))!;
+        verified.ChainVerified.ShouldBeTrue();
+        verified.Verification.NotReverifiableCount.ShouldBe(1);
+        verified.Verification.VerifiedCount.ShouldBe(0);
+        verified.Verification.Note.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExportForGrantAsync_StillFailsARecordAfterTheLegacyHead()
+    {
+        var clock = new FakeTimeProvider(BaseTime);
+        var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
+        var store = new InMemoryGrantRecordStore();
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
+        var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), new InMemoryAuditLogRepository());
+        var grantId = Guid.NewGuid();
+        var consent = BuildConsent(grantId, BaseTime, BaseTime.AddDays(30));
+        await using var tx = new StubDbTransaction();
+        await writer.GrantAsync(tx, consent, BuildInput("S-1-5-21-101", "approved", BaseTime));
+        await AppendRenewedRecordAsync(store, signer, consent, BaseTime.AddDays(1), BaseTime.AddDays(45));
+        var chain = await store.ReadChainAsync();
+        store.LegacyHead = new Autheris.Domain.Audit.LegacyChainHead("migration", chain[0].Seq, chain[0].RecordHash);
+        store.MakeLegacy(1);
+
+        (await service.ExportForGrantAsync(grantId))!.ChainVerified.ShouldBeFalse();
     }
 
     [Fact]

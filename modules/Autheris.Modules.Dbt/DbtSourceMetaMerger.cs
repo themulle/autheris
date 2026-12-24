@@ -93,6 +93,36 @@ internal static class DbtSourceMetaMerger
         return parts.ToImmutableArray();
     }
 
+    /// <summary>
+    /// true when the key is present but cannot be read as groups (JSON that is not valid, or neither a list nor a comma list): the requirement
+    /// is then not applied, which the caller reports as a finding instead of treating it as "no requirement".
+    /// </summary>
+    internal static bool IsMalformedRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta)
+    {
+        if (meta is null ||
+            (!meta.TryGetValue("required_filter_column_groups", out var val) && !meta.TryGetValue("requiredFilterColumnGroups", out val)) ||
+            string.IsNullOrWhiteSpace(val))
+        {
+            return false;
+        }
+
+        var trimmed = val.TrimStart();
+        if (!trimmed.StartsWith('[') && !trimmed.StartsWith('{'))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(val);
+            return doc.RootElement.ValueKind != JsonValueKind.Array;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
     internal static ImmutableArray<ImmutableArray<string>>? ParseMetaRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta)
     {
         if (meta is null)

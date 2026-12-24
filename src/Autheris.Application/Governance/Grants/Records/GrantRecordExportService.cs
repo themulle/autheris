@@ -276,6 +276,7 @@ public sealed class GrantRecordExportService(
         var expectedSeq = expectedStartSeq;
         var expectedPrev = expectedPrevHash;
         var verifiedCount = 0;
+        var notReverifiable = 0;
 
         foreach (var r in records)
         {
@@ -289,18 +290,32 @@ public sealed class GrantRecordExportService(
                 return new GrantChainVerificationResult(false, verifiedCount, expectedSeq - 1, expectedPrev, r.Seq, reason);
             }
 
-            verifiedCount++;
+            if (IsBeforeLegacyHead(r, legacyHead))
+            {
+                notReverifiable++;
+            }
+            else
+            {
+                verifiedCount++;
+            }
+
             expectedPrev = r.RecordHash;
             expectedSeq++;
         }
 
-        return new GrantChainVerificationResult(true, verifiedCount, expectedSeq - 1, expectedPrev);
+        return new GrantChainVerificationResult(true, verifiedCount, expectedSeq - 1, expectedPrev, NotReverifiableCount: notReverifiable, Note: NotReverifiableNote(notReverifiable));
     }
 
     /// <summary>
     /// A stored record up to the legacy head was written with the previous canonical layout and verified by the single-domain conversion: its
     /// hash is not recomputed (the head itself must equal the verified head), as in the full-chain check.
     /// </summary>
+    private static bool IsBeforeLegacyHead(GrantRecord record, Autheris.Domain.Audit.LegacyChainHead? legacyHead) =>
+        legacyHead is { } head && record.Seq <= head.LastSeq;
+
+    private static string? NotReverifiableNote(int count) =>
+        count == 0 ? null : $"{count} record(s) before the legacy head are not verifiable here: they were verified by the migration.";
+
     private static bool HashHolds(GrantRecord record, Autheris.Domain.Audit.LegacyChainHead? legacyHead)
     {
         if (legacyHead is { } head && record.Seq <= head.LastSeq)
@@ -319,6 +334,7 @@ public sealed class GrantRecordExportService(
         long? prevSeq = null;
         string? prevHash = null;
         var verifiedCount = 0;
+        var notReverifiable = 0;
 
         foreach (var r in records)
         {
@@ -361,7 +377,15 @@ public sealed class GrantRecordExportService(
                     reason);
             }
 
-            verifiedCount++;
+            if (IsBeforeLegacyHead(r, legacyHead))
+            {
+                notReverifiable++;
+            }
+            else
+            {
+                verifiedCount++;
+            }
+
             prevSeq = r.Seq;
             prevHash = r.RecordHash;
         }
@@ -370,7 +394,9 @@ public sealed class GrantRecordExportService(
             true,
             verifiedCount,
             prevSeq ?? 0,
-            prevHash ?? GrantRecordChain.GenesisHash);
+            prevHash ?? GrantRecordChain.GenesisHash,
+            NotReverifiableCount: notReverifiable,
+            Note: NotReverifiableNote(notReverifiable));
     }
 
     internal static bool ContainsGrantReference(string? detailsJson, Guid grantId)
