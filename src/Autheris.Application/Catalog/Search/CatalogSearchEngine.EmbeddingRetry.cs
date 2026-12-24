@@ -83,7 +83,7 @@ public sealed partial class CatalogSearchEngine
         {
             await ApplyDeltaAsync(tables, [], ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Catalog search: retry of the missing embeddings failed.");
         }

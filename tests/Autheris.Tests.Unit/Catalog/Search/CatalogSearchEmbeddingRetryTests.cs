@@ -50,9 +50,36 @@ public sealed class CatalogSearchEmbeddingRetryTests
         vector.IsEmpty.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task RetryThatTimesOutInTheEmbeddingEndpoint_DoesNotEndTheCallingLoop()
+    {
+        var generator = new FlakyEmbeddingGenerator { TimeoutAfterFirstCall = true };
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        var engine = new CatalogSearchEngine(
+            generator,
+            Options.Create(new CatalogSearchOptions { EmbeddingProvider = CatalogEmbeddingProvider.LocalOnnx, EmbeddingDimensions = 4 }),
+            NullLogger<CatalogSearchEngine>.Instance,
+            time);
+        await engine.RebuildIndexAsync([new TableMetadata
+        {
+            Identifier = new TableIdentifier("sales", "dbo", "orders"),
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "sales", SchemaName = "dbo", TableName = "orders", DisplayName = "orders", IsActive = true },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
+        }]);
+        time.Advance(CatalogSearchEngine.EmbeddingRetryDelay);
+
+        await Should.NotThrowAsync(() => engine.RetryMissingVectorsAsync());
+
+        generator.Calls.ShouldBe(2);
+    }
+
     private sealed class FlakyEmbeddingGenerator : ILocalEmbeddingGenerator
     {
         private int _calls;
+
+        public bool TimeoutAfterFirstCall { get; init; }
+
+        public int Calls => _calls;
 
         public int EmbeddingDimensions => 4;
 
@@ -63,6 +90,11 @@ public sealed class CatalogSearchEmbeddingRetryTests
         public Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateNormalizedEmbeddingsAsync(IReadOnlyList<string> texts, CancellationToken ct = default)
         {
             var failed = Interlocked.Increment(ref _calls) == 1;
+            if (!failed && TimeoutAfterFirstCall)
+            {
+                throw new TaskCanceledException("The request timed out.");
+            }
+
             IReadOnlyList<ReadOnlyMemory<float>> list = texts
                 .Select(_ => failed ? ReadOnlyMemory<float>.Empty : new[] { 1f, 0f, 0f, 0f })
                 .ToArray();
