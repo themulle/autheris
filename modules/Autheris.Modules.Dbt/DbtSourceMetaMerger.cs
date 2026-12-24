@@ -117,9 +117,15 @@ internal static class DbtSourceMetaMerger
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {
                 var outer = new List<ImmutableArray<string>>();
+                var flat = new List<string>();
                 foreach (var groupEl in doc.RootElement.EnumerateArray())
                 {
-                    if (groupEl.ValueKind == JsonValueKind.Array)
+                    if (groupEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(groupEl.GetString()))
+                    {
+                        // A flat list of column names is one group.
+                        flat.Add(groupEl.GetString()!.Trim());
+                    }
+                    else if (groupEl.ValueKind == JsonValueKind.Array)
                     {
                         var inner = new List<string>();
                         foreach (var el in groupEl.EnumerateArray())
@@ -135,12 +141,22 @@ internal static class DbtSourceMetaMerger
                     }
                 }
 
+                if (flat.Count > 0)
+                {
+                    outer.Add(flat.ToImmutableArray());
+                }
+
                 return outer.ToImmutableArray();
             }
         }
         catch (JsonException)
         {
-            // invalid format
+            // Not JSON: a comma list, as for required_filter_columns, is one group.
+            var parts = val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length > 0 && !val.TrimStart().StartsWith('[') && !val.TrimStart().StartsWith('{'))
+            {
+                return ImmutableArray.Create(parts.ToImmutableArray());
+            }
         }
 
         return ImmutableArray<ImmutableArray<string>>.Empty;
