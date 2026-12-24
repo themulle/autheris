@@ -220,7 +220,19 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
         try
         {
-            await _cluster.SetAsync(RecordKey(descriptor.JobId), ToRecord(descriptor), RecordTtl, ct).ConfigureAwait(false);
+            // The local state can move on while this write is in flight (a cancel during start): write the newest local state again,
+            // so a delayed older record never stays in the cluster.
+            var toWrite = descriptor;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                await _cluster.SetAsync(RecordKey(toWrite.JobId), ToRecord(toWrite), RecordTtl, ct).ConfigureAwait(false);
+                if (!_jobs.TryGetValue(toWrite.JobId, out var latest) || latest == toWrite)
+                {
+                    break;
+                }
+
+                toWrite = latest;
+            }
         }
         catch (ClusterStateUnavailableException ex)
         {

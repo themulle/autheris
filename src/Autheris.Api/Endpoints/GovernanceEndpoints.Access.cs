@@ -361,7 +361,16 @@ public static partial class GovernanceEndpoints
         };
 
         var auditRepo = context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
-        await auditRepo.RecordRequiredAsync(auditEvent, CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await auditRepo.RecordRequiredAsync(auditEvent, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A grant without its audit row must not stay active: remove the profile with its assignment.
+            await accessProfileRepo.DeleteProfileAsync(profileId, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
 
         // Cluster-wide cache invalidation (AR-01)
         var accessProfileCache = context.RequestServices.GetService<Autheris.Application.Policy.Interfaces.IAccessProfileCache>();
