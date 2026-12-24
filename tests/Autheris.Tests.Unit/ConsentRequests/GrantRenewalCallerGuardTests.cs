@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
 
@@ -16,6 +17,7 @@ public sealed class GrantRenewalCallerGuardTests
     {
         var ctx = new DefaultHttpContext
         {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("idtyp", "app"), new Claim("sub", "client-1")], "test"))
         };
         ctx.Response.Body = new System.IO.MemoryStream();

@@ -535,10 +535,12 @@ public sealed class VirtualFilterSingleApprovalTests
         var profile = Profile("synced_user", GranteeType.User, new Sid("S-1-5-21-USER"), UncoveredPolicy.Deny) with { ManagedBy = managedBy };
         await service.ApplySyncAsync(new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [profile]), syncActor);
 
+        var unchanged = await service.PlanSyncAsync(new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [profile]));
+
         var rebound = profile with { Bindings = [new FilterBinding { FilterName = "active_cranes_sql", ObjectKinds = FilterObjectKinds.ProcedureResult }] };
         var plan = await service.PlanSyncAsync(new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [rebound]));
 
-        plan.TotalRelaxations.ShouldBe(1);
+        plan.TotalRelaxations.ShouldBe(unchanged.TotalRelaxations + 1);
     }
 
     [Fact]

@@ -375,7 +375,7 @@ public sealed partial class HttpApiSyncTests
     public async Task SEC_PaginationThatDisablesTheSameHostRule_IsRejected()
     {
         var (service, repo, _) = CreateHarness();
-        var yaml = ValidApiYaml.Replace("maxPages: 10", "maxPages: 10\n          enforceSameHost: false", StringComparison.Ordinal);
+        var yaml = ValidApiYaml.Replace("maxPages: 10", "maxPages: 10\n  enforceSameHost: false", StringComparison.Ordinal);
 
         var request = new HttpApiSyncRequest(
             DefaultCaller(),

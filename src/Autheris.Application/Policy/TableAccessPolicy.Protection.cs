@@ -139,7 +139,7 @@ public sealed partial class TableAccessPolicy
                 baselineDecision = await WithTypedConsentPolicyAsync(baselineDecision, query, ct).ConfigureAwait(false);
             }
 
-            baselineDecision = await ApplyClassificationAccessAsync(baselineDecision, query, ct, baselineAllow: true).ConfigureAwait(false);
+            baselineDecision = await ApplyClassificationAccessAsync(baselineDecision, query, ct).ConfigureAwait(false);
             return await ApplyProtectionMasksAsync(baselineDecision, query, protection, groupsComplete, ct).ConfigureAwait(false);
         }
 

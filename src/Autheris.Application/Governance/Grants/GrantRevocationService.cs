@@ -179,13 +179,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
                     }
                 }
 
-                if (handled >= maxItems && page.Count >= pageSize)
-                {
-                    // The run ended on a full page: more grants may follow, so the retry has to continue.
-                    truncated = true;
-                }
-
-                if (truncated || handled >= maxItems || !addedNew || page.Count < pageSize || lastId == afterId)
+                if ((truncated |= handled >= maxItems && page.Count >= pageSize) || handled >= maxItems || !addedNew || page.Count < pageSize || lastId == afterId)
                 {
                     break;
                 }

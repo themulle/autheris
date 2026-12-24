@@ -163,16 +163,6 @@ public sealed class RequiredWritePrivilegesTests
         grants.ShouldContain(g => g.Contains("GRANT SELECT (", StringComparison.Ordinal) && g.Contains("\"amount\"", StringComparison.Ordinal));
     }
 
-    private sealed class UpdateOnlyPolicies(Guid tableId) : Autheris.Application.Common.Interfaces.ITableWritePolicyRepository
-    {
-        private TableWritePolicy Policy => new(tableId, TableWriteMode.Full, [WriteOperation.Update]);
-
-        public Task<TableWritePolicy?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<TableWritePolicy?>(Policy);
-        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableWritePolicy>>([Policy]);
-        public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default) => Task.FromResult(false);
-    }
-
     [Fact]
     public async Task UnknownDataSource_Returns404()
     {
@@ -332,5 +322,15 @@ public sealed class RequiredWritePrivilegesTests
 
         public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class UpdateOnlyPolicies(Guid tableId) : Autheris.Application.Common.Interfaces.ITableWritePolicyRepository
+    {
+        private TableWritePolicy Policy => new(tableId, TableWriteMode.Full, [WriteOperation.Update]);
+
+        public Task<TableWritePolicy?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<TableWritePolicy?>(Policy);
+        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableWritePolicy>>([Policy]);
+        public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default) => Task.FromResult(false);
     }
 }

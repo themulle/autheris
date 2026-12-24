@@ -47,16 +47,7 @@ public static partial class GovernanceEndpoints
             return ApiProblems.Forbidden(httpContext: context);
         }
 
-        Autheris.Domain.Model.EuAiActArticle10Certificate cert;
-        try
-        {
-            cert = await exporter.GenerateCertificateAsync(context.RequestAborted).ConfigureAwait(false);
-        }
-        catch (AuditUnavailableException)
-        {
-            return ApiProblems.ServiceUnavailable(ApiErrorCodes.ServiceUnavailable, "No verified audit chain anchor is available.", context);
-        }
-
+        var cert = await exporter.GenerateCertificateAsync(context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["X-Certificate-Id"] = cert.CertificateId;
         context.Response.Headers["X-Integrity-Seal"] = cert.IntegritySealSha256;
         return Results.Ok(cert);

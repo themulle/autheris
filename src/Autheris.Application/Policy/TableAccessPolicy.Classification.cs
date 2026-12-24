@@ -65,8 +65,7 @@ public sealed partial class TableAccessPolicy
     private async Task<TableAccessDecision> ApplyClassificationAccessAsync(
         TableAccessDecision decision,
         TableAccessQuery query,
-        CancellationToken ct,
-        bool baselineAllow = false)
+        CancellationToken ct)
     {
         if (!decision.IsAllowed || !NeedsClassificationEvaluation(query, _classificationResolver))
         {
@@ -78,9 +77,7 @@ public sealed partial class TableAccessPolicy
             .Where(c => c.Effect == ConsentEffect.Allow && (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0))
             .ToList();
 
-        // The protection baseline is an unfiltered allow of its own: a row-scoped grant next to it never narrows the rows the baseline admits.
-        var baselineWidensRows = baselineAllow && allowGrants.Any(c => c.RowFilters.Count > 0 || c.RowScope.Count > 0);
-        if (allowGrants.Count == 0 || baselineWidensRows)
+        if (allowGrants.Count == 0 || (decision.Reasons.Any(static r => r.Code == ProtectionBaselineAllowCode) && allowGrants.Any(static c => c.RowFilters.Count > 0 || c.RowScope.Count > 0)))
         {
             if (!decision.HasUnconstrainedColumnAllow)
             {
@@ -96,8 +93,7 @@ public sealed partial class TableAccessPolicy
                     TableIdentifier = query.Metadata.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
-                    GranteeSid = query.UserSid,
-                    ColumnRules = []
+                    GranteeSid = query.UserSid
                 }
             ];
         }

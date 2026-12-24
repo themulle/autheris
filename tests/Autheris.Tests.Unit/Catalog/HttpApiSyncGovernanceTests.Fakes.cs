@@ -36,7 +36,7 @@ public sealed partial class HttpApiSyncGovernanceTests
             FailReads ? throw new InvalidOperationException("connection lost") : Task.FromResult(Items.TryGetValue(table, out var meta) ? meta : null);
 
         public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TableMetadata>>(Items.Values.ToList());
+            FailReads ? throw new InvalidOperationException("connection lost") : Task.FromResult<IReadOnlyList<TableMetadata>>(Items.Values.ToList());
 
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {

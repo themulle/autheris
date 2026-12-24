@@ -12,7 +12,6 @@ using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -43,12 +42,9 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
         }
 
-        if (context.User.IsReadOnly() || ExternalApiPermissions.IsServicePrincipal(context.User))
+        if (ConsentCallerGuards.RefuseApplicationCaller(context, "renew grants") is { } refused)
         {
-            return ApiProblems.Forbidden(
-                ConsentDecisionErrorCodes.DecisionNotPermitted,
-                "Service principals and read-only tokens cannot renew grants.",
-                context);
+            return refused;
         }
 
         var renewer = context.GetSecurityContext();
@@ -70,14 +66,7 @@ public static partial class ConsentApiEndpoints
         }
         catch (ConsentDecisionException ex)
         {
-            var detail = ex.StatusCode switch
-            {
-                StatusCodes.Status403Forbidden => "Grant renewal is not permitted.",
-                StatusCodes.Status404NotFound => "Grant was not found.",
-                StatusCodes.Status409Conflict => "Grant cannot be renewed in its current state.",
-                _ => "Grant renewal request is invalid."
-            };
-            return ApiProblems.Problem(ex.StatusCode, ex.ErrorCode, detail, context);
+            return ApiProblems.Problem(ex.StatusCode, ex.ErrorCode, ConsentCallerGuards.RenewalDetail(ex.StatusCode), context);
         }
     }
 
@@ -92,12 +81,9 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
         }
 
-        if (context.User.IsReadOnly() || ExternalApiPermissions.IsServicePrincipal(context.User))
+        if (ConsentCallerGuards.RefuseApplicationCaller(context, "create self-grants") is { } refused)
         {
-            return ApiProblems.Forbidden(
-                ConsentDecisionErrorCodes.DecisionNotPermitted,
-                "Service principals and read-only tokens cannot create self-grants.",
-                context);
+            return refused;
         }
 
         var actor = context.GetSecurityContext();
