@@ -38,6 +38,10 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         "X-Rewrite-URL", "X-Real-IP", "X-Gateway-Identity"
     };
 
+    /// <summary>The one list of headers a caller-supplied value is never sent downstream under, shared with the datasource test probe.</summary>
+    internal static bool IsDisallowedForwardHeader(string? header) =>
+        header is not null && (DisallowedForwardHeaders.Contains(header) || IsTenantHeader(header));
+
     // Tenant headers (X-Tenant, X-Tenant-*, X-Forwarded-Tenant) are never forwarded downstream.
     private static bool IsTenantHeader(string? header) =>
         header is not null

@@ -128,6 +128,52 @@ public sealed class RequiredWritePrivilegesTests
     }
 
     [Fact]
+    public async Task Report_KeepsTheRowFilterColumnsOfAConsentWhoseWriteRulesThePolicyTrims()
+    {
+        var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+        var ordersId = new TableIdentifier("crm", "sales", "orders");
+        var table = OrdersTable("sales", "orders");
+        var consent = MakeConsent(
+            ordersId,
+            now,
+            [
+                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["status"], WriteRowScope.AllRows),
+                new WriteRule(Guid.NewGuid(), WriteOperation.Delete, [], WriteRowScope.AllRows)
+            ],
+            isRevoked: false,
+            validToOverride: null);
+        consent.RowFilters =
+        [
+            new ConsentRowFilter { ColumnName = "amount", Operator = "EQ", ValueType = "int", ValueJson = "1" }
+        ];
+
+        IResult result = await AdminWritePrivilegesEndpoints.GetAsync(
+            "crm",
+            BuildContext("GovernanceAdmin"),
+            BuildOptions("PostgreSql"),
+            new FakeMetadataRepo([table]),
+            new FakeConsentRepo([consent]),
+            new FixedTimeProvider(now),
+            new UpdateOnlyPolicies(table.Table.Id));
+
+        var (status, body) = await ExecuteResultAsync(result);
+        status.ShouldBe(StatusCodes.Status200OK);
+        using var doc = JsonDocument.Parse(body);
+        var grants = doc.RootElement.GetProperty("grantStatements").EnumerateArray().Select(e => e.GetString()!).ToList();
+        grants.ShouldContain(g => g.Contains("GRANT SELECT (", StringComparison.Ordinal) && g.Contains("\"amount\"", StringComparison.Ordinal));
+    }
+
+    private sealed class UpdateOnlyPolicies(Guid tableId) : Autheris.Application.Common.Interfaces.ITableWritePolicyRepository
+    {
+        private TableWritePolicy Policy => new(tableId, TableWriteMode.Full, [WriteOperation.Update]);
+
+        public Task<TableWritePolicy?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<TableWritePolicy?>(Policy);
+        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableWritePolicy>>([Policy]);
+        public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default) => Task.FromResult(false);
+    }
+
+    [Fact]
     public async Task UnknownDataSource_Returns404()
     {
         var opts = BuildOptions("PostgreSql");
