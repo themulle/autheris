@@ -49,6 +49,23 @@ public sealed class ApiDispatcherRealRoutesTests
         data.Requests.ShouldHaveSingleItem().Table.ShouldBe(new TableIdentifier("sales", "public", "orders"));
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("/api/v1/data/sales/public/orders", "POST")]
+    [InlineData("/api/v1/data/sales/public/orders", "DELETE")]
+    [InlineData("/api/v1/data/sales/public/orders/changes", "GET")]
+    [InlineData("/api/v1/data/sales/public/orders/changes", "POST")]
+    [InlineData("/api/v1/catalog/datasets", "PUT")]
+    public async Task InvokeApi_OnlyGetOnTheDocumentedPaths_ReadsRows(string endpoint, string method)
+    {
+        var (dispatcher, data, _) = Build();
+
+        var answer = await dispatcher.InvokeApiAsync(endpoint, method);
+
+        data.Requests.ShouldBeEmpty();
+        answer.ShouldContain("EndpointNotFound");
+    }
+
     [Trait("Category", "Security")]
     [Theory]
     [InlineData("""{"endpoint":"/api/v1/sql","method":"POST","body":{"sql":"SELECT id FROM hr.public.payroll"}}""")]

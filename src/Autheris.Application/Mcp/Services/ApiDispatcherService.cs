@@ -56,6 +56,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
 
     // 115 A-5: what each branch reaches. Without switches (direct construction) everything is allowed, as before.
     private bool DataBranchAllowed => _switches is null || (_switches.RestDataEndpointEnabled && _switches.IsGroupEnabled(McpToolGroup.Query));
+
     private bool CatalogBranchAllowed => _switches?.IsGroupEnabled(McpToolGroup.Catalog) ?? true;
     private bool StatementBranchAllowed => _switches is null || (_switches.IsGroupEnabled(McpToolGroup.Query) && _switches.IsToolEnabled(McpDatasetTools.QuerySql));
     private bool AccessBranchAllowed => _switches?.IsGroupEnabled(McpToolGroup.Access) ?? true;
@@ -111,7 +112,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 1. Governed REST Data API: /api/v1/data/{domain}/{schema}/{table} or /api/v1/data/{datasetId}
         if (normEndpoint.StartsWith("/api/v1/data", StringComparison.OrdinalIgnoreCase))
         {
-            if (!DataBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!DataBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             if (_dataQueryService == null)
             {
                 return SerializeError("ServiceUnavailable", 503, "GovernedDataQueryService is not registered.");
@@ -139,7 +140,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 2. Catalog datasets list: /api/v1/catalog/datasets
         if (normEndpoint.Equals("/api/v1/catalog/datasets", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -153,7 +154,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 3. Catalog dataset detail: /api/v1/catalog/datasets/{datasetId}
         if (normEndpoint.StartsWith("/api/v1/catalog/datasets/", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -175,7 +176,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 4. Catalog search: /api/v1/catalog/search
         if (normEndpoint.StartsWith("/api/v1/catalog/search", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -191,7 +192,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 5. Catalog datasources: /api/v1/catalog/datasources
         if (normEndpoint.StartsWith("/api/v1/catalog/datasources", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -479,7 +480,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         }
 
         // segments: ["api", "v1", "data", {domain}, {schema}, {table}]; the former two-part facade form defaults the schema to "public".
-        if (segments.Length >= 5 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "data")
+        if (segments.Length is 5 or 6 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "data")
         {
             var domain = segments[3];
             var schema = segments.Length >= 6 ? segments[4] : "public";
