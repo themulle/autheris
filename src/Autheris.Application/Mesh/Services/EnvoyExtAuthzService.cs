@@ -25,6 +25,8 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _decisionPoint;
     private readonly ITableMetadataRepository _tables;
     private readonly ILogger<EnvoyExtAuthzService> _logger;
+    private readonly Autheris.Application.Security.IHitLStepUpEnforcer _stepUp;
+    private readonly Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions> _options;
 
     private static readonly char[] CrlfChars = new[] { '\r', '\n' };
 
@@ -34,12 +36,16 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository tables,
         ILogger<EnvoyExtAuthzService> logger,
+        Autheris.Application.Security.IHitLStepUpEnforcer stepUp,
+        Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions> options,
         Autheris.Application.VirtualFilters.IVirtualFilterSnapshotProvider? virtualFilters = null)
     {
         _virtualFilters = virtualFilters;
         _decisionPoint = decisionPoint ?? throw new ArgumentNullException(nameof(decisionPoint));
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _stepUp = stepUp ?? throw new ArgumentNullException(nameof(stepUp));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     public async ValueTask<EnvoyCheckResponse> CheckHttpAsync(
@@ -177,6 +183,15 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
         {
             _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Resource '{Resource}', Method '{Method}' - the decision requires row filtering or column restrictions that ext_authz cannot enforce. Reasons: {Reasons}",
                 ForLog(principal), ForLog(resourceName), ForLog(method), ForLog(string.Join("; ", decision.DeniedReasons)));
+            return EnvoyCheckResponse.Deny(403, RestrictedMessage);
+        }
+
+        // ext_authz cannot answer a step-up challenge: a table that needs approval (secret class or a step-up classification) is denied.
+        if (Autheris.Application.Security.HitLStepUpStreamFilter.IsEnabled(_options.Value) &&
+            await _stepUp.IsTableStepUpRestrictedAsync(targetTable, decision, tableMeta, ct).ConfigureAwait(false))
+        {
+            _logger.LogWarning("Envoy ext_authz DENIED: Subject '{Principal}', Resource '{Resource}', Method '{Method}' - the table requires step-up approval that ext_authz cannot request.",
+                ForLog(principal), ForLog(resourceName), ForLog(method));
             return EnvoyCheckResponse.Deny(403, RestrictedMessage);
         }
 
