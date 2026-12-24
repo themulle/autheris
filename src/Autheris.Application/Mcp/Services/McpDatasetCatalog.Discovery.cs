@@ -451,7 +451,7 @@ public sealed partial class McpDatasetCatalog
         else if (!isProcedure && !brief && (narrowing is null || narrowing.WantsExamples))
         {
             var examplesStart = Stopwatch.GetTimestamp();
-            examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, ExampleHiddenColumns(hiddenCols, graphQl, obj), ct).ConfigureAwait(false);
+            examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, await ExampleHiddenColumnsAsync(hiddenCols, id, obj, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
             examplesMs = (long)Stopwatch.GetElapsedTime(examplesStart).TotalMilliseconds;
         }
 
