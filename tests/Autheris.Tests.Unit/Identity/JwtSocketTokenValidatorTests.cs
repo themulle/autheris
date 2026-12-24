@@ -74,7 +74,8 @@ public sealed class JwtSocketTokenValidatorTests
             NullLogger<JwtSocketTokenValidator>.Instance,
             new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(),
             pipeline ?? TestIdentityPipeline.Create(Registry(), options: gatewayOptions.Value),
-            Autheris.Domain.Security.RestrictedScopePolicy.Default);
+            Autheris.Domain.Security.RestrictedScopePolicy.Default,
+            new Autheris.Api.Security.GenericOidcSchemeMap());
 
         return (validator, env);
     }
@@ -167,7 +168,8 @@ public sealed class JwtSocketTokenValidatorTests
             NullLogger<JwtSocketTokenValidator>.Instance,
             new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(),
             TestIdentityPipeline.Create(Registry()),
-            Autheris.Domain.Security.RestrictedScopePolicy.Default);
+            Autheris.Domain.Security.RestrictedScopePolicy.Default,
+            new Autheris.Api.Security.GenericOidcSchemeMap());
 
         var token = GenerateToken("user-bob");
 
@@ -190,11 +192,11 @@ public sealed class JwtSocketTokenValidatorTests
         var monitor = new Autheris.Tests.Unit.Security.FakeOptionsMonitor<JwtBearerOptions>(new JwtBearerOptions());
         var env = new Autheris.Tests.Unit.Security.FakeHostEnvironment();
         Should.Throw<ArgumentNullException>(() => new JwtSocketTokenValidator(monitor, Options.Create(new GatewayOptions()), env,
-            NullLogger<JwtSocketTokenValidator>.Instance, null!, new Autheris.Tests.Unit.Security.FakeIdentityPipeline(), Autheris.Domain.Security.RestrictedScopePolicy.Default));
+            NullLogger<JwtSocketTokenValidator>.Instance, null!, new Autheris.Tests.Unit.Security.FakeIdentityPipeline(), Autheris.Domain.Security.RestrictedScopePolicy.Default, new Autheris.Api.Security.GenericOidcSchemeMap()));
         Should.Throw<ArgumentNullException>(() => new JwtSocketTokenValidator(monitor, Options.Create(new GatewayOptions()), env,
-            NullLogger<JwtSocketTokenValidator>.Instance, new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(), null!, Autheris.Domain.Security.RestrictedScopePolicy.Default));
+            NullLogger<JwtSocketTokenValidator>.Instance, new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(), null!, Autheris.Domain.Security.RestrictedScopePolicy.Default, new Autheris.Api.Security.GenericOidcSchemeMap()));
         Should.Throw<ArgumentNullException>(() => new JwtSocketTokenValidator(monitor, Options.Create(new GatewayOptions()), env,
-            NullLogger<JwtSocketTokenValidator>.Instance, new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(), new Autheris.Tests.Unit.Security.FakeIdentityPipeline(), null!));
+            NullLogger<JwtSocketTokenValidator>.Instance, new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver(), new Autheris.Tests.Unit.Security.FakeIdentityPipeline(), null!, new Autheris.Api.Security.GenericOidcSchemeMap()));
     }
 
     private static AuthenticationOptions EntraAndAdfs() => new()
