@@ -157,6 +157,15 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     if (ContainsColumnReferenceInQuery(quant.Subquery)) return true;
                     stack.Push(quant.Left);
                     break;
+                default:
+                    // Any other expression (JSON calls, subscripts, array and row constructors, ...) is read through its children.
+                    foreach (var child in popped.EnumerateChildren())
+                    {
+                        if (child is Expression childExpression) stack.Push(childExpression);
+                        else if (child is SelectStatement childQuery && ContainsColumnReferenceInQuery(childQuery)) return true;
+                    }
+
+                    break;
             }
         }
 
