@@ -528,6 +528,19 @@ public sealed class ParquetOutputNegotiationTests
     }
 
     [Fact]
+    public async Task PARQ_GraphQL_TruncatedPaginationExtension_IsReportedOnTheFile()
+    {
+        var options = CreateOptions();
+        using var services = BuildServices(options);
+        var context = CreateHttpContext(services, ParquetAccept);
+
+        await CreateMiddleware(options, GraphQLNext("""{"data":{"orders":[{"id":1}]},"extensions":{"pagination":{"isTruncated":true,"maxRowsReached":true,"pageSize":1}}}""")).InvokeAsync(context);
+
+        context.Response.Headers["X-Export-Truncated"].ToString().ShouldBe("true");
+        context.Response.Headers["X-Autheris-Truncated"].ToString().ShouldBe("true");
+    }
+
+    [Fact]
     public async Task PARQ_GraphQL_ListOfObjectsAndEdges_AreConverted()
     {
         var options = CreateOptions();

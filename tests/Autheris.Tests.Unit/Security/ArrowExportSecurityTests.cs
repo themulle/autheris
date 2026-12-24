@@ -40,6 +40,22 @@ public sealed class ArrowExportSecurityTests
     }
 
     [Fact]
+    public void ArrowExport_DecimalsBeyondTheArrowScale_AreExportedAsExactText()
+    {
+        var service = new ArrowExportService(CreateOptions(), NullLogger<ArrowExportService>.Instance);
+        var rows = new List<IReadOnlyDictionary<string, object?>>
+        {
+            new Dictionary<string, object?> { ["amount"] = 1.12345678901234567890m, ["small"] = 1.5m }
+        };
+
+        var batch = service.BuildRecordBatch(rows);
+
+        batch.Schema.GetFieldByName("amount").DataType.TypeId.ShouldBe(Apache.Arrow.Types.ArrowTypeId.String);
+        ((Apache.Arrow.StringArray)batch.Column("amount")).GetString(0).ShouldBe("1.12345678901234567890");
+        batch.Schema.GetFieldByName("small").DataType.TypeId.ShouldBe(Apache.Arrow.Types.ArrowTypeId.Decimal128);
+    }
+
+    [Fact]
     public void ArrowExport_BuildRecordBatch_CreatesValidTypedArrays()
     {
         // Arrange

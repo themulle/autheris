@@ -236,7 +236,7 @@ public sealed class ParquetGraphQLResponseMiddleware
             {
                 // Headers must be set before the body is written (response start).
                 context.Response.Headers[ConversionHeader] = "converted";
-                await ParquetResponseWriter.WriteAsync(context, _parquetService, rootFieldName, rows, null, ct);
+                await ParquetResponseWriter.WriteAsync(context, _parquetService, rootFieldName, rows, null, ct, IsResultTruncated(root));
             }
             catch (ArgumentException ex)
             {
@@ -250,6 +250,12 @@ public sealed class ParquetGraphQLResponseMiddleware
             }
         }
     }
+
+    /// <summary>The truncation the GraphQL answer states in its extensions (<c>extensions.pagination.isTruncated</c>); the Parquet file reports it too.</summary>
+    internal static bool IsResultTruncated(JsonElement root) =>
+        root.TryGetProperty("extensions", out var extensions) && extensions.ValueKind == JsonValueKind.Object &&
+        extensions.TryGetProperty("pagination", out var pagination) && pagination.ValueKind == JsonValueKind.Object &&
+        pagination.TryGetProperty("isTruncated", out var truncated) && truncated.ValueKind == JsonValueKind.True;
 
     /// <summary>
     /// Row sources: <c>jsonRows</c> (JSON string array or list of JSON strings), <c>rows</c>/<c>items</c>/<c>nodes</c>,
