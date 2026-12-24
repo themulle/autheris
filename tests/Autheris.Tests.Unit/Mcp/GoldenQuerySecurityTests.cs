@@ -307,8 +307,7 @@ public sealed class GoldenQuerySecurityTests
 
     private static GoldenQueryService CappedService(int cap, string domain, string table, int hidden, int visible)
     {
-        var demo = Substitute.For<IDemoDataSwitch>();
-        demo.Enabled.Returns(false);
+        var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
         var service = new GoldenQueryService(
             Options.Create(new GatewayOptions { GoldenQueries = new GoldenQueryOptions { MaxResultsPerRequest = cap } }),
             NullLogger<GoldenQueryService>.Instance,

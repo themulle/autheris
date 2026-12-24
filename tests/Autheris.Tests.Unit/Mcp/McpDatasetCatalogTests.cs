@@ -569,8 +569,7 @@ public sealed class McpDatasetCatalogTests
                 ]
             }
         };
-        var demo = Substitute.For<IDemoDataSwitch>();
-        demo.Enabled.Returns(false);
+        var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
         var golden = new GoldenQueryService(Options.Create(options), Microsoft.Extensions.Logging.Abstractions.NullLogger<GoldenQueryService>.Instance, demo);
         var catalog = new McpDatasetCatalog(_metadata, _consents, _gateway, golden, Options.Create(options), _graphQl,
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(_metadata.ServeSingleReadsFromCatalog(), _consents, options),

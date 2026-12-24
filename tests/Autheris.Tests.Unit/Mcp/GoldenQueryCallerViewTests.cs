@@ -136,8 +136,7 @@ public sealed class GoldenQueryCallerViewTests
             (t, _) => Task.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>()),
             (_, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(new HashSet<string>()),
             CancellationToken.None);
-        var demo = Substitute.For<IDemoDataSwitch>();
-        demo.Enabled.Returns(false);
+        var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
         var repository = Substitute.For<IGoldenQueryRepository>();
         repository.GetAllEntriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
         [
@@ -323,8 +322,7 @@ public sealed class GoldenQueryCallerViewTests
 
     private static GoldenQueryService NewService(string query, string? variables = null, string title = "Example", string? description = null)
     {
-        var demo = Substitute.For<IDemoDataSwitch>();
-        demo.Enabled.Returns(false);
+        var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
         var options = Options.Create(new GatewayOptions
         {
             GoldenQueries = new GoldenQueryOptions

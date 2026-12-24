@@ -392,7 +392,7 @@ public sealed class DiscoveryAccessStatusFilterTests
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "t000"));
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "t001"));
-        var pdp = new FakeAccessDecisionPoint(r => r.Object.TableName == "t001"
+        var pdp = new FakeAccessDecisionPoint(r => r.Object.Identifier.TableName == "t001"
             ? TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
             : TableAccessDecision.Denied(r.Object.Identifier, "Denied"));
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp, protectionProvider: new ClassByNameProvider(("t001", ProtectionClass.Public)));
