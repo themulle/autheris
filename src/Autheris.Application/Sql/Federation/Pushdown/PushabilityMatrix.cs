@@ -30,16 +30,12 @@ public static class PushabilityMatrix
     }
 
     /// <summary>
-    /// Dialect collation safety check for negative filters on SQL Server.
-    /// SQL Server string inequality drops rows that DuckDB would retain due to default case-insensitivity.
+    /// Collation safety check for negative filters and string ranges on every dialect: a source compares text with its own collation
+    /// (SQL Server and PostgreSQL by database collation, <c>citext</c> without case, Oracle without the empty string), which can drop rows the
+    /// federated engine keeps. Such a filter is pushed only for a column with the <c>exact_compare</c> hint.
     /// </summary>
     public static bool IsNegativeFilterSafeForDialect(DatabaseDialect dialect, TableColumn? column)
     {
-        if (dialect != DatabaseDialect.SqlServer)
-        {
-            return true;
-        }
-
         if (column == null)
         {
             return false;
@@ -54,7 +50,7 @@ public static class PushabilityMatrix
     }
 
     /// <summary>
-    /// SQLA-10: a string range comparison (<c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>, BETWEEN) on SQL Server uses the column collation, which
+    /// SQLA-10: a string range comparison (<c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>, BETWEEN) uses the column collation, which
     /// can differ from DuckDB; it needs the <c>exact_compare</c> hint like a negative filter. Same rule, own name for the call sites.
     /// </summary>
     public static bool IsRangeFilterSafeForDialect(DatabaseDialect dialect, TableColumn? column) =>

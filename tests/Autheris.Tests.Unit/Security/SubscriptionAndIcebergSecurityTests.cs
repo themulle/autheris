@@ -314,6 +314,64 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         new WormDirectoryAuditChainAnchorStore(_dir).Load()!.Sequence.ShouldBe(-1);
     }
 
+    [Fact]
+    public void Worm_UnchangedDirectory_IsNotListedAgainAcrossLoads()
+    {
+        var worm = new WormDirectoryAuditChainAnchorStore(_dir) { StampSettleTime = TimeSpan.Zero };
+        worm.Save(new AuditChainAnchor(1, "h1", DateTimeOffset.UtcNow.AddMinutes(-2), "sig1"));
+        var stamp = DateTime.UtcNow.AddHours(-1);
+        Directory.SetLastWriteTimeUtc(_dir, stamp);
+
+        for (var i = 0; i < 6; i++)
+        {
+            worm.Load()!.Sequence.ShouldBe(1);
+        }
+
+        worm.DirectoryListings.ShouldBeLessThanOrEqualTo(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Worm_SecondAnchorUnderTheSameDirectoryTime_IsFound()
+    {
+        // a file server whose clock is far behind: the directory time never moves past the first listing's time
+        var worm = new WormDirectoryAuditChainAnchorStore(_dir);
+        worm.Save(new AuditChainAnchor(1, "h1", DateTimeOffset.UtcNow.AddMinutes(-2), "sig1"));
+        var stamp = DateTime.UtcNow.AddHours(-5);
+        Directory.SetLastWriteTimeUtc(_dir, stamp);
+        worm.Load()!.Sequence.ShouldBe(1);
+
+        new WormDirectoryAuditChainAnchorStore(_dir).Save(new AuditChainAnchor(2, "h2", DateTimeOffset.UtcNow, "sig2"));
+        Directory.SetLastWriteTimeUtc(_dir, stamp);
+
+        worm.Load()!.Sequence.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Worm_RemovedNewestFile_GivesTheSameResultAsWithoutACache()
+    {
+        var worm = new WormDirectoryAuditChainAnchorStore(_dir) { StampSettleTime = TimeSpan.Zero };
+        worm.Save(new AuditChainAnchor(1, "h1", DateTimeOffset.UtcNow.AddMinutes(-2), "sig1"));
+        worm.Save(new AuditChainAnchor(2, "h2", DateTimeOffset.UtcNow.AddMinutes(-1), "sig2"));
+        var stamp = DateTime.UtcNow.AddHours(-1);
+        Directory.SetLastWriteTimeUtc(_dir, stamp);
+        for (var i = 0; i < 3; i++)
+        {
+            worm.Load()!.Sequence.ShouldBe(2);
+        }
+
+        var newest = Directory.GetFiles(_dir, "anchor-*.json").OrderBy(f => f, StringComparer.Ordinal).Last();
+        File.SetAttributes(newest, FileAttributes.Normal);
+        File.Delete(newest);
+        Directory.SetLastWriteTimeUtc(_dir, stamp);
+
+        var withoutCache = new WormDirectoryAuditChainAnchorStore(_dir).Load();
+        var cached = worm.Load();
+
+        cached!.Sequence.ShouldBe(withoutCache!.Sequence);
+    }
+
     // ---------------------------------------------------------------- Iceberg guard
 
     private static readonly TableIdentifier OrdersId = new("tenant-1", "raw", "orders");

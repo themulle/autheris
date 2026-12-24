@@ -85,6 +85,15 @@ public sealed class TrinoColumnTypeTests
     }
 
     [Fact]
+    public void Map_DateColumnWithATimeOfDay_IsATimestamp()
+    {
+        var column = new SqlResultColumn("c", typeof(DateTime), DataTypeName: "Date");
+
+        TrinoColumnTypes.Map(column, [new DateTime(2026, 5, 1), new DateTime(2026, 5, 2, 13, 45, 10)]).Name.ShouldBe("timestamp(3)");
+        TrinoColumnTypes.Map(column, [new DateTime(2026, 5, 1), null]).Name.ShouldBe("date");
+    }
+
+    [Fact]
     public void Map_Decimal_WithoutSchema_UsesLargestObservedScale()
     {
         TrinoColumnTypes.Map(new SqlResultColumn("c", typeof(decimal)), [1.5m, null, 2.125m]).Name.ShouldBe("decimal(38,3)");

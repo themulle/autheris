@@ -473,10 +473,42 @@ public static class UnknownGatewayKeyGuard
             }
         }
 
+        AddUnknownRootBoundKeys(configuration, unknown);
+
         return unknown
             .Where(k => !unknown.Any(other => k.Length > other.Length && k.StartsWith(other + ":", StringComparison.OrdinalIgnoreCase)))
             .OrderBy(k => k, StringComparer.Ordinal)
             .ToList();
+    }
+
+    // Sections bound from the configuration root (identity realms, analytics, docs, semantic, governance texts) are judged like the Gateway
+    // root: a misspelled key in them would otherwise leave the intended setting at its default.
+    private static void AddUnknownRootBoundKeys(IConfiguration configuration, HashSet<string> unknown)
+    {
+        foreach (var (rootPath, rootType) in GatewayConfigurationSchema.RootBound)
+        {
+            foreach (var entry in configuration.GetSection(rootPath).AsEnumerable(makePathsRelative: true))
+            {
+                if (string.IsNullOrEmpty(entry.Key))
+                {
+                    continue;
+                }
+
+                var fullKey = rootPath + ":" + entry.Key;
+                if (fullKey.StartsWith("Analytics:Privacy:Noise", StringComparison.OrdinalIgnoreCase) ||
+                    AllRemovedKeysWithMessage.Any(r => string.Equals(fullKey, r.Key, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var segments = entry.Key.Split(':');
+                var index = FirstUnknownSegment(segments, rootPath, [rootType]);
+                if (index >= 0)
+                {
+                    unknown.Add(rootPath + ":" + string.Join(':', segments.Take(index + 1)));
+                }
+            }
+        }
     }
 
     private static bool IsClaimedByLoadedModule(string fullPath, IEnumerable<string> claimedSections)
@@ -521,10 +553,13 @@ public static class UnknownGatewayKeyGuard
     }
 
     /// <summary>The index of the first segment (relative to <c>Gateway</c>) that no type declares, or -1 when the whole key is known.</summary>
-    internal static int FirstUnknownSegment(IReadOnlyList<string> segments)
+    internal static int FirstUnknownSegment(IReadOnlyList<string> segments) =>
+        FirstUnknownSegment(segments, GatewayConfigurationSchema.Root, [typeof(GatewayOptions)]);
+
+    internal static int FirstUnknownSegment(IReadOnlyList<string> segments, string rootPath, IReadOnlyList<Type> rootTypes)
     {
-        var path = GatewayConfigurationSchema.Root;
-        var current = new List<Type> { typeof(GatewayOptions) };
+        var path = rootPath;
+        var current = new List<Type>(rootTypes);
         current.AddRange(GatewayConfigurationSchema.TypesAt(path));
 
         for (var i = 0; i < segments.Count; i++)
@@ -594,7 +629,7 @@ public static class UnknownGatewayKeyGuard
             builder.Append(" and ").Append(unknownKeys.Count - MaxListedKeys).Append(" more");
         }
 
-        builder.Append(". Remove or correct them. The Gateway never starts with keys it does not know, because a misspelled security setting would otherwise be ignored. Only key names are listed, never values.");
+        builder.Append(". Remove or correct them (keys of Authentication:Realms, Analytics, Docs, Semantic and Governance are listed with their full names). The Gateway never starts with keys it does not know, because a misspelled security setting would otherwise be ignored. Only key names are listed, never values.");
         return builder.ToString();
     }
 

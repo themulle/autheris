@@ -227,7 +227,7 @@ public sealed class ProfileAssignmentTests
                 Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 60, 30, false, "admin", FixedNow));
             }
 
-            var writer = new GrantWriter(this, Signer, Clock);
+            var writer = new GrantWriter(this, Signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), Clock);
             var router = new ConsentWorkflowRouter(this, adminRepository: this, timeProvider: Clock);
             var grantPolicy = new GrantPolicy();
             var validityPolicy = GrantValidityPolicy.CreateDefault();
@@ -316,6 +316,10 @@ public sealed class ProfileAssignmentTests
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata table, CancellationToken ct = default) => Task.FromResult(table);
         public Task<bool> DeleteTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(false);
         public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes, IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null, CancellationToken ct = default) => Task.FromResult<TableKeyDefinitionChange?>(null);
+
+        public Task<ConsentRequest> CreateConsentRequestAsync(
+            ConsentRequest request, System.Func<System.Data.Common.DbTransaction?, ConsentRequest, Task> inTransaction, CancellationToken ct = default) =>
+            Autheris.Tests.Common.Fakes.ConsentRequestCreation.CreateThenFollowUpAsync(this, request, inTransaction, ct);
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { Requests.Add(request); return Task.FromResult(request); }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult(Requests.FirstOrDefault(r => r.Id == requestId));

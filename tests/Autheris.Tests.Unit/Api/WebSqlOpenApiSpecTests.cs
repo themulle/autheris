@@ -48,6 +48,17 @@ public sealed class WebSqlOpenApiSpecTests
     }
 
     [Fact]
+    public void Spec_RequestSchema_DescribesMaskedAggregates()
+    {
+        var option = Schema(Spec(), "WebSqlRequest")["properties"]!["maskedAggregates"]!;
+
+        option["type"]!.GetValue<string>().ShouldBe("string");
+        option["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["null"]);
+        option["nullable"]!.GetValue<bool>().ShouldBeTrue();
+        option["description"]!.GetValue<string>().ShouldContain("not the JSON literal");
+    }
+
+    [Fact]
     public void Spec_ResultSchema_DescribesTruncatedPageNextPagingUnavailableAndIndexHints()
     {
         var result = Schema(Spec(), "WebSqlResult");

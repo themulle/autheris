@@ -8,6 +8,7 @@ using Autheris.Api.Security;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Autheris.Domain.Options.DataSources;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -266,6 +267,11 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("POST", "/api/v1/olap/query")]
     [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers/samples")]
     [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers/sample-rows")]
+    [InlineData("GET", "/api/v1/catalog/objects")]
+    [InlineData("GET", "/api/v1/catalog/objects/sales.public.customers")]
+    [InlineData("GET", "/api/v1/catalog/datasets")]
+    [InlineData("GET", "/api/v1/catalog/datasets/sales.public.customers")]
+    [InlineData("GET", "/api/v1/catalog/search")]
     [InlineData("GET", "/odata/v4/sales/public/customers")]
     [InlineData("GET", "/api/v1/jobs/job-1/result")]
     public async Task AgentToken_RestDataProceduresChangesAndAnalytics_AreScrubbedAndInjectionWithheld(string method, string path)
@@ -349,7 +355,6 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("GET", "/api/v1/queries/openapi.json", null, "application/json")]
     [InlineData("GET", "/api/v1/procedures/openapi.json", null, "application/json")]
     [InlineData("GET", "/odata/v4/$metadata", null, "application/xml")]
-    [InlineData("GET", "/api/v1/catalog/datasets", null, "application/json")]
     [InlineData("POST", "/mcp", "application/json, text/event-stream", "text/event-stream")]
     public async Task AgentToken_AllowListedNonDataRoutes_PassThrough(string method, string path, string? accept, string contentType)
     {
@@ -462,6 +467,26 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("Agent.Reader", "scp", false)]
     public void IsAgentCaller_MatchesBareScopeNames(string scopes, string claimType, bool expected) =>
         AgentOutputGuardMiddleware.IsAgentCaller(Principal(scopes, claimType), new GatewayOptions()).ShouldBe(expected);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsAgentCaller_AgentIdentityTokenOfAnUnrestrictedBlueprint_IsNotAgent()
+    {
+        var identity = new ClaimsIdentity([new Claim("idtyp", "app"), new Claim("xms_act_fct", "11")], "Bearer");
+        TokenAccessScope.MarkAgentUnrestricted(identity);
+
+        AgentOutputGuardMiddleware.IsAgentCaller(new ClaimsPrincipal(identity), new GatewayOptions()).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void IsAgentCaller_AgentIdentityTokenWithoutScopeClaims_IsAgent()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("idtyp", "app"), new Claim("xms_act_fct", "11"), new Claim("autheris:restricted_scope", "Data.Read")], "Bearer"));
+
+        AgentOutputGuardMiddleware.IsAgentCaller(principal, new GatewayOptions()).ShouldBeTrue();
+    }
 
     [Fact]
     public void IsAgentCaller_NoScopes_OrNoPrincipal_IsNotAgent()

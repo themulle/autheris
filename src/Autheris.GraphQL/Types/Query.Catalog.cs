@@ -197,7 +197,7 @@ public sealed partial class Query
 
         var acceptLanguage = httpContext?.Request?.Headers.AcceptLanguage.ToString();
         var requestedLang = !string.IsNullOrWhiteSpace(language) ? language : (!string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage : null);
-        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.SupportedLanguages, localizationOptions?.Value.DefaultLanguage);
+        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.GetEffectiveSupportedLanguages(), localizationOptions?.Value.DefaultLanguage);
 
         if (string.IsNullOrWhiteSpace(domain))
         {
@@ -382,7 +382,7 @@ public sealed partial class Query
 
         var acceptLanguage = httpContext?.Request?.Headers.AcceptLanguage.ToString();
         var requestedLang = !string.IsNullOrWhiteSpace(language) ? language : (!string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage : null);
-        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.SupportedLanguages, localizationOptions?.Value.DefaultLanguage);
+        var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.GetEffectiveSupportedLanguages(), localizationOptions?.Value.DefaultLanguage);
         var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
 
         try
@@ -558,7 +558,8 @@ public sealed partial class Query
         // The caller's own column levels: a table that is not granted lists no column, an administrator view is Clear, any other caller is
         // resolved like MCP describe_dataset. A level that cannot be resolved is no access.
         var levels = ResolveCallerLevels(t, status, callerIsAdmin ?? isAdminView, principal, consentResolution, activeConsents);
-        IReadOnlyList<DiscoveryColumn> allColumns = t.Columns.Select(c =>
+        var mayListHiddenColumns = callerIsAdmin ?? isAdminView;
+        IReadOnlyList<DiscoveryColumn> allColumns = t.Columns.Where(c => mayListHiddenColumns || !c.DiscoveryHidden).Select(c =>
             {
                 var colResolved = !string.IsNullOrWhiteSpace(language) ? c.Texts.Resolve(language) : null;
                 var isSens = ClassificationMetadata.IsColumnSensitive(t, c);
@@ -680,6 +681,7 @@ public sealed partial class Query
         [Service] IConsentRepository? consentRepository = null,
         [Service] IContainerOwnership? ownershipRepository = null,
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
+        [Service] Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService? visibilityService = null,
         CancellationToken ct = default)
     {
         var callerContext = GetCallerSecurityContext(httpContextAccessor, "Authentication is required for consumer analyses.", resolverContext);
@@ -724,6 +726,10 @@ public sealed partial class Query
             }
         }
 
-        return await lineageService.GetTableConsumersAsync(tableId, timeWindowDays, callerContext, ct);
+        Func<TableIdentifier, CancellationToken, Task<bool>>? isDatasetVisible = visibilityService is null
+            ? null
+            : async (id, token) => await visibilityService.FindVisibleAsync(
+                new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), id, token).ConfigureAwait(false) is not null;
+        return await lineageService.GetTableConsumersAsync(tableId, timeWindowDays, callerContext with { IsDatasetVisible = isDatasetVisible }, ct);
     }
 }

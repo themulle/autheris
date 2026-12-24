@@ -51,6 +51,18 @@ public abstract class WebhookOutboxContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Enqueue_SameKeyFromTwoReplicasAtOnce_StoresOneRow()
+    {
+        if (!Store.IsAvailable) return;
+
+        // Two replicas enqueue each CDC webhook event for a subscription; only one row may result, without an exception.
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Outbox.EnqueueAsync(Msg("s", "same-event")))));
+
+        results.Count(r => r).ShouldBe(1);
+        (await Outbox.CountPendingAsync()).ShouldBe(1);
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Enqueue_SameEventForDifferentSourceOrSubscription_StoresEach()
     {
         if (!Store.IsAvailable) return;

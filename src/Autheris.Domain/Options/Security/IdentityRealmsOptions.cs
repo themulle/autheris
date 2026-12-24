@@ -59,8 +59,16 @@ public sealed class IdentityRealmConfigOptions
     /// <summary>Source used to resolve group memberships for callers in this realm.</summary>
     public RealmGroupSource GroupSource { get; set; } = RealmGroupSource.Resolver;
 
-    /// <summary>Ordered list of group resolver identifiers consulted when <see cref="GroupSource"/> uses resolvers.</summary>
-    public List<string> ResolverChain { get; set; } = ["scim-store"];
+    /// <summary>
+    /// Ordered list of group resolver identifiers consulted when <see cref="GroupSource"/> uses resolvers. When not configured, <c>scim-store</c>
+    /// applies; a configured list replaces that default entirely (nullable on purpose, because the configuration binder appends to pre-filled lists).
+    /// </summary>
+    public List<string>? ResolverChain { get; set; }
+
+    private static readonly string[] DefaultResolverChain = ["scim-store"];
+
+    /// <summary>Configured <see cref="ResolverChain"/> or the default chain (scim-store).</summary>
+    public IReadOnlyList<string> GetEffectiveResolverChain() => ResolverChain ?? (IReadOnlyList<string>)DefaultResolverChain;
 
     /// <summary>User and group provisioning mode for this realm.</summary>
     public RealmProvisioningMode Provisioning { get; set; } = RealmProvisioningMode.Scim;

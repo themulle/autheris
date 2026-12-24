@@ -106,7 +106,10 @@ public sealed class UsageRequestScope : IDisposable
 
                 if (targetIndex < 0)
                 {
-                    targetIndex = MaxFacts - 1;
+                    // No fact of this table is buffered: it is booked directly, never merged into the fact of another table.
+                    UsageDiagnostics.UnscopedCounter.Add(1);
+                    _aggregator?.Record(Identity, Transport, Caller, 0, 0, 200, [fact]);
+                    return;
                 }
 
                 _facts[targetIndex] = _facts[targetIndex].MergeWith(fact);

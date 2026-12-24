@@ -1435,8 +1435,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 var flaggedColumns = new List<TableColumn>();
                 var updatedMaskingRules = new Dictionary<string, MaskingRule>(existingMeta.ColumnMaskingRules, StringComparer.OrdinalIgnoreCase);
 
-                JsonElement colsElement = default;
-                if (item.TryGetProperty("columns", out var ce)) colsElement = ce;
+                var payloadColumns = DbtGovernancePayloadColumns.Read(item, existingMeta, tableId, rejections, warnings);
 
                 foreach (var col in existingMeta.Columns)
                 {
@@ -1445,7 +1444,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     var colDesc = col.Description;
                     var colMeta = new Dictionary<string, string>(col.Meta ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
 
-                    if (colsElement.ValueKind == JsonValueKind.Object && colsElement.TryGetProperty(col.ColumnName, out var colObj))
+                    if (payloadColumns.TryGetValue(col.ColumnName, out var colObj))
                     {
                         if (colObj.TryGetProperty("sensitivity", out var csProp))
                         {
@@ -1664,37 +1663,17 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
         // R-50: virtual filters and access profiles are saved as the calling user (never as the sync), so the approval
         // workflow and the managed-resource lock of VirtualFilterAdministrationService apply.
-        if (!dryRun && _virtualFilterAdmin != null)
-        {
-            foreach (var filter in filters)
-            {
-                try
-                {
-                    await _virtualFilterAdmin.SaveFilterAsync(filter, caller.Actor, ct: ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to import virtual filter '{FilterName}'", filter.Name);
-                    warnings.Add($"Failed to import virtual filter '{filter.Name}'.");
-                }
-            }
-
-            foreach (var profile in profiles)
-            {
-                try
-                {
-                    await _virtualFilterAdmin.SaveProfileAsync(profile, caller.Actor, ct: ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to import access profile '{ProfileName}'", profile.Name);
-                    warnings.Add($"Failed to import access profile '{profile.Name}'.");
-                }
-            }
-        }
+        // The reported counts are the items that were saved.
+        var saved = dryRun
+            ? new DbtVirtualFilterSaver.Outcome(virtualFiltersCount, accessProfilesCount, 0)
+            : await DbtVirtualFilterSaver.SaveAsync(_virtualFilterAdmin, filters, profiles, caller.Actor, warnings, _logger, ct).ConfigureAwait(false);
+        virtualFiltersCount = saved.Filters;
+        accessProfilesCount = saved.Profiles;
+        var failedSaves = saved.Failed;
 
         return new DbtGovernanceSyncResult(
-            Success: true,
+            Success: failedSaves == 0,
+            ErrorMessage: failedSaves == 0 ? null : $"{failedSaves} virtual filter(s) or access profile(s) could not be saved; the other governance changes were applied.",
             UpdatedTablesCount: updatedTables,
             UpdatedColumnsCount: updatedColumns,
             MaskingRulesCount: maskingRulesCount,

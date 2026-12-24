@@ -197,7 +197,7 @@ public sealed class GrantRevokeAuthority(
             if (_capabilities.IsGovernance(caller.Principal)) return GrantRevokeCapacity.Governance;
             if (grants.Count == 0) return null;
 
-            var callerIds = SeparationOfDutiesService.CollectSubjectIdentifiers(caller.Principal, caller.UserSid.Value);
+            var callerIds = SeparationOfDutiesService.CollectAuthorityIdentifiers(caller.Principal, caller.UserSid.Value);
             var tableKinds = new Dictionary<TableIdentifier, ConsentRequestKind>();
             foreach (var grant in grants)
             {
@@ -239,9 +239,9 @@ public sealed class GrantRevokeAuthority(
     {
         if (granteeType is not (GranteeType.User or GranteeType.ServicePrincipal) || string.IsNullOrWhiteSpace(granteeSid.Value)) return false;
         var identifiers = granteeType == GranteeType.ServicePrincipal
-            ? SeparationOfDutiesService.CollectServicePrincipalIdentifiers(
+            ? SeparationOfDutiesService.CollectServicePrincipalAuthorityIdentifiers(
                 caller.Principal, caller.UserSid.Value, string.IsNullOrWhiteSpace(caller.Caller?.ClientId) ? null : [caller.Caller.ClientId!])
-            : SeparationOfDutiesService.CollectSubjectIdentifiers(caller.Principal, caller.UserSid.Value);
+            : SeparationOfDutiesService.CollectAuthorityIdentifiers(caller.Principal, caller.UserSid.Value);
         return identifiers.Any(identifier => SeparationOfDutiesService.IdentifiersOverlap(identifier, granteeSid.Value));
     }
 }

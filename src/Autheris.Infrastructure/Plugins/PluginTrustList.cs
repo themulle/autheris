@@ -55,6 +55,21 @@ public sealed class PluginTrustList
         return false;
     }
 
+    /// <summary>The configured entries that no discovered assembly corresponds to (by relative path or file name).</summary>
+    public IReadOnlyList<string> ListedEntriesWithoutAssembly(IEnumerable<string> assemblyFullPaths)
+    {
+        ArgumentNullException.ThrowIfNull(assemblyFullPaths);
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fullPath in assemblyFullPaths)
+        {
+            var full = Path.GetFullPath(fullPath);
+            present.Add(NormalizeKey(Path.GetRelativePath(_rootDirectory, full)));
+            present.Add(Path.GetFileName(full));
+        }
+
+        return _hashes.Keys.Where(key => !present.Contains(key)).Order(StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>Reads the file once, verifies its hash and returns exactly the verified bytes.</summary>
     public byte[] ReadVerifiedBytes(string fullPath)
     {

@@ -61,6 +61,9 @@ internal static class ConformanceAstFixtures
         ["page-offset"] = () => Case(Select(Col("a")) with { Pagination = new PaginationClause(Offset: new PageOffsetParameterExpression(), Limit: new LiteralExpression(10, LiteralType.Integer)) }),
         // Server-only: the keyset seek predicate is injected by the compiler; its value is bound per request and never appears in SQL text.
         ["keyset-seek"] = () => Case(Select(Col("a"), new BinaryExpression(Col("id"), BinaryOperator.GreaterThan, new KeysetSeekParameterExpression(0, SqlParameterType.Int32, "int")))),
+        // Server-only (#2022): the security visitor puts the typed NULL in the place of a whole item over a masked aggregate.
+        ["masked-aggregate-null"] = () => Case(Select(new MaskedAggregateNullExpression("decimal(38,2)", KeepsSingleRow: false))),
+        ["masked-aggregate-null-single-row"] = () => Case(Select(new MaskedAggregateNullExpression("bigint", KeepsSingleRow: true))),
         ["mask-geojitter"] = () => Case(Select(new MaskExpression(MaskKind.GeoJitter, Col("lat"), new MaskArguments(Decimals: 2), "double"))),
     };
 }

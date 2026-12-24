@@ -306,6 +306,7 @@ public sealed class CdcPayloadCodec : ICdcPayloadCodec
         DateTimeOffset dto => ("dto", dto.ToString("O", CultureInfo.InvariantCulture)),
         DateOnly date => ("date", date.ToString("O", CultureInfo.InvariantCulture)),
         TimeOnly time => ("time", time.ToString("O", CultureInfo.InvariantCulture)),
+        TimeSpan span => ("ts", span.ToString("c", CultureInfo.InvariantCulture)),
         Guid g => ("guid", g.ToString("D")),
         byte[] bin => ("bin", Convert.ToBase64String(bin)),
         _ => throw new CdcPayloadCodecException(CdcActivationCodes.UnsupportedType)
@@ -341,6 +342,7 @@ public sealed class CdcPayloadCodec : ICdcPayloadCodec
             "dto" => DateTimeOffset.Parse(text, inv, DateTimeStyles.RoundtripKind),
             "date" => DateOnly.ParseExact(text, "O", inv),
             "time" => TimeOnly.ParseExact(text, "O", inv),
+            "ts" => TimeSpan.ParseExact(text, "c", inv),
             "guid" => Guid.ParseExact(text, "D"),
             "bin" => Convert.FromBase64String(text),
             _ => throw Invalid()

@@ -78,6 +78,34 @@ public sealed class CatalogChannelMigrationTests
         (await rest.GetDatasetDetailAsync(Ok.Identifier, forged)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task RestDetail_ListsNoDiscoveryHiddenColumn_EvenWhenGranted()
+    {
+        var withHidden = Ok with
+        {
+            Columns =
+            [
+                new TableColumn { ColumnName = "id", DataType = "int" },
+                new TableColumn { ColumnName = "fraud_score", DataType = "int", DiscoveryHidden = true }
+            ]
+        };
+        var tables = Wp0.Tables(withHidden);
+        var consents = Wp0.Consents(Wp0.Allow(withHidden.Identifier, "S-USER", "id", "fraud_score"));
+        var options = Opts();
+        // The detail resolves the caller's column levels from the caller's consents: the service needs the consent repository.
+        var rest = new CatalogDiscoveryService(
+            tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(options),
+            CatalogVisibilityTestFactory.Create(tables, consents, options), consentRepository: consents);
+
+        var granted = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-USER"), User: Wp0.User("S-USER")));
+        var admin = await rest.GetDatasetDetailAsync(withHidden.Identifier, new RequestContext(new Sid("S-ADMIN"), User: Wp0.User("S-ADMIN", ["GovernanceAdmin"])));
+
+        granted.ShouldNotBeNull();
+        granted.Columns.Select(c => c.Name).ShouldBe(["id"]);
+        admin.ShouldNotBeNull();
+        admin.Columns.Select(c => c.Name).ShouldBe(["id"]);
+    }
+
     // ------------------------------------------------------------------------------------------------------------------------------
     // T-CAT138-10 / SEC-CAT138-15 (Summary: no columns, no samples)
     // ------------------------------------------------------------------------------------------------------------------------------

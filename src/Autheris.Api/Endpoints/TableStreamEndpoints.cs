@@ -27,6 +27,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Policy;
 using Autheris.Application.Common.Serialization;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Usage;
 using Autheris.Domain.Audit;
@@ -349,14 +350,17 @@ public static class TableStreamEndpoints
         bool isArrow = string.Equals(request.Format, "arrow", StringComparison.OrdinalIgnoreCase) ||
             (httpContext.Request.Headers.Accept.ToString()?.Contains(IArrowExportService.ArrowStreamContentType, StringComparison.OrdinalIgnoreCase) == true);
 
-        SourceExecutionStats sourceStats = default;
+        SourceExecutionStats sourceStats = default; bool inDbMasked = true;
         var queryRequest = new GovernedSqlQueryRequest(
             Sql: planned.Sql,
             Parameters: planned.Parameters,
             Transport: SqlTransports.Rest,
-            PlannedTableRead: true)
+            PlannedTableRead: true,
+            // the planner reads one probe row beyond the slice; the executor's default cap must not swallow it
+            RowLimit: new SqlRowLimit(sliceLimit + 1L, sliceLimit + 1L))
         {
             OnSourceStats = stats => sourceStats = stats,
+            OnResultInfo = info => inDbMasked = info.InDbColumnMaskingExecuted,
             // the stream records its own usage fact (rows, cost and source statistics of the whole stream)
             CallerRecords = CallerRecordedFacts.Usage
         };
@@ -389,7 +393,7 @@ public static class TableStreamEndpoints
                     var maskedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var c in colNames)
                     {
-                        if (decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+                        if (!inDbMasked && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
                         {
                             maskedCols.Add(c);
                         }
@@ -477,6 +481,8 @@ public static class TableStreamEndpoints
                             }
                         }
 
+                        hasMore |= reader is IRowLimitProbe { HasMoreRows: true };
+
                         if (microBatch.Count > 0)
                         {
                             arrowWriter = await WriteArrowBatchAsync(arrowService, arrowSchema, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
@@ -496,9 +502,8 @@ public static class TableStreamEndpoints
 
                 if (lastRowPk != null && (hasMore || truncatedReason != null))
                 {
-                    // Same factory and encoder the planner verifies continuation cursors with.
                     var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
-                    nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
+                    nextCursor = EncodeContinuation(cursorEncoder, lastRowPk, cursorContext);
                 }
             }
             else
@@ -518,7 +523,7 @@ public static class TableStreamEndpoints
                     var maskedCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var c in colNames)
                     {
-                        if (decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+                        if (!inDbMasked && !decision.MaskingDisabled && decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
                         {
                             maskedCols.Add(c);
                         }
@@ -578,7 +583,7 @@ public static class TableStreamEndpoints
                             }
 
                             jsonWriter.WritePropertyName(name);
-                            WriteJsonValue(jsonWriter, val);
+                            WebSqlValueWriter.Write(jsonWriter, val);
                         }
                         jsonWriter.WriteEndObject();
                         await jsonWriter.FlushAsync(token).ConfigureAwait(false);
@@ -616,6 +621,7 @@ public static class TableStreamEndpoints
                         }
                     }
 
+                    hasMore |= reader is IRowLimitProbe { HasMoreRows: true };
                     await bodyWriter.FlushAsync(token).ConfigureAwait(false);
                 }, scopedCt).ConfigureAwait(false);
 
@@ -623,7 +629,7 @@ public static class TableStreamEndpoints
                 {
                     // Same factory and encoder the planner verifies continuation cursors with.
                     var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
-                    nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
+                    nextCursor = EncodeContinuation(cursorEncoder, lastRowPk, cursorContext);
                 }
 
                 if (hasMore || truncatedReason != null || request.IncludeMetadata)
@@ -747,56 +753,11 @@ public static class TableStreamEndpoints
         }
     }
 
-    private static void WriteJsonValue(Utf8JsonWriter writer, object? val)
+    /// <summary>The continuation cursor of the last row, with the same encoder the planner verifies cursors with; a NULL key value cannot continue and is reported.</summary>
+    private static string EncodeContinuation(IKeysetCursorEncoder encoder, Dictionary<string, object?> lastRowKey, KeysetCursorContext context)
     {
-        if (val is null or DBNull)
-        {
-            writer.WriteNullValue();
-            return;
-        }
-
-        switch (val)
-        {
-            case bool b:
-                writer.WriteBooleanValue(b);
-                break;
-            case byte by:
-                writer.WriteNumberValue(by);
-                break;
-            case short s:
-                writer.WriteNumberValue(s);
-                break;
-            case int i:
-                writer.WriteNumberValue(i);
-                break;
-            case long l:
-                writer.WriteNumberValue(l);
-                break;
-            case float f:
-                writer.WriteNumberValue(f);
-                break;
-            case double d:
-                writer.WriteNumberValue(d);
-                break;
-            case decimal dec:
-                writer.WriteNumberValue(dec);
-                break;
-            case DateTime dt:
-                writer.WriteStringValue(dt.ToString("o", CultureInfo.InvariantCulture));
-                break;
-            case DateTimeOffset dto:
-                writer.WriteStringValue(dto.ToString("o", CultureInfo.InvariantCulture));
-                break;
-            case Guid g:
-                writer.WriteStringValue(g.ToString());
-                break;
-            case byte[] bytes:
-                writer.WriteBase64StringValue(bytes);
-                break;
-            default:
-                writer.WriteStringValue(val.ToString());
-                break;
-        }
+        KeysetKeyRule.EnsureNoNullKey(lastRowKey);
+        return encoder.EncodeCursor(lastRowKey, context);
     }
 
     private static async Task<bool> IsTableVisibleForStreamAsync(

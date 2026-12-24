@@ -1,6 +1,7 @@
 namespace Autheris.Application.Catalog.Discovery;
 
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -32,6 +33,8 @@ internal static class OriginRedaction
                     into.Add(id);
                 }
             }
+
+            into.UnionWith(ProcedureProductMetadataResolver.EnumerateOutputSourceTables(def));
         }
     }
 
@@ -67,7 +70,10 @@ internal static class OriginRedaction
         var bucket = first is not null
             ? (first.Domain, first.Schema)
             : (productId.Domain, productId.Schema);
-        return resolved with { Origin = origin, Origins = origins, ReferencedTables = referenced, FacetBucket = bucket };
+        var visibleSources = resolved.Definition is { } definition
+            ? ProcedureProductMetadataResolver.EnumerateOutputSourceTables(definition).Where(visible.Contains).ToHashSet()
+            : null;
+        return resolved with { Origin = origin, Origins = origins, ReferencedTables = referenced, FacetBucket = bucket, VisibleSourceTables = visibleSources };
     }
 
     public static IReadOnlyList<TableIdentifier> Redact(IReadOnlyList<TableIdentifier> origins, IReadOnlySet<TableIdentifier> visible)

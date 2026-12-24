@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Internal;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -137,6 +138,25 @@ public sealed partial class GovernedSqlExecutor
         {
             GatewayDiagnostics.DmlAuditFailedCounter.Add(1);
             _logger?.LogCritical(auditEx, "WebSQL DML refusal audit could not be written on data source {DataSource}.", dsName);
+        }
+    }
+
+    private void AddDeniedRequestFields(AuditDetailsBuilder details, GovernedSqlQueryRequest request, DmlAuditContext dmlContext)
+    {
+        if (request.MaskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Null)
+        {
+            details.WithField(MaskedAggregatesOption.PropertyName, MaskedAggregatesOption.NullValue);
+        }
+
+        // never parsed again on the deny path: the estimate exists only when Stage 1 of this request produced an analysis
+        if (dmlContext.Analysis is { } stage1)
+        {
+            details.WithField("estimatedCost", CalculateEstimatedCost(request, stage1, page: null));
+        }
+
+        if (dmlContext.HasRecursiveCte)
+        {
+            details.WithField("recursiveCte", true);   // 09
         }
     }
 

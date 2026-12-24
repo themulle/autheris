@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Autheris.Application.Identity.Attributes;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -79,10 +80,6 @@ INSERT INTO air_broken SELECT * FROM air1;";
                 RowFilters = filters
             };
 
-            await repo.CreateConsentAsync(ReaderConsent(air1, Air1Id, Attribute("client_ids")));
-            await repo.CreateConsentAsync(ReaderConsent(client, ClientId));
-            await repo.CreateConsentAsync(ReaderConsent(broken, BrokenId, Attribute("broken_ids")));
-
             var store = Services.GetRequiredService<ICallerAttributeRepository>();
             async Task Activate(string name, IReadOnlyDictionary<string, string> config)
             {
@@ -102,6 +99,12 @@ INSERT INTO air_broken SELECT * FROM air1;";
             await Activate("broken_ids", Table("no_such_table"));
 
             (await store.SaveServiceSetAsync(AppId, "client_ids", ["2"], "seed-approver", DateTimeOffset.UtcNow)).ShouldBe(CallerAttributeChangeResult.Applied);
+
+            // A consent may only name an attribute that is registered and active, so the definitions come first.
+            Services.GetRequiredService<ICallerAttributeRegistry>().Invalidate();
+            await repo.CreateConsentAsync(ReaderConsent(air1, Air1Id, Attribute("client_ids")));
+            await repo.CreateConsentAsync(ReaderConsent(client, ClientId));
+            await repo.CreateConsentAsync(ReaderConsent(broken, BrokenId, Attribute("broken_ids")));
         }
     }
 

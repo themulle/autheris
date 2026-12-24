@@ -201,5 +201,8 @@ internal enum SecurityControl
     ClientListMaxExpanded,
 
     /// <summary>A cache hit binds the raw value of an escaped LIKE pattern slot (SQLE-10).</summary>
-    CacheRebindLikeEscape
+    CacheRebindLikeEscape,
+
+    /// <summary>An accepted item over a masked aggregate stays in the block instead of being replaced by a typed NULL (#2022).</summary>
+    MaskedAggregateReplacement
 }

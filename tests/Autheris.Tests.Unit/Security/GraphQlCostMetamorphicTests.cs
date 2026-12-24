@@ -22,7 +22,6 @@ using Xunit;
 /// Paging multiplier monotonicity, Fragment expansion equivalence, and CountDistinct dominance.
 /// </summary>
 [Trait("Category", "Security")]
-[Trait("Category", "Metamorphic")]
 public sealed class GraphQlCostMetamorphicTests
 {
     #region Schema Definition for GraphQL Testing

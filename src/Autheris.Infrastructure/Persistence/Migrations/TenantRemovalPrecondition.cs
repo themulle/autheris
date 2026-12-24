@@ -172,8 +172,7 @@ internal static class TenantRemovalPrecondition
             ? $"SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND column_name IN ({names})"
             : $"SELECT t.name, c.name FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE SCHEMA_NAME(t.schema_id) = 'dbo' AND c.name IN ({names})";
         var result = new List<(string, string)>();
-        await using var cmd = ctx.Connection.CreateCommand();
-        cmd.Transaction = ctx.Transaction;
+        await using var cmd = ctx.CreateCommand();
         cmd.CommandText = sql;
         await using var reader = await cmd.ExecuteReaderAsync(ctx.CancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(ctx.CancellationToken).ConfigureAwait(false))
@@ -187,8 +186,7 @@ internal static class TenantRemovalPrecondition
     private static async Task<List<string>> ReadStringsAsync(MigrationContext ctx, string sql)
     {
         var result = new List<string>();
-        await using var cmd = ctx.Connection.CreateCommand();
-        cmd.Transaction = ctx.Transaction;
+        await using var cmd = ctx.CreateCommand();
         cmd.CommandText = sql;
         await using var reader = await cmd.ExecuteReaderAsync(ctx.CancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(ctx.CancellationToken).ConfigureAwait(false))
@@ -201,8 +199,7 @@ internal static class TenantRemovalPrecondition
 
     private static async Task<long> ReadLongAsync(MigrationContext ctx, string sql)
     {
-        await using var cmd = ctx.Connection.CreateCommand();
-        cmd.Transaction = ctx.Transaction;
+        await using var cmd = ctx.CreateCommand();
         cmd.CommandText = sql;
         var value = await cmd.ExecuteScalarAsync(ctx.CancellationToken).ConfigureAwait(false);
         return value is null or DBNull ? 0 : Convert.ToInt64(value, CultureInfo.InvariantCulture);

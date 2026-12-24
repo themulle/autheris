@@ -85,7 +85,7 @@ public sealed class GovernanceMigrationOptions
     [Range(1, 3600)]
     public int StepLockTimeoutSeconds { get; init; } = DefaultStepLockTimeoutSeconds;
 
-    /// <summary>PostgreSQL <c>statement_timeout</c> of one migration step in seconds (default 900, range 10-86400).</summary>
+    /// <summary>Statement timeout of one migration step in seconds (default 900, range 10-86400): PostgreSQL <c>statement_timeout</c> and the client command timeout of every step statement on both engines.</summary>
     [Range(10, 86400)]
     public int StepStatementTimeoutSeconds { get; init; } = DefaultStepStatementTimeoutSeconds;
 

@@ -180,6 +180,23 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task MaskedAggregatesOption_IsRefusedByExecutionAndDryRun_WithoutRead()
+    {
+        var h = await Harness.CreateAsync();
+        var request = Request(RegionLiteralSql) with { MaskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Null };
+
+        foreach (var run in new Func<Task>[] { () => h.WebSql.ExecuteQueryBufferedAsync(request, Caller()), () => h.WebSql.DryRunAsync(request, Caller()) })
+        {
+            var ex = await Should.ThrowAsync<Exception>(run);
+            SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
+            Autheris.Tests.Unit.Governance.MaskedAggregatesOptionTests.AssertOptionRefused(mapped);
+        }
+
+        h.Sql.Reads.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ListParameterInWhere_Is400ListPosition_NotA500()
     {
         var h = await Harness.CreateAsync();

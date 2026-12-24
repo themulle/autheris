@@ -299,7 +299,8 @@ Rendered as the entries of a container "env" list.
 {{- fail "gateway.redis.failClosedOnRevocationLookupError was removed: the token revocation lookup always fails closed (DT-A-13); delete the key." }}
 {{- end }}
 - name: Gateway__Caching__Redis__RevocationLookupGraceSeconds
-  value: {{ .Values.gateway.redis.revocationLookupGraceSeconds | default 60 | quote }}
+  {{- /* `default` would turn the documented value 0 (grace disabled) into 60; only an unset value takes the default. */}}
+  value: {{ ternary 60 .Values.gateway.redis.revocationLookupGraceSeconds (kindIs "invalid" .Values.gateway.redis.revocationLookupGraceSeconds) | int | quote }}
 {{- end }}
 {{- end }}
 {{/*

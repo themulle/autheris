@@ -24,7 +24,6 @@ using Xunit;
 /// Claim type isomorphism, and Customer realm ceiling invariance.
 /// </summary>
 [Trait("Category", "Security")]
-[Trait("Category", "Metamorphic")]
 public sealed class PolicyMetamorphicSecurityTests
 {
     private const string TestRealm = "workforce-entra";

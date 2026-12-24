@@ -97,7 +97,8 @@ internal sealed class SelfGrantHarness
         Sid? ownerGroup = null,
         Exception? auditFailure = null,
         bool grantWriteFails = false,
-        AccessPolicy? tenantPolicy = null)
+        AccessPolicy? tenantPolicy = null,
+        Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter? workflowRouter = null)
     {
         TableClass = tableClass;
         ColumnClass = columnClass;
@@ -130,7 +131,7 @@ internal sealed class SelfGrantHarness
             {
                 case nameof(IConsentApprovalRepository.CreateConsentRequestAsync):
                     Created.Add((ConsentRequest)args![0]!);
-                    return Task.FromResult((ConsentRequest)args[0]!);
+                    return Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args);
                 case nameof(IConsentApprovalRepository.DeleteConsentRequestAsync):
                     Deleted.Add(args![0] is Guid g ? g : (Guid)args[1]!);
                     return Task.CompletedTask;
@@ -218,7 +219,8 @@ internal sealed class SelfGrantHarness
             capabilities: capabilities,
             timeProvider: new FakeTimeProvider(Now),
             consentRepository: consentRepo,
-            eventOutbox: Events);
+            eventOutbox: Events,
+            workflowRouter: workflowRouter);
         Service = new SelfGrantService(Engine, Audit, new FakeTimeProvider(Now));
     }
 

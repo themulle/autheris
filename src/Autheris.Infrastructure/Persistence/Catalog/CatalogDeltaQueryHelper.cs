@@ -215,15 +215,26 @@ internal static class CatalogDeltaQueryHelper
         cmd.AddBound("@take", limit + 1, DbType.Int32);
         cmd.CommandText = sb.ToString();
 
-        var fetched = await repo.LoadActiveTablesAsync(cmd, ct).ConfigureAwait(false);
-        var hasMore = fetched.Count > limit;
-        var pageRows = hasMore ? fetched.GetRange(0, limit) : fetched;
+        var rawKeys = new List<TableIdentifier?>();
+        var fetched = await repo.LoadActiveTablesAsync(cmd, ct, rawKeys).ConfigureAwait(false);
+        // More rows follow when the database returned more than a page, also if some of them were skipped as invalid.
+        var hasMore = rawKeys.Count > limit;
+        TableIdentifier? lastRawKey = null;
+        for (var i = Math.Min(limit, rawKeys.Count) - 1; i >= 0 && lastRawKey is null; i--)
+        {
+            lastRawKey = rawKeys[i];
+        }
+
+        // The valid rows of the page are those up to the last raw key of the page (the rows are ordered by that key).
+        var pageRows = hasMore && lastRawKey is { } boundary
+            ? fetched.Where(r => CatalogTableCursor.Compare(r.Identifier, boundary) <= 0).ToList()
+            : fetched;
 
         var items = await HydrateTablesAsync(repo, conn, pageRows, epochs: null, ct).ConfigureAwait(false);
         items = await CatalogMetadataBatchReader.ApplyOverlayAsync(repo, conn, items, ct).ConfigureAwait(false);
 
-        var nextAfter = hasMore && items.Count > 0
-            ? CatalogTableCursor.Encode(items[^1].Identifier)
+        var nextAfter = hasMore && lastRawKey is { } cursorKey
+            ? CatalogTableCursor.Encode(cursorKey)
             : null;
         return new CatalogTablePage(items, nextAfter);
     }

@@ -62,9 +62,9 @@ public sealed class CallerAttributeOptionsTests
     public void ForwardAuthScheme_NeedsNoStartupFailure_ButMustBeListedExplicitly()
     {
         var options = new GatewayOptions { CallerAttributes = new CallerAttributeOptions { Enabled = true } };
-        options.CallerAttributes.Claims.AllowedSchemes.ShouldNotContain("ForwardAuth");
-        options.CallerAttributes.Claims.AllowedSchemes.ShouldNotContain("TestAuth");
-        options.CallerAttributes.Claims.AllowedSchemes.ShouldNotContain("Basic");
+        options.CallerAttributes.Claims.GetEffectiveAllowedSchemes().ShouldNotContain("ForwardAuth");
+        options.CallerAttributes.Claims.GetEffectiveAllowedSchemes().ShouldNotContain("TestAuth");
+        options.CallerAttributes.Claims.GetEffectiveAllowedSchemes().ShouldNotContain("Basic");
     }
 
     [Fact]

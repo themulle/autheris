@@ -68,6 +68,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     // CR-ADG-32: names of non-recursive CTEs whose body is being visited; a reference to one of them (not shadowed) is a self-reference.
     private readonly List<string> _definingNonRecursiveCtes = new();
     private readonly TypedPolicyContext _typed;
+    private readonly MaskedAggregateReplacer? _maskedAggregates;   // set only for MaskedAggregateMode.Null
     private readonly Stack<SecurityScope> _securityScopes = new();
     private int _subqueryDepth = 0;
     private int _sqlServerRecursiveMemberDepth = 0;
@@ -79,12 +80,14 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     /// Row-level security comes from typed providers: injected predicates are wrapped in <see cref="SecurityPredicateExpression"/>,
     /// physical names come from the catalog, and values are parameters. There is no string policy path.
     /// </param>
-    internal AstSecurityVisitor(AstSecurityVisitorOptions options, TypedPolicyContext typedPolicy)
+    /// <param name="maskedAggregates">What happens to a projection item that aggregates a masked column; by default the statement is refused.</param>
+    internal AstSecurityVisitor(AstSecurityVisitorOptions options, TypedPolicyContext typedPolicy, MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(typedPolicy);
         _options = options;
         _typed = typedPolicy;
+        _maskedAggregates = maskedAggregates == MaskedAggregateMode.Null ? new(typedPolicy.Catalog, typedPolicy.Capabilities.Dialect) : null;
         _cteScopeStack.Push(new HashSet<string>(CteScopeComparer));
         _cteMaskedColumns.Push(new Dictionary<string, HashSet<string>>(CteScopeComparer));
         _cteMasksStack.Push(new Dictionary<string, ImmutableArray<bool>>(CteScopeComparer));

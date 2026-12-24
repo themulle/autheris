@@ -33,6 +33,7 @@ public static class GatewaySecurityServiceExtensions
         services.AddSingleton<Autheris.Application.Common.Interfaces.IDelegationContextProvider, Autheris.Api.Security.HttpDelegationContextProvider>();
         services.AddScoped<AuditContext>();
         services.AddSingleton<IAuthFailureAggregator, AuthFailureAggregator>();
+        services.AddHostedService<AuthFailureAggregatorFlushService>();
         services.AddSingleton<ITableReadConcurrencyGate, TableReadConcurrencyGate>();
         services.AddSingleton<IDbSessionContextInitializer, DbSessionContextInitializer>();
 

@@ -17,9 +17,13 @@ public sealed partial class SemanticMcpCompiler
 {
     private static readonly JsonSerializerOptions CachedIndentedOptions = new() { WriteIndented = true };
 
-    private static List<TableColumn> VisibleColumns(TableMetadata t) => t.Columns.Where(col =>
+    /// <summary>
+    /// The columns of <paramref name="t"/> that a resource may name: not discovery-hidden, not denied by a DENY mask rule and, when
+    /// <paramref name="rules"/> carry the caller's access decision, not denied by it.
+    /// </summary>
+    private static List<TableColumn> VisibleColumns(TableMetadata t, ResourceColumnRules? rules = null) => t.Columns.Where(col =>
     {
-        if (col.DiscoveryHidden)
+        if (col.DiscoveryHidden || rules?.Denied.Contains(col.ColumnName) == true)
         {
             return false;
         }
@@ -34,11 +38,11 @@ public sealed partial class SemanticMcpCompiler
         return true;
     }).ToList();
 
-    private static McpResourceItem RenderGlossary(TableMetadata t, IReadOnlySet<string> hiddenText)
+    private static McpResourceItem RenderGlossary(TableMetadata t, ResourceColumnRules rules)
     {
         var domain = t.Identifier.Domain;
         var table = t.Identifier.TableName;
-        var visibleColumns = VisibleColumns(t);
+        var visibleColumns = VisibleColumns(t, rules);
         var tableDescription = DiscoveryTextSanitizer.SanitizeText(
             t.Table.Description,
             DiscoveryTextSanitizer.MaxDescriptionRunes);
@@ -61,7 +65,7 @@ public sealed partial class SemanticMcpCompiler
         foreach (var c in visibleColumns)
         {
             var sensitivityTag = ClassificationMetadata.IsColumnSensitive(t, c) ? " [SENSITIVE/MASKED]" : "";
-            var colDesc = hiddenText.Contains(c.ColumnName)
+            var colDesc = rules.HiddenText.Contains(c.ColumnName)
                 ? null
                 : DiscoveryTextSanitizer.SanitizeText(c.Description, DiscoveryTextSanitizer.MaxDescriptionRunes);
             var descTag = !string.IsNullOrWhiteSpace(colDesc) ? $": {colDesc}" : "";
@@ -132,9 +136,9 @@ public sealed partial class SemanticMcpCompiler
         !string.IsNullOrWhiteSpace(DiscoveryTextSanitizer.SanitizeText(col.LongDescription, DiscoveryTextSanitizer.MaxDescriptionRunes * 4, allowNewlinesAndTabs: true)) ||
         DescriptiveMeta(col).Count > 0;
 
-    private static McpResourceItem? RenderColumnDocs(TableMetadata t, TableColumn col, IReadOnlySet<string> hiddenText)
+    private static McpResourceItem? RenderColumnDocs(TableMetadata t, TableColumn col, ResourceColumnRules rules)
     {
-        if (hiddenText.Contains(col.ColumnName))
+        if (rules.HiddenText.Contains(col.ColumnName))
         {
             return null;
         }

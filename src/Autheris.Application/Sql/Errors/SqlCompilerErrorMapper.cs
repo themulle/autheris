@@ -237,7 +237,7 @@ public static class SqlCompilerErrorMapper
             : null,
         // #321: the AST-level degree check of a set operation (fixed message, no column text); a caller mistake like a syntax error.
         e => e is SetOperationDegreeMismatchException ? Of(400, GovernedSqlErrorCodes.SyntaxError) : null,
-        e => e is MaskedAggregationException ? Of(403, GovernedSqlErrorCodes.AggregationOnMaskedColumn) : null,
+        e => e is MaskedAggregationException masked ? Of(403, GovernedSqlErrorCodes.AggregationOnMaskedColumn) with { Hint = masked.Hint } : null,
         e => e is MaskedColumnPredicateException or FilterOnMaskedColumnException or WebSqlPolicyException { Code: GovernedSqlErrorCodes.FilterOnMaskedColumn }
             || (e is SecurityException sec && sec.Data.Contains(GovernedSqlErrorCodes.FilterOnMaskedColumn))
             ? Of(403, GovernedSqlErrorCodes.FilterOnMaskedColumn)
@@ -282,6 +282,10 @@ public static class SqlCompilerErrorMapper
     /// <summary>The fixed way out of a refused SQL Server LIKE pattern (no statement text).</summary>
     internal const string LikePatternExpressionHint =
         "On this data source a LIKE pattern must be a string literal, a parameter, or a || or CONCAT of string literals and parameters, and ESCAPE is allowed only with a string literal. To search for another expression inside a column, use POSITION(expr IN col) > 0.";
+
+    /// <summary>The way out of the option on a path that cannot honour it; the query guide states the same rule.</summary>
+    internal const string MaskedAggregatesHint =
+        "The option maskedAggregates works only for a SELECT on the tables of one SQL data source. Send the request without it.";
 
     /// <summary>The way out of a parenthesized query (for example a recursive anchor with its own ORDER BY ... LIMIT): a derived table.</summary>
     internal const string ParenthesizedQueryHint =
@@ -360,6 +364,7 @@ public static class SqlCompilerErrorMapper
                 SqlConstructCatalog.LikePatternExpression => LikePatternExpressionHint,
                 SqlConstructCatalog.ParenthesizedQuery => ParenthesizedQueryHint,
                 SqlConstructCatalog.TryCast => SqlDialectGuidance.TryCastHint,
+                SqlConstructCatalog.MaskedAggregates => MaskedAggregatesHint,
                 _ => $"{publicConstruct} is not supported for this data source. Rewrite the statement without it."
             },
             Subject = new SqlErrorSubject(SqlErrorSubject.Construct, publicConstruct!)

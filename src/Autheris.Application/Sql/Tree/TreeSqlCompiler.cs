@@ -563,74 +563,15 @@ public static partial class TreeSqlCompiler
             return;
         }
 
-        bool IsSatisfied(string reqCol)
+        // The one rule: the row policy, the filter of the query and the join keys of a relation satisfy a required column.
+        var constrained = TreeFilterClauseBuilder.ExtractConstrainedColumns(where);
+        if (joinedChildColumns != null)
         {
-            // 1. Active RLS
-            if (tableAccess.Decision.RowPolicy is not null)
-            {
-                try
-                {
-                    if (DecisionRowFilter.TryResolveTypedPredicate(tableAccess.Decision, out var rlsPredicate) &&
-                        rlsPredicate.ReferencedColumns.Contains(reqCol.ToLowerInvariant()))
-                    {
-                        return true;
-                    }
-                }
-                catch (GatewaySecurityException)
-                {
-                    // Drifted or unsupported row policy satisfies nothing.
-                }
-            }
-
-            // 2. Relation join keys (Issue #221)
-            if (joinedChildColumns != null &&
-                joinedChildColumns.Contains(reqCol, StringComparer.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            // 3. Query filter
-            return IsColumnConstrained(where, reqCol);
+            constrained.UnionWith(joinedChildColumns);
         }
 
-        if (metadata.RequiredFilterColumnGroups.Length > 0)
-        {
-            bool anyGroupSatisfied = false;
-            foreach (var group in metadata.RequiredFilterColumnGroups)
-            {
-                if (group.Length == 0) continue;
-                if (group.All(IsSatisfied))
-                {
-                    anyGroupSatisfied = true;
-                    break;
-                }
-            }
-
-            if (!anyGroupSatisfied)
-            {
-                throw new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException(
-                    TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(
-                        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RequiredFilterColumnMissing));
-            }
-        }
-        else
-        {
-            foreach (var reqCol in metadata.RequiredFilterColumns)
-            {
-                if (IsSatisfied(reqCol))
-                {
-                    continue;
-                }
-
-                throw new TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException(
-                    TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(
-                        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RequiredFilterColumnMissing));
-            }
-        }
+        Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(metadata, tableAccess.Decision, constrained);
     }
-
-    private static bool IsColumnConstrained(TreeFilter? filter, string column) =>
-        TreeFilterClauseBuilder.ExtractConstrainedColumns(filter).Contains(column);
 
     private static string Echo(string? name) =>
         name != null && SqlIdentifierGuard.IsValidIdentifier(name.Trim()) ? name.Trim() : "(invalid name)";

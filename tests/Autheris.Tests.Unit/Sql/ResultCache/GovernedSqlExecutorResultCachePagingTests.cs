@@ -66,6 +66,32 @@ public sealed class GovernedSqlExecutorResultCachePagingTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Masked_aggregates_option_reaches_the_full_statement_and_no_entry_is_shared_with_a_clear_caller()
+    {
+        const string sql = "SELECT id, MAX(name) AS name FROM crm.customers GROUP BY id ORDER BY id";
+        const TrinoSqlEngine.MaskedAggregateMode option = TrinoSqlEngine.MaskedAggregateMode.Null;
+        using var pipeline = new GovernedResultCachePipeline(rows: 5);
+
+        // the clear caller fills an entry, with the option as without it the same statement
+        await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1), maskedAggregates: option);
+        (await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1))).Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        pipeline.Commands.ShouldHaveSingleItem().Sql.ShouldContain("MAX(", Case.Insensitive);
+
+        // the same person under masking: another entry, filled by the statement without the aggregate
+        pipeline.Consent.Masked.Add("name");
+        var masked = await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1), maskedAggregates: option);
+        masked.Outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
+        pipeline.Commands.Count.ShouldBe(2);
+        pipeline.Commands[1].Sql.ShouldContain("CAST(NULL AS ");
+        pipeline.Commands[1].Sql.ShouldNotContain("MAX(", Case.Insensitive);
+        (await pipeline.RunAsync(nextToken: masked.Page!.NextToken, sql: sql, maskedAggregates: option)).Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+
+        // without the option the masked caller is refused, although an entry of the statement exists
+        await Should.ThrowAsync<TrinoSqlEngine.MaskedAggregationException>(() => pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1)));
+    }
+
+    [Fact]
     public async Task Last_full_page_has_no_next_token()
     {
         using var pipeline = new GovernedResultCachePipeline(rows: 4);

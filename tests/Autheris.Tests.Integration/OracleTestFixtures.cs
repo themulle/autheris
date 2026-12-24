@@ -92,6 +92,12 @@ public sealed class AstCompilerOracleFixture : IAsyncLifetime
                 INTO {AppUser}.CYC VALUES (2, 1)
             SELECT 1 FROM DUAL
             """,
+            // Issue #2022: one filled and one empty table with every type of the masked aggregate comparison (MaskedAggregateOracleTests).
+            $"CREATE TABLE {AppUser}.MASK_SALES (ID NUMBER(10) PRIMARY KEY, REGION VARCHAR2(20), AMOUNT NUMBER(18,2), QTY NUMBER(10), BIG NUMBER(19), SMALL NUMBER(5), RATIO BINARY_DOUBLE, RATE BINARY_FLOAT, NOTE VARCHAR2(200), DUE DATE, SEEN TIMESTAMP(6))",
+            $"CREATE TABLE {AppUser}.MASK_EMPTY AS SELECT * FROM {AppUser}.MASK_SALES",
+            $"INSERT INTO {AppUser}.MASK_SALES VALUES (1, 'N', 10.25, 3, 30, 2, 0.5, 0.25, 'a', DATE '2026-02-01', TIMESTAMP '2026-01-01 10:00:00')",
+            $"INSERT INTO {AppUser}.MASK_SALES VALUES (2, 'N', 20.25, 4, 40, 3, 1.5, 0.75, 'b', DATE '2026-02-02', TIMESTAMP '2026-01-02 10:00:00')",
+            $"INSERT INTO {AppUser}.MASK_SALES VALUES (3, 'S', 30.25, 5, 50, 4, 2.5, 1.25, 'c', DATE '2026-02-03', TIMESTAMP '2026-01-03 10:00:00')",
             // X1: the dialect end-to-end scenarios (GovernedDialectEndToEndTests) run DML, so they own a table.
             $"CREATE TABLE {AppUser}.X1_ORDERS (ID NUMBER(10) PRIMARY KEY, REGION VARCHAR2(20) NOT NULL, EMAIL VARCHAR2(200))",
             $"""

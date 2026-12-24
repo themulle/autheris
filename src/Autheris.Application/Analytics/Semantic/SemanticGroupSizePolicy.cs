@@ -178,6 +178,68 @@ internal static class SemanticGroupSizePolicy
         }
     }
 
+    /// <summary>
+    /// The extreme-function rule of the single-table aggregation for semantic plans: with a minimum group size above 1, MIN, MAX and
+    /// COUNT_DISTINCT of a column that is not a group column are refused, because per group they publish one individual's value.
+    /// </summary>
+    public static void EnforceExtremeAggregateRule(
+        SemanticQueryPlan plan,
+        int minGroupSize,
+        SmallGroupStrategy strategy,
+        Func<DbtMeasure, AggregateFunction, TableMetadata, string?> resolveMeasureColumn,
+        Func<string?, AggregateFunction> parseAggregateFunction)
+    {
+        if (!SmallGroupRule.RefusesExtremes(minGroupSize, strategy))
+        {
+            return;
+        }
+
+        var groupColumns = new HashSet<string>(
+            plan.GroupByDimensions.Select(SemanticEntityJoinPlanner.StripEntityPrefix),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var rm in plan.RequiredMeasures.Values)
+        {
+            var function = parseAggregateFunction(rm.Measure.Aggregation);
+            if (!SmallGroupRule.IsRestrictedExtreme(function))
+            {
+                continue;
+            }
+
+            var column = plan.ResolvedTables.TryGetValue(rm.Model.Name, out var table) ? resolveMeasureColumn(rm.Measure, function, table) : null;
+            if (column is not null && !groupColumns.Contains(column))
+            {
+                throw new ArgumentException(
+                    $"Aggregate function '{function}' on non-group column '{column}' is not permitted when minimum group size is greater than 1.",
+                    nameof(plan));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Splits the groups of a semantic result at the minimum group size and applies the complementary suppression of the single-table
+    /// aggregation, so a suppressed group cannot be recovered by subtracting the surviving groups from a total.
+    /// </summary>
+    public static (List<T> Kept, List<T> Suppressed) SplitSmallGroups<T>(
+        IReadOnlyList<T> groups,
+        Func<T, bool> isSmall,
+        Func<T, long> count,
+        bool grouped)
+    {
+        var kept = new List<T>(groups.Count);
+        var suppressed = new List<T>();
+        foreach (var group in groups)
+        {
+            (isSmall(group) ? suppressed : kept).Add(group);
+        }
+
+        if (grouped)
+        {
+            SmallGroupRule.ApplyComplementarySuppression(kept, suppressed, count);
+        }
+
+        return (kept, suppressed);
+    }
+
     private static void ValidateDimensionReferenceClear(
         SemanticQueryPlan plan,
         IReadOnlyDictionary<string, DbtSemanticModel> modelsByName,

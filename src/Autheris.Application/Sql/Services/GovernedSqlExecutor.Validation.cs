@@ -51,6 +51,7 @@ public sealed partial class GovernedSqlExecutor
             plannedTableDecisions: request.PlannedTableDecisions,
             plannedMinGroupSize: request.PlannedMinGroupSize,
             plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent,
-            enforceStepUp: false).ConfigureAwait(false);
+            enforceStepUp: false,
+            maskedAggregates: request.MaskedAggregates).ConfigureAwait(false);
     }
 }

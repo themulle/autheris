@@ -46,6 +46,28 @@ internal static class UntrustedTextRunes
             or UnicodeCategory.OtherNotAssigned or UnicodeCategory.Surrogate;
     }
 
+    /// <summary>
+    /// <paramref name="text"/> in the normalisation <paramref name="form"/>. Text that holds a code point the platform normaliser rejects
+    /// (a lone surrogate, U+FFFE, U+FFFF) is not an error: each such code point becomes the replacement character first.
+    /// </summary>
+    internal static string Normalize(string text, NormalizationForm form)
+    {
+        try
+        {
+            return text.IsNormalized(form) ? text : text.Normalize(form);
+        }
+        catch (ArgumentException)
+        {
+            var builder = new StringBuilder(text.Length);
+            foreach (var rune in text.EnumerateRunes())
+            {
+                builder.Append((rune.Value & 0xFFFE) == 0xFFFE ? Rune.ReplacementChar : rune);
+            }
+
+            return builder.ToString().Normalize(form);
+        }
+    }
+
     internal static string FilterRunes(string text, bool allowNewlinesAndTabs = true)
     {
         if (string.IsNullOrEmpty(text))

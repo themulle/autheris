@@ -1,3 +1,6 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 namespace Autheris.Domain.Common;
 
 using System.Collections.Generic;
@@ -14,4 +17,8 @@ public sealed record CallerSecurityContext(
     bool IsGovernanceAdmin,
     Autheris.Domain.Model.SubjectIdentity? Subject = null,
     bool IsGatewayAdmin = false
-);
+)
+{
+    /// <summary>Whether the caller can discover a catalog dataset; lineage answers for callers who do not administer a table list only datasets it accepts. Absent: none.</summary>
+    public Func<TableIdentifier, CancellationToken, Task<bool>>? IsDatasetVisible { get; init; }
+}

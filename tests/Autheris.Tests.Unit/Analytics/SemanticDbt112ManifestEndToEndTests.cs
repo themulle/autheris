@@ -250,6 +250,24 @@ public sealed class SemanticDbt112ManifestEndToEndTests
     ];
 
     [Fact]
+    public async Task MetricFilterAtMonthGrain_OnDayData_ChangesTheResult()
+    {
+        var manifest = SyntheticDbt112ManifestJson.Replace(
+            "{{ TimeDimension('entry__posting_date', 'day') }} >= '2026-01-01'",
+            "{{ TimeDimension('entry__posting_date', 'month') }} = '2026-02-01'",
+            StringComparison.Ordinal);
+        manifest.ShouldNotBe(SyntheticDbt112ManifestJson);
+        var (service, _, _) = await ImportAndBuildServiceAsync(manifest);
+
+        var result = await service.QueryMetricsAsync(MakeCaller(), new MetricQueryRequest(Metrics: ["gl_amount", "revenue_gl"], GroupBy: ["region"]));
+
+        // Reference: revenue_gl keeps only Revenue rows posted in February 2026 (EU: 120 actual + 100 budget). The unfiltered gl_amount is unchanged.
+        var eu = result.Groups.Single(g => Equals(g.GroupKey["region"], "EU"));
+        eu.Aggregates["gl_amount"].ShouldBe(1419m);
+        eu.Aggregates["revenue_gl"].ShouldBe(220m);
+    }
+
+    [Fact]
     public async Task Dbt112Manifest_ImportsUnchanged_AndEvaluatesAllShapesAtTwoGrainsAgainstReferenceSql()
     {
         var (service, sqlExec, manifest) = await ImportAndBuildServiceAsync(SyntheticDbt112ManifestJson);
@@ -566,6 +584,23 @@ public sealed class SemanticDbt112ManifestEndToEndTests
             if (sql.Contains("\"post_dt\" >= '2026-01-01'", StringComparison.OrdinalIgnoreCase))
             {
                 joined = joined.Where(x => string.CompareOrdinal(x.Gl.PostDt, "2026-01-01") >= 0);
+            }
+
+            // A filter on a time dimension at a grain compares the truncated value; a date_trunc the double cannot read fails the test.
+            if (sql.Contains("date_trunc", StringComparison.OrdinalIgnoreCase))
+            {
+                var truncated = Regex.Match(sql, @"date_trunc\(\s*'(?<g>\w+)'\s*,\s*\(?\s*(?:\w+\.)?""post_dt""\s*\)?\s*\)\s*(?<op>>=|<=|=|<|>)\s*'(?<v>[^']+)'", RegexOptions.IgnoreCase);
+                truncated.Success.ShouldBeTrue($"unreadable date_trunc filter: {sql}");
+                var grain = truncated.Groups["g"].Value.ToLowerInvariant();
+                var op = truncated.Groups["op"].Value;
+                var bound = truncated.Groups["v"].Value;
+                joined = joined.Where(x =>
+                {
+                    var day = x.Gl.PostDt;
+                    var value = grain switch { "month" => day[..7] + "-01", "year" => day[..4] + "-01-01", _ => day };
+                    var cmp = string.CompareOrdinal(value, bound);
+                    return op switch { ">=" => cmp >= 0, "<=" => cmp <= 0, "=" => cmp == 0, "<" => cmp < 0, _ => cmp > 0 };
+                });
             }
 
             if (sql.Contains("\"scen_code\" = 'actual'", StringComparison.OrdinalIgnoreCase))

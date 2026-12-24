@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
+using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
 
 /// <summary>
@@ -21,23 +22,29 @@ public sealed class GovernedSqlCompileParityCheck(IGovernedSqlExecutionService e
         return outcome.Failure;
     }
 
+    public Task<SqlCompileParityOutcome> CheckWithHintsAsync(
+        string sql,
+        ClaimsPrincipal principal,
+        string? dataSourceName,
+        bool readOnlyRequired,
+        CancellationToken ct) =>
+        CheckWithHintsAsync(sql, principal, dataSourceName, readOnlyRequired, MaskedAggregateMode.Refuse, ct);
+
     public async Task<SqlCompileParityOutcome> CheckWithHintsAsync(
         string sql,
         ClaimsPrincipal principal,
         string? dataSourceName,
         bool readOnlyRequired,
+        MaskedAggregateMode maskedAggregates,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(principal);
 
         try
         {
-            var hints = await execution.ValidateWithHintsAsync(
-                sql,
-                principal,
-                dataSourceName,
-                readOnlyRequired,
-                ct).ConfigureAwait(false);
+            var hints = maskedAggregates == MaskedAggregateMode.Refuse
+                ? await execution.ValidateWithHintsAsync(sql, principal, dataSourceName, readOnlyRequired, ct).ConfigureAwait(false)
+                : await execution.ValidateWithHintsAsync(sql, principal, dataSourceName, maskedAggregates, readOnlyRequired, ct).ConfigureAwait(false);
             return new SqlCompileParityOutcome(null, hints);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

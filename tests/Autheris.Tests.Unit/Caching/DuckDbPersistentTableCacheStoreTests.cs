@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Caching;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -120,6 +121,54 @@ public sealed class DuckDbPersistentTableCacheStoreTests : IDisposable
         {
             _store.ReturnReaderConnection(table, readerConn);
         }
+    }
+
+    private static async IAsyncEnumerable<IReadOnlyList<object?>> OneRow()
+    {
+        yield return new object?[] { "1" };
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Store_Swap_RemovesOlderGenerationFiles()
+    {
+        var table = new TableIdentifier("crm", "public", "customers");
+        string[] columns = ["id"];
+        var dir = _store.GetTableDirectory(table);
+
+        foreach (var epoch in new long[] { 7001, 7002, 7003 })
+        {
+            var shadow = await _store.StageShadowGenerationAsync(table, epoch, columns, OneRow());
+            await _store.SwapActiveGenerationAsync(table, epoch, shadow, 1, 128, null);
+        }
+
+        Directory.GetFiles(dir, "generation_*.duckdb").Select(Path.GetFileName)
+            .ShouldBe(["generation_7003.duckdb"]);
+    }
+
+    [Fact]
+    public async Task Store_Swap_KeepsReplacedMemoryGenerationOneCycleThenDropsIt()
+    {
+        var table = new TableIdentifier("crm", "public", "customers");
+        string[] columns = ["id"];
+        using var store = new InMemoryTableCacheStore(Options.Create(new TableCacheOptions { Enabled = true }));
+
+        foreach (var epoch in new long[] { 7001, 7002, 7003 })
+        {
+            var shadow = await store.StageShadowGenerationAsync(table, epoch, columns, OneRow());
+            await store.SwapActiveGenerationAsync(table, epoch, shadow, 1, 128, null);
+        }
+
+        var conn = await store.LeaseReaderConnectionAsync(table);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' ORDER BY 1";
+        var names = new List<string>();
+        using (var reader = await cmd.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync()) names.Add(reader.GetString(0));
+        }
+
+        names.ShouldBe([InMemoryTableCacheStore.GetShadowTableName(table, 7002), InMemoryTableCacheStore.GetShadowTableName(table, 7003)]);
     }
 
     [Fact]

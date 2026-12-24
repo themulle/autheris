@@ -124,6 +124,49 @@ public static partial class WebSqlEndpoints
         return true;
     }
 
+    internal static bool IsParquetOutput(HttpRequest request) =>
+        ParquetContentNegotiation.IsParquetRequested(request) ||
+        string.Equals(request.Query["format"], "parquet", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Reads the request option <c>maskedAggregates</c>. Null when the request was answered with 400: another value than the string "null", or
+    /// the option together with an output that loses the masked flag of a column (CALL, materialization, a query on a materialized result,
+    /// Parquet).
+    /// </summary>
+    internal static async Task<TrinoSqlEngine.MaskedAggregateMode?> TryReadMaskedAggregatesAsync(
+        HttpContext httpContext, string sql, WebSqlRequestDto? bodyDto, CancellationToken ct, bool materializes = false)
+    {
+        if (!MaskedAggregatesOption.TryParse(bodyDto?.MaskedAggregates, out var mode))
+        {
+            await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, MaskedAggregatesOption.InvalidMessage, ct).ConfigureAwait(false);
+            return null;
+        }
+
+        if (mode != TrinoSqlEngine.MaskedAggregateMode.Refuse &&
+            (materializes || bodyDto?.Materialize == true ||
+             (bodyDto?.DryRun != true && IsParquetOutput(httpContext.Request)) ||
+             Autheris.Application.Procedures.Services.WebSqlProcedureCallParser.IsCallStatement(sql) ||
+             ReadsMaterializedResult(sql)))
+        {
+            await WriteRequestValidationErrorAsync(httpContext, ApiErrorCodes.BadRequest, MaskedAggregatesOption.CombinationMessage, ct).ConfigureAwait(false);
+            return null;
+        }
+
+        return mode;
+    }
+
+    private static bool ReadsMaterializedResult(string sql)
+    {
+        try
+        {
+            return Autheris.Application.Sql.Materialization.WebSqlMaterializationSqlRewriter.TryExtractMaterializationReference(sql, out _, out _);
+        }
+        catch (WebSqlPolicyException)
+        {
+            return true;   // a refused reference is still one
+        }
+    }
+
     internal static void WriteResultCacheField(Utf8JsonWriter writer, WebSqlResultCacheOutcome outcome)
     {
         writer.WriteStartObject("resultCache");
@@ -207,7 +250,7 @@ public static partial class WebSqlEndpoints
 
         if (bodyDto?.DryRun == true)
         {
-            await HandleWebSqlDryRunAsync(httpContext, sql, dataSource, bodyDto, logger, ct, parameters, transport, gatewayOptions).ConfigureAwait(false);
+            await HandleWebSqlDryRunAsync(httpContext, sql, dataSource, bodyDto, logger, ct, parameters, transport, gatewayOptions, parsed.MaskedAggregates).ConfigureAwait(false);
             return;
         }
 
@@ -273,16 +316,13 @@ public static partial class WebSqlEndpoints
             OnIndexHints: hints => indexHints = hints)
         {
             StepUpTicketId = stepUpContext?.SuppliedTicketId,
-            StepUpOutputKind = ParquetContentNegotiation.IsParquetRequested(httpContext.Request) ||
-                string.Equals(httpContext.Request.Query["format"], "parquet", StringComparison.OrdinalIgnoreCase)
-                ? "parquet"
-                : null
+            StepUpOutputKind = IsParquetOutput(httpContext.Request) ? "parquet" : null,
+            MaskedAggregates = parsed.MaskedAggregates
         };
 
         if (viewPlan != null)
         {
-            if (viewPlan.CountSql != null && (waitTimeout != null || ParquetContentNegotiation.IsParquetRequested(httpContext.Request) ||
-                string.Equals(httpContext.Request.Query["format"], "parquet", StringComparison.OrdinalIgnoreCase)))
+            if (viewPlan.CountSql != null && (waitTimeout != null || IsParquetOutput(httpContext.Request)))
             {
                 await WriteRequestValidationErrorAsync(httpContext, Autheris.Application.Sql.View.WebSqlViewException.ErrorCode,
                     "view.totalCount is only available for a plain JSON response without wait_timeout.", ct);

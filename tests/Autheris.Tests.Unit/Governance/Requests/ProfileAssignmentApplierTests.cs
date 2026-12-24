@@ -124,7 +124,7 @@ public sealed class ProfileAssignmentApplierTests
     public async Task PatternNewOwnerHook_ExtendsApprovingOwners_WithNewSignedGrantRecord()
     {
         var fx = new ProfileAssignmentTests.Fixture();
-        var writer = new GrantWriter(fx, fx.Signer, fx.Clock);
+        var writer = new GrantWriter(fx, fx.Signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), fx.Clock);
         var applier = new ProfileAssignmentApplier(fx, fx.Materializer, fx);
         var decidedAt = fx.Clock.GetUtcNow();
 

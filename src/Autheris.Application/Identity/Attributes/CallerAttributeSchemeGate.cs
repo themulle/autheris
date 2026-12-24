@@ -21,7 +21,7 @@ public static class CallerAttributeSchemeGate
     /// <summary>True when an authenticated identity of the principal has an allowed authentication scheme (the marker is not consulted).</summary>
     public static bool HasAllowedOriginalScheme(ClaimsPrincipal principal, CallerAttributeOptions options)
     {
-        var allowed = options.Claims.AllowedSchemes;
+        var allowed = options.Claims.GetEffectiveAllowedSchemes();
         foreach (var identity in principal.Identities)
         {
             if (identity.IsAuthenticated && !string.IsNullOrEmpty(identity.AuthenticationType) && allowed.Contains(identity.AuthenticationType, StringComparer.OrdinalIgnoreCase))
@@ -42,6 +42,6 @@ public static class CallerAttributeSchemeGate
 
         return string.Equals(identity.AuthenticationType, McpAuthScheme, StringComparison.OrdinalIgnoreCase)
             ? identity.HasClaim(MarkerClaimType, "1")
-            : options.Claims.AllowedSchemes.Contains(identity.AuthenticationType, StringComparer.OrdinalIgnoreCase);
+            : options.Claims.GetEffectiveAllowedSchemes().Contains(identity.AuthenticationType, StringComparer.OrdinalIgnoreCase);
     }
 }

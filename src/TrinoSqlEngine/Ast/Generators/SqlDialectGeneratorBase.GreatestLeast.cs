@@ -38,7 +38,7 @@ public abstract partial class SqlDialectGeneratorBase
     /// <summary>Called by a dialect before it emits a JSON value/exists call with a repeated input.</summary>
     protected void EnsureJsonRepetitionBound(Expression json) => EnsureRepetitionBound(json, "json function");
 
-    private static bool ContainsSubqueryOrVolatile(SqlNode node)
+    internal static bool ContainsSubqueryOrVolatile(SqlNode node)
     {
         ExecutionStackGuard.Ensure();
         switch (node)

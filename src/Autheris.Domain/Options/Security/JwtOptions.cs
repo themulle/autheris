@@ -317,13 +317,26 @@ public sealed class EntraIdAuthOptions
     /// <summary>
     /// Scopes that permit self-service access requests for read-only tokens.
     /// A token carrying these scopes remains read-only (writes rejected), but is permitted to execute self-service mutations.
+    /// When not configured, "data.access.request" applies; a configured list replaces that default entirely (nullable on purpose,
+    /// because the configuration binder appends to pre-filled lists).
     /// </summary>
-    public List<string> ReadOnlySelfServiceScopes { get; init; } = ["data.access.request"];
+    public List<string>? ReadOnlySelfServiceScopes { get; init; }
+
+    private static readonly string[] DefaultReadOnlySelfServiceScopes = ["data.access.request"];
+
+    /// <summary>Configured <see cref="ReadOnlySelfServiceScopes"/> or the default list (data.access.request).</summary>
+    public IReadOnlyList<string> GetEffectiveReadOnlySelfServiceScopes() => ReadOnlySelfServiceScopes ?? (IReadOnlyList<string>)DefaultReadOnlySelfServiceScopes;
 
     /// <summary>
     /// 02 / Issue #226: Scopes that permit reviewing (approving or rejecting) access requests.
+    /// When not configured, "data.access.review" applies; a configured list replaces that default entirely.
     /// </summary>
-    public List<string> AccessReviewScopes { get; init; } = ["data.access.review"];
+    public List<string>? AccessReviewScopes { get; init; }
+
+    private static readonly string[] DefaultAccessReviewScopes = ["data.access.review"];
+
+    /// <summary>Configured <see cref="AccessReviewScopes"/> or the default list (data.access.review).</summary>
+    public IReadOnlyList<string> GetEffectiveAccessReviewScopes() => AccessReviewScopes ?? (IReadOnlyList<string>)DefaultAccessReviewScopes;
 
     /// <summary>How app-only tokens (client credentials, no signed-in person) are treated. Defaults to ReadOnly.</summary>
     public AppOnlyTokenAccess AppOnlyTokens { get; init; } = AppOnlyTokenAccess.ReadOnly;

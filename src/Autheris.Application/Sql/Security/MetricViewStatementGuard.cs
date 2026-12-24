@@ -257,7 +257,7 @@ public static class MetricViewStatementGuard
 
         if (countMeasure is not null)
         {
-            var augmented = InjectHiddenCountMeasure(sql, tree, countMeasure, HiddenCountAlias);
+            var augmented = InjectHiddenCountMeasure(sql, tree, countMeasure, HiddenCountAlias, effectiveK);
             return new MetricViewGuardResult(augmented, HiddenCountAlias, effectiveK, countMeasure);
         }
 
@@ -540,11 +540,12 @@ public static class MetricViewStatementGuard
         string sql,
         SqlBaseParser.SingleStatementContext tree,
         string countMeasure,
-        string alias)
+        string alias,
+        int minGroupSize)
     {
         var querySpec = FindFirstQuerySpecification(tree);
         var selectItems = querySpec?.selectItem();
-        if (selectItems is null || selectItems.Length == 0 || selectItems[^1].Stop is not { } lastStop)
+        if (querySpec is null || selectItems is null || selectItems.Length == 0 || selectItems[^1].Stop is not { } lastStop)
         {
             throw Refuse();
         }
@@ -556,7 +557,29 @@ public static class MetricViewStatementGuard
         }
 
         var quotedMeasure = SqlIdentifierHelper.QuoteIdentifier(countMeasure);
-        return string.Concat(sql.AsSpan(0, insertPos), $", MEASURE({quotedMeasure}) AS {alias} ", sql.AsSpan(insertPos));
+        var smallGroupFree = $"MEASURE({quotedMeasure}) >= {minGroupSize.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+        // The source removes groups below the minimum before it orders and limits them (HAVING runs first), so a suppressed group never
+        // takes a row of the page. Edits run from the end of the text to its start so earlier positions stay valid.
+        var edits = new List<(int Position, string Text)> { (insertPos, $", MEASURE({quotedMeasure}) AS {alias} ") };
+        if (querySpec.having is { Start: { } havingStart, Stop: { } havingStop } &&
+            havingStart.StartIndex >= 0 && havingStop.StopIndex >= havingStart.StartIndex && havingStop.StopIndex < sql.Length)
+        {
+            edits.Add((havingStart.StartIndex, "("));
+            edits.Add((havingStop.StopIndex + 1, $") AND {smallGroupFree}"));
+        }
+        else if (querySpec.groupBy() is { Stop: { } groupStop } && groupStop.StopIndex >= 0 && groupStop.StopIndex < sql.Length)
+        {
+            edits.Add((groupStop.StopIndex + 1, $" HAVING {smallGroupFree}"));
+        }
+
+        var result = sql;
+        foreach (var (position, text) in edits.OrderByDescending(static e => e.Position))
+        {
+            result = string.Concat(result.AsSpan(0, position), text, result.AsSpan(position));
+        }
+
+        return result;
     }
 
     private static string ExtractWhereText(string sql, SqlBaseParser.SingleStatementContext tree)

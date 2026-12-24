@@ -186,6 +186,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             .ResolveIndexingHiddenTextColumnsAsync(metadata, _classificationRepository, ct).ConfigureAwait(false);
         // A column the caller cannot see (level Deny, or levels unresolved) is neither listed nor named by a required filter.
         var columnDetails = metadata.Columns
+            .Where(c => !c.DiscoveryHidden)
             .Where(c => callerLevels != null && callerLevels.TryGetValue(c.ColumnName, out var level) && level != ColumnAccessLevel.Deny)
             .Select(c =>
         {
