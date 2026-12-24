@@ -1,11 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Data.Common;
 using System.Globalization;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Options;
 using Autheris.Tests.Integration.Governance;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Autheris.Tests.Common.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -14,29 +16,46 @@ using Xunit;
 namespace Autheris.Tests.Integration;
 
 /// <summary>PostgreSQL numeric results beyond the precision of <see cref="decimal"/> follow the same rule as Oracle NUMBER.</summary>
-public sealed class PostgreSqlNumericPrecisionTests : IClassFixture<PostgreSqlContainerFixture>, IDisposable
+public sealed class PostgreSqlNumericPrecisionTests : IClassFixture<PostgreSqlNumericPrecisionTests.HostFixture>
 {
-    private readonly WebApplicationFactory<Program> _host;
     private readonly ISqlConnectionFactory _connections;
     private readonly DataSourceConnectionOptions _options;
 
-    public PostgreSqlNumericPrecisionTests(PostgreSqlContainerFixture fixture)
+    public PostgreSqlNumericPrecisionTests(HostFixture host)
     {
-        _host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
-            builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
-            builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("PostgreSqlNumericPrecisionTests"));
-            builder.UseSetting("Gateway:DataSources:Connections:warehouse:Provider", "PostgreSql");
-            builder.UseSetting("Gateway:DataSources:Allowlist:0", "warehouse");
-            builder.UseSetting("Gateway:DataSources:Connections:warehouse:ConnectionString", fixture.ConnectionString);
-            builder.UseSetting("Gateway:DataSources:Connections:warehouse:DefaultSchema", "public");
-        });
-        _connections = _host.Services.GetRequiredService<ISqlConnectionFactory>();
-        _options = _host.Services.GetRequiredService<IOptions<GatewayOptions>>().Value.DataSources!.Connections!["warehouse"];
+        _connections = host.Services.GetRequiredService<ISqlConnectionFactory>();
+        _options = host.Services.GetRequiredService<IOptions<GatewayOptions>>().Value.DataSources!.Connections!["warehouse"];
     }
 
-    public void Dispose() => _host.Dispose();
+    /// <summary>One gateway host with a PostgreSQL data source for every test of the class.</summary>
+    public sealed class HostFixture : IntegrationHost<HostFixture>
+    {
+        private PostgreSqlTestDatabase? _db;
+
+        protected override void ConfigureHostConfiguration(IConfigurationBuilder config)
+        {
+            _db = PostgreSqlTestDatabase.CreateAsync().GetAwaiter().GetResult();
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
+                ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
+                ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("PostgreSqlNumericPrecisionTests"),
+                ["Gateway:DataSources:Connections:warehouse:Provider"] = "PostgreSql",
+                ["Gateway:DataSources:Allowlist:0"] = "warehouse",
+                ["Gateway:DataSources:Connections:warehouse:ConnectionString"] = _db.ConnectionString,
+                ["Gateway:DataSources:Connections:warehouse:DefaultSchema"] = "public",
+            });
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await base.DisposeAsync();
+            if (_db is not null)
+            {
+                await _db.DisposeAsync();
+            }
+        }
+    }
 
     [Theory]
     [InlineData("SELECT 1::numeric/3", "GetValue")]
