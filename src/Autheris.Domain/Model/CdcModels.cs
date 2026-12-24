@@ -32,6 +32,12 @@ public sealed record StreamSecurityDecision(
     public const string TransportDeniedReason = "Transport not allowed";
 
     public static StreamSecurityDecision Denied(string reason) => new(false, null, reason);
+
+    /// <summary>A denial that concerns the subscriber's identity or token (not one table): no later event can be delivered either.</summary>
+    public static StreamSecurityDecision IdentityDenied(string reason) => new(false, null, reason) { IsIdentityDenied = true };
+
+    /// <summary>True when the denial concerns the subscriber's identity or token and not a single table.</summary>
+    public bool IsIdentityDenied { get; init; }
     public static StreamSecurityDecision TransportDenied() => Denied(TransportDeniedReason);
 
     /// <summary>True when the denial came from the data source transport policy.</summary>

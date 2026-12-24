@@ -329,6 +329,18 @@ public sealed class SubscriptionHitLStepUpSecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void EndsStream_AllTablesStream_ContinuesPastTableDenialsAndEndsOnIdentityDenials()
+    {
+        var tableDenial = StreamSecurityDecision.Denied("Access denied by access policy");
+
+        Subscription.EndsStream(null, tableDenial).ShouldBeFalse();
+        Subscription.EndsStream(null, StreamSecurityDecision.IdentityDenied("Token expired")).ShouldBeTrue();
+        Subscription.EndsStream(DefaultOrders, tableDenial).ShouldBeTrue();
+        Subscription.EndsStream(DefaultOrders, StreamSecurityDecision.Denied("Filtered by row-level security")).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Subscription_CdcAll_TableBecomesStepUpMidStream_StopsEmitting()
     {
         var h = Build();
