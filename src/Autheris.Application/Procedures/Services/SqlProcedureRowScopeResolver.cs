@@ -1,6 +1,7 @@
 namespace Autheris.Application.Procedures.Services;
 
 using System;
+using Autheris.Application.Sql.Paging;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
@@ -187,29 +188,8 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
                 }
             }
 
-            for (int i = 0; i < batch.Count; i++)
-            {
-                for (int k = 0; k < keyColumns.Count; k++)
-                {
-                    AddParameter(cmd, $"@rs_{i}_{k}", batch[i][k], bound);
-                }
-            }
-
-            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            var values = new object?[keyColumns.Count];
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                for (int k = 0; k < values.Length; k++)
-                {
-                    values[k] = reader.IsDBNull(k) ? null : reader.GetValue(k);
-                }
-
-                string? normalized = RowScopeKeys.Normalize(values);
-                if (normalized != null)
-                {
-                    allowed.Add(normalized);
-                }
-            }
+            BindKeyParameters(cmd, batch, keyColumns.Count, bound);
+            await ReadAllowedKeysAsync(cmd, keyColumns.Count, allowed, ct).ConfigureAwait(false);
         }
 
         if (tx != null)
@@ -218,6 +198,40 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
         }
 
         return allowed;
+    }
+
+    /// <summary>Binds the key tuples of a batch; a numeric key that a reader may have rounded refuses the lookup.</summary>
+    private static void BindKeyParameters(DbCommand cmd, IReadOnlyList<object?[]> batch, int keyCount, ISet<string> bound)
+    {
+        for (int i = 0; i < batch.Count; i++)
+        {
+            for (int k = 0; k < keyCount; k++)
+            {
+                NumericKeyGuard.EnsureExact(batch[i][k]);
+                AddParameter(cmd, $"@rs_{i}_{k}", batch[i][k], bound);
+            }
+        }
+    }
+
+    /// <summary>Reads the keys the lookup returned into <paramref name="allowed"/>; a numeric key that a reader may have rounded refuses the lookup.</summary>
+    private static async Task ReadAllowedKeysAsync(DbCommand cmd, int keyCount, ISet<string> allowed, CancellationToken ct)
+    {
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var values = new object?[keyCount];
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            for (int k = 0; k < values.Length; k++)
+            {
+                values[k] = reader.IsDBNull(k) ? null : reader.GetValue(k);
+                NumericKeyGuard.EnsureExact(values[k]);
+            }
+
+            string? normalized = RowScopeKeys.Normalize(values);
+            if (normalized != null)
+            {
+                allowed.Add(normalized);
+            }
+        }
     }
 
     /// <summary>Parameter limits per command: SQL Server 2100, PostgreSQL 65535.</summary>
