@@ -35,15 +35,6 @@ internal static class MaskedAggregateStatementSet
     public static string Create(string table, string[] types) =>
         $"CREATE TABLE {table} ({string.Join(", ", Names.Zip(types, (name, type) => name + " " + type))})";
 
-    private const string ExactDeviation = "STDDEV(amount) AS a, STDDEV(qty) AS b";
-
-    /// <summary>
-    /// False for a statement whose clear result the driver cannot read. The standard deviation of an Oracle NUMBER has up to 40 digits, and
-    /// ODP.NET throws an OverflowException when it converts more than 28 of them to a .NET decimal, with and without masked columns.
-    /// </summary>
-    public static bool IsReadable(TargetSqlDialect dialect, string sql) =>
-        dialect != TargetSqlDialect.Oracle || !sql.Contains(ExactDeviation, StringComparison.Ordinal);
-
     public static IEnumerable<string> Statements(string table)
     {
         foreach (var column in Numbers)
@@ -61,7 +52,7 @@ internal static class MaskedAggregateStatementSet
         foreach (var group in new[] { string.Empty, " GROUP BY region ORDER BY region" })
         {
             yield return $"SELECT CAST(SUM(amount) AS decimal(12,3)) AS a, CAST(MAX(qty) AS bigint) AS b, CAST(AVG(ratio) AS decimal(9,4)) AS c FROM {table}{group}";
-            yield return $"SELECT {ExactDeviation} FROM {table}{group}";
+            yield return $"SELECT STDDEV(amount) AS a, STDDEV(qty) AS b FROM {table}{group}";
             yield return $"SELECT STDDEV(ratio) AS a, STDDEV(rate) AS b FROM {table}{group}";
         }
 

@@ -1,6 +1,7 @@
 namespace Autheris.Application.Procedures.Services;
 
 using System;
+using Autheris.Application.Sql.Paging;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
@@ -191,6 +192,7 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
             {
                 for (int k = 0; k < keyColumns.Count; k++)
                 {
+                    NumericKeyGuard.EnsureExact(batch[i][k]);
                     AddParameter(cmd, $"@rs_{i}_{k}", batch[i][k], bound);
                 }
             }
@@ -202,6 +204,7 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
                 for (int k = 0; k < values.Length; k++)
                 {
                     values[k] = reader.IsDBNull(k) ? null : reader.GetValue(k);
+                    NumericKeyGuard.EnsureExact(values[k]);
                 }
 
                 string? normalized = RowScopeKeys.Normalize(values);

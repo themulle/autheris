@@ -16,6 +16,7 @@ public sealed class KeySetKeyTypesTests
     [InlineData(TargetSqlDialect.PostgreSql, "varchar(20)", "char(20)")]
     [InlineData(TargetSqlDialect.PostgreSql, "numeric(10,0)", "decimal(20)")]
     [InlineData(TargetSqlDialect.Oracle, "NUMBER(10)", "NUMBER(12,0)")]
+    [InlineData(TargetSqlDialect.Oracle, "NUMBER(38)", "NUMBER(38,0)")]          // the declared width does not matter; the value is checked when it is read
     [InlineData(TargetSqlDialect.Oracle, "VARCHAR2(20)", "VARCHAR2(40)")]
     [InlineData(TargetSqlDialect.Oracle, "VARCHAR2(20)", "NVARCHAR2(40)")]
     [InlineData(TargetSqlDialect.Oracle, "NVARCHAR2(20)", "NVARCHAR2(40)")]
@@ -30,8 +31,6 @@ public sealed class KeySetKeyTypesTests
     [InlineData(TargetSqlDialect.PostgreSql, "bigint", "integer")]
     [InlineData(TargetSqlDialect.PostgreSql, "uniqueidentifier", "uniqueidentifier")]
     [InlineData(TargetSqlDialect.Oracle, "NUMBER", "NUMBER")]                    // scale unknown
-    [InlineData(TargetSqlDialect.Oracle, "NUMBER(38)", "NUMBER(38,0)")]          // more digits than a decimal keeps
-    [InlineData(TargetSqlDialect.PostgreSql, "numeric(30,0)", "numeric(30,0)")]  // more digits than a decimal keeps
     [InlineData(TargetSqlDialect.Oracle, "NUMBER(10,2)", "NUMBER(10,2)")]
     [InlineData(TargetSqlDialect.Oracle, "NVARCHAR2(20)", "VARCHAR2(40)")]
     [InlineData(TargetSqlDialect.Oracle, "VARCHAR2(20 CHAR)", "VARCHAR2(20 CHAR)")]

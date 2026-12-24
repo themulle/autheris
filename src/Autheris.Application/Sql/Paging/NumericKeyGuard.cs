@@ -10,7 +10,8 @@ using TrinoSqlEngine.Ast.Emit;
 /// </summary>
 internal static class NumericKeyGuard
 {
-    private const int MantissaDigitsRefused = 28;
+    /// <summary>The smallest 96-bit mantissa with 28 digits (10^27).</summary>
+    private static readonly UInt128 Threshold = UInt128.Parse("1000000000000000000000000000", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Throws <see cref="SqlNumericNotRepresentableException"/> when <paramref name="value"/> is a decimal with 28 or more significant digits.</summary>
     public static void EnsureExact(object? value)
@@ -26,12 +27,6 @@ internal static class NumericKeyGuard
         Span<int> bits = stackalloc int[4];
         decimal.GetBits(value, bits);
         var mantissa = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
-        var threshold = UInt128.One;
-        for (var i = 1; i < MantissaDigitsRefused; i++)
-        {
-            threshold *= 10;
-        }
-
-        return mantissa >= threshold;
+        return mantissa >= Threshold;
     }
 }
