@@ -742,7 +742,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
 
         // 1. BM25 execution with pre-filtering
         var bm25Hits = (effectiveMode == "keyword" || effectiveMode == "hybrid")
-            ? snapshot.Bm25Index.SearchRanked(query.QueryText, topK, isAllowed, isColumnRestricted)
+            ? snapshot.Bm25Index.SearchRanked(query.QueryText, topK, isAllowed, isColumnRestricted, query.RankColumnTerms)
             : [];
 
         // 2. Vector execution with pre-filtering

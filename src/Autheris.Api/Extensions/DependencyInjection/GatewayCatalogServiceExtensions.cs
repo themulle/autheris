@@ -43,12 +43,7 @@ public static class GatewayCatalogServiceExtensions
             new DbCatalogVersionProvider(
                 sp.GetRequiredService<IGovernanceRepository>(),
                 sp.GetService<IEventBus>()));
-        services.TryAddSingleton(sp => new Autheris.Application.Catalog.Glossary.GlossaryProvider(
-            sp.GetRequiredService<Autheris.Application.Catalog.Glossary.IGlossaryStore>(),
-            sp.GetRequiredService<IEventBus>(),
-            sp.GetRequiredService<ILogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>>(),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System));
-        services.TryAddSingleton<ICatalogSnapshotProvider, CatalogSnapshotProvider>();
+        AddCatalogSnapshots(services);
         services.TryAddSingleton<ICatalogDirtyFlag, CatalogDirtyFlag>();
         services.TryAddSingleton<ICatalogVersionFlusher>(sp => (ICatalogVersionFlusher)sp.GetRequiredService<ITableMetadataRepository>());
         services.TryAddSingleton<ICatalogWriteScopeFactory>(sp =>
@@ -233,5 +228,16 @@ public static class GatewayCatalogServiceExtensions
             sp.GetService<Autheris.Domain.Model.IIndividualGrantLimits>()));
         services.AddHostedService<Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService>();
         return services;
+    }
+
+    /// <summary>The catalog snapshot with the glossary bindings attached to its tables.</summary>
+    private static void AddCatalogSnapshots(IServiceCollection services)
+    {
+        services.TryAddSingleton(sp => new Autheris.Application.Catalog.Glossary.GlossaryProvider(
+            sp.GetRequiredService<Autheris.Application.Catalog.Glossary.IGlossaryStore>(),
+            sp.GetRequiredService<IEventBus>(),
+            sp.GetRequiredService<ILogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.TryAddSingleton<ICatalogSnapshotProvider, CatalogSnapshotProvider>();
     }
 }

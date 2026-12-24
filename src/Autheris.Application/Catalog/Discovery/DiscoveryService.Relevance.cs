@@ -64,7 +64,7 @@ public sealed partial class DiscoveryService
         List<TableMetadata> sourceOnly = [];
         if (rest.Count > 0)
         {
-            (direct, sourceOnly) = await SplitIndexHitsAsync(rest, searchText, domainFilter, mode, language, ct).ConfigureAwait(false);
+            (direct, sourceOnly) = await SplitIndexHitsAsync(rest, searchText, domainFilter, mode, language, restrictedLast: true, ct).ConfigureAwait(false);
         }
 
         if (direct.Count > 0)

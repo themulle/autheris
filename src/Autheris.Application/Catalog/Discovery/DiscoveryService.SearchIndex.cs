@@ -39,7 +39,7 @@ public sealed partial class DiscoveryService
 
         if (IsSearchIndexUsable)
         {
-            var (directCandidates, sourceOnlyCandidates) = await SplitIndexHitsAsync(candidates, searchText, domainFilter, mode, language, ct)
+            var (directCandidates, sourceOnlyCandidates) = await SplitIndexHitsAsync(candidates, searchText, domainFilter, mode, language, orderByRelevance, ct)
                 .ConfigureAwait(false);
 
             if (directCandidates.Count > 0)
@@ -149,6 +149,7 @@ public sealed partial class DiscoveryService
     /// <summary>
     /// The index hits among <paramref name="candidates"/> in index order, split into direct matches (table or non-hidden column text) and
     /// matches through source text only; a candidate the index does not hold yet is matched on its non-hidden text and follows the hits.
+    /// <paramref name="restrictedLast"/> says that the caller moves the column-restricted tables behind the others.
     /// </summary>
     private async Task<(List<TableMetadata> Direct, List<TableMetadata> SourceOnly)> SplitIndexHitsAsync(
         List<TableMetadata> candidates,
@@ -156,6 +157,7 @@ public sealed partial class DiscoveryService
         string? domainFilter,
         string? mode,
         string? language,
+        bool restrictedLast,
         CancellationToken ct)
     {
         var candidateById = candidates.ToDictionary(static t => t.Identifier);
@@ -170,7 +172,7 @@ public sealed partial class DiscoveryService
                 DomainFilter: indexDomainFilter,
                 Limit: candidates.Count,
                 Mode: ParseSearchMode(mode),
-                Language: language),
+                Language: language) { RankColumnTerms = restrictedLast },
             id => candidateById.ContainsKey(id),
             isColumnRestricted: null,
             ct).ConfigureAwait(false);
