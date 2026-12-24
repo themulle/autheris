@@ -34,6 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- `convert_timezone(from, to, CAST(<value with zone> AS timestamp))` is refused with a hint where the result depends on the zone of the
+  server or session (SQL Server, PostgreSQL). Write `convert_timezone(to, <value with zone>)` instead (#2054).
+- Queries across data sources, cached tables and OLAP run in UTC, independent of the time zone of the host. On hosts with another zone,
+  casts, `date_trunc` and `EXTRACT` of values with a zone change to UTC.
 - `metric_time` buckets every measure by its own aggregation time dimension, also when it is queried alone. Cached metric results of older
   versions are not reused.
 - A dbt semantic manifest with a cumulative metric over an average, minimum, maximum or distinct count is rejected
@@ -101,6 +105,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - CDC activation answers `CDC_UNSUPPORTED_TYPE` for geography, geometry and hierarchyid columns.
 
 ### Fixed
+- `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
+  expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
 - Semantic WebSQL filters keep their grouping and `LIKE ... ESCAPE`. Measures with different time dimensions are queried separately when
   `metric_time` is used.
 - Column classifications and mask overrides of the global and local scope are resolved once per access decision and used by every stage
