@@ -107,6 +107,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
+- Oracle results with more than 28 digits (`AVG`, `STDDEV`, divisions, wide `NUMBER` columns) arrive rounded to 28 digits instead of failing
+  (#2051). A value outside the supported range, a PostgreSQL `numeric` with more than 28 digits, and a paging or join key that would lose
+  digits answer 422 `SQL_NUMERIC_NOT_REPRESENTABLE`; cast such a value in the query.
 - Semantic WebSQL filters keep their grouping and `LIKE ... ESCAPE`. Measures with different time dimensions are queried separately when
   `metric_time` is used.
 - Column classifications and mask overrides of the global and local scope are resolved once per access decision and used by every stage

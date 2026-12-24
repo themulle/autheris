@@ -305,7 +305,7 @@ Errors are RFC 9457 problem details (`Content-Type: application/problem+json`) w
 |---|---|
 | 400 | `SQL_SYNTAX_ERROR`, `SQL_PARAMETER_MISSING`, `SQL_LIST_PARAM_*`, `SQL_PAGING_TOKEN_INVALID`, `SQL_PAGING_UNSUPPORTED`, `SQL_VIEW_INVALID`, `SEMANTIC_VIEW_GROUPING_NOT_SUPPORTED`, `QUERY_COST_QUOTA_EXCEEDED` (with `estimatedCost` and `maxAllowedCost`), `BAD_REQUEST` |
 | 403 | `SQL_POLICY_DENIED`, `SQL_POLICY_VIOLATION`, `FILTER_ON_MASKED_COLUMN`, `AGGREGATION_ON_MASKED_COLUMN`, `SQL_VIEW_NOT_ALLOWED` |
-| 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT` |
+| 422 | `SQL_CONSTRUCT_NOT_SUPPORTED`, `SQL_LIMIT_EXCEEDED`, `SQL_TIMEZONE_ARGUMENT`, `SQL_NUMERIC_NOT_REPRESENTABLE` (a numeric value outside the range or precision the gateway returns; an Oracle `NUMBER` with more than 28 digits is rounded to 28 digits; a value outside the range of decimal, a PostgreSQL `numeric` with more than 28 digits, or a numeric paging, join or authorized-key value with 28 or more digits is refused; cast the value, for example `CAST(x AS numeric(28,10))` or to text) |
 | 429 | `RATE_LIMIT_EXCEEDED` (with `Retry-After` and `retryAfterSeconds`) |
 | 504 | `SQL_TIMEOUT` |
 

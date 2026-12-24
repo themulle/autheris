@@ -148,6 +148,26 @@ public static class SqlCompilerErrorMapper
         }
     }
 
+    /// <summary>An overflow raised inside a database driver while it converted a numeric value (outside what the reader can return).</summary>
+    private static bool IsDriverNumericOverflow(Exception e)
+    {
+        if (e is not OverflowException)
+        {
+            return false;
+        }
+
+        foreach (var frame in new System.Diagnostics.StackTrace(e).GetFrames())
+        {
+            if (frame.GetMethod()?.DeclaringType?.Namespace is { } ns
+                && (ns.StartsWith("Oracle", StringComparison.Ordinal) || ns.StartsWith("Npgsql", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static SqlErrorMapping Of(int status, string code, string? limit = null) =>
         new(status, code, GovernedSqlErrorCodes.FixedMessage(code), limit);
 
@@ -170,6 +190,7 @@ public static class SqlCompilerErrorMapper
         e => e is SqlQuotaUnavailableException ? Of(503, GovernedSqlErrorCodes.ServiceUnavailable) : null,
         e => e is SqlPagingUnsupportedException ? Of(400, GovernedSqlErrorCodes.PagingUnsupported) : null,
         e => e is SqlPagingTokenInvalidException ? Of(400, GovernedSqlErrorCodes.PagingTokenInvalid) : null,
+        e => e is SqlNumericNotRepresentableException || IsDriverNumericOverflow(e) ? Of(422, GovernedSqlErrorCodes.NumericNotRepresentable) : null,
         // Issue #447: a transport denial keeps its own code and the fixed text (no source name); the row precedes every
         // SecurityException row, which would otherwise turn it into SQL_POLICY_DENIED / SQL_POLICY_VIOLATION and hide the cause.
         e => e is TransportNotAllowedException
