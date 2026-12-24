@@ -300,4 +300,31 @@ public sealed class GovernedTableReadPlannerBulkKeysetStreamTests
         ex.Code.ShouldBe("REQUIRED_FILTER_COLUMN_MISSING");
         ex.Message.ShouldNotContain("tenant_id");
     }
+
+    [Fact]
+    public void PlanKeysetStream_NodeWithSeveralCombinators_IsRejected()
+    {
+        var planner = new GovernedTableReadPlanner();
+        var metadata = CreateTableMetadata();
+        var decision = CreateAllowedDecision(metadata.Identifier);
+        using var statusJson = JsonDocument.Parse("\"open\"");
+        var leaf = new TypedFilterNode(Field: "status", Op: "eq", Value: statusJson.RootElement);
+        var request = new BulkTableStreamRequest(Filter: new TypedFilterNode(And: [leaf], Or: [leaf, leaf]));
+
+        Should.Throw<ArgumentException>(() => planner.PlanKeysetStream(request, metadata, decision));
+    }
+
+    [Theory]
+    [InlineData("99999999999")]
+    [InlineData("1.5")]
+    public void PlanKeysetStream_OutOfRangeNumberForIntegerColumn_IsAnArgumentError(string json)
+    {
+        var planner = new GovernedTableReadPlanner();
+        var metadata = CreateTableMetadata();
+        var decision = CreateAllowedDecision(metadata.Identifier);
+        using var value = JsonDocument.Parse(json);
+        var request = new BulkTableStreamRequest(Filter: new TypedFilterNode(Field: "id", Op: "eq", Value: value.RootElement));
+
+        Should.Throw<ArgumentException>(() => planner.PlanKeysetStream(request, metadata, decision));
+    }
 }
