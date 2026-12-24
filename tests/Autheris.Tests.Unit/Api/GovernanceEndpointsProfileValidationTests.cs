@@ -1,5 +1,7 @@
 namespace Autheris.Tests.Unit.Api;
 
+using System;
+using System.Threading;
 using System.Security.Claims;
 using Autheris.Api.Endpoints;
 using Autheris.Domain.Interfaces;
@@ -59,6 +61,22 @@ public sealed class GovernanceEndpointsProfileValidationTests
 
         over.Body.ShouldNotContain("CANARY");
         blank.Body.ShouldNotContain("CANARY");
+    }
+
+    [Fact]
+    public async Task BulkConsent_WhenTheRequiredAuditWriteFails_TheProfileIsRemoved()
+    {
+        var repo = Substitute.For<IAccessProfileRepository>();
+        var ctx = AdminContext();
+        ctx.RequestServices = new ServiceCollection()
+            .AddSingleton<Autheris.Application.Audit.IAuditWriter>(new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(new InvalidOperationException("audit store down"), throwOnAllWrites: true))
+            .BuildServiceProvider();
+        var req = new BulkConsentRequest { Subject = "alice", MaskingMode = "Default", Tables = ["sales.dbo.orders"], ValidDays = 30, Justification = "A sufficiently long justification." };
+
+        await Should.ThrowAsync<InvalidOperationException>(async () => await GovernanceEndpoints.CreateBulkConsentAsync(req, ctx, repo, default));
+
+        await repo.Received(1).UpsertProfileAsync(Arg.Any<AccessProfile>(), Arg.Any<CancellationToken>());
+        await repo.Received(1).DeleteProfileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     private static DefaultHttpContext AdminContext()
