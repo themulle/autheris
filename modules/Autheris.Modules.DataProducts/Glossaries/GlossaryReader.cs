@@ -72,8 +72,7 @@ public static class GlossaryReader
     {
         var c = ObjectReader.Open(context, node, path);
         var id = Id(c, "id");
-        var statusText = c.String("status") ?? "proposed";
-        if (!Enum.TryParse<GlossaryTermStatus>(statusText, ignoreCase: true, out var status) || !string.Equals(status.ToString(), statusText, StringComparison.OrdinalIgnoreCase))
+        if (!GlossaryRules.TryParseStatus(c.String("status") ?? "proposed", out var status))
         {
             throw ReadContext.Reject(DocumentRejection.InvalidStatus, c.ChildPath("status"), node, [.. Enum.GetValues<GlossaryTermStatus>().Select(GlossaryRules.ToWire)]);
         }

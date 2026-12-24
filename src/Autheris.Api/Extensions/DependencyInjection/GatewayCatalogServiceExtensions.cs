@@ -233,11 +233,14 @@ public static class GatewayCatalogServiceExtensions
     /// <summary>The catalog snapshot with the glossary bindings attached to its tables.</summary>
     private static void AddCatalogSnapshots(IServiceCollection services)
     {
-        services.TryAddSingleton(sp => new Autheris.Application.Catalog.Glossary.GlossaryProvider(
-            sp.GetRequiredService<Autheris.Application.Catalog.Glossary.IGlossaryStore>(),
-            sp.GetRequiredService<IEventBus>(),
-            sp.GetRequiredService<ILogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>>(),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.TryAddSingleton(sp =>
+        {
+            var glossary = new Autheris.Application.Catalog.Glossary.GlossaryProvider(
+                sp.GetRequiredService<Autheris.Application.Catalog.Glossary.IGlossaryStore>(),
+                sp.GetRequiredService<ILogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>>(),
+                sp.GetService<TimeProvider>() ?? TimeProvider.System);
+            return sp.GetService<IEventBus>() is { } events ? glossary.Follow(events) : glossary;
+        });
         services.TryAddSingleton<ICatalogSnapshotProvider, CatalogSnapshotProvider>();
     }
 }

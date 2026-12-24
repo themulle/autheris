@@ -64,6 +64,9 @@ public static class GlossaryRules
     public static bool TryParseRole(string? text, out GlossaryTableRole role) =>
         Enum.TryParse(text, ignoreCase: true, out role) && Enum.IsDefined(role) && string.Equals(ToWire(role), text, StringComparison.OrdinalIgnoreCase);
 
+    public static bool TryParseStatus(string? text, out GlossaryTermStatus status) =>
+        Enum.TryParse(text, ignoreCase: true, out status) && Enum.IsDefined(status) && string.Equals(ToWire(status), text, StringComparison.OrdinalIgnoreCase);
+
     public static string ToWire(GlossaryTableRole role) => role.ToString().ToLowerInvariant();
 
     public static string ToWire(GlossaryTermStatus status) => status.ToString().ToLowerInvariant();

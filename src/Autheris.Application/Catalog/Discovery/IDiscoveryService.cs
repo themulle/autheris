@@ -31,17 +31,15 @@ public sealed record DiscoveryQuery(
     bool IncludeProcedures = true);
 
 /// <param name="Access">Issue #804: only objects in this caller access state; applied before ranking and the limit. Null: no filter.</param>
+/// <param name="GroupCopies">One result per logical table, with the other copies the caller may discover listed on it. For callers that show the copies.</param>
 public sealed record DiscoverySearchOptions(
     string? Domain = null,
     int Limit = 25,
     string? Mode = null,
     string? Language = null,
     DiscoverySurface Surface = DiscoverySurface.Rest,
-    DiscoveryAccessState? Access = null)
-{
-    /// <summary>One result per logical table, with the other copies the caller may discover listed on it. For callers that show the copies.</summary>
-    public bool GroupCopies { get; init; }
-}
+    DiscoveryAccessState? Access = null,
+    bool GroupCopies = false);
 
 public sealed record DiscoveryPage(
     IReadOnlyList<DiscoveryObject> Items,

@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Glossary;
-using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -35,22 +34,5 @@ internal sealed class FakeGlossaryStore : IGlossaryStore
         return Task.FromResult(true);
     }
 
-    public GlossaryProvider Provider() => new(this, new Events(), NullLogger<GlossaryProvider>.Instance, TimeProvider.System);
-
-    private sealed class Events : IEventBus, IDisposable
-    {
-        public event Action? ConnectionRestored { add { } remove { } }
-
-        public Task PublishAsync<T>(string channel, T message, CancellationToken ct = default) => Task.CompletedTask;
-
-        public IDisposable Subscribe<T>(string channel, Func<T, Task> handler) => this;
-
-        public Task<long> IncrementCounterAsync(string key, CancellationToken ct = default) => Task.FromResult(1L);
-
-        public Task<long> GetCounterAsync(string key, CancellationToken ct = default) => Task.FromResult(0L);
-
-        public void Dispose()
-        {
-        }
-    }
+    public GlossaryProvider Provider() => new(this, NullLogger<GlossaryProvider>.Instance, TimeProvider.System);
 }

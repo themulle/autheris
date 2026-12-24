@@ -125,7 +125,7 @@ internal sealed class GlossaryHarness
         limits ??= new Limits();
         var store = new FakeGlossaryStore();
         await store.ReplaceAsync(new GlossaryDocument("main", "1", concepts), 0, "S-1", DateTimeOffset.UnixEpoch);
-        var provider = new GlossaryProvider(store, StubEventBus.Instance, NullLogger<GlossaryProvider>.Instance, TimeProvider.System);
+        var provider = new GlossaryProvider(store, NullLogger<GlossaryProvider>.Instance, TimeProvider.System);
         var repository = new FakeDiscoveryTableRepository();
         repository.Tables.AddRange(tables);
         var engine = new CatalogSearchEngine(new WordVectors(), Options.Create(new CatalogSearchOptions { EmbeddingProvider = CatalogEmbeddingProvider.LocalOnnx }), NullLogger<CatalogSearchEngine>.Instance);

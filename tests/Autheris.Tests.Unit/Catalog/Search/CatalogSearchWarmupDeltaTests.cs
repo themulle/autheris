@@ -240,7 +240,7 @@ public sealed class CatalogSearchWarmupDeltaTests
         var store = new FakeGlossaryStore();
         await store.ReplaceAsync(new GlossaryDocument("g", "1", [GlossaryHarness.Term("order", "Zebra")]), 0, "S-1", time.GetUtcNow());
         using var glossary = new Autheris.Application.Catalog.Glossary.GlossaryProvider(
-            store, StubEventBus.Instance, NullLogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>.Instance, time);
+            store, NullLogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>.Instance, time);
         var bus = new InMemoryEventBus();
         var engine = CreateEngine(new CountingEmbeddingGenerator());
         int Found(string word) => engine.IsIndexReady ? engine.Search(new CatalogSearchQuery(word, Mode: CatalogSearchMode.KeywordBm25), _ => true).Count : 0;

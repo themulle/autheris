@@ -26,14 +26,14 @@ public sealed class GlossaryStore(IGovernanceSqlDialect dialect) : IGlossaryStor
         "UPDATE glossaries SET glossary_version = @version, row_version = row_version + 1, updated_by = @updatedBy, updated_at = @updatedAt WHERE id = @id AND row_version = @rowVersion";
     internal const string DeleteConceptsSql = "DELETE FROM glossary_concepts WHERE glossary_id = @id";
 
-    private const string InsertConceptsHead = "INSERT INTO glossary_concepts (concept_key, glossary_id, position, concept_json) SELECT r.concept_key, @id, r.position, r.concept_json FROM ";
-    internal const string InsertConceptsPg = InsertConceptsHead + "jsonb_to_recordset(CAST(@rows AS jsonb)) AS r(concept_key text, position integer, concept_json text)";
-    internal const string InsertConceptsSs = InsertConceptsHead + "OPENJSON(@rows) WITH (concept_key NVARCHAR(128), position INT, concept_json NVARCHAR(MAX)) AS r";
+    private const string InsertConceptsHead = "INSERT INTO glossary_concepts (concept_ref, glossary_id, position, concept_json) SELECT r.concept_ref, @id, r.position, r.concept_json FROM ";
+    internal const string InsertConceptsPg = InsertConceptsHead + "jsonb_to_recordset(CAST(@rows AS jsonb)) AS r(concept_ref text, position integer, concept_json text)";
+    internal const string InsertConceptsSs = InsertConceptsHead + "OPENJSON(@rows) WITH (concept_ref NVARCHAR(128), position INT, concept_json NVARCHAR(MAX)) AS r";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
+        Converters = { new StatusConverter() },
     };
 
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
@@ -137,7 +137,7 @@ public sealed class GlossaryStore(IGovernanceSqlDialect dialect) : IGlossaryStor
     }
 
     private static string Rows(IReadOnlyList<GlossaryConcept> concepts) => JsonSerializer.Serialize(
-        concepts.Select((c, i) => new { concept_key = c.Id.ToLowerInvariant(), position = i, concept_json = JsonSerializer.Serialize(c, Json) }));
+        concepts.Select((c, i) => new { concept_ref = c.Id.ToLowerInvariant(), position = i, concept_json = JsonSerializer.Serialize(c, Json) }));
 
     private static async Task<int> ExecuteAsync(DbConnection conn, DbTransaction tx, string sql, Action<DbCommand> bind, CancellationToken ct)
     {
@@ -165,5 +165,14 @@ public sealed class GlossaryStore(IGovernanceSqlDialect dialect) : IGlossaryStor
             await conn.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>The status as its glossary word; any other stored word fails the read.</summary>
+    private sealed class StatusConverter : JsonConverter<GlossaryTermStatus>
+    {
+        public override GlossaryTermStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            GlossaryRules.TryParseStatus(reader.GetString(), out var status) ? status : throw new JsonException("Unknown glossary term status.");
+
+        public override void Write(Utf8JsonWriter writer, GlossaryTermStatus value, JsonSerializerOptions options) => writer.WriteStringValue(GlossaryRules.ToWire(value));
     }
 }

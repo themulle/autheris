@@ -4,10 +4,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Glossary;
 using Autheris.Application.Catalog.Services;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 using static Autheris.Tests.Unit.Catalog.Glossary.GlossaryHarness;
@@ -147,6 +151,26 @@ public sealed class GlossarySearchTests
     }
 
     [Fact]
+    public async Task A_change_of_another_replica_is_followed_at_once_with_an_event_and_after_the_poll_interval_without()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var store = new FakeGlossaryStore();
+        using var bus = new OneChannelBus();
+        using var following = new GlossaryProvider(store, NullLogger<GlossaryProvider>.Instance, time).Follow(bus);
+        using var polling = new GlossaryProvider(store, NullLogger<GlossaryProvider>.Instance, time);
+        (await following.GetAsync()).Knows("sales_order").ShouldBeFalse();
+        (await polling.GetAsync()).Knows("sales_order").ShouldBeFalse();
+
+        await store.ReplaceAsync(new GlossaryDocument("main", "1", [SalesOrder]), 0, "S-1", time.GetUtcNow());
+        await bus.PublishAsync("any", new object());
+
+        (await following.GetAsync()).Knows("sales_order").ShouldBeTrue();
+        (await polling.GetAsync()).Knows("sales_order").ShouldBeFalse();
+        time.Advance(GlossaryProvider.PollInterval);
+        (await polling.GetAsync()).Knows("sales_order").ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_binding_counts_only_with_its_approval_and_survives_another_source()
     {
         var concepts = new CatalogGlossary(2, [SalesOrder]);
@@ -178,5 +202,26 @@ public sealed class GlossarySearchTests
         ReviewedCatalogTexts.SourceTexts(column.Meta)[ReviewedText.Terms].ShouldBe("[\"other\"]");
         ReviewedCatalogTexts.IsRecordKey(column.Meta, "autheris.terms").ShouldBeTrue();
         ReviewedCatalogTexts.Compare(approved, edits[2]).ShouldBe(ReviewedTextState.InPlace);
+    }
+
+    private sealed class OneChannelBus : IEventBus, IDisposable
+    {
+        private Func<object, Task>? _handler;
+
+        public event Action? ConnectionRestored { add { } remove { } }
+
+        public Task PublishAsync<T>(string channel, T message, CancellationToken ct = default) => _handler?.Invoke(message!) ?? Task.CompletedTask;
+
+        public IDisposable Subscribe<T>(string channel, Func<T, Task> handler)
+        {
+            _handler = m => handler((T)m);
+            return this;
+        }
+
+        public Task<long> IncrementCounterAsync(string key, CancellationToken ct = default) => Task.FromResult(1L);
+
+        public Task<long> GetCounterAsync(string key, CancellationToken ct = default) => Task.FromResult(0L);
+
+        public void Dispose() => _handler = null;
     }
 }

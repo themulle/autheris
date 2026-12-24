@@ -10,8 +10,8 @@ using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// The glossary of this replica. It follows the glossary generation like the catalog follows its version: compared at most once per poll interval and at
-/// once after a change event. A glossary that cannot be read leaves the last one in place; terms are information and never decide access.
+/// The glossary of this replica. It follows the glossary generation like the catalog follows its version: compared at most once per poll interval and, with
+/// an event bus (<see cref="Follow"/>), at once after a change event. A glossary that cannot be read leaves the last one in place; terms are information and never decide access.
 /// </summary>
 public sealed class GlossaryProvider : IDisposable
 {
@@ -20,28 +20,38 @@ public sealed class GlossaryProvider : IDisposable
     private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(10);
 
     private readonly IGlossaryStore _store;
-    private readonly IEventBus _events;
     private readonly ILogger<GlossaryProvider> _logger;
     private readonly TimeProvider _time;
-    private readonly IDisposable _subscription;
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private readonly Lock _attachLock = new();
+    private IEventBus? _events;
+    private IDisposable? _subscription;
     private CatalogGlossary _current = CatalogGlossary.Empty;
     private (CatalogSnapshot Source, CatalogGlossary Glossary, CatalogSnapshot Result)? _attached;
     private long _nextCheck = long.MinValue;
     private int _invalidated = 1;
 
-    public GlossaryProvider(IGlossaryStore store, IEventBus events, ILogger<GlossaryProvider> logger, TimeProvider time)
+    public GlossaryProvider(IGlossaryStore store, ILogger<GlossaryProvider> logger, TimeProvider time)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _events = events ?? throw new ArgumentNullException(nameof(events));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        _subscription = _events.Subscribe<object>(CatalogSearchWarmupService.CatalogVisibilityChangedEventChannel, _ =>
+    }
+
+    /// <summary>
+    /// Announces changes of this replica on <paramref name="events"/> and follows the ones of the others at once. Without it every replica follows by
+    /// polling. Called once, before the provider is used.
+    /// </summary>
+    public GlossaryProvider Follow(IEventBus events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        _events = events;
+        _subscription = events.Subscribe<object>(CatalogSearchWarmupService.CatalogVisibilityChangedEventChannel, _ =>
         {
             Invalidate();
             return Task.CompletedTask;
         });
+        return this;
     }
 
     public async ValueTask<CatalogGlossary> GetAsync(CancellationToken ct = default)
@@ -94,6 +104,11 @@ public sealed class GlossaryProvider : IDisposable
         }
 
         Invalidate();
+        if (_events is null)
+        {
+            return true;
+        }
+
 #pragma warning disable CA1031 // The write is committed. A lost event only delays the other replicas until their next poll.
         try
         {
@@ -110,7 +125,7 @@ public sealed class GlossaryProvider : IDisposable
 
     public void Dispose()
     {
-        _subscription.Dispose();
+        _subscription?.Dispose();
         _refresh.Dispose();
     }
 

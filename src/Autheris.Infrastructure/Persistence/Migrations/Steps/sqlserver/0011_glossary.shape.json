@@ -52,7 +52,7 @@
     "name": "glossary_concepts",
     "columns": [
      {
-      "name": "concept_key",
+      "name": "concept_ref",
       "type": "NVARCHAR",
       "family": "string",
       "nullable": false
@@ -77,7 +77,7 @@
      }
     ],
     "primaryKey": [
-     "concept_key"
+     "concept_ref"
     ],
     "indexes": [
      {
