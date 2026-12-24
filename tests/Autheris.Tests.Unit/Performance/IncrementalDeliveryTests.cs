@@ -161,14 +161,17 @@ public sealed class IncrementalDeliveryTests
         body.ShouldContain("INCREMENTAL_STREAM_LIMIT_EXCEEDED");
     }
 
-    [Fact]
-    public async Task IncrementalDeliveryMiddleware_CancelsTheRequest_AfterTheChunkLimit()
+    [Theory]
+    [InlineData("multipart/mixed; boundary=\"-\"", true)]
+    [InlineData("application/json", false)]
+    public async Task IncrementalDeliveryMiddleware_CancelsAMultipartResponse_AfterTheChunkLimit(string contentType, bool limited)
     {
         var manager = new IncrementalDeliveryManager(Options.Create(_options), NullLogger<IncrementalDeliveryManager>.Instance);
         var delivered = 0;
         var middleware = new IncrementalDeliveryMiddleware(
             async ctx =>
             {
+                ctx.Response.ContentType = contentType;
                 for (var i = 0; i < 20; i++)
                 {
                     ctx.RequestAborted.ThrowIfCancellationRequested();
@@ -184,7 +187,7 @@ public sealed class IncrementalDeliveryTests
 
         await middleware.InvokeAsync(context, manager);
 
-        delivered.ShouldBe(_options.IncrementalDelivery.MaxIncrementalChunks + 1);
+        delivered.ShouldBe(limited ? _options.IncrementalDelivery.MaxIncrementalChunks + 1 : 20);
     }
 
     [Fact]
@@ -207,5 +210,6 @@ public sealed class IncrementalDeliveryTests
         await middleware.InvokeAsync(context, manager);
 
         context.RequestAborted.IsCancellationRequested.ShouldBeFalse();
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status504GatewayTimeout);
     }
 }

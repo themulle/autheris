@@ -62,31 +62,46 @@ public sealed class IncrementalDeliveryMiddleware
         var originalAborted = context.RequestAborted;
         var originalBody = context.Response.Body;
         context.RequestAborted = limits.Token;
-        context.Response.Body = new ChunkLimitStream(originalBody, manager.MaxChunks, limits);
+        context.Response.Body = new ChunkLimitStream(context.Response, originalBody, manager.MaxChunks, limits);
+        bool ended;
         try
         {
             await _next(context).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limits.IsCancellationRequested && !originalAborted.IsCancellationRequested)
         {
-            _logger.LogWarning("F-PERF-12 Incremental delivery ended: the time or chunk limit was reached.");
+            // Reported below: the GraphQL transport may also end the request without an exception.
         }
         finally
         {
+            ended = limits.IsCancellationRequested && !originalAborted.IsCancellationRequested;
             context.Response.Body = originalBody;
             context.RequestAborted = originalAborted;
             manager.ReleaseStreamSlot(clientKey);
         }
+
+        if (!ended)
+        {
+            return;
+        }
+
+        _logger.LogWarning("F-PERF-12 Incremental delivery ended: the time or chunk limit was reached.");
+        if (!context.Response.HasStarted)
+        {
+            // Nothing was delivered: an empty success would hide the limit from the client.
+            context.Response.Clear();
+            await ApiProblems.WriteAsync(context, StatusCodes.Status504GatewayTimeout, ApiErrorCodes.GatewayTimeout, "The request exceeded the time limit of incremental delivery.", originalAborted).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Counts the flushes of a multipart response (one per delivered chunk) and cancels the request after the limit.</summary>
-    private sealed class ChunkLimitStream(Stream inner, int maxChunks, CancellationTokenSource limits) : Stream
+    private sealed class ChunkLimitStream(HttpResponse response, Stream inner, int maxChunks, CancellationTokenSource limits) : Stream
     {
         private int _chunks;
 
         private void Count()
         {
-            if (maxChunks > 0 && ++_chunks > maxChunks)
+            if (maxChunks > 0 && response.ContentType?.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase) == true && ++_chunks > maxChunks)
             {
                 limits.Cancel();
             }
