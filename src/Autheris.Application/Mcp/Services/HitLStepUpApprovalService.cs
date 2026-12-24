@@ -397,6 +397,9 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
         try
         {
+            // Under the lock the cluster state is current: a rejection taken on another node must not be overwritten.
+            await RefreshPendingFromClusterAsync(entry, approvalId, ct).ConfigureAwait(false);
+
             // VULN-05: Replay & Race condition prevention - fast-fail before consuming 2FA code
             var now = _timeProvider.GetUtcNow();
             lock (entry.Lock)
@@ -562,6 +565,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
         try
         {
+            await RefreshPendingFromClusterAsync(entry, approvalId, ct).ConfigureAwait(false);
             HitLApprovalResult rejectedResult;
             lock (entry.Lock)
             {
