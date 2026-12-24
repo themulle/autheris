@@ -81,7 +81,7 @@ public sealed partial class HttpApiSyncService
         var result = new Dictionary<string, PersistedGitCommitInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in existingTables)
         {
-            if (table.Table.DataSourceType != DataSourceType.HttpDeclarative || !IsGitManaged(table))
+            if (!HttpApiSyncPluginTables.IsSyncedTableType(table.Table.DataSourceType) || !IsGitManaged(table))
             {
                 continue;
             }
