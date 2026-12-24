@@ -160,4 +160,52 @@ public sealed class IncrementalDeliveryTests
         var body = await reader.ReadToEndAsync();
         body.ShouldContain("INCREMENTAL_STREAM_LIMIT_EXCEEDED");
     }
+
+    [Fact]
+    public async Task IncrementalDeliveryMiddleware_CancelsTheRequest_AfterTheChunkLimit()
+    {
+        var manager = new IncrementalDeliveryManager(Options.Create(_options), NullLogger<IncrementalDeliveryManager>.Instance);
+        var delivered = 0;
+        var middleware = new IncrementalDeliveryMiddleware(
+            async ctx =>
+            {
+                for (var i = 0; i < 20; i++)
+                {
+                    ctx.RequestAborted.ThrowIfCancellationRequested();
+                    await ctx.Response.Body.FlushAsync();
+                    delivered++;
+                }
+            },
+            NullLogger<IncrementalDeliveryMiddleware>.Instance);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Accept = "multipart/mixed";
+        context.Response.Body = new MemoryStream();
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "chunky")], "test"));
+
+        await middleware.InvokeAsync(context, manager);
+
+        delivered.ShouldBe(_options.IncrementalDelivery.MaxIncrementalChunks + 1);
+    }
+
+    [Fact]
+    public async Task IncrementalDeliveryMiddleware_CancelsTheRequest_AfterTheTimeLimit()
+    {
+        var manager = new IncrementalDeliveryManager(Options.Create(_options), NullLogger<IncrementalDeliveryManager>.Instance);
+        var middleware = new IncrementalDeliveryMiddleware(
+            ctx =>
+            {
+                var never = new TaskCompletionSource();
+                ctx.RequestAborted.Register(() => never.TrySetCanceled(ctx.RequestAborted));
+                return never.Task;
+            },
+            NullLogger<IncrementalDeliveryMiddleware>.Instance);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Accept = "multipart/mixed";
+        context.Response.Body = new MemoryStream();
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "slow")], "test"));
+
+        await middleware.InvokeAsync(context, manager);
+
+        context.RequestAborted.IsCancellationRequested.ShouldBeFalse();
+    }
 }
