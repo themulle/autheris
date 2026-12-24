@@ -318,6 +318,7 @@ public sealed partial class GovernedAggregationService
                 Items: new Dictionary<string, object?>(StringComparer.Ordinal) { ["SkipScopeRowClamp"] = true });
 
             var rawRows = await executor.ExecuteAsync(execContext, ct).ConfigureAwait(false);
+            Autheris.Application.Services.DeclarativeHttpDataSourceExecutor.EnsureComplete(execContext);
 
             //  (F-1a): a read that fills the page cannot be told apart from a truncated read, and an aggregate over a truncated prefix is wrong.
             if (rawRows.Count >= InMemoryAggregationRowCap)
@@ -385,9 +386,9 @@ public sealed partial class GovernedAggregationService
                 Transport: query.Transport ?? SqlTransports.Rest,
                 PlannedTableRead: true)
             {
+                PlannerComposedRead = string.Equals(query.Transport, "graphql", StringComparison.OrdinalIgnoreCase),
                 GatewayParameters = planned.Parameters.Count > 0 ? planned.Parameters : null,
-                // A semantic query hands its own PDP decision (which may rest on a metric or semantic-product consent instead of a base
-                // table consent) to the planned read, as the joined semantic path does; the rewriter applies its row filters and masks.
+                // A semantic query hands its own PDP decision (metric or semantic-product consent) to the planned read; the rewriter applies its row filters and masks.
                 PlannedTableDecisions = PlannedDecisionOf(query, decision),
                 // I398-SC-04: (max) text group keys are read under a fixed byte budget.
                 ResultByteBudget = Autheris.Application.Sql.ResultByteBudget.GroupKeys, CallerRecords = CallerRecordedFacts.Audit,

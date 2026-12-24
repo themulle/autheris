@@ -528,9 +528,10 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
                 ["category", "mart_revenue", "__autheris_group_count"],
                 [
                     new Dictionary<string, object?> { ["category"] = "Cloud", ["mart_revenue"] = 300m, ["__autheris_group_count"] = 3L },
-                    new Dictionary<string, object?> { ["category"] = "Niche", ["mart_revenue"] = 40m, ["__autheris_group_count"] = 1L }
+                    new Dictionary<string, object?> { ["category"] = "Niche", ["mart_revenue"] = 40m, ["__autheris_group_count"] = 1L },
+                    new Dictionary<string, object?> { ["category"] = "Services", ["mart_revenue"] = 20m, ["__autheris_group_count"] = 2L }
                 ],
-                2, 1));
+                3, 1));
 
         var caller = MakePrincipal(AggOnlySid);
         var result = await harness.MetricService.QueryMetricsAsync(
@@ -539,7 +540,8 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
 
         result.MinimumGroupSize.ShouldBe(2);
         result.Suppressed.ShouldBeTrue();
-        result.SuppressedGroupsCount.ShouldBe(1);
+        // Niche is below the minimum; Services (the smallest surviving group) is withheld with it so the hidden group cannot be recovered by subtraction.
+        result.SuppressedGroupsCount.ShouldBe(2);
         result.Groups.ShouldHaveSingleItem();
         result.Groups[0].GroupKey["category"].ShouldBe("Cloud");
         result.Groups[0].Aggregates["total_mart_revenue"].ShouldBe(300m);
@@ -662,8 +664,8 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
             new MetricQueryRequest(["net_mart_revenue"], GroupBy: ["category"]));
         aggResult.MinimumGroupSize.ShouldBe(5);
         aggResult.Suppressed.ShouldBeTrue();
-        aggResult.Groups.ShouldHaveSingleItem().GroupKey["category"].ShouldBe("Cloud");
-        aggResult.Groups[0].Aggregates["net_mart_revenue"].ShouldBe(10m);
+        // Niche is below 5; with only Cloud left the complementary rule withholds it too, so nothing is returned and the suppression is reported.
+        aggResult.Groups.ShouldBeEmpty();
     }
 
     // ----------------------------------------------------------------- Path 4: Databricks metric view
@@ -681,9 +683,10 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
             [
                 new Dictionary<string, object?> { ["category"] = "Cloud", ["mv_revenue"] = 500m, ["__autheris_group_count"] = 6L },
                 new Dictionary<string, object?> { ["category"] = "Small", ["mv_revenue"] = 80m, ["__autheris_group_count"] = 3L },
-                new Dictionary<string, object?> { ["category"] = "Tiny", ["mv_revenue"] = 10m, ["__autheris_group_count"] = 1L }
+                new Dictionary<string, object?> { ["category"] = "Tiny", ["mv_revenue"] = 10m, ["__autheris_group_count"] = 1L },
+                new Dictionary<string, object?> { ["category"] = "Mid", ["mv_revenue"] = 50m, ["__autheris_group_count"] = 5L }
             ],
-            3, 1);
+            4, 1);
 
         // 1. Default options (AllowCatalogLowering = false): threshold is 5 (never 0), suppresses groups < 5.
         var defaultHarness = await BuildHarnessAsync(
@@ -724,7 +727,8 @@ public sealed class SemanticMinGroupSizeAndAggregateOnlyTests
         loweredResult.MinimumGroupSize.ShouldBe(2);
         loweredResult.Metadata.MinimumGroupSizeSource.ShouldBe(MinGroupSizeSource.Catalog);
         loweredResult.Suppressed.ShouldBeTrue();
-        loweredResult.SuppressedGroupsCount.ShouldBe(1);
+        // Tiny is below the minimum 2; Small (the smallest surviving group) is withheld with it.
+        loweredResult.SuppressedGroupsCount.ShouldBe(2);
         loweredResult.Groups.Count.ShouldBe(2);
     }
 

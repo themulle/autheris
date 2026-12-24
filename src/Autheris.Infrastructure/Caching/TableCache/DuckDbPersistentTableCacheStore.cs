@@ -429,6 +429,7 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
 
             // Write current_epoch.meta and HMAC-SHA256 signature
             await WriteEpochMetadataWithHmacAsync(dir, epoch, meta, ct).ConfigureAwait(false);
+            DeleteSupersededGenerations(dir, epoch);
 
             return meta;
         }
@@ -691,9 +692,23 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
                 _declaredPrimaryKeys[table] = meta.PrimaryKeyColumns;
             }
             _catalog?.Upsert(meta);
+            DeleteSupersededGenerations(dir, meta.GenerationEpoch);
         }
 
         return meta;
+    }
+
+    /// <summary>Removes the generation files older than the active one so a table never accumulates retired generations.</summary>
+    private static void DeleteSupersededGenerations(string dir, long activeEpoch)
+    {
+        foreach (var file in Directory.EnumerateFiles(dir, "generation_*.duckdb"))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            if (long.TryParse(name.AsSpan("generation_".Length), System.Globalization.CultureInfo.InvariantCulture, out var epoch) && epoch < activeEpoch)
+            {
+                try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 
     private async Task WriteEpochMetadataWithHmacAsync(string dir, long epoch, TableCacheEntryMetadata meta, CancellationToken ct)

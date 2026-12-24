@@ -416,6 +416,34 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50, observer.Id)).Events.Should().BeEmpty();
     }
 
+    /// <summary>Disabling a workflow system, by the disable call or by an update, turns the routes that name it into internal routes.</summary>
+    [RequiresContainerRuntimeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Security")]
+    public async Task Disabling_a_workflow_system_turns_its_routes_into_internal_routes(bool byUpdate)
+    {
+        if (!Store.IsAvailable) return;
+
+        var system = NewSystem("workflow-route-disable-" + byUpdate, ExternalWorkflowSystemRole.Workflow);
+        await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system, null);
+        await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, system.Id, 30, 14, true, "admin", FixedNow), null);
+
+        if (byUpdate)
+        {
+            await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system with { Enabled = false }, null);
+        }
+        else
+        {
+            await Store.ConsentWorkflowAdmin.DisableExternalWorkflowSystemAsync(system.Id, "admin", FixedNow);
+        }
+
+        var route = await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Global, "*");
+        route!.Mode.Should().Be(ConsentWorkflowMode.Internal);
+        route.ExternalSystemId.Should().BeNull();
+    }
+
     /// <summary>Issue #1161: disabling an observer reports and keeps its role.</summary>
     [RequiresContainerRuntimeFact]
     public async Task Disabling_an_observer_keeps_its_role()

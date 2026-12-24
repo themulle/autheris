@@ -666,4 +666,6 @@ ast;ast-014;@mask-geojitter
 ast;ast-015;@parenthesized
 ast;ast-016;@page-offset
 ast;ast-017;@keyset-seek
+ast;ast-018;@masked-aggregate-null
+ast;ast-019;@masked-aggregate-null-single-row
 functions;fn-measure-001;SELECT a, MEASURE(b) FROM t GROUP BY a

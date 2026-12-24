@@ -25,7 +25,7 @@ public sealed class DiscoveryDocumentLinkTests
         DocLinkService Service, InMemoryDocLinkRepository Links, InMemoryDocumentRepository Docs,
         FakeDiscoveryTableRepository Tables, FakeDiscoveryOwnershipRepository Owners, FakeAuditWriter Audit);
 
-    private static Harness Create(bool hiddenDoc = false)
+    private static Harness Create(bool hiddenDoc = false, string? closedTable = null)
     {
         var tables = new FakeDiscoveryTableRepository();
         tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("secret", true, true)]));
@@ -37,7 +37,8 @@ public sealed class DiscoveryDocumentLinkTests
             new DocQuota(100, 1_000_000)).GetAwaiter().GetResult();
         var owners = new FakeDiscoveryOwnershipRepository();
         var audit = new FakeAuditWriter();
-        var service = new DocLinkService(tables, owners, links, docs, audit, Options.Create(new GatewayOptions()));
+        var visibility = new ClosedContainerVisibility(tables.Tables.Where(t => t.Table.TableName != closedTable));
+        var service = new DocLinkService(tables, visibility, owners, links, docs, audit, Options.Create(new GatewayOptions()));
         return new Harness(service, links, docs, tables, owners, audit);
     }
 
@@ -83,6 +84,19 @@ public sealed class DiscoveryDocumentLinkTests
         var h = Create();
         (await h.Service.ReplaceDocumentLinksAsync(Plain(), PlainCaller(), App, DocCategory.Runbook, DocId, [Table("sales", "hidden_tbl")])).Outcome.ShouldBe(DocLinkOutcome.NotFound);
         (await h.Service.ReplaceDocumentLinksAsync(Admin(), AdminCaller(), App, DocCategory.Runbook, DocId, [Table("sales", "hidden_tbl")])).Outcome.ShouldBe(DocLinkOutcome.Ok);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Link_ToTableInClosedContainer_ByNonManager_404_ButAdminMayLink()
+    {
+        var h = Create(closedTable: "invoices");
+        var table = await h.Service.ReplaceDocumentLinksAsync(Plain(), PlainCaller(), App, DocCategory.Runbook, DocId, [Table("sales", "invoices")]);
+        var column = await h.Service.ReplaceApplicationLinksAsync(Plain(), PlainCaller(), App, [new DocLinkTarget(DocLinkTargetKind.Column, "sales", "dbo", "invoices", "id")]);
+        var unknown = await h.Service.ReplaceDocumentLinksAsync(Plain(), PlainCaller(), App, DocCategory.Runbook, DocId, [Table("sales", "does_not_exist")]);
+        table.ShouldBe(unknown);
+        column.Outcome.ShouldBe(DocLinkOutcome.NotFound);
+        (await h.Service.ReplaceDocumentLinksAsync(Admin(), AdminCaller(), App, DocCategory.Runbook, DocId, [Table("sales", "invoices")])).Outcome.ShouldBe(DocLinkOutcome.Ok);
     }
 
     [Fact]

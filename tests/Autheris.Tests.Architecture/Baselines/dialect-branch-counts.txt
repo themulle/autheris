@@ -20,7 +20,7 @@ src/Autheris.Application/Procedures/Services/SqlProcedureRowScopeResolver.cs|4
 src/Autheris.Application/Services/ColumnMaskingProvider.cs|3
 src/Autheris.Application/Services/DbSessionContextInitializer.cs|7
 src/Autheris.Application/Sql/Federation/KeySet/KeyBatcher.cs|2
-src/Autheris.Application/Sql/Federation/Pushdown/PushabilityMatrix.cs|2
+src/Autheris.Application/Sql/Federation/Pushdown/PushabilityMatrix.cs|1
 src/Autheris.Application/Sql/Masking/SqlDataMaskingProvider.cs|11
 src/Autheris.Application/Sql/Policy/PolicyParameterNamer.cs|1
 src/Autheris.Application/Sql/Security/MetricViewStatementGuard.cs|1

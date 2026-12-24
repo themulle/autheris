@@ -265,7 +265,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                     .WithField("firstSeen", bucket.FirstSeen.ToString("O"))
                     .Build();
 
-                await SafeRecordAuditAsync(new AuditLogEntry
+                var written = await SafeRecordAuditAsync(new AuditLogEntry
                 {
                     EventType = AuditEventTypes.AuthFailed,
                     ActorSid = new Sid("S-1-0-0"),
@@ -274,6 +274,19 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                     TraceId = Guid.NewGuid().ToString("N"),
                     DetailsJson = details
                 }, ct).ConfigureAwait(false);
+
+                if (!written)
+                {
+                    // Keep the counted failures for the next flush instead of losing them with the failed write.
+                    _buckets.AddOrUpdate(
+                        key,
+                        bucket,
+                        (_, current) =>
+                        {
+                            Interlocked.Add(ref current.Count, count);
+                            return current;
+                        });
+                }
             }
         }
 
@@ -297,7 +310,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                     .WithField("firstSeen", bucket.FirstSeen.ToString("O"))
                     .Build();
 
-                await SafeRecordAuditAsync(new AuditLogEntry
+                var written = await SafeRecordAuditAsync(new AuditLogEntry
                 {
                     EventType = string.IsNullOrWhiteSpace(first.EventType) ? AuditEventTypes.AuthzEndpointDenied : first.EventType,
                     ActorSid = first.ActorSid,
@@ -306,6 +319,18 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                     TraceId = Guid.NewGuid().ToString("N"),
                     DetailsJson = details
                 }, ct).ConfigureAwait(false);
+
+                if (!written)
+                {
+                    _forbiddenBuckets.AddOrUpdate(
+                        key,
+                        bucket,
+                        (_, current) =>
+                        {
+                            Interlocked.Add(ref current.Count, count);
+                            return current;
+                        });
+                }
             }
         }
     }
@@ -345,15 +370,17 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         return ipString;
     }
 
-    private async Task SafeRecordAuditAsync(AuditLogEntry entry, CancellationToken ct)
+    private async Task<bool> SafeRecordAuditAsync(AuditLogEntry entry, CancellationToken ct)
     {
         try
         {
             await _auditRepository.RecordAuditEventAsync(entry, ct).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to record audit event for auth failure / rate limit: {Message}", ex.Message);
+            return false;
         }
     }
 }

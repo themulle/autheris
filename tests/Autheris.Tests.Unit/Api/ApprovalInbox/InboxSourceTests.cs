@@ -298,6 +298,9 @@ public sealed class ManifestInboxSourceTests
 
         public Task<DeclarativeApplyResult> ApplyAsync(DeclarativeManifestPlan plan, System.Security.Claims.ClaimsPrincipal caller, CancellationToken ct = default) =>
             throw new NotSupportedException();
+
+        public Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, System.Security.Claims.ClaimsPrincipal caller, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }
 

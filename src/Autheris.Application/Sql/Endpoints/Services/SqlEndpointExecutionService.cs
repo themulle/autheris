@@ -133,13 +133,14 @@ public sealed class SqlEndpointExecutionService : ISqlEndpointExecutionService
 
         try
         {
-            if (targetType == typeof(int)) return int.Parse(s, CultureInfo.InvariantCulture);
-            if (targetType == typeof(long)) return long.Parse(s, CultureInfo.InvariantCulture);
-            if (targetType == typeof(decimal)) return decimal.Parse(s, CultureInfo.InvariantCulture);
-            if (targetType == typeof(double)) return double.Parse(s, CultureInfo.InvariantCulture);
+            // The same grammar as a list element: no thousands separators, instants without an offset are UTC.
+            if (targetType == typeof(int)) return int.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            if (targetType == typeof(long)) return long.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            if (targetType == typeof(decimal)) return decimal.Parse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture);
+            if (targetType == typeof(double)) return double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);
             if (targetType == typeof(bool)) return bool.Parse(s);
-            if (targetType == typeof(DateTimeOffset)) return DateTimeOffset.Parse(s, CultureInfo.InvariantCulture);
-            if (targetType == typeof(DateTime)) return DateTime.Parse(s, CultureInfo.InvariantCulture);
+            if (targetType == typeof(DateTimeOffset)) return DateTimeOffset.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+            if (targetType == typeof(DateTime)) return DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
             if (targetType == typeof(Guid)) return Guid.Parse(s);
             if (targetType == typeof(string)) return s;
 

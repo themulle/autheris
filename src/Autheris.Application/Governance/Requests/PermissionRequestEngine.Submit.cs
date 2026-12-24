@@ -130,7 +130,9 @@ public sealed partial class PermissionRequestEngine
             requestedValidTo,
             ct).ConfigureAwait(false);
 
-        var (workflowMode, externalSystemId) = await ResolveWorkflowRouteAsync(tableIdentifier, ct).ConfigureAwait(false);
+        var route = await WorkflowRouteSelector.ResolveAsync(_workflowRouter, _workflowConfigRepository, tableIdentifier, ct).ConfigureAwait(false);
+        WorkflowRouteSelector.EnsureWithinMaximum(route, validFrom, requestedValidTo);
+        var (workflowMode, externalSystemId) = (route.Mode, route.ExternalSystemId);
         var grantKind = MapGrantKind(submission.RequestKind);
         var requesterIds = SeparationOfDutiesService.CollectSubjectIdentifiers(submission.Caller, callerCtx.UserSid.Value).ToList();
 
@@ -158,12 +160,14 @@ public sealed partial class PermissionRequestEngine
             RequestKind = submission.RequestKind,
             GrantKind = grantKind,
             ProfileId = profileId,
+            ContextJson = await ProfileContentBinding.BuildContextAsync(_accessProfileRepository, profileId, ct).ConfigureAwait(false),
             TargetColumns = normalizedColumns,
             ContainerKind = containerKind,
             ContainerId = containerId,
             BundleId = bundleIdOverride ?? submission.BundleId
         };
 
+        await WorkflowRouteSelector.EnsureResolvableApproverAsync(_approverResolver, route, submission.RequestKind, draft, ct).ConfigureAwait(false);
         return new PreparedPermissionSubmission(draft, callerCtx, normalizedJustification, grantKind, now, policyRequest);
     }
 
@@ -223,33 +227,20 @@ public sealed partial class PermissionRequestEngine
             ct).ConfigureAwait(false);
         EnsureGrantsAllowedByPolicy(prepared.PolicyRequest);
 
-        var created = await _approvalRepository.CreateConsentRequestAsync(prepared.Draft, ct).ConfigureAwait(false);
-        var auditEntry = BuildSubmissionAuditEntry(created, prepared);
-
-        try
-        {
-            await _auditWriter.RecordRequiredAsync(auditEntry, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            try
+        // The request, its audit entry and its request.created event (read by external workflow systems and event-feed consumers)
+        // commit together: a request is never stored without its entry and event, and an event never announces a request that is not stored.
+        var created = await _approvalRepository.CreateConsentRequestAsync(
+            prepared.Draft,
+            async (tx, saved) =>
             {
-                await _approvalRepository.DeleteConsentRequestAsync(created.Id, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Preserve fail-closed audit failure.
-            }
-
-            throw;
-        }
-
-        // the external workflow systems and event-feed consumers learn about a new request from this event
-        await AppendRequestEventAsync(
-            Autheris.Application.ConsentRequests.Events.ConsentEventTypes.RequestCreated,
-            created,
-            Autheris.Application.ConsentRequests.Events.ConsentEventPayloads.ForRequest(created, prepared.CreatedAt),
-            transaction: null,
+                await RecordInTransactionAsync(BuildSubmissionAuditEntry(saved, prepared), tx, ct).ConfigureAwait(false);
+                await AppendRequestEventAsync(
+                    Autheris.Application.ConsentRequests.Events.ConsentEventTypes.RequestCreated,
+                    saved,
+                    Autheris.Application.ConsentRequests.Events.ConsentEventPayloads.ForRequest(saved, prepared.CreatedAt),
+                    tx,
+                    ct).ConfigureAwait(false);
+            },
             ct).ConfigureAwait(false);
 
         _logger?.LogInformation(
@@ -884,58 +875,6 @@ public sealed partial class PermissionRequestEngine
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// The route that directs a new request: the same resolution as the external decision uses (domain, then global; removed or unknown
-    /// scope kinds are inert). Requests without a table target fall back to the global route.
-    /// </summary>
-    private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveWorkflowRouteAsync(
-        TableIdentifier table,
-        CancellationToken ct)
-    {
-        if (_workflowRouter is not null && table.TableName is not null)
-        {
-            var resolution = await _workflowRouter.ResolveForTableAsync(table, ct).ConfigureAwait(false);
-            return resolution is { Mode: ConsentWorkflowMode.External, ExternalSystemId: { } systemId }
-                ? (ConsentWorkflowMode.External, systemId)
-                : (ConsentWorkflowMode.Internal, null);
-        }
-
-        return await ResolveGlobalWorkflowRouteAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveGlobalWorkflowRouteAsync(
-        CancellationToken ct)
-    {
-        if (_workflowConfigRepository is null)
-        {
-            return (ConsentWorkflowMode.Internal, null);
-        }
-
-        if (_workflowConfigRepository is Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository adminRepository)
-        {
-            var routes = await adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
-            // Removed or unknown route scopes are inert: only the global route may direct a new request.
-            var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
-            if (globalRoute is null || globalRoute.Mode != ConsentWorkflowMode.External || !globalRoute.ExternalSystemId.HasValue)
-            {
-                return (ConsentWorkflowMode.Internal, null);
-            }
-
-            return (ConsentWorkflowMode.External, globalRoute.ExternalSystemId);
-        }
-
-        var fallbackRoute = await _workflowConfigRepository.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);
-        if (fallbackRoute is null ||
-            fallbackRoute.ScopeKind != WorkflowRouteScopeKind.Global ||
-            fallbackRoute.Mode != ConsentWorkflowMode.External ||
-            !fallbackRoute.ExternalSystemId.HasValue)
-        {
-            return (ConsentWorkflowMode.Internal, null);
-        }
-
-        return (ConsentWorkflowMode.External, fallbackRoute.ExternalSystemId);
     }
 
     private async Task<AccessPolicy?> GetTenantPolicyAsync(CancellationToken ct) =>

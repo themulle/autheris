@@ -142,6 +142,24 @@ public sealed class WebSqlDryRunTests
         _analysis.Calls.ShouldBeEmpty();
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(",\"maskedAggregates\":\"null\"", "null")]
+    [InlineData(",\"maskedAggregates\":null", null)]
+    [InlineData("", null)]
+    public async Task DryRun_PassesTheMaskedAggregatesOption_ToTheAnalysisAndToTheSemanticSurface(string option, string? expected)
+    {
+        Analyze(Result(valid: true, authorized: true));
+
+        (await RunAsync("{\"sql\":\"SELECT MAX(id) AS m FROM sales.dbo.orders\",\"dryRun\":true" + option + "}", _analysis)).Status.ShouldBe(200);
+
+        _analysis.Calls.ShouldHaveSingleItem().Items.ShouldHaveSingleItem().MaskedAggregates.ShouldBe(expected);
+
+        var semantic = new FakeSemanticWebSql { Failure = new Autheris.Application.Sql.WebSqlTableDeniedException("Access denied.") };
+        await RunAsync(SemanticBody.Replace(",\"dryRun\":true", ",\"dryRun\":true" + option, StringComparison.Ordinal), _analysis, semantic);
+        semantic.DryRuns.ShouldHaveSingleItem().MaskedAggregates.ShouldBe(expected is null ? TrinoSqlEngine.MaskedAggregateMode.Refuse : TrinoSqlEngine.MaskedAggregateMode.Null);
+    }
+
     [Fact]
     public async Task DryRun_WithoutAnalysisService_Is501_AndExecutesNothing()
     {

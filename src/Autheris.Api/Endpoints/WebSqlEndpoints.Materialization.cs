@@ -73,6 +73,11 @@ public static partial class WebSqlEndpoints
             return Results.Empty;
         }
 
+        if (await TryReadMaskedAggregatesAsync(httpContext, bodyDto.Sql, bodyDto, ct, materializes: true).ConfigureAwait(false) is null)
+        {
+            return Results.Empty;
+        }
+
         var user = httpContext.User;
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
 

@@ -191,7 +191,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             Limit: canOrderAtMeasureStage ? plan.Limit : null,
             MinGroupSizeOverride: plan.MinGroupSizeOverride,
             SmallGroupStrategyOverride: plan.SmallGroupStrategyOverride,
-            Transport: "SemanticMetrics",
+            Transport: SqlTransports.WebSql,
             BypassTableConsent: plan.HasMetricScopedConsent,
             PreEvaluatedDecision: decision,
             TimeBuckets: timeBuckets.Count > 0 ? timeBuckets : null)
@@ -240,6 +240,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             .ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
         SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, effectiveMinGroupSize, _analyticsOptions.Privacy.RestrictNegatedFilters);
+        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, effectiveMinGroupSize, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan), ResolveMeasureColumn, ParseAggregateFunction);
 
         int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
         var sql = BuildJoinedAggregationSql(plan, maxGroups);
@@ -261,22 +262,12 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         bool sourceTruncated = sqlResult.Truncated || sqlResult.Rows.Count > maxGroups;
         var boundedRows = sqlResult.Rows.Count > maxGroups ? sqlResult.Rows.Take(maxGroups).ToList() : sqlResult.Rows;
 
-        var keptGroups = new List<AggregationGroupRow>(boundedRows.Count);
-        int suppressedGroups = 0;
-        long suppressedRows = 0;
-
+        var builtGroups = new List<AggregationGroupRow>(boundedRows.Count);
         foreach (var row in boundedRows)
         {
             long groupCount = row.TryGetValue(InternalGroupCountAlias, out var cntObj) && cntObj is not null
                 ? Convert.ToInt64(cntObj, CultureInfo.InvariantCulture)
                 : 0L;
-
-            if (effectiveMinGroupSize > 1 && groupCount < effectiveMinGroupSize)
-            {
-                suppressedGroups++;
-                suppressedRows += groupCount;
-                continue;
-            }
 
             var key = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             foreach (var dim in plan.GroupByDimensions)
@@ -297,8 +288,13 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
                 }
             }
 
-            keptGroups.Add(new AggregationGroupRow(key, groupCount, aggs));
+            builtGroups.Add(new AggregationGroupRow(key, groupCount, aggs));
         }
+
+        var (keptGroups, suppressedList) = SemanticGroupSizePolicy.SplitSmallGroups(
+            builtGroups, g => effectiveMinGroupSize > 1 && g.Count < effectiveMinGroupSize, g => g.Count, grouped: plan.GroupByDimensions.Count > 0 || plan.TimeGranularity is not null);
+        int suppressedGroups = suppressedList.Count;
+        long suppressedRows = suppressedList.Sum(g => g.Count);
 
         IReadOnlyList<AggregationGroupRow> finalGroups = keptGroups;
         bool limitTruncated = false;

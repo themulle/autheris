@@ -443,7 +443,7 @@ internal static partial class OpenApiOperationSchemaResolver
             var colLongDesc = colVal.TryGetProperty("x-long-description", out var cldp) && cldp.ValueKind == JsonValueKind.String
                 ? cldp.GetString()
                 : null;
-            var flagged = colVal.TryGetProperty("x-sensitive", out var xSens) && xSens.ValueKind == JsonValueKind.True;
+            var flagged = colVal.TryGetProperty("x-sensitive", out var xSens) && ClassifiesColumn(xSens);
 
             var effectiveType = !string.IsNullOrWhiteSpace(formatStr) ? formatStr : typeStr;
 
@@ -474,6 +474,18 @@ internal static partial class OpenApiOperationSchemaResolver
 
         return (columns, flaggedColumns);
     }
+
+    /// <summary>
+    /// Whether an <c>x-sensitive</c> marker classifies its column. Fail closed: only an explicit negative (false, 0, null, or the
+    /// strings "false", "no", "off", "0") leaves the column unclassified; every other value, including a malformed one, classifies it.
+    /// </summary>
+    private static bool ClassifiesColumn(JsonElement marker) => marker.ValueKind switch
+    {
+        JsonValueKind.False or JsonValueKind.Null or JsonValueKind.Undefined => false,
+        JsonValueKind.Number => !marker.TryGetDouble(out var number) || number != 0,
+        JsonValueKind.String => marker.GetString()?.Trim().ToLowerInvariant() is not ("false" or "no" or "off" or "0"),
+        _ => true
+    };
 
     private static string ReadSchemaType(JsonElement colVal)
     {

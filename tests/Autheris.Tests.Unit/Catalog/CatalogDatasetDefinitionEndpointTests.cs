@@ -207,6 +207,35 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         stored.ReplaceKeyDefinition.ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Put_SensitiveColumn_IsClassifiedAsPii_AndKeepsStoredClassifications()
+    {
+        var repo = new FakeTableMetadataRepository();
+        var request = new CatalogDatasetDefinitionRequest(
+            SchemaVersion: 1,
+            DataSource: "sales",
+            Kind: "table",
+            Columns: [new CatalogDatasetDefinitionColumn("id", "int"), new CatalogDatasetDefinitionColumn("ssn", "varchar(11)", Sensitive: true)],
+            PrimaryKey: ["id"]);
+
+        (await CatalogApiEndpoints.PutDatasetDefinitionHandler("sales.public.people", request, repo, new NullAuditWriter(), CreateOptions(), CreateContext(), CancellationToken.None))
+            .ShouldNotBeNull();
+
+        var stored = repo.Stored.ShouldNotBeNull();
+        stored.ColumnClassifications.ShouldContainKey("ssn");
+        stored.ColumnClassifications["ssn"].ShouldContain(c => c.Code == ClassificationScopes.PiiCode);
+        stored.ColumnClassifications.ShouldNotContainKey("id");
+
+        // A replace keeps what governance classified elsewhere.
+        var idClassification = new ColumnClassification { TableColumnId = stored.Columns[0].Id.ToString(), Code = "INTERNAL", Source = "manual", AssignedBy = "admin" };
+        repo.Stored = stored with { ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(stored.ColumnClassifications) { ["id"] = [idClassification] } };
+        await CatalogApiEndpoints.PutDatasetDefinitionHandler("sales.public.people", request, repo, new NullAuditWriter(), CreateOptions(), CreateContext(), CancellationToken.None);
+
+        repo.Stored!.ColumnClassifications.ShouldContainKey("id");
+        repo.Stored.ColumnClassifications.ShouldContainKey("ssn");
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("sales", "sys", "orders")]

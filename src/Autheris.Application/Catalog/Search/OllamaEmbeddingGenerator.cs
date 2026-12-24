@@ -19,6 +19,9 @@ public sealed class OllamaEmbeddingGenerator : ICatalogEmbeddingGenerator
     private readonly TimeSpan _syncTimeout;
 
     /// <summary>Upper bound for the synchronous <see cref="GenerateNormalizedEmbedding"/> path (search falls back to BM25 after it).</summary>
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
+    private const int MaxConsecutiveFailures = 3;
+
     public static readonly TimeSpan DefaultSyncTimeout = TimeSpan.FromSeconds(5);
 
     public int EmbeddingDimensions => _dimensions;
@@ -128,9 +131,17 @@ public sealed class OllamaEmbeddingGenerator : ICatalogEmbeddingGenerator
         }
 
         var results = new List<ReadOnlyMemory<float>>(texts.Count);
+        var consecutiveFailures = 0;
         foreach (var text in texts)
         {
             ct.ThrowIfCancellationRequested();
+
+            // An endpoint that keeps failing is not called for the rest of the batch: the texts get no vector instead of holding the index build.
+            if (consecutiveFailures >= MaxConsecutiveFailures)
+            {
+                results.Add(ReadOnlyMemory<float>.Empty);
+                continue;
+            }
 
             // Secret scrubbing on outgoing prompt
             var cleanText = SecretScrubber.Redact(text);
@@ -142,15 +153,18 @@ public sealed class OllamaEmbeddingGenerator : ICatalogEmbeddingGenerator
                     Prompt = cleanText
                 };
 
-                using var response = await _httpClient.PostAsJsonAsync($"{_endpoint.TrimEnd('/')}/api/embeddings", request, ct).ConfigureAwait(false);
+                using var callTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                callTimeout.CancelAfter(CallTimeout);
+                using var response = await _httpClient.PostAsJsonAsync($"{_endpoint.TrimEnd('/')}/api/embeddings", request, callTimeout.Token).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
-                    var data = await response.Content.ReadFromJsonAsync<OllamaEmbeddingResponse>(cancellationToken: ct).ConfigureAwait(false);
+                    var data = await response.Content.ReadFromJsonAsync<OllamaEmbeddingResponse>(cancellationToken: callTimeout.Token).ConfigureAwait(false);
                     if (data?.Embedding != null && data.Embedding.Length > 0)
                     {
                         var vec = data.Embedding;
                         NormalizeInPlace(vec);
                         results.Add(vec);
+                        consecutiveFailures = 0;
                         continue;
                     }
                 }
@@ -165,6 +179,7 @@ public sealed class OllamaEmbeddingGenerator : ICatalogEmbeddingGenerator
                 _logger?.LogWarning(ex, "Failed to call Ollama embedding endpoint; degrading to empty vector.");
             }
 
+            consecutiveFailures++;
             results.Add(ReadOnlyMemory<float>.Empty);
         }
 

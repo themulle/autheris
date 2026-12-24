@@ -133,7 +133,15 @@ public sealed class CallerAttributeClaimsOptions
     /// <c>McpAuth</c> is deliberately not listed: the MCP session re-creates its caller as <c>McpAuth</c> and loses the original scheme, so that
     /// identity passes the gate only with the gateway marker claim, which is set only when the original scheme is listed here (BC-129-01).
     /// </remarks>
-    public IReadOnlyList<string> AllowedSchemes { get; init; } = ["AuthenticationTypes.Federation", "Bearer"];
+    /// <remarks>
+    /// Null applies the default; a configured list replaces it entirely (the configuration binder appends to pre-filled lists, so the default is not an initializer).
+    /// </remarks>
+    public IReadOnlyList<string>? AllowedSchemes { get; init; }
+
+    private static readonly string[] DefaultAllowedSchemes = ["AuthenticationTypes.Federation", "Bearer"];
+
+    /// <summary>Configured <see cref="AllowedSchemes"/> or the default (the JwtBearer identity: AuthenticationTypes.Federation, Bearer).</summary>
+    public IReadOnlyList<string> GetEffectiveAllowedSchemes() => AllowedSchemes ?? DefaultAllowedSchemes;
 
     [Range(1, 256)] public int MaxClaimValueLength { get; init; } = 256;
 

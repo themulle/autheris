@@ -190,7 +190,7 @@ public static class DiscoveryTextSanitizer
             return null;
         }
 
-        var normalized = input.IsNormalized(NormalizationForm.FormC) ? input : input.Normalize(NormalizationForm.FormC);
+        var normalized = UntrustedTextRunes.Normalize(input, NormalizationForm.FormC);
         var filtered = UntrustedTextRunes.FilterRunes(normalized, allowNewlinesAndTabs).Trim();
         return TruncateOnRuneBoundary(filtered, maxRunes);
     }

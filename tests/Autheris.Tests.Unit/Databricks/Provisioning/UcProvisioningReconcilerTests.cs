@@ -417,13 +417,30 @@ public sealed class UcProvisioningReconcilerTests
         _store.Writes.Clear();
 
         _store.Consents.Remove(consent);
-        _store.Consents.Add(Grant(Now, table: "customers"));
+        _store.Consents.Add(Grant(Now));
         _context.Fail = new InvalidOperationException("catalog store down");
         await RunAsync();
 
         _client.Calls.ShouldBeEmpty();
         _store.Writes.ShouldBeEmpty();
         _store.Ledger.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Planning_failure_of_another_table_does_not_hold_back_a_revocation()
+    {
+        var consent = Grant(Now);
+        _store.Consents.Add(consent);
+        await RunAsync();
+        _client.Calls.Clear();
+
+        _store.Consents.Remove(consent);
+        _store.Consents.Add(Grant(Now, table: "customers"));
+        _context.Fail = new InvalidOperationException("catalog store down");
+        await RunAsync();
+
+        _client.Calls.ShouldNotBeEmpty("the privileges of the ended consent are revoked although another consent of the group could not be planned");
     }
 
     [Fact]

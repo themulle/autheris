@@ -55,7 +55,24 @@ public class ODataFilterParserTests
         leClause.SqlPredicate.ShouldBe("(\"count\" <= @p_od_0)");
 
         var neClause = ODataFilterParser.Parse("status ne 'archived'", DatabaseDialect.PostgreSql);
-        neClause.SqlPredicate.ShouldBe("(\"status\" <> @p_od_0)");
+        neClause.SqlPredicate.ShouldBe("(\"status\" <> @p_od_0 OR \"status\" IS NULL)");
+    }
+
+    [Fact]
+    public void Parse_NotOverEquality_MatchesNullOperands()
+    {
+        var clause = ODataFilterParser.Parse("not (status eq 'archived')", DatabaseDialect.PostgreSql);
+        clause.SqlPredicate.ShouldBe("(\"status\" <> @p_od_0 OR \"status\" IS NULL)");
+
+        var other = ODataFilterParser.Parse("not (amount gt 5)", DatabaseDialect.PostgreSql);
+        other.SqlPredicate.ShouldBe("NOT (((\"amount\" > @p_od_0)))");
+    }
+
+    [Fact]
+    public void Parse_NotEqualBetweenColumns_MatchesOneSidedNull()
+    {
+        var clause = ODataFilterParser.Parse("a ne b", DatabaseDialect.PostgreSql);
+        clause.SqlPredicate.ShouldBe("(\"a\" <> \"b\" OR (\"a\" IS NULL AND \"b\" IS NOT NULL) OR (\"a\" IS NOT NULL AND \"b\" IS NULL))");
     }
 
     [Fact]
@@ -77,7 +94,7 @@ public class ODataFilterParserTests
     public void Parse_NotOperator_GeneratesNotExpression()
     {
         var clause = ODataFilterParser.Parse("not (status eq 'inactive')", DatabaseDialect.PostgreSql);
-        clause.SqlPredicate.ShouldBe("NOT (((\"status\" = @p_od_0)))");
+        clause.SqlPredicate.ShouldBe("(\"status\" <> @p_od_0 OR \"status\" IS NULL)");
     }
 
     [Fact]

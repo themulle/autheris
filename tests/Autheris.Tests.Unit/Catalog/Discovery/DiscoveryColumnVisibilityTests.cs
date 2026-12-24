@@ -267,6 +267,22 @@ public sealed class DiscoveryColumnVisibilityTests
         dto.Columns.Single(c => c.Name == "email").State.ShouldBe(DiscoveryColumnState.Masked);
     }
 
+    [Fact]
+    public void GraphQlCatalog_DiscoveryHiddenColumn_IsNotListedForAGrantedUser()
+    {
+        var table = Table("patients");
+        var hidden = new TableColumn { ColumnName = "fraud_score", DataType = "int", DiscoveryHidden = true };
+        var withHidden = table with { Columns = [.. table.Columns, hidden], CatalogView = CatalogView.Granted };
+
+        var user = Query.ToCatalogDto(withHidden, isAdminView: false, status: "GRANTED", principal: User(), consentResolution: Resolver(), activeConsents: [], callerIsAdmin: false);
+        var admin = Query.ToCatalogDto(withHidden, isAdminView: true, status: "GRANTED", callerIsAdmin: true);
+
+        user!.Columns.Select(c => c.Name).ShouldNotContain("fraud_score");
+        user.ColumnNames.ShouldNotContain("fraud_score");
+        user.Columns.Select(c => c.Name).ShouldContain("id");
+        admin!.Columns.Select(c => c.Name).ShouldContain("fraud_score");
+    }
+
     [Theory]
     [InlineData("REQUEST_ACCESS")]
     [InlineData("PENDING")]

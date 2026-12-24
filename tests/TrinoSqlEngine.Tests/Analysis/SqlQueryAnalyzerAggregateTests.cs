@@ -12,6 +12,7 @@ public sealed class SqlQueryAnalyzerAggregateTests
     [InlineData("SELECT a, COUNT(*) FROM t GROUP BY a ORDER BY a LIMIT 10")]
     [InlineData("SELECT DISTINCT a FROM t")]
     [InlineData("SELECT COUNT(*) FROM t")]
+    [InlineData("SELECT COUNT_BIG(*) FROM t")]
     [InlineData("SELECT COUNT(*), SUM(x) FROM t WHERE x > 1")]
     [InlineData("WITH c AS (SELECT a FROM t) SELECT a, COUNT(*) FROM c GROUP BY a")]
     public void RootAggregate_IsDetected(string sql) => Assert.True(IsAggregate(sql));

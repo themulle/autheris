@@ -117,6 +117,13 @@ public sealed record GovernedSqlQueryRequest(
     internal bool StructuredViewRead { get; init; }
 
     /// <summary>
+    /// True when the planner composed this read from a table or data product query that entered through GraphQL (internal; never from
+    /// client input). It lets the read pass the data product exemption of the federated transport gate while <see cref="Transport"/>
+    /// keeps the name the quota, cost and audit paths see.
+    /// </summary>
+    internal bool PlannerComposedRead { get; init; }
+
+    /// <summary>
     /// Pre-evaluated PDP access decisions for gateway-planned semantic queries (including metric-scoped or semantic-object consents).
     /// Internal to <c>Autheris.Application</c>; honored only when <see cref="PlannedTableRead"/> is true and every decision carries PDP provenance.
     /// </summary>
@@ -132,6 +139,12 @@ public sealed record GovernedSqlQueryRequest(
     /// underlying non-personal tables and the target metric view carries no personal data or stricter catalog threshold.
     /// </summary>
     internal bool PlannedMetricViewRowReadEquivalent { get; init; }
+
+    /// <summary>
+    /// What happens to a select item that aggregates a masked column: refuse the statement (default) or return the item as a typed NULL. It is
+    /// part of the page token, the step-up payload and the audit record.
+    /// </summary>
+    public TrinoSqlEngine.MaskedAggregateMode MaskedAggregates { get; init; }
 
     /// <summary>Optional HitL step-up approval ticket supplied by an HTTP ingress surface (#1458).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -152,7 +165,8 @@ public sealed record GovernedSqlQueryRequest(
     public string StepUpPayload() =>
         Autheris.Application.Security.HitLStepUpOperationPayload.ForSql(
             Sql, Parameters, GatewayParameters, DataSourceName, Transport, StepUpOutputKind,
-            string.Equals(Transport, SqlTransports.AsyncJob, StringComparison.Ordinal) ? RowLimit?.DefaultMaxRows : null);
+            string.Equals(Transport, SqlTransports.AsyncJob, StringComparison.Ordinal) ? RowLimit?.DefaultMaxRows : null,
+            maskedAggregatesAsNull: MaskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Null);
 
     /// <summary>
     /// Binds the request scope to this statement, so every execution of the request (the page and the count query of a structured view
@@ -179,23 +193,33 @@ public sealed record GovernedSqlQueryRequest(
         ticketContext.BindOperation(Autheris.Application.Security.HitLStepUpEnforcer.SqlSurface, payload);
     }
 
+    /// <summary>The name a set <see cref="MaskedAggregates"/> is bound under in a page token.</summary>
+    internal const string MaskedAggregatesTokenKey = "__maskedAggregates";
+
     /// <summary>
     /// The parameters a page token binds: the client parameters plus the gateway-owned view values, so a token never continues a page
-    /// under a different filter value.
+    /// under a different filter value. A set <see cref="MaskedAggregates"/> is bound under a name no client parameter can have; without it
+    /// the bound values are the ones of earlier tokens.
     /// </summary>
     internal IReadOnlyDictionary<string, object?>? TokenBoundParameters
     {
         get
         {
-            if (GatewayParameters is not { Count: > 0 } gateway)
+            bool bindsMode = MaskedAggregates != TrinoSqlEngine.MaskedAggregateMode.Refuse;
+            if (GatewayParameters is not { Count: > 0 } && !bindsMode)
             {
                 return Parameters;
             }
 
             var merged = new Dictionary<string, object?>(Parameters ?? new Dictionary<string, object?>(), StringComparer.Ordinal);
-            foreach (var (name, value) in gateway)
+            foreach (var (name, value) in GatewayParameters ?? new Dictionary<string, object?>())
             {
                 merged[name] = value;
+            }
+
+            if (bindsMode)
+            {
+                merged[MaskedAggregatesTokenKey] = MaskedAggregatesOption.NullValue;
             }
 
             return merged;
@@ -217,6 +241,9 @@ public sealed record GovernedSqlQueryRequest(
     /// </summary>
     public Action<IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>>? OnDatasetFacts { get; init; }
     public Action<Autheris.Application.Usage.SourceExecutionStats>? OnSourceStats { get; init; }
+
+    /// <summary>Called with the result description (including whether the database already applied the column masks) before the first row of a streamed read reaches the row writer.</summary>
+    public Action<GovernedResultInfo>? OnResultInfo { get; init; }
 
     /// <summary>
     /// The table-level facts the calling channel already records itself (set by server code, never from client input). Every other read
@@ -331,6 +358,23 @@ public interface IGovernedSqlExecutionService
     {
         await ValidateAsync(rawSql, user, dataSourceName, ct).ConfigureAwait(false);
         return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
+    }
+
+    /// <summary>
+    /// The dry run of <see cref="ValidateWithHintsAsync(string, ClaimsPrincipal, string?, bool, CancellationToken)"/> with the request option
+    /// <c>maskedAggregates</c>, so its verdict is the one of the execution with the same option. An implementation that does not know the option
+    /// refuses it.
+    /// </summary>
+    Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        string? dataSourceName,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
+        bool readOnlyRequired = false,
+        CancellationToken ct = default)
+    {
+        MaskedAggregatesOption.EnsureNotRequested(maskedAggregates);
+        return ValidateWithHintsAsync(rawSql, user, dataSourceName, readOnlyRequired, ct);
     }
 
     /// <summary>

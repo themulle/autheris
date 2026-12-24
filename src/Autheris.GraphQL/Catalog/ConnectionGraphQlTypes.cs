@@ -351,25 +351,6 @@ internal static class ConnectionGraphQlTypes
             pkCols,
             defaultOrdering);
 
-        // Pre-execution masked columns check and registration
-        var maskedColumns = treeService.GetMaskedColumns(principal, queryNode, opId);
-        if (maskedColumns != null)
-        {
-            foreach (var pk in pkCols)
-            {
-                if (maskedColumns.Any(m => m.Path.Count == 0 && string.Equals(m.Column, pk, StringComparison.OrdinalIgnoreCase)))
-                {
-                    deferredError ??= new GraphQLException(ErrorBuilder.New()
-                        .SetMessage("Keyset pagination is unavailable when primary key columns are masked.")
-                        .SetCode("KEYSET_PAGINATION_UNAVAILABLE")
-                        .Build());
-                    break;
-                }
-            }
-
-            RegisterMaskedColumns(ctx, maskedColumns);
-        }
-
         // Execute tree query
         JsonDocument doc;
         try
@@ -402,6 +383,11 @@ internal static class ConnectionGraphQlTypes
                 .SetMessage(Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes.FixedMessage(ex.ErrorCode))
                 .SetCode(ex.ErrorCode)
                 .Build());
+        }
+        catch (GatewaySecurityException ex) when (ex.ErrorCode == "FILTER_ON_MASKED_COLUMN" && MasksKeyColumn(treeService.GetMaskedColumns(principal, queryNode, opId), pkCols))
+        {
+            // The statement cannot page by a masked key: the documented keyset error, not the generic masked-filter refusal.
+            throw new GraphQLException(ErrorBuilder.New().SetMessage(KeysetUnavailableMessage).SetCode("KEYSET_PAGINATION_UNAVAILABLE").Build());
         }
         catch (GatewaySecurityException ex)
         {
@@ -462,6 +448,9 @@ internal static class ConnectionGraphQlTypes
             }
             throw;
         }
+
+        // The masked columns come from the access decisions memoized by the execution above, so they are read afterwards.
+        ApplyMaskedColumns(ctx, treeService.GetMaskedColumns(principal, queryNode, opId), pkCols, ref deferredError);
 
         using (doc)
         {
@@ -572,6 +561,27 @@ internal static class ConnectionGraphQlTypes
     private const string MaskedColumnKeysContextKey = "AutherisMaskedColumnKeys";
     private const string GovernanceRefusedMessage = "The request was refused by data governance policy.";
     private const string KeysetUnavailableMessage = "Keyset pagination is unavailable for this table or caller.";
+
+    private static bool MasksKeyColumn(IReadOnlyList<TreeMaskedColumn>? maskedColumns, IReadOnlyList<string> keyColumns) =>
+        maskedColumns is not null && keyColumns.Any(pk => maskedColumns.Any(m => m.Path.Count == 0 && string.Equals(m.Column, pk, StringComparison.OrdinalIgnoreCase)));
+
+    private static void ApplyMaskedColumns(IResolverContext ctx, IReadOnlyList<TreeMaskedColumn>? maskedColumns, IReadOnlyList<string> keyColumns, ref GraphQLException? deferredError)
+    {
+        if (maskedColumns == null)
+        {
+            return;
+        }
+
+        if (MasksKeyColumn(maskedColumns, keyColumns))
+        {
+            deferredError ??= new GraphQLException(ErrorBuilder.New()
+                .SetMessage("Keyset pagination is unavailable when primary key columns are masked.")
+                .SetCode("KEYSET_PAGINATION_UNAVAILABLE")
+                .Build());
+        }
+
+        RegisterMaskedColumns(ctx, maskedColumns);
+    }
 
     private static void RegisterMaskedColumns(IResolverContext ctx, IReadOnlyList<TreeMaskedColumn>? masked)
     {

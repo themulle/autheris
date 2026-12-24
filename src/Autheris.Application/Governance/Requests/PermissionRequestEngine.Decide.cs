@@ -181,6 +181,22 @@ public sealed partial class PermissionRequestEngine
         }
     }
 
+    /// <summary>A profile assignment is never approved by IT administrators, and only for the profile content that was submitted.</summary>
+    private async Task EnsureProfileAssignmentApprovableAsync(ConsentRequest req, ApproverCapacity capacity, CancellationToken ct)
+    {
+        if (req.RequestKind != ConsentRequestKind.ProfileAssignment)
+        {
+            return;
+        }
+
+        if (capacity == ApproverCapacity.ItAdmin)
+        {
+            throw new ConsentDecisionException("FORBIDDEN", "IT administrators cannot approve profile assignment grants.", 403);
+        }
+
+        await ProfileContentBinding.EnsureUnchangedAsync(_accessProfileRepository, req, ct).ConfigureAwait(false);
+    }
+
     private async Task<PermissionDecisionRecord> EvaluateDecisionInTransactionAsync(
         PermissionDecisionCommand command,
         ConsentRequest req,
@@ -258,7 +274,6 @@ public sealed partial class PermissionRequestEngine
 
         var candidateValidTo = command.ValidTo?.ToUniversalTime() ?? req.RequestedValidTo.ToUniversalTime();
         var nextStepNumber = req.ApprovalSteps.Count == 0 ? 1 : req.ApprovalSteps.Max(st => st.StepNumber) + 1;
-
         if (!command.Approve)
         {
             // First decision wins for rejections: one rejection ends the request, also while a second approval is outstanding (#1121).
@@ -274,10 +289,7 @@ public sealed partial class PermissionRequestEngine
                 StepNumber: nextStepNumber) { OnBehalfOf = eligible.OnBehalfOf };
         }
 
-        if (req.RequestKind == ConsentRequestKind.ProfileAssignment && capacity.Value == ApproverCapacity.ItAdmin)
-        {
-            throw new ConsentDecisionException("FORBIDDEN", "IT administrators cannot approve profile assignment grants.", 403);
-        }
+        await EnsureProfileAssignmentApprovableAsync(req, capacity.Value, ct).ConfigureAwait(false);
 
         var requiresFiniteEndDate = req.RequestKind is ConsentRequestKind.Data or ConsentRequestKind.Unmask or ConsentRequestKind.ProfileAssignment;
         if (requiresFiniteEndDate && (candidateValidTo == default || candidateValidTo >= DateTimeOffset.MaxValue.AddDays(-1)))
@@ -285,6 +297,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException(GrantErrorCodes.EndDateRequired, "A finite UTC end date (validTo) is required.", 422);
         }
 
+        await _workflowRouter.EnsureWithinMaximumDurationAsync(req.TableIdentifier, effectiveValidFrom, candidateValidTo, ct).ConfigureAwait(false);
         if (selfGrant)
         {
             var selfRecord = await EvaluateSelfGrantRulesAsync(command.Decider, req, candidateValidTo, ct).ConfigureAwait(false);
@@ -486,7 +499,8 @@ public sealed partial class PermissionRequestEngine
         var fourEyesStep = !decision.IsFinal || decision.StepNumber > 1;
         var actorKind = PermissionAuditDetails.ResolveActorKind(command.Decider);
 
-        await _auditWriter.RecordRequiredAsync(new AuditLogEntry
+        // The entry commits with the decision (and the event below) or not at all.
+        await RecordInTransactionAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
             OccurredAt = decision.DecidedAt,
@@ -511,7 +525,7 @@ public sealed partial class PermissionRequestEngine
                 ExternalReference: command.External?.ExternalReference,
                 ApprovalStep: fourEyesStep ? decision.StepNumber : null,
                 RequiredApprovals: fourEyesStep ? SecretFourEyesRule.RequiredApprovals : null) { OnBehalfOf = decision.OnBehalfOf }.ToDetailsJson()
-        }, ct).ConfigureAwait(false);
+        }, tx.Transaction, ct).ConfigureAwait(false);
 
         // Issue #1165: event consumers learn about the decision (request.decided) or a recorded first approval on secret data
         // (request.updated) from a thin event appended in the decision transaction: it commits with the decision or not at all.

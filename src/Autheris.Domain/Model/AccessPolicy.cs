@@ -83,7 +83,7 @@ public sealed record AccessPolicy(
             SelfGrantCeiling: options.SelfGrantCeiling is ProtectionClass.Public or ProtectionClass.Internal or ProtectionClass.Confidential
                 ? options.SelfGrantCeiling
                 : ProtectionClass.Confidential,
-            ReminderDays: (options.ReminderDays ?? [])
+            ReminderDays: options.GetEffectiveReminderDays()
                 .Where(d => d is >= 1 and <= 365)
                 .Distinct()
                 .OrderByDescending(d => d)

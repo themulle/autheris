@@ -164,6 +164,12 @@ public sealed class SeparationOfDutiesService(
             {
                 return SodDecision.SelfGrant("Decider belongs to the requested grantee group.");
             }
+
+            // A reference of the decider's own identity, whatever grantee type it was submitted with, is a grant to the decider.
+            if (AnyOverlap(actorIds, request.RequestedGranteeRef))
+            {
+                return SodDecision.SelfGrant("The requested grantee reference identifies the decider.");
+            }
         }
 
         return SodDecision.Allow();
@@ -365,10 +371,33 @@ public sealed class SeparationOfDutiesService(
         return ids;
     }
 
-    public static HashSet<string> CollectServicePrincipalIdentifiers(
+    /// <summary>
+    /// The identifiers that may confer authority (grantee, deputy): the caller's bound user SID and the immutable subject
+    /// identifiers. Display names, user names and e-mail addresses are free text and never count here; use
+    /// <see cref="CollectSubjectIdentifiers"/> only to refuse self-approval, where a wide match is the safe side.
+    /// </summary>
+    public static HashSet<string> CollectAuthorityIdentifiers(
         ClaimsPrincipal? principal, string? fallbackSid = null, IEnumerable<string>? additional = null)
     {
-        var ids = CollectSubjectIdentifiers(principal, fallbackSid, additional);
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddIdentifierForms(ids, fallbackSid);
+        foreach (var sid in principal.GetAllUserSids()) AddIdentifierForms(ids, sid.Value);
+        if (additional is not null)
+            foreach (var item in additional) AddIdentifierForms(ids, item);
+        return ids;
+    }
+
+    /// <summary>The service principal counterpart of <see cref="CollectAuthorityIdentifiers"/>, including the client application identifiers.</summary>
+    public static HashSet<string> CollectServicePrincipalAuthorityIdentifiers(
+        ClaimsPrincipal? principal, string? fallbackSid = null, IEnumerable<string>? additional = null) =>
+        AddApplicationIdentifiers(CollectAuthorityIdentifiers(principal, fallbackSid, additional), principal);
+
+    public static HashSet<string> CollectServicePrincipalIdentifiers(
+        ClaimsPrincipal? principal, string? fallbackSid = null, IEnumerable<string>? additional = null) =>
+        AddApplicationIdentifiers(CollectSubjectIdentifiers(principal, fallbackSid, additional), principal);
+
+    private static HashSet<string> AddApplicationIdentifiers(HashSet<string> ids, ClaimsPrincipal? principal)
+    {
         if (principal is not null)
         {
             var realmId = principal.FindFirst("autheris:realm")?.Value;

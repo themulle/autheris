@@ -505,7 +505,13 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 builder.Append(' ');
                 builder.Append(GetJoinTypeKeyword(joined.Type));
                 builder.Append(' ');
+                // A nested join on the right keeps its parentheses unless both joins carry an ON condition:
+                // without them the inner join would attach to the left operand instead.
+                var groupRight = joined.Right is JoinedTableSource inner
+                    && !(joined.Condition is OnJoinCondition && inner.Condition is OnJoinCondition);
+                if (groupRight) builder.Append('(');
                 GenerateTableSource(joined.Right, ref builder, context);
+                if (groupRight) builder.Append(')');
                 if (joined.Condition is OnJoinCondition on)
                 {
                     builder.Append(" ON ");

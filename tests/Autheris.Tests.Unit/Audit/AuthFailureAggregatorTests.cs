@@ -20,11 +20,21 @@ public sealed class AuthFailureAggregatorTests
 {
     private readonly IAuditLogRepository _auditRepo = Substitute.For<IAuditLogRepository>();
     private readonly List<AuditLogEntry> _recorded = [];
+    private volatile bool _failWrites;
 
     public AuthFailureAggregatorTests()
     {
-        _auditRepo.RecordAuditEventAsync(Arg.Do<AuditLogEntry>(e => { lock (_recorded) { _recorded.Add(e); } }), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        _auditRepo.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (_failWrites)
+                {
+                    return Task.FromException(new InvalidOperationException("store unavailable"));
+                }
+
+                lock (_recorded) { _recorded.Add(call.Arg<AuditLogEntry>()); }
+                return Task.CompletedTask;
+            });
     }
 
     [Fact]
@@ -79,6 +89,47 @@ public sealed class AuthFailureAggregatorTests
         var bruteForceEvents = _recorded.FindAll(e => e.EventType == AuditEventTypes.AuthBruteForceDetected);
         bruteForceEvents.Count.ShouldBe(1);
         bruteForceEvents[0].DetailsJson.ShouldContain("10.0.0.99");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FlushAsync_WhenTheAuditWriteFails_KeepsTheCountedFailuresForTheNextFlush()
+    {
+        var aggregator = CreateAggregator(threshold: int.MaxValue);
+        for (var i = 0; i < 5; i++)
+        {
+            await aggregator.RecordFailureAsync("10.0.0.7", "BAD_PASSWORD", "admin");
+        }
+
+        _recorded.Count.ShouldBe(1);
+        _failWrites = true;
+        await aggregator.FlushAsync();
+        _recorded.Count.ShouldBe(1);
+
+        _failWrites = false;
+        await aggregator.FlushAsync();
+
+        _recorded.Count.ShouldBe(2);
+        _recorded[1].DetailsJson.ShouldContain("\"totalFailuresInWindow\":5");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FlushAsync_WhenTheAuditWriteFails_KeepsTheSuppressedDenialsForTheNextFlush()
+    {
+        var aggregator = CreateAggregator(time: new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 14, 10, 0, TimeSpan.Zero)));
+        for (var i = 0; i < 4; i++)
+        {
+            await aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin");
+        }
+
+        _failWrites = true;
+        await aggregator.FlushAsync();
+
+        _failWrites = false;
+        await aggregator.FlushAsync();
+
+        _recorded.ShouldContain(e => e.DetailsJson.Contains("\"totalDenialsInWindow\":4"));
     }
 
     private const int Contenders = 64;

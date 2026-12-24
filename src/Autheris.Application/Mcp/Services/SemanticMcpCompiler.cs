@@ -151,15 +151,15 @@ public sealed partial class SemanticMcpCompiler(
             ? visible
             : visible.Where(t => string.Equals(t.Identifier.Domain, domainScope, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        var hiddenText = await HiddenTextColumnsAsync(filtered, principal, ct).ConfigureAwait(false);
+        var columnRules = await ColumnRulesAsync(filtered, principal, ct).ConfigureAwait(false);
         var resources = new List<McpResourceItem>();
         foreach (var t in filtered)
         {
-            var hiddenCols = HiddenFor(hiddenText, t);
-            resources.Add(RenderGlossary(t, hiddenCols));
-            foreach (var col in VisibleColumns(t))
+            var rules = RulesFor(columnRules, t);
+            resources.Add(RenderGlossary(t, rules));
+            foreach (var col in VisibleColumns(t, rules))
             {
-                if (RenderColumnDocs(t, col, hiddenCols) is { } colDoc)
+                if (RenderColumnDocs(t, col, rules) is { } colDoc)
                 {
                     resources.Add(colDoc);
                 }
@@ -226,9 +226,9 @@ public sealed partial class SemanticMcpCompiler(
                 var resumeVisible = await VisibleTablesAsync(activeResume, principal, ct).ConfigureAwait(false);
                 if (resumeVisible.Count > 0)
                 {
-                    var hiddenText = await HiddenTextColumnsAsync(resumeVisible, principal, ct).ConfigureAwait(false);
+                    var columnRules = await ColumnRulesAsync(resumeVisible, principal, ct).ConfigureAwait(false);
                     var t = resumeVisible[0];
-                    var tableItems = BuildTableResourceItems(t, HiddenFor(hiddenText, t));
+                    var tableItems = BuildTableResourceItems(t, RulesFor(columnRules, t));
                     if (skipInTable < tableItems.Count)
                     {
                         var take = Math.Min(tableItems.Count - skipInTable, pageSize);
@@ -288,11 +288,11 @@ public sealed partial class SemanticMcpCompiler(
                         }
 
                         vIdx = sliceEnd;
-                        var hiddenText = await HiddenTextColumnsAsync(slice, principal, ct).ConfigureAwait(false);
+                        var columnRules = await ColumnRulesAsync(slice, principal, ct).ConfigureAwait(false);
                         for (var sIdx = 0; sIdx < slice.Count && items.Count < pageSize; sIdx++)
                         {
                             var t = slice[sIdx];
-                            var tableItems = BuildTableResourceItems(t, HiddenFor(hiddenText, t));
+                            var tableItems = BuildTableResourceItems(t, RulesFor(columnRules, t));
                             var take = Math.Min(tableItems.Count, pageSize - items.Count);
                             for (var i = 0; i < take; i++)
                             {
@@ -385,7 +385,7 @@ public sealed partial class SemanticMcpCompiler(
         return count;
     }
 
-    private List<McpResourceItem> BuildTableResourceItems(TableMetadata t, IReadOnlySet<string> hiddenCols)
+    private List<McpResourceItem> BuildTableResourceItems(TableMetadata t, ResourceColumnRules rules)
     {
         var domain = t.Identifier.Domain;
         var table = t.Identifier.TableName;
@@ -394,9 +394,9 @@ public sealed partial class SemanticMcpCompiler(
             new(GlossaryUri(t.Identifier), $"{domain}_{table}_glossary",
                 $"Business glossary and semantic column definitions for {domain}.{table}", "text/markdown", string.Empty)
         };
-        foreach (var col in VisibleColumns(t))
+        foreach (var col in VisibleColumns(t, rules))
         {
-            if (!hiddenCols.Contains(col.ColumnName) && HasColumnDocs(col))
+            if (!rules.HiddenText.Contains(col.ColumnName) && HasColumnDocs(col))
             {
                 tableItems.Add(new McpResourceItem(
                     ColumnDocsUri(t.Identifier, col.ColumnName), $"{table}_{col.ColumnName}_docs",
@@ -476,19 +476,19 @@ public sealed partial class SemanticMcpCompiler(
             return null;
         }
 
-        var hiddenText = await HiddenTextColumnsAsync(visible, principal, ct).ConfigureAwait(false);
+        var columnRules = await ColumnRulesAsync(visible, principal, ct).ConfigureAwait(false);
         foreach (var t in visible.OrderBy(t => t.Identifier.ToString(), StringComparer.Ordinal))
         {
-            var hiddenCols = HiddenFor(hiddenText, t);
+            var rules = RulesFor(columnRules, t);
             switch (kind)
             {
                 case SemanticUriKind.Glossary:
-                    return RenderGlossary(t, hiddenCols);
+                    return RenderGlossary(t, rules);
                 case SemanticUriKind.Examples:
                     return await RenderExamplesAsync(t, allVisibleForExamples ?? visible, principal, ct).ConfigureAwait(false);
                 default:
-                    var col = VisibleColumns(t).FirstOrDefault(c => string.Equals(c.ColumnName, column, StringComparison.OrdinalIgnoreCase));
-                    if (col != null && RenderColumnDocs(t, col, hiddenCols) is { } doc)
+                    var col = VisibleColumns(t, rules).FirstOrDefault(c => string.Equals(c.ColumnName, column, StringComparison.OrdinalIgnoreCase));
+                    if (col != null && RenderColumnDocs(t, col, rules) is { } doc)
                     {
                         return doc;
                     }
@@ -572,20 +572,30 @@ public sealed partial class SemanticMcpCompiler(
 
     private static readonly IReadOnlySet<string> EmptyColumnSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-    private static IReadOnlySet<string> HiddenFor(IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>> hiddenText, TableMetadata t) =>
-        hiddenText.TryGetValue(t.Identifier, out var set) ? set : EmptyColumnSet;
+    private static readonly ResourceColumnRules NoColumnRules = new(EmptyColumnSet, EmptyColumnSet);
+
+    private static ResourceColumnRules RulesFor(IReadOnlyDictionary<TableIdentifier, ResourceColumnRules> rules, TableMetadata t) =>
+        rules.TryGetValue(t.Identifier, out var set) ? set : NoColumnRules;
 
     /// <summary>
-    /// The columns of each table whose catalog text (description, long description, meta) must not reach the caller: the same rule the
-    /// discovery path applies (a column that is not clear for the caller and whose text is hidden, or masked for a restricted scope when
-    /// the option is on). Fails closed: when the decision cannot be made every column of the table is treated as hidden.
+    /// What a resource may say about the columns of a table for one caller. <see cref="Denied"/> columns are neither named nor listed (the
+    /// rule of <see cref="DiscoveryColumnVisibility"/>: only a Clear or Masked state is visible); <see cref="HiddenText"/> columns keep
+    /// their name but lose their descriptions and meta.
     /// </summary>
-    private async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> HiddenTextColumnsAsync(
+    private sealed record ResourceColumnRules(IReadOnlySet<string> HiddenText, IReadOnlySet<string> Denied);
+
+    /// <summary>
+    /// The column rules of each table for the caller, from the access decision: a column that is not Clear or Masked (and every column of a
+    /// table that is not allowed) is denied; a column that is not clear for the caller and whose text is hidden, or masked for a restricted
+    /// scope when the option is on, loses its catalog text (the discovery rule). Fails closed: when the decision cannot be made every column
+    /// of the table is denied.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<TableIdentifier, ResourceColumnRules>> ColumnRulesAsync(
         IReadOnlyList<TableMetadata> tables,
         System.Security.Claims.ClaimsPrincipal? principal,
         CancellationToken ct)
     {
-        var result = new Dictionary<TableIdentifier, IReadOnlySet<string>>();
+        var result = new Dictionary<TableIdentifier, ResourceColumnRules>();
         if (tables.Count == 0 || _options?.Value.IsMcpAuthBypassed == true)
         {
             return result;
@@ -630,11 +640,13 @@ public sealed partial class SemanticMcpCompiler(
         foreach (var t in tables)
         {
             var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var denied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!byTable.TryGetValue(t.Identifier, out var decision) || !decision.IsAllowed)
             {
                 foreach (var col in t.Columns)
                 {
                     hidden.Add(col.ColumnName);
+                    denied.Add(col.ColumnName);
                 }
             }
             else
@@ -642,6 +654,11 @@ public sealed partial class SemanticMcpCompiler(
                 foreach (var col in t.Columns)
                 {
                     var (state, _) = Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.MapColumnState(t, decision, col.ColumnName);
+                    if (!DiscoveryColumnVisibility.IsVisible(state))
+                    {
+                        denied.Add(col.ColumnName);
+                    }
+
                     if (state != DiscoveryColumnState.Clear &&
                         (decision.IsCatalogTextHidden(col.ColumnName, t) || (hideForRestrictedScopes && decision.ScopeClearance is not null)))
                     {
@@ -650,9 +667,9 @@ public sealed partial class SemanticMcpCompiler(
                 }
             }
 
-            if (hidden.Count > 0)
+            if (hidden.Count > 0 || denied.Count > 0)
             {
-                result[t.Identifier] = hidden;
+                result[t.Identifier] = new ResourceColumnRules(hidden, denied);
             }
         }
 

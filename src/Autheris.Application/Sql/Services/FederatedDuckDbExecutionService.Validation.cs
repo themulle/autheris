@@ -63,13 +63,24 @@ public sealed partial class FederatedDuckDbExecutionService
         CancellationToken ct = default) =>
         ValidateAsync(rawSql, user, dataSourceName: null, parameters: null, transport: SqlTransports.WebSql, readOnlyRequired: false, ct);
 
-    public async Task ValidateAsync(
+    public Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
         string? dataSourceName,
         IReadOnlyDictionary<string, object?>? parameters,
         string? transport = SqlTransports.WebSql,
         bool readOnlyRequired = false,
+        CancellationToken ct = default) =>
+        ValidateAsync(rawSql, user, dataSourceName, parameters, transport, readOnlyRequired, TrinoSqlEngine.MaskedAggregateMode.Refuse, ct);
+
+    public async Task ValidateAsync(
+        string rawSql,
+        ClaimsPrincipal user,
+        string? dataSourceName,
+        IReadOnlyDictionary<string, object?>? parameters,
+        string? transport,
+        bool readOnlyRequired,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(rawSql);
@@ -144,7 +155,7 @@ public sealed partial class FederatedDuckDbExecutionService
             throw new WebSqlPolicyException($"Query references {routing.Tables.Count} tables, which exceeds the cross-source maximum of {maxTables}.");
         }
 
-        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, ct, enforceStepUp: false).ConfigureAwait(false);
+        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, ct, enforceStepUp: false, maskedAggregates: maskedAggregates).ConfigureAwait(false);
 
         if (routing.SourceClass == QuerySourceClass.Unsupported)
         {

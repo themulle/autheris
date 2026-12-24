@@ -105,4 +105,15 @@ public sealed class PolicySimulationAndSunsettingTests
         afterRemove.ShouldBeEmpty();
     }
 
+
+    [Fact]
+    public async Task ConfiguredRules_AreEvaluated_ByTheDottedOrTheUnderscoreTableName()
+    {
+        var rule = new FieldSunsettingRule(Guid.NewGuid(), "sales.dbo.orders", "legacy", DateTimeOffset.UtcNow.AddDays(-60), DateTimeOffset.UtcNow.AddDays(-1));
+        var service = new SchemaSunsettingService(null, new FieldSunsettingOptions { Rules = [rule] });
+
+        (await service.EvaluateFieldAsync("sales_dbo_orders", "legacy"))!.IsHardSunsetBlocked.ShouldBeTrue();
+        (await service.EvaluateFieldAsync("sales.dbo.orders", "legacy"))!.IsHardSunsetBlocked.ShouldBeTrue();
+        (await service.EvaluateFieldAsync("sales_dbo_orders", "current")).ShouldBeNull();
+    }
 }

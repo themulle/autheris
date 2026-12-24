@@ -35,7 +35,8 @@ public static partial class WebSqlEndpoints
         JsonElement? View = null,
         bool? DatasetFacts = null,
         bool? Materialize = null,
-        bool? DryRun = null);
+        bool? DryRun = null,
+        JsonElement? MaskedAggregates = null);
 
     public static IEndpointRouteBuilder MapWebSqlEndpoints(this IEndpointRouteBuilder app, GatewayOptions? gatewayOptions = null)
     {

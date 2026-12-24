@@ -44,7 +44,9 @@ public sealed class McpResourceColumnFilterMcp1Tests
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")            ],
             "MCP"));
 
-    private static SemanticMcpCompiler CreateCompiler(params Consent[] consents)
+    private static SemanticMcpCompiler CreateCompiler(params Consent[] consents) => CreateCompiler(null, consents);
+
+    private static SemanticMcpCompiler CreateCompiler(Autheris.Application.Policy.Pdp.IAccessDecisionPoint? decisionPoint, params Consent[] consents)
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>(new List<TableMetadata> { Table(Hr), Table(Payroll) }));
@@ -59,7 +61,7 @@ public sealed class McpResourceColumnFilterMcp1Tests
             NullLogger<SemanticMcpCompiler>.Instance,
             null,
             consentRepo,
-            decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
+            decisionPoint: decisionPoint ?? Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
     }
 
     [Fact]
@@ -170,5 +172,58 @@ public sealed class McpResourceColumnFilterMcp1Tests
         var resources = await compiler.GetSemanticResourcesAsync(principal: User());
 
         resources.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ColumnDeniedByTheDecision_AppearsInNoResource()
+    {
+        var compiler = CreateCompiler(
+            new ColumnDecisionPoint(new Dictionary<string, ColumnAccessLevel>
+            {
+                ["id"] = ColumnAccessLevel.Clear,
+                ["name"] = ColumnAccessLevel.Clear,
+                ["salary_band"] = ColumnAccessLevel.Deny
+            }),
+            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow });
+
+        var resources = await compiler.GetSemanticResourcesAsync(principal: User());
+
+        resources.ShouldContain(r => r.Uri == "dbt://models/corp/public/employees/columns/name/docs");
+        resources.ShouldAllBe(r => !r.Text.Contains("salary_band") && !r.Uri.Contains("salary_band"));
+        (await compiler.ReadSemanticResourceAsync(User(), "dbt://models/corp/public/employees/columns/salary_band/docs")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TableDeniedByTheDecision_ListsNoColumn()
+    {
+        var compiler = CreateCompiler(
+            new ColumnDecisionPoint(null),
+            new Consent { TableIdentifier = Hr, Effect = ConsentEffect.Allow });
+
+        var resources = await compiler.GetSemanticResourcesAsync(principal: User());
+
+        resources.ShouldAllBe(r => !r.Text.Contains("salary_band") && !r.Text.Contains("`name`") && !r.Uri.Contains("/columns/"));
+    }
+
+    private sealed class ColumnDecisionPoint(IReadOnlyDictionary<string, ColumnAccessLevel>? columns)
+        : Autheris.Application.Policy.Pdp.IAccessDecisionPoint
+    {
+        private TableAccessDecision Decide(TableIdentifier id) => columns is null
+            ? TableAccessDecision.Denied(id, "NO_GRANT")
+            : TableAccessDecision.Allowed(id, columns);
+
+        public ValueTask<Autheris.Application.Policy.Pdp.AccessExplanation> ExplainAsync(Autheris.Application.Policy.Pdp.AccessRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<TableAccessDecision> DecideAsync(Autheris.Application.Policy.Pdp.AccessRequest request, CancellationToken ct = default) =>
+            ValueTask.FromResult(Decide(request.Object.Identifier));
+
+        public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(
+            Autheris.Domain.Security.SecurityPrincipalContext subject,
+            IReadOnlyList<TableMetadata> objects,
+            Autheris.Application.Policy.Pdp.AccessOperation operation,
+            Autheris.Application.Policy.Pdp.AccessTransport transport,
+            CancellationToken ct = default) =>
+            ValueTask.FromResult<IReadOnlyList<TableAccessDecision>>(objects.Select(o => Decide(o.Identifier)).ToList());
     }
 }

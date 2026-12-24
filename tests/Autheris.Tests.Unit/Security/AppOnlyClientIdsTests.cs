@@ -152,4 +152,39 @@ public sealed class AppOnlyClientIdsTests
 
         error.ShouldNotBeNull();
     }
+
+    private static ClaimsPrincipal UnscopedAppPrincipal(string clientId, string scp, params string[] roles)
+    {
+        var principal = AppPrincipal(clientId, roles);
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim("scp", scp));
+        return principal;
+    }
+
+    [Fact]
+    public void UnscopedValueInScp_AppOnlyTokensReadOnly_MarksTheTokenReadOnly()
+    {
+        var options = new EntraIdAuthOptions { AllowedClientIds = ["agent-client"], AppOnlyTokens = AppOnlyTokenAccess.ReadOnly };
+        var principal = UnscopedAppPrincipal("agent-client", "/", "Data.Read");
+
+        EntraTokenPolicy.Apply(principal, options, Resolver).ShouldBeNull();
+
+        principal.IsReadOnly().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void UnscopedValueInScp_AppOnlyTokensDeny_RejectsTheToken()
+    {
+        var options = new EntraIdAuthOptions { AllowedClientIds = ["agent-client"], AppOnlyTokens = AppOnlyTokenAccess.Deny };
+
+        EntraTokenPolicy.Apply(UnscopedAppPrincipal("agent-client", "/", "Data.Read"), options, Resolver)
+            .ShouldBe("App-only tokens are not accepted.");
+    }
+
+    [Fact]
+    public void UnscopedValueInScp_WithoutApplicationRole_IsRejected()
+    {
+        var options = new EntraIdAuthOptions { AllowedClientIds = ["agent-client"], AppOnlyTokens = AppOnlyTokenAccess.ReadOnly };
+
+        EntraTokenPolicy.Apply(UnscopedAppPrincipal("agent-client", "/"), options, Resolver).ShouldNotBeNull();
+    }
 }

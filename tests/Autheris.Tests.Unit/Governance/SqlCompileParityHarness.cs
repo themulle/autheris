@@ -35,7 +35,7 @@ internal sealed class SqlCompileParityHarness
     public QueryAnalysisService Analysis { get; }
 
     public SqlCompileParityHarness(ISqlCompileParityCheck? compileCheck = null, params Consent[] consents)
-        : this(compileCheck, groupSidResolver: null, realmRegistry: null, consents)
+        : this(compileCheck, groupSidResolver: null, realmRegistry: null, consents, executes: false)
     {
     }
 
@@ -43,13 +43,21 @@ internal sealed class SqlCompileParityHarness
         Autheris.Application.Identity.IGroupSidResolver groupSidResolver,
         Autheris.Application.Identity.IIdentityRealmRegistry realmRegistry,
         params Consent[] consents) =>
-        new(compileCheck: null, groupSidResolver, realmRegistry, consents);
+        new(compileCheck: null, groupSidResolver, realmRegistry, consents, executes: false);
+
+    /// <summary>
+    /// A harness whose statements also run: without the quota that forbids it. No connection is configured, so the development reader answers
+    /// one row whose column <c>query</c> holds the compiled text.
+    /// </summary>
+    public static SqlCompileParityHarness Executing(params Consent[] consents) =>
+        new(compileCheck: null, groupSidResolver: null, realmRegistry: null, consents, executes: true);
 
     private SqlCompileParityHarness(
         ISqlCompileParityCheck? compileCheck,
         Autheris.Application.Identity.IGroupSidResolver? groupSidResolver,
         Autheris.Application.Identity.IIdentityRealmRegistry? realmRegistry,
-        Consent[] consents)
+        Consent[] consents,
+        bool executes)
     {
         var tables = new InMemoryTableMetadataRepository([DemoTable()]);
         var consentRepository = new InMemoryConsentRepository(consents);
@@ -68,7 +76,7 @@ internal sealed class SqlCompileParityHarness
             environment: new TestHostEnvironment("Development"),
             logger: NullLogger<GovernedSqlExecutionService>.Instance,
             consentRepository: consentRepository,
-            costQuota: CostQuota);
+            costQuota: executes ? null : CostQuota);
         Analysis = new QueryAnalysisService(
             tables,
             consentRepository,

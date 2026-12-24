@@ -73,6 +73,24 @@ public sealed class ArrowExportCostMeteringTests
             new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(),
             CancellationToken.None);
 
+    [Theory]
+    [InlineData(true, "true")]
+    [InlineData(false, null)]
+    public async Task ArrowExport_ClientSql_ReportsTruncationHeader(bool truncated, string? expected)
+    {
+        _quota.Outcome = _ => FakeQueryCostQuota.Admission(QueryCostOutcome.Admitted, reserved: 900);
+        var services = Services();
+        var context = Context(services, "{\"sql\":\"SELECT id FROM sales.public.orders\"}");
+        var sql = new StubGovernedSqlExecutionService
+        {
+            OnBuffered = (_, _, _) => Task.FromResult(new GovernedSqlResult("q", ["id"], [new Dictionary<string, object?> { ["id"] = 1 }], 1, 1, Truncated: truncated))
+        };
+
+        (await RunAsync(context, services, sql)).ShouldNotBeOfType<ProblemHttpResult>();
+
+        context.Response.Headers["X-Autheris-Truncated"].ToString().ShouldBe(expected ?? string.Empty);
+    }
+
     [Fact]
     public async Task ArrowExport_ClientSql_OverBudget_Returns429()
     {

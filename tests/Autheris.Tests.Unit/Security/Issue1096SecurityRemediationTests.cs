@@ -481,7 +481,7 @@ public sealed class Issue1096SecurityRemediationTests
         var domainId = Guid.NewGuid();
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) => m.Name switch
         {
-            nameof(IConsentApprovalRepository.CreateConsentRequestAsync) => Task.FromResult((ConsentRequest)args![0]!),
+            nameof(IConsentApprovalRepository.CreateConsentRequestAsync) => Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args!),
             _ => NullFake.UseDefault
         });
         var metadata = NullFake.Create<ITableMetadataRepository>((m, _) => m.Name switch

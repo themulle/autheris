@@ -235,6 +235,8 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             throw new GatewayUnauthorizedException("Authentication is required to query the semantic layer.");
         }
 
+        MaskedAggregatesOption.EnsureNotRequested(request.MaskedAggregates);
+
         var (catalogMetrics, catalogModels, _) = await LoadCatalogAsync(user, ct).ConfigureAwait(false);
         var parsed = SemanticWebSqlParser.Parse(request, catalogMetrics, catalogModels);
 

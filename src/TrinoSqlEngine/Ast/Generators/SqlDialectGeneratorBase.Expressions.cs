@@ -521,7 +521,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 builder.Append(')');
                 break;
             case UnaryOperator.IsNull:
-                if (u.Operand is BinaryExpression or BetweenExpression or LikeExpression or InListExpression or InSubqueryExpression or IsDistinctFromExpression)
+                if (u.Operand is BinaryExpression or BetweenExpression or LikeExpression or InListExpression or InSubqueryExpression or IsDistinctFromExpression or UnaryExpression { Operator: UnaryOperator.Not })
                 {
                     builder.Append('(');
                     GenerateExpression(u.Operand, ref builder, context);
@@ -534,7 +534,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 }
                 break;
             case UnaryOperator.IsNotNull:
-                if (u.Operand is BinaryExpression or BetweenExpression or LikeExpression or InListExpression or InSubqueryExpression or IsDistinctFromExpression)
+                if (u.Operand is BinaryExpression or BetweenExpression or LikeExpression or InListExpression or InSubqueryExpression or IsDistinctFromExpression or UnaryExpression { Operator: UnaryOperator.Not })
                 {
                     builder.Append('(');
                     GenerateExpression(u.Operand, ref builder, context);

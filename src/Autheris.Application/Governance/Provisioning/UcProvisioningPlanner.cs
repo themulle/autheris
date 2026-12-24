@@ -22,14 +22,24 @@ public sealed record UcConsentPlan(
 
 /// <summary>
 /// The desired state of one data source: the wanted privileges, the plan of every active consent, and the principals whose
-/// consents could not be planned this cycle (their ledger privileges are neither revoked nor counted as unwanted).
+/// consents could not be planned this cycle. A consent that could not be planned holds back only the privileges it could want
+/// (its table and schema for its principal); when those cannot be named, every privilege of its principal is held back.
 /// </summary>
 public sealed record UcDesiredState(
     IReadOnlyDictionary<UcPrivilegeKey, UcDesiredPrivilege> Privileges,
     IReadOnlyList<UcConsentPlan> Consents,
+    IReadOnlySet<(string ExternalId, UcSecurableType Type, string FullName)> ProtectedSecurables,
     IReadOnlySet<string>? Protected = null)
 {
     public IReadOnlySet<string> ProtectedExternalIds { get; } = Protected ?? new HashSet<string>(StringComparer.Ordinal);
+
+
+    /// <summary>Whether an unfinished plan holds the ledger row back from revocation.</summary>
+    public bool IsHeldBack(UcLedgerEntry row) =>
+        ProtectedExternalIds.Contains(row.PrincipalExternalId) || ProtectedSecurables.Contains((row.PrincipalExternalId, row.SecurableType, row.FullName));
+
+    /// <summary>Whether a privilege nobody wants is still in place because an unfinished plan holds it back.</summary>
+    public bool HoldsBackUnwanted(UcLedgerEntry row) => !Privileges.ContainsKey(row.Key) && IsHeldBack(row);
 }
 
 /// <summary>
@@ -77,13 +87,15 @@ public static class UcProvisioningPlanner
     public static UcDesiredState BuildDesired(
         IReadOnlyList<(Consent Consent, UcEligibility Eligibility)> evaluated,
         IReadOnlyDictionary<(GranteeType Type, string ExternalId), UcPrincipalResolution> resolutions,
-        IReadOnlyDictionary<Guid, string>? uncertain = null)
+        IReadOnlyDictionary<Guid, string>? uncertain = null,
+        string? catalog = null)
     {
         ArgumentNullException.ThrowIfNull(evaluated);
         ArgumentNullException.ThrowIfNull(resolutions);
         var wanted = new Dictionary<UcPrivilegeKey, (string Principal, List<Guid> Consents)>();
         var plans = new List<UcConsentPlan>(evaluated.Count);
         var protectedIds = new HashSet<string>(StringComparer.Ordinal);
+        var heldSecurables = new HashSet<(string, UcSecurableType, string)>();
         foreach (var (consent, eligibility) in evaluated)
         {
             if (uncertain is not null && uncertain.TryGetValue(consent.Id, out var pending))
@@ -92,7 +104,15 @@ public static class UcProvisioningPlanner
                 plans.Add(new UcConsentPlan(consent, [], null, null, null, pending));
                 if (NormalizeExternalId(consent.GranteeSid?.Value) is { } held)
                 {
-                    protectedIds.Add(held);
+                    if (TryNameSecurables(catalog, consent.TableIdentifier, out var schemaName, out var tableName))
+                    {
+                        heldSecurables.Add((held, UcSecurableType.Schema, schemaName));
+                        heldSecurables.Add((held, UcSecurableType.Table, tableName));
+                    }
+                    else
+                    {
+                        protectedIds.Add(held);
+                    }
                 }
 
                 continue;
@@ -141,7 +161,23 @@ public static class UcProvisioningPlanner
         var desired = wanted.ToDictionary(
             kv => kv.Key,
             kv => new UcDesiredPrivilege(kv.Key, kv.Value.Principal, kv.Value.Consents.Distinct().OrderBy(id => id).ToList()));
-        return new UcDesiredState(desired, plans, protectedIds);
+        return new UcDesiredState(desired, plans, heldSecurables, protectedIds);
+    }
+
+    /// <summary>The Unity Catalog schema and table names a consent on <paramref name="table"/> would be provisioned under.</summary>
+    private static bool TryNameSecurables(string? catalog, TableIdentifier table, out string schemaName, out string tableName)
+    {
+        schemaName = tableName = string.Empty;
+        if (!UcSecurableNames.TryNormalizeSegment(catalog, out var c) ||
+            !UcSecurableNames.TryNormalizeSegment(table.Schema, out var s) ||
+            !UcSecurableNames.TryNormalizeSegment(table.TableName, out var t))
+        {
+            return false;
+        }
+
+        schemaName = c + "." + s;
+        tableName = schemaName + "." + t;
+        return true;
     }
 
     /// <summary>Exponential backoff from 30 seconds, capped at <paramref name="cap"/>.</summary>

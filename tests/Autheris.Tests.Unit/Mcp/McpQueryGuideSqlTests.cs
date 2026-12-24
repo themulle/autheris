@@ -318,6 +318,22 @@ public sealed class McpQueryGuideSqlTests
     }
 
     [Fact]
+    public void SqlSection_DocumentsMaskedAggregates_WithItsLimits_AndTheToolSchemasOfferIt()
+    {
+        var guide = Build(Enabled());
+
+        guide.ShouldContain("`\"maskedAggregates\": \"null\"` (the string, not JSON `null`)");
+        guide.ShouldContain("Still refused with the option");
+        guide.ShouldContain("Send the option again with `next`");
+        Build(new WebSqlOptions { Enabled = false }).ShouldNotContain("Shape without values");
+
+        foreach (var tool in new[] { McpDatasetTools.QuerySql, McpDatasetTools.AnalyzeQuery })
+        {
+            McpDatasetTools.Definitions().Single(t => t.Name == tool).InputJsonSchema.ShouldContain("\"maskedAggregates\"");
+        }
+    }
+
+    [Fact]
     public void Issue1492_SqlSection_DocumentsHttpResultCacheMaxAgeAndStore_WhileMcpKeepsNoResultCache()
     {
         var guide = Build(Enabled());

@@ -246,7 +246,7 @@ Precedence:
 
 ### 5.2.1 Bulk keyset stream
 
-The bulk table stream seeks on the primary key (else the first unique index) and follows the declared directions: `ORDER BY` uses each column's direction and the continuation predicate uses `<` for a descending column and `>` for an ascending one (the single-column form and every branch of the composite `OR` chain). The operator and the `ORDER BY` direction come from the same source. The cursor binds the direction signature in its signed context: `asc` when every column is ascending (cursors issued before directions existed stay valid), otherwise one word per column (for example `asc,desc`). A cursor issued before a direction change is rejected as `INVALID_CURSOR`; the stream never restarts silently. A row whose key value is `NULL` cannot be a cursor position (existing rule, independent of the direction).
+The bulk table stream seeks on the primary key (else the first unique index whose columns are declared non-nullable, fewest columns first) and follows the declared directions: `ORDER BY` uses each column's direction and the continuation predicate uses `<` for a descending column and `>` for an ascending one (the single-column form and every branch of the composite `OR` chain). The operator and the `ORDER BY` direction come from the same source. The cursor binds the direction signature in its signed context: `asc` when every column is ascending (cursors issued before directions existed stay valid), otherwise one word per column (for example `asc,desc`). A cursor issued before a direction change is rejected as `INVALID_CURSOR`; the stream never restarts silently. A row whose key value is `NULL` cannot be a cursor position (existing rule, independent of the direction).
 
 ### 5.2.2 Reporting
 
@@ -254,7 +254,7 @@ The bulk table stream seeks on the primary key (else the first unique index) and
 
 ### 5.2.3 GraphQL connections
 
-`<tableField>Connection` seeks on the primary key, else the first unique index; a table with neither fails with `KEYSET_PAGINATION_UNAVAILABLE`. A caller-supplied `orderBy` may only name a prefix of the key columns in key order, and each named column may set its own direction; any other `orderBy` is rejected with `INVALID_QUERY`. Without `orderBy` the connection pages in key order. The `after` cursor is bound to the caller, the table, the key directions, the `where` filter and the selected fields, so a cursor sent with a different filter, direction or selection is rejected. For a caller-chosen sort column, use the root list field with `first`/`offset`, where the default key order is appended as a tie-breaker.
+`<tableField>Connection` seeks on the primary key, else the first unique index whose columns are declared non-nullable; a table with neither fails with `KEYSET_PAGINATION_UNAVAILABLE`. A caller-supplied `orderBy` may only name a prefix of the key columns in key order, and each named column may set its own direction; any other `orderBy` is rejected with `INVALID_QUERY`. Without `orderBy` the connection pages in key order. The `after` cursor is bound to the caller, the table, the key directions, the `where` filter and the selected fields, so a cursor sent with a different filter, direction or selection is rejected. For a caller-chosen sort column, use the root list field with `first`/`offset`, where the default key order is appended as a tie-breaker.
 
 ### 5.3 OData next link
 

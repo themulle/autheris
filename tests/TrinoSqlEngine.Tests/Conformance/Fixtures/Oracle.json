@@ -1158,7 +1158,7 @@
       "Group": "operator",
       "Sql": "SELECT a = b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" = \"B\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" = \"B\" THEN 1 WHEN NOT (\"A\" = \"B\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1166,7 +1166,7 @@
       "Group": "operator",
       "Sql": "SELECT a <> b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" <> \"B\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" <> \"B\" THEN 1 WHEN NOT (\"A\" <> \"B\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1174,7 +1174,7 @@
       "Group": "operator",
       "Sql": "SELECT a < b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" < \"B\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" < \"B\" THEN 1 WHEN NOT (\"A\" < \"B\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1182,7 +1182,7 @@
       "Group": "operator",
       "Sql": "SELECT a >= b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" >= \"B\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" >= \"B\" THEN 1 WHEN NOT (\"A\" >= \"B\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1222,7 +1222,7 @@
       "Group": "operator",
       "Sql": "SELECT a AND b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" AND \"B\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" AND \"B\" THEN 1 WHEN NOT (\"A\" AND \"B\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1230,7 +1230,7 @@
       "Group": "operator",
       "Sql": "SELECT a OR b AND c AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" OR \"B\" AND \"C\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" OR \"B\" AND \"C\" THEN 1 WHEN NOT (\"A\" OR \"B\" AND \"C\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1238,7 +1238,7 @@
       "Group": "operator",
       "Sql": "SELECT NOT a AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN NOT (\"A\") THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN NOT (\"A\") THEN 1 WHEN NOT (NOT (\"A\")) THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1246,7 +1246,7 @@
       "Group": "operator",
       "Sql": "SELECT a LIKE b AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" LIKE \"B\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" LIKE \"B\" THEN 1 WHEN NOT (\"A\" LIKE \"B\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1254,7 +1254,7 @@
       "Group": "operator",
       "Sql": "SELECT a BETWEEN b AND c AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" BETWEEN \"B\" AND \"C\" THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" BETWEEN \"B\" AND \"C\" THEN 1 WHEN NOT (\"A\" BETWEEN \"B\" AND \"C\") THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1262,7 +1262,7 @@
       "Group": "operator",
       "Sql": "SELECT a IN (b, c) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" IN (\"B\", \"C\") THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" IN (\"B\", \"C\") THEN 1 WHEN NOT (\"A\" IN (\"B\", \"C\")) THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -1270,7 +1270,7 @@
       "Group": "operator",
       "Sql": "SELECT a IN (1, 2, 3) AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" IN (:p1, :p2, :p3) THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" IN (:p1, :p2, :p3) THEN 1 WHEN NOT (\"A\" IN (:p1, :p2, :p3)) THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -1300,7 +1300,7 @@
       "Group": "operator",
       "Sql": "SELECT a NOT IN ('x', 'y') AS r FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT CASE WHEN \"A\" NOT IN (:p1, :p2) THEN 1 ELSE 0 END AS \"R\" FROM \"T\"",
+      "Expected": "SELECT CASE WHEN \"A\" NOT IN (:p1, :p2) THEN 1 WHEN NOT (\"A\" NOT IN (:p1, :p2)) THEN 0 END AS \"R\" FROM \"T\"",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -7433,6 +7433,22 @@
           "ValueType": "null"
         }
       ]
+    },
+    {
+      "Id": "ast-018",
+      "Group": "ast",
+      "Sql": "@masked-aggregate-null",
+      "Outcome": "ok",
+      "Expected": "SELECT CAST(NULL AS NUMBER(38,2)) AS \"r\" FROM \"s\".\"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "ast-019",
+      "Group": "ast",
+      "Sql": "@masked-aggregate-null-single-row",
+      "Outcome": "ok",
+      "Expected": "SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS NUMBER(19)) END AS NUMBER(19)) AS \"r\" FROM \"s\".\"t\"",
+      "Parameters": []
     },
     {
       "Id": "fn-measure-001",

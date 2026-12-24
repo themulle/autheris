@@ -99,6 +99,27 @@ internal static class SecurityProbes
             Assert.DoesNotMatch(@"[\[""`]Email[\]""`]\s+AS\s+[\[""`]Email", c.Sql);
         });
 
+        PerDialect("MaskedAggregate_IsATypedNull_AndNothingOfItIsEmitted", "masked-aggregate", d =>
+        {
+            var env = new ProbeEnv(d);
+            env.MaskEmail();
+            var request = env.Request(statements: StatementPermissions.ReadOnly) with { MaskedAggregates = MaskedAggregateMode.Null };
+            var c = env.Engine.Compile("SELECT region, COUNT(DISTINCT email) AS n FROM orders GROUP BY region".AsMemory(), request, CancellationToken.None);
+            Assert.Contains("CAST(NULL AS ", c.Sql);
+            Assert.DoesNotContain("COUNT", c.Sql);
+            Assert.Equal(new[] { false, true }, c.OutputColumnMasks);
+        });
+
+        PerDialect("MaskedAggregate_TemplateOfTheNullMode_IsNotServedToTheDefault", "cache-key", d =>
+        {
+            var env = new ProbeEnv(d);
+            env.MaskEmail();
+            const string sql = "SELECT region, COUNT(email) AS n FROM orders GROUP BY region";
+            var request = env.Request(statements: StatementPermissions.ReadOnly);
+            env.Engine.Compile(sql.AsMemory(), request with { MaskedAggregates = MaskedAggregateMode.Null }, CancellationToken.None);
+            Assert.Throws<MaskedAggregationException>(() => env.Engine.Compile(sql.AsMemory(), request, CancellationToken.None));
+        });
+
         // ---- verifier, text checker, literals ----------------------------------------------------------------------------
         PerDialect("RowPolicy_RefusesARaisingExpression", "row-policy-expression", d =>
         {

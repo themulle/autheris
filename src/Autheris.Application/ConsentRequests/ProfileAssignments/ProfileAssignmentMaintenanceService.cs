@@ -143,7 +143,11 @@ public sealed class ProfileAssignmentMaintenanceService(
             ProfileId = profileId
         };
 
-        var created = await _approvalRepository.CreateConsentRequestAsync(req, ct).ConfigureAwait(false);
+        // The request and its request.created event commit together.
+        var created = await _approvalRepository.CreateConsentRequestAsync(
+            req,
+            (tx, saved) => _eventOutbox.AppendAsync(CreatedEvent(saved, now), tx, ct),
+            ct).ConfigureAwait(false);
         var rows = missingOwners.Select(owner => new ProfileAssignmentItemRow(
             created.Id,
             itemNo,
@@ -151,7 +155,6 @@ public sealed class ProfileAssignmentMaintenanceService(
             owner,
             "PENDING")).ToList();
         await _store.UpsertAssignmentItemsAsync(null, rows, ct).ConfigureAwait(false);
-        await EmitEventAsync(created, ConsentEventTypes.RequestCreated, now, ct).ConfigureAwait(false);
     }
 
     public Task<int> RevokeAssignmentAsync(
@@ -161,18 +164,15 @@ public sealed class ProfileAssignmentMaintenanceService(
         CancellationToken ct = default) =>
         _materializer.RevokeAssignmentAsync(profileAssignmentId, actorSid, reason, ct);
 
-    private async Task EmitEventAsync(ConsentRequest request, string eventType, DateTimeOffset occurredAt, CancellationToken ct)
+    private static ConsentEventWrite CreatedEvent(ConsentRequest request, DateTimeOffset occurredAt)
     {
         var payload = ConsentEventPayloads.ForRequest(request, occurredAt);
-        await _eventOutbox.AppendAsync(
-            new ConsentEventWrite(
-                Guid.NewGuid(),
-                eventType,
-                request.Id.ToString("D"),
-                ConsentEventPayloads.Serialize(payload),
-                occurredAt,
-                request.ExternalSystemId),
-            transaction: null,
-            ct: ct).ConfigureAwait(false);
+        return new ConsentEventWrite(
+            Guid.NewGuid(),
+            ConsentEventTypes.RequestCreated,
+            request.Id.ToString("D"),
+            ConsentEventPayloads.Serialize(payload),
+            occurredAt,
+            request.ExternalSystemId);
     }
 }

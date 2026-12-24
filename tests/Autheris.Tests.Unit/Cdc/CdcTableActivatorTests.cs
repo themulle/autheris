@@ -110,6 +110,19 @@ public sealed class CdcTableActivatorTests
         h.InnerStore.Only.ActivationCode.ShouldBe(CdcActivationCodes.NoDeclaredPk);
     }
 
+    [Theory]
+    [InlineData("geography")]
+    [InlineData("GEOMETRY")]
+    [InlineData("hierarchyid")]
+    public async Task ColumnTypeThePayloadCodecCannotCarry_IsUnsupportedType_BeforeTheStreamIsActive(string type)
+    {
+        var (result, h) = await ActivateAsync(metadata: CdcProducerHarness.Meta(columnType: type));
+
+        result.Code.ShouldBe(CdcActivationCodes.UnsupportedType);
+        h.InnerStore.Only.Status.ShouldBe(CdcStreamStatus.ActivationFailed);
+        h.InnerStore.Only.ActivationCode.ShouldBe(CdcActivationCodes.UnsupportedType);
+    }
+
     [Fact]
     public async Task InvalidIdentifierInKeyOrColumns_IsNoDeclaredPk()
     {
