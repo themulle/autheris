@@ -56,6 +56,35 @@ public sealed class GoldenQueryCallerViewTests
 
     [Theory]
     [Trait("Category", "Security")]
+    [InlineData("{ orders(where: { customer: { secret: { eq: \"x\" } } }) { id } }", true, 0)]
+    [InlineData("{ orders(where: { customer: { secret: { eq: \"x\" } } }) { id } }", false, 0)]
+    [InlineData("{ orders(where: { and: [{ customer: { name: { eq: \"x\" } } }] }) { id } }", true, 1)]
+    [InlineData("{ orders(orderBy: { amount: ASC }) { id } }", true, 1)]
+    public async Task Filter_arguments_are_walked_over_the_relations(string query, bool customersVisible, int expected)
+    {
+        var hidden = new Dictionary<TableIdentifier, string[]> { [Customers] = ["secret"] };
+        TableIdentifier[] visible = customersVisible ? [Orders, Customers] : [Orders];
+
+        var served = await Serve(query, visible: visible, hidden: hidden);
+
+        served.Count.ShouldBe(expected);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Hidden_name_in_variables_title_or_description_drops_example()
+    {
+        var hidden = new Dictionary<TableIdentifier, string[]> { [Orders] = ["salary_band"] };
+        const string query = "query($w: OrdersFilter){ orders(where:$w){ id } }";
+
+        (await Serve(query, hidden: hidden, variables: "{\"w\":{\"salary_band\":{\"eq\":\"E7\"}}}")).ShouldBeEmpty();
+        (await Serve(query, hidden: hidden, title: "Orders by salary_band")).ShouldBeEmpty();
+        (await Serve(query, hidden: hidden, description: "Filters on salary_band")).ShouldBeEmpty();
+        (await Serve(query, hidden: hidden, variables: "{\"w\":{\"id\":{\"eq\":1}}}")).Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
     [InlineData("{ orders { id nonsense } }")]
     [InlineData("{ orders { ... on Order { id } } }")]
     [InlineData("{ orders { ...F } } fragment F on Order { id }")]
@@ -267,10 +296,13 @@ public sealed class GoldenQueryCallerViewTests
     private static async Task<IReadOnlyList<GoldenQuery>> Serve(
         string query,
         TableIdentifier[]? visible = null,
-        Dictionary<TableIdentifier, string[]>? hidden = null)
+        Dictionary<TableIdentifier, string[]>? hidden = null,
+        string? variables = null,
+        string title = "Example",
+        string? description = null)
     {
         var view = await BuildView(visible ?? [Orders, Customers, Accounts], hidden);
-        return await NewService(query).GetGoldenQueriesAsync(view.ToContext(), null, null, CancellationToken.None);
+        return await NewService(query, variables, title, description).GetGoldenQueriesAsync(view.ToContext(), null, null, CancellationToken.None);
     }
 
     private static Task<GoldenQueryCallerView> BuildView(TableIdentifier[] visible, Dictionary<TableIdentifier, string[]>? hidden)
@@ -289,7 +321,7 @@ public sealed class GoldenQueryCallerViewTests
             CancellationToken.None);
     }
 
-    private static GoldenQueryService NewService(string query)
+    private static GoldenQueryService NewService(string query, string? variables = null, string title = "Example", string? description = null)
     {
         var demo = Substitute.For<IDemoDataSwitch>();
         demo.Enabled.Returns(false);
@@ -302,7 +334,7 @@ public sealed class GoldenQueryCallerViewTests
         });
         var repository = Substitute.For<IGoldenQueryRepository>();
         repository.GetAllEntriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
-            [new GoldenQueryStoreRecord("id-1", "tbl-orders", "warehouse", "dbo", "orders", GoldenQuerySource.Dbt, "q-1", "Example", null, query, null, new string('a', 64), DateTimeOffset.UtcNow)]));
+            [new GoldenQueryStoreRecord("id-1", "tbl-orders", "warehouse", "dbo", "orders", GoldenQuerySource.Dbt, "q-1", title, description, query, variables, new string('a', 64), DateTimeOffset.UtcNow)]));
         return new GoldenQueryService(options, NullLogger<GoldenQueryService>.Instance, demo, repository);
     }
 

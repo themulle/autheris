@@ -209,7 +209,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             if (context.HiddenIdentifiers is { } hiddenOf)
             {
                 var hidden = hiddenOf(query.Domain, query.TableName);
-                if (hidden is { Count: > 0 } && MentionsAnyIdentifier(query.QueryText, hidden))
+                if (hidden is { Count: > 0 } && MentionsHiddenIdentifier(query, hidden))
                 {
                     return false;
                 }
@@ -217,7 +217,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
                 foreach (var (refDomain, refTable) in references)
                 {
                     var refHidden = hiddenOf(refDomain, refTable);
-                    if (refHidden is { Count: > 0 } && MentionsAnyIdentifier(query.QueryText, refHidden))
+                    if (refHidden is { Count: > 0 } && MentionsHiddenIdentifier(query, refHidden))
                     {
                         return false;
                     }
@@ -283,8 +283,15 @@ public sealed class GoldenQueryService : IGoldenQueryService
             return queries;
         }
 
-        return queries.Where(q => !MentionsAnyIdentifier(q.QueryText, hiddenIdentifiers)).ToList();
+        return queries.Where(q => !MentionsHiddenIdentifier(q, hiddenIdentifiers)).ToList();
     }
+
+    /// <summary>An entry mentions a hidden identifier in any text it serves: the query, its variables, the title or the description.</summary>
+    private static bool MentionsHiddenIdentifier(GoldenQuery query, IReadOnlySet<string> identifiers) =>
+        MentionsAnyIdentifier(query.QueryText, identifiers) ||
+        MentionsAnyIdentifier(query.VariablesJson, identifiers) ||
+        MentionsAnyIdentifier(query.Title, identifiers) ||
+        MentionsAnyIdentifier(query.Description, identifiers);
 
     public static IReadOnlySet<string> BuildHiddenIdentifierSet(
         IReadOnlySet<string>? hiddenColumns,

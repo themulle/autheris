@@ -445,7 +445,12 @@ public sealed class GoldenQueryCallerView
                     return query.FromStore ? null : [];
                 }
 
-                var outcome = Walk(ownerKey, root.SelectionSet, 1, reached);
+                var outcome = WalkArguments(ownerKey, root.Arguments, 1, reached);
+                if (outcome == WalkOutcome.Ok)
+                {
+                    outcome = Walk(ownerKey, root.SelectionSet, 1, reached);
+                }
+
                 if (outcome == WalkOutcome.PolicyDenied)
                 {
                     return null;
@@ -551,10 +556,108 @@ public sealed class GoldenQueryCallerView
             }
 
             reached[targetKey] = (relation.Target.Domain, relation.Target.TableName);
-            var childOutcome = Walk(targetKey, field.SelectionSet, depth + 1, reached);
+            var childOutcome = WalkArguments(targetKey, field.Arguments, depth + 1, reached);
+            if (childOutcome == WalkOutcome.Ok)
+            {
+                childOutcome = Walk(targetKey, field.SelectionSet, depth + 1, reached);
+            }
+
             if (childOutcome != WalkOutcome.Ok)
             {
                 return childOutcome;
+            }
+        }
+
+        return WalkOutcome.Ok;
+    }
+
+    private WalkOutcome WalkArguments(
+        (string, string) datasetKey,
+        IReadOnlyList<ArgumentNode> arguments,
+        int depth,
+        Dictionary<(string, string), (string Domain, string Table)> reached)
+    {
+        foreach (var argument in arguments)
+        {
+            var outcome = WalkValue(datasetKey, argument.Value, depth, reached);
+            if (outcome != WalkOutcome.Ok)
+            {
+                return outcome;
+            }
+        }
+
+        return WalkOutcome.Ok;
+    }
+
+    /// <summary>
+    /// Walks an inline argument value (filter, order) over the relation mapping: a name that is a column is checked against the hidden identifiers,
+    /// a relation name reaches its target dataset, any other name (and, or, not, operators) is followed in the same dataset.
+    /// </summary>
+    private WalkOutcome WalkValue(
+        (string, string) datasetKey,
+        IValueNode value,
+        int depth,
+        Dictionary<(string, string), (string Domain, string Table)> reached)
+    {
+        if (value is ListValueNode list)
+        {
+            foreach (var item in list.Items)
+            {
+                var itemOutcome = WalkValue(datasetKey, item, depth, reached);
+                if (itemOutcome != WalkOutcome.Ok)
+                {
+                    return itemOutcome;
+                }
+            }
+
+            return WalkOutcome.Ok;
+        }
+
+        if (value is not ObjectValueNode obj)
+        {
+            return WalkOutcome.Ok;
+        }
+
+        if (depth > MaxDepth || !_mappings.TryGetValue(datasetKey, out var mapping))
+        {
+            return WalkOutcome.Unresolved;
+        }
+
+        _hidden.TryGetValue(datasetKey, out var hiddenIds);
+        foreach (var member in obj.Fields)
+        {
+            var name = member.Name.Value;
+            var targetKey = datasetKey;
+            var column = mapping.Columns.FirstOrDefault(c =>
+                string.Equals(c.Field, name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
+            if (column is not null)
+            {
+                if (hiddenIds is not null && (hiddenIds.Contains(name) || hiddenIds.Contains(column.ColumnName) || hiddenIds.Contains(column.Field)))
+                {
+                    return WalkOutcome.PolicyDenied;
+                }
+            }
+            else if (mapping.Relations.FirstOrDefault(r => string.Equals(r.Field, name, StringComparison.OrdinalIgnoreCase)) is { } relation)
+            {
+                targetKey = Key(relation.Target.Domain, relation.Target.TableName);
+                if (!_visible.Contains(targetKey))
+                {
+                    return WalkOutcome.PolicyDenied;
+                }
+
+                if (!_mappings.ContainsKey(targetKey))
+                {
+                    return WalkOutcome.Unresolved;
+                }
+
+                reached[targetKey] = (relation.Target.Domain, relation.Target.TableName);
+            }
+
+            var memberOutcome = WalkValue(targetKey, member.Value, depth + 1, reached);
+            if (memberOutcome != WalkOutcome.Ok)
+            {
+                return memberOutcome;
             }
         }
 
