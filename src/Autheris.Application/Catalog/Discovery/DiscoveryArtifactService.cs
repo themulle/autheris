@@ -244,13 +244,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         }
         catch (DiscoveryStatusException ex)
         {
-            return ex.Kind switch
-            {
-                DiscoveryFailureKind.Unauthenticated => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Unauthenticated, null, ex.Code, ex.Message),
-                DiscoveryFailureKind.Forbidden => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Forbidden, null, ex.Code, ex.Message),
-                DiscoveryFailureKind.RateLimited => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.RateLimited, null, ex.Code, ex.Message, ex.RetryAfterSeconds),
-                _ => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Unavailable, null, ex.Code, ex.Message)
-            };
+            return SamplesFailure(ex);
         }
 
         var unavailablePayload = new DiscoverySamplesResponse(Available: false, Samples: []);
@@ -835,4 +829,12 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
 
     private static DiscoveryArtifactWriteResult NotFoundResult() =>
         new(DiscoveryArtifactOutcome.NotFound, Message: "The dataset was not found.");
+
+    private static DiscoverySamplesReadResult SamplesFailure(DiscoveryStatusException ex) => ex.Kind switch
+    {
+        DiscoveryFailureKind.Unauthenticated => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Unauthenticated, null, ex.Code, ex.Message),
+        DiscoveryFailureKind.Forbidden => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Forbidden, null, ex.Code, ex.Message),
+        DiscoveryFailureKind.RateLimited => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.RateLimited, null, ex.Code, ex.Message, ex.RetryAfterSeconds),
+        _ => new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Unavailable, null, ex.Code, ex.Message)
+    };
 }

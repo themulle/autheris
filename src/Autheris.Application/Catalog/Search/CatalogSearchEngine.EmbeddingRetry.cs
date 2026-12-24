@@ -17,11 +17,12 @@ public sealed partial class CatalogSearchEngine
 
     private readonly object _retryLock = new();
     private readonly Dictionary<TableIdentifier, TableMetadata> _tablesWithoutVector = [];
-    private bool _embeddingRetryRunning;
+    private int _retryAttempts;
+    private DateTimeOffset _retryDueUtc;
 
     /// <summary>
-    /// A document whose embedding could not be computed is indexed by keywords only. This notes such tables and retries their vectors
-    /// in the background a bounded number of times, so the build itself never waits for the embedding endpoint.
+    /// A document whose embedding could not be computed is indexed by keywords only. This notes such tables; the warmup loop calls
+    /// <see cref="RetryMissingVectorsAsync"/>, which retries their vectors a bounded number of times without the build waiting for the endpoint.
     /// </summary>
     private void ScheduleMissingVectorRetry(PreparedDocument[] docs, ReadOnlyMemory<float>[] vectors)
     {
@@ -30,13 +31,14 @@ public sealed partial class CatalogSearchEngine
             return;
         }
 
-        var start = false;
         lock (_retryLock)
         {
+            var added = false;
             for (var i = 0; i < docs.Length; i++)
             {
                 if (vectors[i].IsEmpty)
                 {
+                    added |= !_tablesWithoutVector.ContainsKey(docs[i].Table.Identifier);
                     _tablesWithoutVector[docs[i].Table.Identifier] = docs[i].Table;
                 }
                 else
@@ -45,48 +47,45 @@ public sealed partial class CatalogSearchEngine
                 }
             }
 
-            if (_tablesWithoutVector.Count > 0 && !_embeddingRetryRunning)
+            if (_tablesWithoutVector.Count == 0)
             {
-                _embeddingRetryRunning = true;
-                start = true;
+                _retryAttempts = 0;
             }
-        }
-
-        if (start)
-        {
-            _ = Task.Run(RetryMissingVectorsAsync);
+            else if (added)
+            {
+                _retryAttempts = 0;
+                _retryDueUtc = _timeProvider.GetUtcNow() + EmbeddingRetryDelay;
+            }
         }
     }
 
-    private async Task RetryMissingVectorsAsync()
+    /// <summary>Retries the missing vectors when an attempt is due (at most <see cref="EmbeddingRetryAttempts"/> times per set of tables).</summary>
+    public async Task RetryMissingVectorsAsync(CancellationToken ct = default)
     {
+        lock (_retryLock)
+        {
+            if (_tablesWithoutVector.Count == 0 || _retryAttempts >= EmbeddingRetryAttempts || _timeProvider.GetUtcNow() < _retryDueUtc)
+            {
+                return;
+            }
+
+            _retryAttempts++;
+            _retryDueUtc = _timeProvider.GetUtcNow() + (EmbeddingRetryDelay * (_retryAttempts + 1));
+        }
+
+        var tables = TablesStillWithoutVector();
+        if (tables.Count == 0)
+        {
+            return;
+        }
+
         try
         {
-            for (var attempt = 1; attempt <= EmbeddingRetryAttempts; attempt++)
-            {
-                await Task.Delay(EmbeddingRetryDelay * attempt, _timeProvider).ConfigureAwait(false);
-                var tables = TablesStillWithoutVector();
-                if (tables.Count == 0)
-                {
-                    return;
-                }
-
-                try
-                {
-                    await ApplyDeltaAsync(tables, [], CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Catalog search: retry {Attempt} of the missing embeddings failed.", attempt);
-                }
-            }
+            await ApplyDeltaAsync(tables, [], ct).ConfigureAwait(false);
         }
-        finally
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            lock (_retryLock)
-            {
-                _embeddingRetryRunning = false;
-            }
+            _logger.LogWarning(ex, "Catalog search: retry of the missing embeddings failed.");
         }
     }
 

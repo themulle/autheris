@@ -56,34 +56,15 @@ public sealed partial class DiscoveryService
         var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
         var memo = await LoadAccessMemoAsync(caller, sid, subject, scopeKey, ct).ConfigureAwait(false);
 
-        List<TableMetadata>? undecided = null;
-        List<TableMetadata>? ungranted = null;
+        List<TableMetadata> undecided;
+        List<TableMetadata> withoutGrant;
         lock (_memoLock)
         {
-            foreach (var table in tables)
-            {
-                if (memo.TryGetAllowed(table.Identifier, out _))
-                {
-                    continue;
-                }
-
-                if (memo.IsCandidate(table))
-                {
-                    (undecided ??= []).Add(table);
-                }
-                else
-                {
-                    (ungranted ??= []).Add(table);
-                }
-            }
+            (undecided, withoutGrant) = BaselineAccessCandidates.Split(tables, t => memo.TryGetAllowed(t.Identifier, out _), memo.IsCandidate);
         }
 
-        if (ungranted is not null && await BaselineCandidatesAsync(ungranted, ct).ConfigureAwait(false) is { Count: > 0 } baseline)
-        {
-            (undecided ??= []).AddRange(baseline);
-        }
-
-        if (undecided is not null)
+        undecided.AddRange(await BaselineAccessCandidates.BaselineAsync(_protectionProvider, withoutGrant, ct).ConfigureAwait(false));
+        if (undecided.Count > 0)
         {
             // Issue #1047: the filter only needs the allow bit; page items are decided in full by ResolveObjectsBatchAsync.
             var allowed = await _decisionPoint.DecideAllowedManyAsync(subject, undecided, ct).ConfigureAwait(false);
@@ -132,41 +113,6 @@ public sealed partial class DiscoveryService
         }
 
         return new CallerAccessView(granted, memo.Pending ?? EmptyTableSet, memo.Expired ?? EmptyTableSet);
-    }
-
-    /// <summary>
-    /// Tables without a consent target whose effective protection class is at most Internal: the protection baseline can allow a read of
-    /// them without a consent, so the decision point has to decide them like the grant candidates. Without a protection provider none is added.
-    /// </summary>
-    private async Task<List<TableMetadata>> BaselineCandidatesAsync(IReadOnlyList<TableMetadata> withoutGrant, CancellationToken ct)
-    {
-        if (_protectionProvider is null || withoutGrant.Count == 0)
-        {
-            return [];
-        }
-
-        var protections = await _protectionProvider.ResolveManyAsync(withoutGrant, ct).ConfigureAwait(false);
-        var result = new List<TableMetadata>();
-        foreach (var table in withoutGrant)
-        {
-            if (!protections.TryGetValue(table.Identifier, out var protection))
-            {
-                continue;
-            }
-
-            var effective = protection.TableClass.NormalizeOrConfidential();
-            foreach (var column in protection.Columns.Values)
-            {
-                effective = ProtectionClassExtensions.Max(effective, column.EffectiveClass.NormalizeOrConfidential());
-            }
-
-            if (!effective.IsStricterThan(ProtectionClass.Internal))
-            {
-                result.Add(table);
-            }
-        }
-
-        return result;
     }
 
     /// <summary>
@@ -261,8 +207,7 @@ public sealed partial class DiscoveryService
 
             var scoped = await LoadScopedCatalogAsync(caller, sid, scopeKey, ct).ConfigureAwait(false);
             var undecided = scoped.VisibleTables.Where(t => memo.IsCandidate(t) && !memo.TryGetAllowed(t.Identifier, out _)).ToList();
-            var withoutGrant = scoped.VisibleTables.Where(t => !memo.IsCandidate(t) && !memo.TryGetAllowed(t.Identifier, out _)).ToList();
-            undecided.AddRange(await BaselineCandidatesAsync(withoutGrant, ct).ConfigureAwait(false));
+            undecided.AddRange(await BaselineAccessCandidates.BaselineAsync(_protectionProvider, scoped.VisibleTables.Where(t => !memo.IsCandidate(t) && !memo.TryGetAllowed(t.Identifier, out _)).ToList(), ct).ConfigureAwait(false));
             HashSet<TableIdentifier>? transientOmissions = null;
             if (undecided.Count > 0)
             {

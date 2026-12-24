@@ -33,6 +33,18 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 {
     private const string Approver = "sec-approver";
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void EndsStream_AllTablesStream_ContinuesPastTableDenialsAndEndsOnIdentityDenials()
+    {
+        var tableDenial = StreamSecurityDecision.Denied("Access denied by access policy");
+
+        Subscription.EndsStream(null, tableDenial).ShouldBeFalse();
+        Subscription.EndsStream(null, StreamSecurityDecision.IdentityDenied("Token expired")).ShouldBeTrue();
+        Subscription.EndsStream(DefaultOrders, tableDenial).ShouldBeTrue();
+        Subscription.EndsStream(DefaultOrders, StreamSecurityDecision.Denied("Filtered by row-level security")).ShouldBeFalse();
+    }
+
     private sealed class OneEventChannel(TableIdentifier table) : ICdcEventChannel
     {
         public async IAsyncEnumerable<CdcEvent> SubscribeAsync(string topic, [EnumeratorCancellation] CancellationToken ct = default)
@@ -326,18 +338,6 @@ public sealed class SubscriptionHitLStepUpSecurityTests
         Subscription.IsAdmittedTable(DefaultOrders, Event(SalesOrdersStepUp)).ShouldBeFalse();
         Subscription.IsAdmittedTable(DefaultOrders, Event(new TableIdentifier("default", "dbo", "orders"))).ShouldBeFalse();
         Subscription.IsAdmittedTable(null, Event(SalesOrdersStepUp)).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void EndsStream_AllTablesStream_ContinuesPastTableDenialsAndEndsOnIdentityDenials()
-    {
-        var tableDenial = StreamSecurityDecision.Denied("Access denied by access policy");
-
-        Subscription.EndsStream(null, tableDenial).ShouldBeFalse();
-        Subscription.EndsStream(null, StreamSecurityDecision.IdentityDenied("Token expired")).ShouldBeTrue();
-        Subscription.EndsStream(DefaultOrders, tableDenial).ShouldBeTrue();
-        Subscription.EndsStream(DefaultOrders, StreamSecurityDecision.Denied("Filtered by row-level security")).ShouldBeFalse();
     }
 
     [Fact]

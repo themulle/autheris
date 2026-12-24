@@ -397,7 +397,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
         try
         {
-            // Under the lock the cluster state is current: a rejection taken on another node must not be overwritten.
             await RefreshPendingFromClusterAsync(entry, approvalId, ct).ConfigureAwait(false);
 
             // VULN-05: Replay & Race condition prevention - fast-fail before consuming 2FA code
@@ -419,10 +418,8 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
             // VULN-04 / SEC C-05: Self-Approval Bypass prevention (Four-Eyes invariant)
             if (_options.Value.HitLStepUp.RequireDifferentApprover && IsSameIdentity(entry.Ticket.RequesterSid, approver))
             {
-                var safeRequesterSidForLog = (entry.Ticket.RequesterSid ?? string.Empty).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-                var safeApprovalIdForWarn = approvalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
                 _logger.LogWarning("Four-Eyes security violation: Requester '{RequesterSid}' attempted self-approval on ticket '{ApprovalId}'.",
-                    safeRequesterSidForLog, safeApprovalIdForWarn);
+                    SanitizeForLog(entry.Ticket.RequesterSid), SanitizeForLog(approvalId));
 
                 return new HitLApprovalResult(
                     false,

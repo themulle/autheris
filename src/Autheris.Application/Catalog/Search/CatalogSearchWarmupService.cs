@@ -162,6 +162,11 @@ public sealed class CatalogSearchWarmupService : BackgroundService
 
             if (stoppingToken.IsCancellationRequested) break;
 
+            if (_searchEngine is ICatalogSearchVectorRetry vectorRetry)
+            {
+                await vectorRetry.RetryMissingVectorsAsync(stoppingToken).ConfigureAwait(false);
+            }
+
             await WaitForCooldownAsync(stoppingToken).ConfigureAwait(false);
             if (stoppingToken.IsCancellationRequested) break;
 

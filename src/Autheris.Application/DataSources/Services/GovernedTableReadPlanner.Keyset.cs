@@ -381,34 +381,12 @@ public sealed partial class GovernedTableReadPlanner
 
         if (node.And is { Count: > 0 })
         {
-            var childClauses = new List<string>();
-            foreach (var child in node.And)
-            {
-                var clause = TranslateTypedFilterNode(child, metadata, decision, parameters, ref paramCounter);
-                if (!string.IsNullOrWhiteSpace(clause))
-                {
-                    childClauses.Add(clause);
-                }
-            }
-
-            if (childClauses.Count == 0) return string.Empty;
-            return childClauses.Count == 1 ? childClauses[0] : $"({string.Join(" AND ", childClauses)})";
+            return TranslateChildren(node.And, " AND ", metadata, decision, parameters, ref paramCounter);
         }
 
         if (node.Or is { Count: > 0 })
         {
-            var childClauses = new List<string>();
-            foreach (var child in node.Or)
-            {
-                var clause = TranslateTypedFilterNode(child, metadata, decision, parameters, ref paramCounter);
-                if (!string.IsNullOrWhiteSpace(clause))
-                {
-                    childClauses.Add(clause);
-                }
-            }
-
-            if (childClauses.Count == 0) return string.Empty;
-            return childClauses.Count == 1 ? childClauses[0] : $"({string.Join(" OR ", childClauses)})";
+            return TranslateChildren(node.Or, " OR ", metadata, decision, parameters, ref paramCounter);
         }
 
         if (node.Not != null)
@@ -419,6 +397,28 @@ public sealed partial class GovernedTableReadPlanner
         }
 
         throw new ArgumentException("Filter node must specify a field or a logical combinator (and, or, not).");
+    }
+
+    private static string TranslateChildren(
+        IReadOnlyList<TypedFilterNode> children,
+        string separator,
+        TableMetadata metadata,
+        TableAccessDecision decision,
+        Dictionary<string, object?> parameters,
+        ref int paramCounter)
+    {
+        var childClauses = new List<string>();
+        foreach (var child in children)
+        {
+            var clause = TranslateTypedFilterNode(child, metadata, decision, parameters, ref paramCounter);
+            if (!string.IsNullOrWhiteSpace(clause))
+            {
+                childClauses.Add(clause);
+            }
+        }
+
+        if (childClauses.Count == 0) return string.Empty;
+        return childClauses.Count == 1 ? childClauses[0] : $"({string.Join(separator, childClauses)})";
     }
 
     private static void ValidateIdentifier(string identifier, string paramName)

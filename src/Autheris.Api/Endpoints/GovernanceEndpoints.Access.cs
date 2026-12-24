@@ -337,40 +337,8 @@ public static partial class GovernanceEndpoints
             throw;
         }
 
-        // Tier-A audit anchoring (CONSENT_GRANTED)
-        var auditEvent = new AuditLogEntry
-        {
-            EventType = AuditEventTypes.ConsentGranted,
-            ActorSid = context.User.GetUserSid() ?? new Sid(callerSid),
-            TargetTable = string.Join(",", targetTables),
-            Decision = "ALLOW",
-            TraceId = context.TraceIdentifier,
-            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                profileId,
-                subject = trimmedSubject,
-                subjectType,
-                maskingMode = mode.ToString(),
-                tables = targetTables,
-                rowScope = profile.RowScope,
-                validDays = req.ValidDays,
-                validTo,
-                justification = profile.Justification,
-                tablesMatched
-            })
-        };
-
-        var auditRepo = context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
-        try
-        {
-            await auditRepo.RecordRequiredAsync(auditEvent, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch
-        {
-            // A grant without its audit row must not stay active: remove the profile with its assignment.
-            await accessProfileRepo.DeleteProfileAsync(profileId, CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
+        // Tier-A audit anchoring (CONSENT_GRANTED); a grant without its audit row is removed again.
+        await BulkConsentAudit.RecordAsync(context, accessProfileRepo, callerSid, profile, trimmedSubject, subjectType, mode, targetTables, req.ValidDays, validTo, tablesMatched).ConfigureAwait(false);
 
         // Cluster-wide cache invalidation (AR-01)
         var accessProfileCache = context.RequestServices.GetService<Autheris.Application.Policy.Interfaces.IAccessProfileCache>();
@@ -394,7 +362,7 @@ public static partial class GovernanceEndpoints
                         subject = trimmedSubject
                     })
                 };
-                await auditRepo.RecordRequiredAsync(failAudit, CancellationToken.None).ConfigureAwait(false);
+                await context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>().RecordRequiredAsync(failAudit, CancellationToken.None).ConfigureAwait(false);
                 return ApiProblems.ServiceUnavailable(httpContext: context);
             }
         }

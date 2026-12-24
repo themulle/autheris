@@ -20,7 +20,7 @@ using Xunit;
 public sealed class CatalogSearchEmbeddingRetryTests
 {
     [Fact]
-    public async Task EmbeddingMissingDuringTheBuild_IsRetriedInTheBackground()
+    public async Task EmbeddingMissingDuringTheBuild_IsRetriedWhenDue()
     {
         var generator = new FlakyEmbeddingGenerator();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
@@ -40,13 +40,11 @@ public sealed class CatalogSearchEmbeddingRetryTests
 
         engine.CurrentSnapshotForTesting!.VectorIndex.TryGetVector(table.Identifier, out _).ShouldBeFalse();
 
-        await WaitHelper.WaitUntil(
-            () =>
-            {
-                time.Advance(CatalogSearchEngine.EmbeddingRetryDelay);
-                return engine.CurrentSnapshotForTesting!.VectorIndex.TryGetVector(table.Identifier, out var v) && !v.IsEmpty;
-            },
-            TimeSpan.FromSeconds(5));
+        await engine.RetryMissingVectorsAsync();
+        engine.CurrentSnapshotForTesting!.VectorIndex.TryGetVector(table.Identifier, out _).ShouldBeFalse(); // not due yet
+
+        time.Advance(CatalogSearchEngine.EmbeddingRetryDelay);
+        await engine.RetryMissingVectorsAsync();
 
         engine.CurrentSnapshotForTesting!.VectorIndex.TryGetVector(table.Identifier, out var vector).ShouldBeTrue();
         vector.IsEmpty.ShouldBeFalse();

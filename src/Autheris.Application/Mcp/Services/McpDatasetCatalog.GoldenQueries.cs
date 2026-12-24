@@ -63,14 +63,7 @@ public sealed partial class McpDatasetCatalog
                     visibleColumns = await VisibleTargetColumnsAsync(principal, target, token).ConfigureAwait(false);
                 }
 
-                if (visibleColumns is null)
-                {
-                    return null;
-                }
-
-                // The hidden set comes from the full column list of the catalog metadata, never from the GraphQL mapping.
-                var allColumns = await FullColumnNamesAsync(target, token).ConfigureAwait(false);
-                return allColumns?.Where(c => !visibleColumns.Contains(c)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return visibleColumns is null ? null : await ExampleHiddenColumns.ForTargetAsync(_metadataRepository, target, visibleColumns, token).ConfigureAwait(false);
             },
             candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
             ct).ConfigureAwait(false);
@@ -142,25 +135,5 @@ public sealed partial class McpDatasetCatalog
                 referencedTargets,
                 elapsedMs);
         }
-    }
-
-    /// <summary>Hidden-text columns plus every column of the catalog metadata that discovery withheld from the caller; null when the full column list is unavailable.</summary>
-    private async ValueTask<IReadOnlySet<string>?> ExampleHiddenColumnsAsync(IReadOnlySet<string> hiddenText, TableIdentifier id, Autheris.Domain.Model.DiscoveryObject obj, CancellationToken ct)
-    {
-        var all = await FullColumnNamesAsync(id, ct).ConfigureAwait(false);
-        if (all is null)
-        {
-            return null;
-        }
-
-        var hidden = new HashSet<string>(hiddenText, StringComparer.OrdinalIgnoreCase);
-        hidden.UnionWith(all.Where(n => !obj.Columns.Any(c => string.Equals(c.Name, n, StringComparison.OrdinalIgnoreCase))));
-        return hidden;
-    }
-
-    private async ValueTask<IReadOnlySet<string>?> FullColumnNamesAsync(TableIdentifier id, CancellationToken ct)
-    {
-        var metadata = await _metadataRepository.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-        return metadata?.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 }

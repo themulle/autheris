@@ -24,7 +24,7 @@ using Microsoft.Extensions.Options;
 /// High-performance in-process hybrid search engine for the dataset and table catalog.
 /// Combines Okapi BM25 with SIMD-accelerated vector search via Reciprocal Rank Fusion (RRF).
 /// </summary>
-public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchStatusRecorder
+public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchStatusRecorder, ICatalogSearchVectorRetry
 {
     private readonly ILocalEmbeddingGenerator _embeddingGenerator;
     private readonly IOptions<CatalogSearchOptions> _options;
