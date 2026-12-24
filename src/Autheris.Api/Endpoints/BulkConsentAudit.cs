@@ -15,7 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 /// <summary>The required audit row of a bulk consent. When it cannot be written the profile and its assignment are removed again.</summary>
 internal static class BulkConsentAudit
 {
-    public static async Task RecordAsync(
+    /// <summary>Writes the row and returns its id.</summary>
+    public static async Task<Guid> RecordAsync(
         HttpContext context,
         IAccessProfileRepository accessProfileRepo,
         string callerSid,
@@ -53,6 +54,7 @@ internal static class BulkConsentAudit
         try
         {
             await context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>().RecordRequiredAsync(auditEvent, CancellationToken.None).ConfigureAwait(false);
+            return auditEvent.Id;
         }
         catch
         {
