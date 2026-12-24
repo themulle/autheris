@@ -43,6 +43,20 @@ public sealed partial class HttpApiSyncGovernanceTests
     }
 
     [Fact]
+    public async Task Plan_ReportsAClassHeldBackByPrecedenceAsKept()
+    {
+        var h = Create();
+        var first = await h.Service.PlanAsync(Request("tables:\n  customer:\n    classification: confidential\n"));
+        await h.Service.ApplyAsync(Request("tables:\n  customer:\n    classification: confidential\n", planHash: first.PlanHash));
+        h.Writer.SkipTableClass = true;
+
+        var plan = await h.Service.PlanAsync(Request("tables:\n  customer:\n    classification: secret\n"));
+
+        plan.Governance.ShouldNotBeNull().ShouldContain(g => g.Kind == "classification" && g.Action == "unchanged");
+        plan.Warnings.ShouldContain(w => w.Contains("kept", System.StringComparison.Ordinal));
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public async Task Apply_FailureAfterTheConsentWasWritten_RevokesTheConsentAndReturnsTheTableToTheUnassignedContainer()
     {

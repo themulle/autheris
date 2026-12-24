@@ -109,6 +109,9 @@ public sealed partial class HttpApiSyncGovernanceTests
 
         public bool CanWriteTableProtection => true;
 
+        /// <summary>Answers a table class write as kept by a Data Governance decision.</summary>
+        public bool SkipTableClass { get; set; }
+
         public Task<DomainServiceResult<ProtectionWriteOutcome>> SetTableProtectionAsync(
             string systemActor, string datasetId, ProtectionClass? requestedClass, string? requestedMaskCategory, bool dryRun, CancellationToken ct)
         {
@@ -116,7 +119,7 @@ public sealed partial class HttpApiSyncGovernanceTests
             var effective = new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, Guid.Empty), null, requestedClass ?? ProtectionClass.Confidential, requestedClass ?? ProtectionClass.Confidential,
                 null, new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest);
-            return Task.FromResult(new DomainServiceResult<ProtectionWriteOutcome>(DomainServiceStatus.Ok, new ProtectionWriteOutcome(datasetId, Guid.Empty, null, effective)));
+            return Task.FromResult(new DomainServiceResult<ProtectionWriteOutcome>(DomainServiceStatus.Ok, new ProtectionWriteOutcome(datasetId, Guid.Empty, null, effective, Outcome: SkipTableClass ? ColumnWriteOutcome.SkippedByPrecedence : ColumnWriteOutcome.Applied)));
         }
 
         public Task<IngestionColumnWriteResult> ApplyAsync(
