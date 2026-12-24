@@ -177,6 +177,26 @@ public sealed partial class GovernedProcedureExecutionService
 
     private const int MaxWriteStringLength = 4096;
 
+    private static readonly TimeSpan OutcomeAuditTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Records the outcome of a write that already ran. The call has left the database, so the record is written under its own short bound,
+    /// not under the caller's token (which may be cancelled), and a failing audit store is logged instead of turning a completed write into an
+    /// error the caller would retry.
+    /// </summary>
+    private async Task AuditOutcomeAfterCallAsync(string decision, ProcedureDefinition definition, Sid userSid, object details, string traceId)
+    {
+        using var bound = new CancellationTokenSource(OutcomeAuditTimeout);
+        try
+        {
+            await AuditAsync("PROCEDURE_WRITE_OUTCOME", decision, definition, userSid, details, traceId, bound.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError("The outcome audit of write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
+        }
+    }
+
     /// <summary>
     /// Runs the write procedure of a product after the execute-write decision. The intent is on record before the call and the outcome after
     /// it (parameter names and counts only, never a value); an audit failure before the call aborts it. A write procedure returns no rows.
@@ -251,6 +271,13 @@ public sealed partial class GovernedProcedureExecutionService
                 new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "rejected", mappedCode = mapped?.Code }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureBusinessException(bex.ErrorNumber, bex.SqlState, traceId, mapped?.Code, mapped?.Message);
         }
+        catch (OperationCanceledException)
+        {
+            // the call may have committed before the token fired: the outcome is on record as unknown, written under its own bound
+            await AuditOutcomeAfterCallAsync("DENY", definition, userSid,
+                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "unknown", parameterCount = names.Length }, traceId).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.LogError("Write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
@@ -261,7 +288,7 @@ public sealed partial class GovernedProcedureExecutionService
         }
 
         var affected = (int)Math.Clamp(outcome.RowsAffected ?? 0, 0, int.MaxValue);
-        await AuditAsync("PROCEDURE_WRITE_OUTCOME", "ALLOW", definition, userSid,
+        await AuditOutcomeAfterCallAsync("ALLOW", definition, userSid,
             new
             {
                 productId = product.Id,
@@ -270,7 +297,7 @@ public sealed partial class GovernedProcedureExecutionService
                 rowsAffected = outcome.RowsAffected,
                 durationMs = sw.ElapsedMilliseconds,
                 parameterCount = names.Length
-            }, traceId, ct).ConfigureAwait(false);
+            }, traceId).ConfigureAwait(false);
         RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Allow, affected, true,
             ExtractDecisionGrants(visibility.Decisions.Values.Select(d => d.Decision)));
         return new GovernedProcedureResult(
