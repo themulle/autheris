@@ -45,6 +45,7 @@ public static class GatewayCompositionExtensions
         // fail closed on an unsupported governance provider; sees the effective configuration (env/CLI/appsettings/dev), no exemption.
         GovernanceProviderGuard.ThrowIfUnsupported(configuration, environment);
         UnknownGatewayKeyGuard.ThrowIfUnknownKeys(configuration);
+        UnbindableValueGuard.ThrowIfUnbindable(configuration);
 
         // a WebApplicationBuilder registers the configuration already; a bare service collection gets the same instance.
         services.TryAddSingleton<IConfiguration>(configuration);

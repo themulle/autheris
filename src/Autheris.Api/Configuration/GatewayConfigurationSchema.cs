@@ -58,6 +58,16 @@ public static class GatewayConfigurationSchema
         ("Gateway:UsageAccounting", typeof(UsageAccountingOptions))
     ];
 
+    /// <summary>Sections bound from the configuration root instead of the <c>Gateway</c> root; the unknown-key guard judges them too.</summary>
+    public static IReadOnlyList<(string Path, Type Type)> RootBound { get; } =
+    [
+        (IdentityRealmsOptions.SectionName, typeof(IdentityRealmsOptions)),
+        (AnalyticsOptions.SectionName, typeof(AnalyticsOptions)),
+        (DocsOptions.SectionName, typeof(DocsOptions)),
+        (SemanticOptions.SectionName, typeof(SemanticOptions)),
+        (GovernanceTextOptions.SectionName, typeof(GovernanceTextOptions))
+    ];
+
     /// <summary>
     /// All configured configuration schema entry points: root GatewayOptions and all side-bound sections.
     /// </summary>

@@ -457,6 +457,59 @@ public sealed partial class CatalogGraphQlConnectionTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task ExecuteConnection_MaskedPrimaryKeyKnownOnlyAfterExecution_FailsClosed()
+    {
+        // The real service reports masked columns only from the decisions memoized by the execution of the same operation.
+        var executed = false;
+        _treeService.GetMaskedColumns(Arg.Any<ClaimsPrincipal>(), Arg.Any<TreeQueryNode>(), Arg.Any<string>())
+            .Returns(_ => executed ? new[] { new TreeMaskedColumn([], "id") } : Array.Empty<TreeMaskedColumn>());
+        _treeService.ExecuteAsync(
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<TreeQueryNode>(),
+                Arg.Any<IReadOnlyDictionary<string, string[]>>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                executed = true;
+                return Task.FromResult(JsonDocument.Parse("[{\"id\":1,\"name\":\"Customer 1\"}]"));
+            });
+
+        var executor = await CreateExecutorAsync();
+
+        var result = await executor.ExecuteAsync("query { sales_dbo_customersConnection(first: 2) { edges { node { id } } } }");
+
+        result.ToJson().ShouldContain("KEYSET_PAGINATION_UNAVAILABLE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteConnection_MaskedPrimaryKeyRefusedByTheCompiler_MapsToKeysetUnavailable()
+    {
+        var executed = false;
+        _treeService.GetMaskedColumns(Arg.Any<ClaimsPrincipal>(), Arg.Any<TreeQueryNode>(), Arg.Any<string>())
+            .Returns(_ => executed ? new[] { new TreeMaskedColumn([], "id") } : Array.Empty<TreeMaskedColumn>());
+        _treeService.ExecuteAsync(
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<TreeQueryNode>(),
+                Arg.Any<IReadOnlyDictionary<string, string[]>>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns<JsonDocument>(_ =>
+            {
+                executed = true;
+                throw new FilterOnMaskedColumnException("id");
+            });
+
+        var executor = await CreateExecutorAsync();
+
+        var result = await executor.ExecuteAsync("query { sales_dbo_customersConnection(first: 2) { edges { node { id } } } }");
+
+        result.ToJson().ShouldContain("KEYSET_PAGINATION_UNAVAILABLE");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task ExecuteConnection_UnauthorizedQuery_ReturnsAccessDenied_BeforePaginationErrors()
     {
         // SEC-RG-08: Even with invalid pagination (e.g. first: -5), an unauthorized caller must see ACCESS_DENIED

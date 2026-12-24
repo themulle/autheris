@@ -272,8 +272,7 @@ internal sealed partial class SqlMigrationStep
     {
         if (GuardSql is not null)
         {
-            await using var guard = ctx.Connection.CreateCommand();
-            guard.Transaction = ctx.Transaction;
+            await using var guard = ctx.CreateCommand();
             guard.CommandText = GuardSql;
             object? already;
             try
@@ -318,8 +317,7 @@ internal sealed partial class SqlMigrationStep
     {
         for (var index = 0; index < batches.Count; index++)
         {
-            await using var cmd = ctx.Connection.CreateCommand();
-            cmd.Transaction = ctx.Transaction;
+            await using var cmd = ctx.CreateCommand();
             cmd.CommandText = batches[index];
             try
             {

@@ -13,6 +13,7 @@ internal static class JsonExpressionEmitter
         {
             case JsonObjectExpression jsonObj: generator.FormatJsonObject(ref builder, jsonObj, context); break;
             case JsonArrayAggExpression jsonArr: generator.FormatJsonArrayAgg(ref builder, jsonArr, context); break;
+            case MaskedAggregateNullExpression node: MaskedAggregateNullEmitter.Format(generator, node, ref builder, context); break;
             default: throw new NotSupportedException($"Unsupported expression: {expression.GetType().Name}");
         }
     }

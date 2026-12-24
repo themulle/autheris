@@ -367,6 +367,12 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
             }
         }
 
+        if (fn.WidenIntegralOperand && fn.Arguments.Count == 1)
+        {
+            base.GenerateFunctionCall(fn with { WidenIntegralOperand = false, Arguments = [new CastExpression(fn.Arguments[0], "double")] }, ref builder, context);
+            return;
+        }
+
         if (fn.Name.Parts.Count == 1 && !fn.Name.Parts[0].IsQuoted && fn.Window == null && fn.Filter == null)
         {
             switch (fn.Name.Parts[0].Value.ToLowerInvariant())
@@ -722,18 +728,34 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         if (context.InProjectionContext && IsPredicateExpression(expression))
         {
             builder.Append("CASE WHEN ");
-            bool prevProj = context.InProjectionContext;
-            bool prevPred = context.InPredicateContext;
-            context.InProjectionContext = false;
-            context.InPredicateContext = true;
-            GenerateJsonOrBase(expression, ref builder, context);
-            context.InProjectionContext = prevProj;
-            context.InPredicateContext = prevPred;
-            AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
+            GenerateProjectedPredicateOnce(expression, ref builder, context);
+            if (ProjectedPredicates.CanBeNull(expression))
+            {
+                // An unknown predicate stays NULL, as in the source dialect: 1 when true, 0 when NOT true, NULL otherwise.
+                AppendStructural(ref builder, context, " THEN 1 WHEN NOT (");
+                GenerateProjectedPredicateOnce(expression, ref builder, context);
+                AppendStructural(ref builder, context, ") THEN 0 END");
+            }
+            else
+            {
+                AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
+            }
+
             return;
         }
 
         GenerateJsonOrBase(expression, ref builder, context);
+    }
+
+    private void GenerateProjectedPredicateOnce(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        bool prevProj = context.InProjectionContext;
+        bool prevPred = context.InPredicateContext;
+        context.InProjectionContext = false;
+        context.InPredicateContext = true;
+        GenerateJsonOrBase(expression, ref builder, context);
+        context.InProjectionContext = prevProj;
+        context.InPredicateContext = prevPred;
     }
 
     private static bool IsPredicateExpression(Expression expr) => expr switch
@@ -833,6 +855,22 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
+    protected override void GenerateSelect(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        // Without ORDER BY, T-SQL accepts the constant order of a row cap only when the rows are not made distinct or combined.
+        bool previous = context.PaginationOrdersByOutputPosition;
+        context.PaginationOrdersByOutputPosition = statement.OrderBy is null
+            && statement.Body is SetOperationQuery or QuerySpecification { Distinct: true };
+        try
+        {
+            base.GenerateSelect(statement, ref builder, context);
+        }
+        finally
+        {
+            context.PaginationOrdersByOutputPosition = previous;
+        }
+    }
+
     protected override void GeneratePagination(PaginationClause pagination, OrderByClause? orderBy, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         if (pagination.WithTies && orderBy == null)
@@ -842,7 +880,16 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 
         if (orderBy == null)
         {
-            builder.Append("ORDER BY (SELECT NULL) ");
+            if (context.PaginationOrdersByOutputPosition)
+            {
+                builder.Append("ORDER BY ");
+                AppendInlineInteger(ref builder, 1, context);
+                builder.Append(' ');
+            }
+            else
+            {
+                builder.Append("ORDER BY (SELECT NULL) ");
+            }
         }
 
         builder.Append("OFFSET ");
@@ -864,119 +911,6 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
-    /// <summary>
-    /// Issue #1334: T-SQL expresses correlated lateral joins via <c>CROSS APPLY</c> / <c>OUTER APPLY</c>, which take no <c>ON</c>
-    /// clause. <c>CROSS JOIN LATERAL</c> and <c>INNER JOIN LATERAL ... ON true</c> map to <c>CROSS APPLY</c>;
-    /// <c>LEFT [OUTER] JOIN LATERAL ... ON true</c> maps to <c>OUTER APPLY</c>. Any non-trivial <c>ON</c> predicate, unsupported
-    /// join kind (<c>RIGHT</c>/<c>FULL</c>/<c>NATURAL</c>/<c>USING</c>), or standalone <c>LATERAL</c> fails closed.
-    /// </summary>
-    protected override void GenerateTableSource(TableSource source, ref ValueStringBuilder builder, SqlEmitterContext context)
-    {
-        if (source is JoinedTableSource { Right: LateralTableSource lateral } joined)
-        {
-            GenerateLateralApply(joined, lateral, ref builder, context);
-            return;
-        }
-
-        if (source is LateralTableSource)
-        {
-            throw UnsupportedLateral("LATERAL without a preceding table source on SQL Server");
-        }
-
-        base.GenerateTableSource(source, ref builder, context);
-    }
-
-    private void GenerateLateralApply(JoinedTableSource joined, LateralTableSource lateral, ref ValueStringBuilder builder, SqlEmitterContext context)
-    {
-        ExecutionStackGuard.Ensure();
-        string applyKeyword = joined.Type switch
-        {
-            JoinType.Cross when joined.Condition is null => " CROSS APPLY ",
-            JoinType.Inner when IsTrivialTrueCondition(joined.Condition) => " CROSS APPLY ",
-            JoinType.LeftOuter when IsTrivialTrueCondition(joined.Condition) => " OUTER APPLY ",
-            _ => throw UnsupportedLateral($"LATERAL {joined.Type} join on SQL Server")
-        };
-
-        GenerateTableSource(joined.Left, ref builder, context);
-        builder.Append(applyKeyword);
-        builder.Append('(');
-        GenerateApplySelect(lateral.Subquery, ref builder, context);
-        builder.Append(')');
-        builder.Append(TableAliasKeyword);
-        FormatIdentifier(ref builder, lateral.Alias, context);
-        AppendColumnAliasList(ref builder, lateral.ColumnAliases, context);
-    }
-
-    private void GenerateApplySelect(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
-    {
-        ExecutionStackGuard.Ensure();
-        if (statement.With != null)
-        {
-            throw UnsupportedLateral("LATERAL subquery with WITH clause on SQL Server");
-        }
-
-        if (statement.Body is QuerySpecification spec && statement.Pagination is { Limit: not null, Offset: null } pagination)
-        {
-            if (pagination.WithTies && statement.OrderBy == null)
-            {
-                throw new TrinoSqlEngine.Ast.Builder.AstBuildException("FETCH … WITH TIES requires an ORDER BY clause.");
-            }
-
-            builder.Append("SELECT ");
-            if (spec.Distinct)
-            {
-                builder.Append("DISTINCT ");
-            }
-
-            builder.Append("TOP (");
-            GenerateStructuralInteger(pagination.Limit, ref builder, context);
-            builder.Append(pagination.WithTies ? ") WITH TIES " : ") ");
-            GenerateQuerySpecificationRemainder(spec, ref builder, context);
-
-            if (statement.OrderBy != null)
-            {
-                builder.Append(' ');
-                GenerateOrderBy(statement.OrderBy, ref builder, context);
-            }
-
-            return;
-        }
-
-        GenerateSelect(statement, ref builder, context);
-
-        if (statement.OrderBy != null && statement.Pagination == null)
-        {
-            builder.Append(" OFFSET ");
-            AppendInlineInteger(ref builder, 0, context);
-            builder.Append(" ROWS");
-        }
-    }
-
-    private static bool IsTrivialTrueCondition(JoinCondition? condition)
-    {
-        if (condition is not OnJoinCondition on) return false;
-        var expr = on.Predicate;
-        while (expr is ParenthesizedExpression paren)
-        {
-            expr = paren.Expression;
-        }
-
-        if (expr is LiteralExpression { Type: LiteralType.Boolean, Value: true })
-        {
-            return true;
-        }
-
-        return expr is BinaryExpression
-        {
-            Operator: BinaryOperator.Equal,
-            Left: LiteralExpression { Type: LiteralType.Integer, Value: not null } left,
-            Right: LiteralExpression { Type: LiteralType.Integer, Value: not null } right
-        } && Convert.ToInt64(left.Value, CultureInfo.InvariantCulture) == 1
-          && Convert.ToInt64(right.Value, CultureInfo.InvariantCulture) == 1;
-    }
-
-    private static SqlCompileNotSupportedException UnsupportedLateral(string detail) =>
-        new(SqlCompileNotSupportedReason.Construct, detail, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.Lateral);
 
     /// <summary>
     /// Issue #132: Emits physical three-part table names [database].[schema].[table]

@@ -77,7 +77,7 @@ The federated planner (`CrossSourcePlanner`) pushes eligible work down to the so
 - **Dynamic key-set pushdown**: For cross-source equi-joins, the planner orders driving and driven tables and pushes the driving side's keys into the driven source read in bounded batches (`DynamicKeySet:MaxKeySetKeys`, `MaxKeySetBatchSize`, `MaxKeySetBatches`).
 - **Join keys bound to an HTTP operation argument**: When the join column of a declarative HTTP table is one of its operation arguments (a declared path or query parameter, for example `JOIN dom.api.lookup s ON s.devices = c.serial_number`), the HTTP table is always the driven side and the distinct, non-null join keys of the driving table are sent as that argument. The keys are taken from the driving table's governed rows (row filters and masks already applied); the driving key column must be `Clear` for the caller, and so must the HTTP column when the argument is also a catalog column, otherwise nothing is bound and a required argument fails with `HTTP_REQUIRED_ARGUMENT_MISSING` before any request. A repeatable argument (OpenAPI `array` or a `[]` wire name) that is also a response column is sent as repeated values in batches of `min(MaxKeySetBatchSize, 100)` keys; every other argument gets one request per key (at most `MaxConcurrentRequests` of the table in parallel). Each request is a governed read. Afterwards each row is attributed to its key: a row without the key column gets the requested key, a row that echoes a key that was not requested is dropped. An argument that is not a column is staged as an additional join column typed like the driving key. More than `MaxKeySetKeys` keys, or more than `MaxKeySetBatches` batches, fail a required argument with `LIMIT_EXCEEDED` before any request (an optional argument falls back to the plain read). The binding does not apply when a literal or bound predicate already supplies the argument, to a table under a Virtual Filter, to a table that an outer join preserves, or to chained bindings; join on the qualified argument column itself (not on an expression of it). The audit record of the read carries `keySetFilter`, `keyCount`, `batchCount` (the upstream requests) and `targetColumn`, never key values.
 - **Price of a key binding**: A statement that joins on an HTTP operation argument is priced at its row-limit price plus `requests * QueryCost:CostPerSingleRowLookup`. The request estimate is the largest row hint of the other tables (SQL `expected_rows`, HTTP `expectedRows` or `maxPages * defaultPageSize`), at most `MaxKeySetKeys`, divided into batches for a repeatable column argument; when another table has no row hint, no request term is added (the runtime bounds still apply). The dry-run analysis and the execution admission use the same estimate; `keySetPushdowns[].estimatedBatches` reports it.
-- **When pushdown is refused**: Predicates on masked columns, non-SQL sources (HTTP, Iceberg, Delta), expressions unsupported by the target dialect pushability matrix, or predicates incompatible with Virtual Filters are not pushed; they remain for post-staging evaluation in DuckDB.
+- **When pushdown is refused**: Predicates on masked columns, non-SQL sources (HTTP, Iceberg, Delta), expressions unsupported by the target dialect pushability matrix, negative filters and string range comparisons on a text column without the `exact_compare` hint (every dialect compares text with its own collation), or predicates incompatible with Virtual Filters are not pushed; they remain for post-staging evaluation in DuckDB.
 - **Staging limits (applied after pushdown)**: Staging is bounded per query by `Gateway:WebSql:CrossSource`: `MaxTableCount` (default 5 tables), `MaxStagedRowsPerTable` (50,000), `MaxTotalStagedRows` (200,000), `MaxStagedBytesPerTable` (32 MiB) and `MaxTotalStagedBytes` (128 MiB). A table above `MaxStagedRowsPerTable` fails the query with `ROW_LIMIT_EXCEEDED`, the total row limit with `TOTAL_ROW_LIMIT_EXCEEDED`; results are never truncated silently. Even with pushdown enabled, a table can still hit `MaxStagedRowsPerTable` whenever its selective filter cannot be pushed — for example, a predicate on a masked column or against a non-SQL source — because all caller-visible rows of that table must then be staged before DuckDB filters them.
 - **DuckDB execution, function allowlist and additional options**: Remaining joins, filters, aggregations and functions run in embedded DuckDB with DuckDB semantics (for example case-sensitive string comparison, not the source collation) and are validated against `SqlFunctionAllowlists.DuckDb`. Additional controls under `Gateway:WebSql:CrossSource` include `TimeoutSeconds` (default 30), `AllowNonEquiJoins` (default `false`; cartesian and non-equi cross-source joins are rejected unless enabled), `MaxParallelSourceReads` (1..16; independent source reads of one staging request run in parallel up to this bound), and `AllowedHttpAuthModes` (default `None`, `StaticApiKey`, `ClientCredentials`; `ForwardBearerToken` is never permitted and fails closed with `HTTP_AUTH_MODE_DENIED`). `AllowedPlugins` (default empty) lists the HTTP data source plugins whose declared plugin tables may be joined; see [F-EXT-02](f-ext-02-http-plugin-tables.md#5-cross-source-joins). See [Configuration Reference](../reference/configuration.md#gatewaywebsql) for the full option list.
 - Timestamps are written as ISO 8601. A zone-less `timestamp` value (for example the result of `convert_timezone`, which is a wall-clock time in the target zone) is written without a `Z` suffix, for example `2023-06-01T10:30:00`; only values that are instants (`timestamp with time zone`, UTC) carry `Z`. Clients must not read a value without `Z` as UTC.
@@ -256,7 +256,7 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.5 Refusals
 
-- Masked columns come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`).
+- Masked columns come back masked (`columns[].masked: true`). They cannot be used in `WHERE`, `JOIN ... ON` or `ORDER BY` (403 `FILTER_ON_MASKED_COLUMN`), nor grouped or aggregated (403 `AGGREGATION_ON_MASKED_COLUMN`). The option `maskedAggregates` (4.5.14) returns such an aggregate as `NULL` instead.
 - Only functions the gateway permits for the data source's dialect are accepted; any other function is refused (403 `SQL_POLICY_VIOLATION`).
 - Comments (`--` and `/* */`) are accepted and never sent to the data source; a nested block comment is a syntax error. Optimizer hints are not passed on.
 
@@ -354,7 +354,7 @@ When a dbt semantic manifest (`semantic_manifest.json`, including dbt 1.12 manif
 
 - **Aggregate-only surface**: Every statement must select at least one registered metric (or `MEASURE(<metric>)`); `SELECT *` and raw row reads without metrics are refused with the same indistinguishable access-denied error (`403 SQL_POLICY_DENIED`).
 - **dbt 1.12 manifest semantics**:
-  - **Metric filters**: Supports both dbt 1.12 object form (`{"where_filters": [{"where_sql_template": "..."}]}`) and string templates using `Dimension('entity__dim')`, `TimeDimension('entity__dim', 'grain')`, and `Entity('entity')`, including dimensions on related semantic models reachable via non-fan-out entity joins.
+  - **Metric filters**: Supports both dbt 1.12 object form (`{"where_filters": [{"where_sql_template": "..."}]}`) and string templates using `Dimension('entity__dim')`, `TimeDimension('entity__dim', 'grain')` (the column is compared truncated to the grain, as `date_trunc('grain', column)`; the grains are second, minute, hour, day, week, month, quarter and year), and `Entity('entity')`, including dimensions on related semantic models reachable via non-fan-out entity joins.
   - **Simple metrics**: Supports both measure-backed metrics and dbt 1.12 measure-less metrics (`type_params.metric_aggregation_params` with `semantic_model`, `agg`, `expr`, and `agg_time_dimension`).
   - **Ratio and derived metrics**: Ratios evaluate `numerator` / `denominator` as independent metric units preserving their own filters; derived metrics evaluate `type_params.expr` over `type_params.metrics` aliases and per-input filters with arithmetic, comparisons, boolean logic (`AND`, `OR`, `NOT`, `IS NULL`, `IS NOT NULL`), `CASE ... WHEN ... THEN ... ELSE ... END`, `coalesce`, `nullif`, `abs`, and `round`. Unsupported expression constructs or time offsets fail explicitly with a validation error code at import rather than returning `null`.
   - **Entity and dimension `expr`**: Joins, `GROUP BY`, `SELECT`, and `WHERE` resolve each entity and dimension to its declared `expr` (falling back to `name` when `expr` is absent).
@@ -411,6 +411,42 @@ POST /api/v1/sql
 - The request is audited as a WebSQL request with the detail `dry_run`.
 
 ---
+
+### 4.5.14 Masked aggregates as NULL (`maskedAggregates`)
+
+By default a statement that aggregates a masked column is refused (403 `AGGREGATION_ON_MASKED_COLUMN`). With `"maskedAggregates": "null"` the select item is returned as a typed `NULL` instead, so a caller who may not see the values can still check the shape of a result: columns, types, groups and row count.
+
+```json
+{
+  "sql": "SELECT region, order_month, SUM(net_amount) AS amount, COUNT(*) AS n FROM demo.main.orders GROUP BY region, order_month ORDER BY region, order_month",
+  "maskedAggregates": "null"
+}
+```
+
+```json
+{
+  "columns": [
+    { "name": "region", "type": "varchar", "nullable": true, "masked": false },
+    { "name": "order_month", "type": "integer", "nullable": true, "masked": false },
+    { "name": "amount", "type": "decimal(38,2)", "nullable": true, "masked": true },
+    { "name": "n", "type": "bigint", "nullable": true, "masked": false }
+  ],
+  "rows": [ { "region": "North", "order_month": 1, "amount": null, "n": 17 } ],
+  "rowCount": 1,
+  "truncated": false
+}
+```
+
+- **Value.** The value is the string `"null"`. Leaving the option out or sending the JSON literal `null` keeps the default; any other value is refused (400 `BAD_REQUEST`). MCP `query_sql` and `analyze_query` take the same option (another value is `INVALID_PARAMS`).
+- **What is replaced.** The whole item, when an aggregate or window function in it reads a masked column in its arguments: `SUM(m)`, `COALESCE(SUM(m), 0)`, `SUM(m) / NULLIF(SUM(b), 0)`, `SUM(m) OVER (PARTITION BY region)`. The aggregate is not sent to the source. Without `GROUP BY` the statement still returns exactly one row. A column that is masked only for some rows is `NULL` for all rows, never a partial aggregate.
+- **What stays refused.** A masked column in `WHERE`, `JOIN`, `GROUP BY`, `HAVING`, `ORDER BY`, `FILTER (WHERE ...)` or `OVER (PARTITION BY / ORDER BY ...)`, also through an alias, an ordinal, a CTE or a subquery; `GROUP BY ALL`; items inside a `WITH RECURSIVE` definition; metric views; an item whose alias is used in a part of the block that stays.
+- **Type.** A direct aggregate of a column has the type the source reports, arithmetic the right family. When the type cannot be derived the refusal carries the `hint` "Wrap the item in CAST(... AS type) or leave it out."
+- **Names.** An item without an alias is named `_col{position}`; use an alias. In a join, qualify every column and give every item its own alias: a clear column that has the same name as a masked column of another joined table is treated as masked, so its aggregate is `NULL` too.
+- **Values computed from the item.** An outer query sees `NULL`: `COALESCE(a, 0)` over such a column of a CTE returns 0. Every such column is reported with `masked: true`. `DISTINCT` and `UNION`, `INTERSECT` and `EXCEPT` work on the masked output, so they can return fewer rows than for a caller who sees the column.
+- **Errors inside the item.** The source never sees a replaced item, so an error in it (for example an ungrouped clear column) appears only for a caller who sees the column.
+- **Paging and dry run.** Send the option again with every `next` request; without it the token is refused (400 `SQL_PAGING_TOKEN_INVALID`). `dryRun`, `analyze_query` and `POST /api/v1/governance/queries/analyze` (`queries[].maskedAggregates`) judge the statement with the option. They then ask for no clear access to a masked output column; `outputColumns` still names it.
+- **Not supported.** Together with `CALL`, `materialize`, a query on a materialized result or Parquet output: 400 `BAD_REQUEST`, because these outputs lose the `masked` flag. Data modification, cross-source and semantic statements: 422 `SQL_CONSTRUCT_NOT_SUPPORTED` with `construct: "maskedAggregates"`. The other surfaces (Trino protocol, Arrow, async jobs, saved endpoints, OLAP) do not have the option.
+- **Audit and approvals.** The `WEBSQL_QUERY` record and the denied record carry `maskedAggregates: "null"`. A step-up approval covers the statement with exactly this option.
 
 ## 5. Configuration Example
 

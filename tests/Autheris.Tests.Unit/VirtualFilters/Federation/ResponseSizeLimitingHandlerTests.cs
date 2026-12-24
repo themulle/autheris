@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.VirtualFilters.Federation;
 using Autheris.Tests.Common;
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -10,7 +11,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Services;
 using Autheris.Domain.Exceptions;
-using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -129,8 +129,7 @@ public sealed class ResponseSizeLimitingHandlerTests
             content.Headers.ContentType = new("application/json");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         });
-        var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(client);
+        var factory = new SingleClientFactory(client);
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
         var executor = new DeclarativeHttpDataSourceExecutor(
             factory, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, environment: env);
@@ -149,6 +148,56 @@ public sealed class ResponseSizeLimitingHandlerTests
         var ex = await Should.ThrowAsync<GatewaySecurityException>(act);
         ex.ErrorCode.ShouldBe("ROW_LIMIT_EXCEEDED");
         endless.BytesServed.ShouldBeLessThanOrEqualTo(Cap + Buffer);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public async Task PagedExecutor_EndingAtThePageLimitWhileMorePagesFollow_ReturnsTheRowsAndMarksThemPartial(int rowsPerPage, bool expectLimitError)
+    {
+        using var client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "[" + string.Join(",", Enumerable.Range(1, rowsPerPage).Select(i => "{\"id\":" + i + "}")) + "]", Encoding.UTF8, "application/json")
+        });
+        var factory = new SingleClientFactory(client);
+        Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
+        var executor = new DeclarativeHttpDataSourceExecutor(
+            factory, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, environment: env);
+        var metadata = FederatedVfPipelineHarness.HttpTable("crm_api", "public", "customers", "id");
+        metadata = metadata with
+        {
+            Table = metadata.Table with
+            {
+                HttpEndpoint = new Autheris.Domain.Model.HttpEndpointDescriptor
+                {
+                    BaseUrl = metadata.Table.HttpEndpoint!.BaseUrl,
+                    PathTemplate = metadata.Table.HttpEndpoint.PathTemplate,
+                    CompleteResponse = true,
+                    Pagination = new Autheris.Domain.Model.HttpPaginationConfig(Autheris.Domain.Model.HttpPaginationStrategy.PageNumber, DefaultPageSize: 2, MaxPages: 1)
+                }
+            }
+        };
+        var context = new Autheris.Application.Common.Interfaces.DataSourceExecutionContext(
+            SourceName: "crm_api",
+            Metadata: metadata,
+            Principal: new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("Test")),
+            AccessDecision: Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
+                metadata.Identifier, new System.Collections.Generic.Dictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
+            Arguments: new System.Collections.Generic.Dictionary<string, object?>(),
+            RequestedFields: ["id"]);
+
+        if (expectLimitError)
+        {
+            (await executor.ExecuteAsync(context)).ShouldNotBeEmpty();
+            context.Items[DeclarativeHttpDataSourceExecutor.PartialResultItemKey].ShouldBe(true);
+            Should.Throw<Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException>(() => DeclarativeHttpDataSourceExecutor.EnsureComplete(context));
+        }
+        else
+        {
+            (await executor.ExecuteAsync(context)).ShouldNotBeNull();
+            context.Items.ContainsKey(DeclarativeHttpDataSourceExecutor.PartialResultItemKey).ShouldBeFalse();
+        }
     }
 
     /// <summary>A body without a declared length (chunked).</summary>
@@ -191,5 +240,10 @@ public sealed class ResponseSizeLimitingHandlerTests
     public void BytesRead_OfANonSeekableStreamThatDoesNotCount_FailsClosed()
     {
         Should.Throw<InvalidOperationException>(() => ResponseSizeLimitingHandler.BytesRead(new EndlessStream()));
+    }
+
+    private sealed class SingleClientFactory(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
     }
 }

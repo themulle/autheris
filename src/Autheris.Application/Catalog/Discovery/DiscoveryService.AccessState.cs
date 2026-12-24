@@ -511,7 +511,7 @@ public sealed partial class DiscoveryService
                     table, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);
                 if (semanticInfo is not null)
                 {
-                    mapped = mapped with { Semantic = semanticInfo };
+                    mapped = mapped with { Semantic = await SemanticInfoRestriction.ApplyAsync(semanticInfo, caller.Principal, table, mapped, CreateOriginVisibility(caller, sid, scopeKey), ct).ConfigureAwait(false) };
                 }
             }
 

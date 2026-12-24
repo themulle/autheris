@@ -63,6 +63,7 @@ public static class TrinoColumnTypes
 
         // Every value must have the reported type.
         int maxScale = 0;
+        bool hasTimeOfDay = false;
         foreach (var value in values)
         {
             if (value is null or DBNull)
@@ -78,6 +79,12 @@ public static class TrinoColumnTypes
             if (value is decimal d)
             {
                 maxScale = Math.Max(maxScale, d.Scale);
+            }
+
+            // A source "date" that carries a time of day (an Oracle DATE) is a timestamp.
+            if (value is DateTime stamp && stamp.TimeOfDay != TimeSpan.Zero)
+            {
+                hasTimeOfDay = true;
             }
 
             // SQLA-18: a duration outside [0, 24h) (a PostgreSQL interval) is not a time of day; the whole column is sent as text.
@@ -105,7 +112,7 @@ public static class TrinoColumnTypes
             _ when clrType == typeof(decimal) => Decimal(precision, scale, maxScale),
             _ when clrType == typeof(string) || clrType == typeof(char) => TrinoColumnType.Varchar,
             _ when clrType == typeof(DateOnly) => Date,
-            _ when clrType == typeof(DateTime) && dataTypeName.Equals("date", StringComparison.OrdinalIgnoreCase) => Date,
+            _ when clrType == typeof(DateTime) && !hasTimeOfDay && dataTypeName.Equals("date", StringComparison.OrdinalIgnoreCase) => Date,
             _ when clrType == typeof(DateTime) && dataTypeName.Contains("with time zone", StringComparison.OrdinalIgnoreCase) => TimestampWithTimeZone,
             _ when clrType == typeof(DateTime) => Timestamp,
             _ when clrType == typeof(DateTimeOffset) => TimestampWithTimeZone,

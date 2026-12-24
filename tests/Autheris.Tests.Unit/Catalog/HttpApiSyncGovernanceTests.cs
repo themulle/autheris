@@ -57,11 +57,11 @@ public sealed partial class HttpApiSyncGovernanceTests
         """;
 
 
-    private static Harness Create(bool withStage = true)
+    private static Harness Create(bool withStage = true, ProtectionClass containerClass = ProtectionClass.Internal)
     {
         var tables = new Tables();
         var domains = new Domains();
-        domains.Containers.Add(new GovernanceDomain(CrmContainer, "CRM", null, null, new Sid(OwnerGroup), ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        domains.Containers.Add(new GovernanceDomain(CrmContainer, "CRM", null, null, new Sid(OwnerGroup), containerClass, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
         var writer = new ProtectionWriter();
         var consent = new ConsentPlanner(tables);
         var owners = new OwnerAssigner();

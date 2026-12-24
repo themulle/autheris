@@ -116,6 +116,7 @@ public static partial class GatewayGovernanceServiceExtensions
             new Autheris.Application.Governance.Grants.Records.GrantWriter(
                 sp.GetRequiredService<Autheris.Application.Governance.Grants.Records.IGrantRecordStore>(),
                 sp.GetRequiredService<Autheris.Application.Governance.Grants.Records.IGrantRecordSigner>(),
+                sp.GetRequiredService<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(),
                 sp.GetService<TimeProvider>()));
         services.AddSingleton<Autheris.Application.Governance.Grants.Records.IGrantChainVerifier, Autheris.Application.Governance.Grants.Records.GrantChainVerifier>();
         services.AddSingleton<Autheris.Application.Governance.Grants.Records.IGrantRecordExportService, Autheris.Application.Governance.Grants.Records.GrantRecordExportService>();

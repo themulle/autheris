@@ -111,7 +111,8 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
             if (firstServer.ValueKind == JsonValueKind.Object && firstServer.TryGetProperty("url", out var urlProp))
             {
                 var candidate = urlProp.GetString();
-                if (!string.IsNullOrWhiteSpace(candidate))
+                // An explicit base URL of the operator wins over the host the document names (the document must not choose where credentials go).
+                if (!string.IsNullOrWhiteSpace(candidate) && defaultBaseUrl is null)
                 {
                     serverUrl = candidate;
                 }

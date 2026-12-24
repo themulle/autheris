@@ -60,13 +60,32 @@ internal static class ProcedureProductMetadataResolver
     }
 
     public static IReadOnlyList<DiscoveryProcedureOutput> BuildOutputs(ProcedureDefinition? definition, TableMetadata? table = null) =>
-        BuildOutputs(definition, table, includeHiddenColumns: false, currentObj: null);
+        BuildOutputs(definition, table, includeHiddenColumns: false, currentObj: null, visibleSources: null);
+
+    /// <summary>The base tables of the declared output sources (the tables an output's origin names).</summary>
+    internal static IEnumerable<TableIdentifier> EnumerateOutputSourceTables(ProcedureDefinition definition)
+    {
+        foreach (var source in definition.DeclaredOutputSources.Values)
+        {
+            if (source.ToTableIdentifier(definition.TableDomain) is { } id)
+            {
+                yield return id;
+            }
+        }
+    }
+
+    private static string? VisibleOutputSource(ProcedureDefinition? definition, string name, IReadOnlySet<TableIdentifier>? visibleSources) =>
+        definition?.DeclaredOutputSources is { } sources && sources.TryGetValue(name, out var declared) &&
+        visibleSources is not null && declared.ToTableIdentifier(definition.TableDomain) is { } id && visibleSources.Contains(id)
+            ? FormatOutputSource(declared)
+            : null;
 
     public static IReadOnlyList<DiscoveryProcedureOutput> BuildOutputs(
         ProcedureDefinition? definition,
         TableMetadata? table,
         bool includeHiddenColumns,
-        DiscoveryObject? currentObj)
+        DiscoveryObject? currentObj,
+        IReadOnlySet<TableIdentifier>? visibleSources)
     {
         HashSet<string>? hiddenCols = null;
         Dictionary<string, string?>? tableDescriptions = null;
@@ -129,10 +148,7 @@ internal static class ProcedureProductMetadataResolver
                     ? null
                     : DiscoveryTextSanitizer.SanitizeText(rawDescription, DiscoveryTextSanitizer.MaxDescriptionRunes);
 
-                var source = definition.DeclaredOutputSources is not null
-                    && definition.DeclaredOutputSources.TryGetValue(name, out var declaredSource)
-                    ? FormatOutputSource(declaredSource)
-                    : null;
+                var source = VisibleOutputSource(definition, name, visibleSources);
 
                 result.Add(new DiscoveryProcedureOutput(name, type, description, source));
             }
@@ -154,10 +170,7 @@ internal static class ProcedureProductMetadataResolver
                 var description = hiddenTextCols?.Contains(c.ColumnName) == true
                     ? null
                     : DiscoveryTextSanitizer.SanitizeText(c.Description, DiscoveryTextSanitizer.MaxDescriptionRunes);
-                var source = definition?.DeclaredOutputSources is not null
-                    && definition.DeclaredOutputSources.TryGetValue(c.ColumnName, out var declaredSource)
-                    ? FormatOutputSource(declaredSource)
-                    : null;
+                var source = VisibleOutputSource(definition, c.ColumnName, visibleSources);
 
                 result.Add(new DiscoveryProcedureOutput(c.ColumnName, type, description, source));
             }
@@ -290,7 +303,7 @@ internal static class ProcedureProductMetadataResolver
                 Description = description,
                 SamplesAvailable = false,
                 Parameters = BuildParameters(def),
-                Outputs = BuildOutputs(def, table, includeHiddenColumns, obj),
+                Outputs = BuildOutputs(def, table, includeHiddenColumns, obj, resolved?.VisibleSourceTables),
                 Origin = resolved?.Origin,
                 ReferencedTables = resolved?.ReferencedTables,
                 CallName = def?.Name

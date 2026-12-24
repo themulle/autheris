@@ -203,6 +203,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         string? dataSourceName,
         string transport,
         bool readOnlyRequired = false,
+        MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse,
         CancellationToken ct = default)
     {
         var rewrite = await RewriteCoreAsync(
@@ -213,7 +214,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             ct,
             readOnlyRequired: readOnlyRequired,
             transport: transport,
-            enforceStepUp: false).ConfigureAwait(false);
+            enforceStepUp: false,
+            maskedAggregates: maskedAggregates).ConfigureAwait(false);
         return rewrite.IndexHints ?? Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
     }
 
@@ -281,6 +283,11 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     private ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchActiveColumnRowsAsync(IReadOnlyList<TableMetadata> items, CancellationToken ct) =>
         _readAuthorizer.PrefetchColumnRowsAsync(items.Where(static t => t.Table.IsActive).ToList(), ct);
 
+    private static Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> PolicySnapshotsOf(
+        IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions, IReadOnlyDictionary<TableIdentity, TableMetadata> metadata) =>
+        () => decisions.Where(d => metadata.ContainsKey(d.Key))
+            .ToDictionary(d => metadata[d.Key].Identifier, d => TablePolicySnapshots.Capture(metadata[d.Key], d.Value));
+
     internal async Task<GovernedRewrite> RewriteCoreAsync(
         string rawSql,
         ClaimsPrincipal user,
@@ -301,7 +308,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         int? plannedMinGroupSize = null,
         bool plannedMetricViewRowReadEquivalent = false,
         bool enforceStepUp = true,
-        Func<string>? stepUpPayload = null)
+        Func<string>? stepUpPayload = null, MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
         if (string.IsNullOrWhiteSpace(rawSql))
         {
@@ -355,7 +362,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 GovernedSqlErrorCodes.StatementNotPermitted);
         }
 
-        bool isDml = ValidateDmlStatementAndTransport(metadata, dmlContext, transport);
+        bool isDml = ValidateDmlStatementAndTransport(metadata, dmlContext, transport, maskedAggregates);
 
         if (metadata.StatementType != SqlStatementType.Select && (!isDml || !_options.Value.IsWebSqlDmlAllowed))
         {
@@ -899,7 +906,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
 
         var policy = await policyFactory.CreateAsync(input, ct).ConfigureAwait(false);
         var request = CreateCompileRequest(policy, decidedTargets, targetSqlDialect, webSqlOptions, isDml, enforcedMaxRows, allowedFunctions, clientLists, clientNulls, gatewayLikePatternParameters, bindPageOffset, pageOffsetVal, maxOffset, keyset, keysetSeek,
-            _dataSourceResolver.ResolveConnectionOptions(effectiveDataSourceName)?.SqlServerVersion);
+            _dataSourceResolver.ResolveConnectionOptions(effectiveDataSourceName)?.SqlServerVersion, maskedAggregates);
 
         // -------------------------------------------------------------
         // Stage 5: Compile (Security invariant 2). Engine exceptions propagate unwrapped: SqlCompilerErrorMapper maps them to
@@ -941,6 +948,6 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var maskedAudit = decisions.Values.SelectMany(d => d.MaskedColumnsAudit).ToList();
         return new GovernedRewrite(compiled, accessedTables, effectiveDataSourceName, deliveredRowLimit, virtualFilters, callerAttributes, metadata, pagingUnavailable, bindPageOffset, indexHints, dmlMaxRowsCap, maskedAudit, mvGuard.HiddenCountColumnAlias, mvGuard.EffectiveMinGroupSize, datasetFacts,
             BuildColumnProbe(rawSql, metadata.StatementType == SqlStatementType.Select && !isDml, distinctCatalogs.Count, decisions, decidedTableMetadata), keysetPage,
-            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled))) { AccessedTableGrants = StatementTableFacts.GrantsOf(decisions) };
+            InDbColumnMaskingExecuted: !(decisions.Count > 0 && decisions.Values.All(static d => d.MaskingDisabled))) { AccessedTableGrants = StatementTableFacts.GrantsOf(decisions), PolicySnapshots = PolicySnapshotsOf(decisions, decidedTableMetadata) };
     }
 }

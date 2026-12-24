@@ -71,7 +71,9 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddAutherisCatalog();
 
         // Strategic Enterprise Moats (P10, P11, P12)
-        services.AddSingleton<ISchemaSunsettingService, SchemaSunsettingService>();
+        services.AddSingleton<ISchemaSunsettingService>(sp => new SchemaSunsettingService(
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<SchemaSunsettingService>>(),
+            sp.GetService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()?.Value.FieldSunsetting));
         services.AddSingleton<Autheris.Application.Policy.Pdp.IExplainSubjectResolver, Autheris.Application.Policy.Pdp.DegradedExplainSubjectResolver>();
         services.AddScoped<Autheris.Application.Policy.Explain.IDecisionTraceAudienceResolver, Autheris.Application.Policy.Explain.DecisionTraceAudienceResolver>();
         services.AddScoped<Autheris.Application.Policy.Explain.IDecisionTraceBuilder, Autheris.Application.Policy.Explain.DecisionTraceBuilder>();

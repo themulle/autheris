@@ -7459,6 +7459,22 @@
       ]
     },
     {
+      "Id": "ast-018",
+      "Group": "ast",
+      "Sql": "@masked-aggregate-null",
+      "Outcome": "ok",
+      "Expected": "SELECT CAST(NULL AS DECIMAL(38,2)) AS `r` FROM `s`.`t`",
+      "Parameters": []
+    },
+    {
+      "Id": "ast-019",
+      "Group": "ast",
+      "Sql": "@masked-aggregate-null-single-row",
+      "Outcome": "ok",
+      "Expected": "SELECT CAST(CASE WHEN COUNT(*) IS NULL THEN CAST(NULL AS BIGINT) END AS BIGINT) AS `r` FROM `s`.`t`",
+      "Parameters": []
+    },
+    {
       "Id": "fn-measure-001",
       "Group": "functions",
       "Sql": "SELECT a, MEASURE(b) FROM t GROUP BY a",

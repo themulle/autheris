@@ -225,7 +225,7 @@ internal static partial class CatalogBatchUpsertHelper
             var before = await LoadChunkDetailsAsync(repo, conn, tx, existingTableIds, ct).ConfigureAwait(false);
             chunk = await DecideReviewAsync(conn, tx, MergeWithStoredState(requested, existingTables, before), existingTables, review, ct).ConfigureAwait(false);
             var storedMasks = await LoadGlobalMaskOverridesAsync(repo, conn, tx, existingTableIds, ct).ConfigureAwait(false);
-            var precedence = repo.OptionsSnapshot?.Catalog?.DocumentationSourcePrecedence;
+            var precedence = repo.OptionsSnapshot?.Catalog?.GetEffectiveDocumentationSourcePrecedence();
             var anyStoredBefore = false;
 
             var tableRows = new List<CatalogBatchSqlBuilder.TableUpsertRow>(count);

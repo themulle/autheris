@@ -36,7 +36,7 @@ public sealed class GrantRecordExportAndVerifyTests
         var clock = new FakeTimeProvider(BaseTime);
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
-        var writer = new GrantWriter(store, signer, clock);
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
         var verifier = new GrantChainVerifier(store, signer);
         var auditRepo = new InMemoryAuditLogRepository();
         var service = new GrantRecordExportService(store, signer, verifier, auditRepo);
@@ -125,10 +125,10 @@ public sealed class GrantRecordExportAndVerifyTests
         var consent = BuildConsent(consentId, BaseTime, BaseTime.AddDays(30));
 
         await using var tx = new StubDbTransaction();
-        var writerOld = new GrantWriter(store, signerKey1, clock);
+        var writerOld = new GrantWriter(store, signerKey1, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
         await writerOld.GrantAsync(tx, consent, BuildInput("S-1-5-21-101", "approved", BaseTime));
 
-        var writerNew = new GrantWriter(store, rotatedSigner, clock);
+        var writerNew = new GrantWriter(store, rotatedSigner, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
         await writerNew.RevokeAsync(tx, consent, BuildInput("S-1-5-21-admin", "revoked", BaseTime.AddDays(5)));
 
         var service = new GrantRecordExportService(
@@ -161,7 +161,7 @@ public sealed class GrantRecordExportAndVerifyTests
         var consent = BuildConsent(consentId, BaseTime, BaseTime.AddDays(30));
 
         await using var tx = new StubDbTransaction();
-        var writer = new GrantWriter(store, signer, clock);
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
         var issued = await writer.GrantAsync(tx, consent, BuildInput("S-1-5-21-101", "approved", BaseTime));
 
         var service = new GrantRecordExportService(
@@ -253,7 +253,7 @@ public sealed class GrantRecordExportAndVerifyTests
         var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
         var clock = new FakeTimeProvider(BaseTime);
-        var writer = new GrantWriter(store, signer, clock);
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
         var grantA = Guid.NewGuid();
         var grantB = Guid.NewGuid();
         await using var tx = new StubDbTransaction();

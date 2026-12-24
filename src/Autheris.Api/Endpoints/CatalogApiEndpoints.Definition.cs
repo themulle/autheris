@@ -179,6 +179,7 @@ public static partial class CatalogApiEndpoints
             {
                 Table = existing.Table with { SourceType = resolvedSourceType },
                 Columns = columns,
+                ColumnClassifications = ClassificationMetadata.WithAssignedPii(existing, SensitiveColumns(request.Columns, columns), ClassificationSource.Ingestion),
                 PrimaryKeyColumns = pkCols,
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
@@ -216,6 +217,7 @@ public static partial class CatalogApiEndpoints
                     DataSourceType = DataSourceType.Sql
                 },
                 Columns = columns,
+                ColumnClassifications = ClassificationMetadata.AssignPii(SensitiveColumns(request.Columns, columns), ClassificationSource.Ingestion),
                 PrimaryKeyColumns = pkCols,
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
@@ -265,6 +267,13 @@ public static partial class CatalogApiEndpoints
     }
 
     /// <summary>Checks the declared columns (name, uniqueness, native type) and answers the first problem, or null with the set of names.</summary>
+    /// <summary>The columns the definition flags as sensitive.</summary>
+    private static IEnumerable<TableColumn> SensitiveColumns(IReadOnlyList<CatalogDatasetDefinitionColumn> declared, IReadOnlyList<TableColumn> columns)
+    {
+        var flagged = new HashSet<string>(declared.Where(c => c.Sensitive).Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
+        return columns.Where(c => flagged.Contains(c.ColumnName));
+    }
+
     private static IResult? ValidateDefinitionColumns(
         IReadOnlyList<CatalogDatasetDefinitionColumn> columns, HttpContext httpContext, out HashSet<string> colNames)
     {

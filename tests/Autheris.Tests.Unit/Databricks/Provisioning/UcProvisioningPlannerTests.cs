@@ -39,6 +39,28 @@ public sealed class UcProvisioningPlannerTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void A_consent_that_could_not_be_planned_holds_back_only_its_own_table_and_schema()
+    {
+        var uncertainConsent = Grant(Now, table: "orders");
+        var target = UcEligibility.Provisionable(new UcTablePrivilege("main", "sales", "orders", UcPrivileges.Select));
+        var desired = UcProvisioningPlanner.BuildDesired(
+            [(uncertainConsent, target)],
+            new Dictionary<(GranteeType, string), UcPrincipalResolution>(),
+            new Dictionary<Guid, string> { [uncertainConsent.Id] = "UC_PLANNING_FAILED" },
+            "main");
+
+        UcLedgerEntry Row(UcSecurableType type, string name) => new()
+        {
+            DataSource = "dbx", SecurableType = type, FullName = name, Principal = "analysts", PrincipalExternalId = GroupOid, Privilege = "SELECT"
+        };
+
+        desired.IsHeldBack(Row(UcSecurableType.Table, "main.sales.orders")).ShouldBeTrue();
+        desired.IsHeldBack(Row(UcSecurableType.Schema, "main.sales")).ShouldBeTrue();
+        desired.IsHeldBack(Row(UcSecurableType.Table, "main.sales.invoices")).ShouldBeFalse();
+    }
+
+    [Fact]
     public void Unsupported_and_unresolved_consents_want_nothing()
     {
         var unsupported = Grant(Now);

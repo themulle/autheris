@@ -209,13 +209,15 @@ public sealed partial class HttpApiSyncService(
             var rollbackItems = appliedWorks
                 .Select(static w => new HttpApiSyncRollbackItem(w.Item, w.EffectivePayload!.Identifier, w.PreviousState))
                 .ToList();
-            return new HttpApiSyncApplyOutcome(result, rollbackItems);
+            return new HttpApiSyncApplyOutcome(result, rollbackItems, outcome.Governance);
         }
         catch (Exception ex)
         {
+            var governanceFailed = await HttpApiSyncGovernanceStage.UndoAsync(_governance, request, outcome.Governance).ConfigureAwait(false);
             var compensation = appliedWorks.Count > 0
                 ? await CompensateWorkItemsAsync(appliedWorks, CancellationToken.None).ConfigureAwait(false)
                 : new HttpApiSyncCompensationOutcome(0, [], []);
+            compensation = compensation with { FailedCount = compensation.FailedCount + governanceFailed };
 
             if (ex is not OperationCanceledException)
             {
@@ -224,6 +226,11 @@ public sealed partial class HttpApiSyncService(
                     phase: "apply",
                     code: ex.GetType().Name,
                     compensationFailed: compensation.FailedCount).ConfigureAwait(false);
+            }
+
+            if (compensation.FailedCount > 0)
+            {
+                throw new HttpApiSyncPartialApplyException(compensation, ex);
             }
 
             throw;
@@ -307,7 +314,6 @@ public sealed partial class HttpApiSyncService(
         var normalizedRepo = NormalizeRepository(request.Repository);
         var retireTargets = ParseRetireTargets(request.Retire);
         var explicitDomain = NormalizeExplicitDomain(request.Domain);
-
         var entries = HttpApiSyncFileParser.Parse(request.Files ?? [], _options?.Value.Egress);
         if (entries.Count == 0 && !request.AllowEmpty && retireTargets.Count == 0)
         {
@@ -388,6 +394,7 @@ public sealed partial class HttpApiSyncService(
         var persistedByScope = CollectPersistedCommitByScope(existingById.Values);
         var initialCommitScopes = ResolveCommitScopes(normalizedRepo, declaredEntriesBySource);
         ValidateCommitOrderOrThrow(initialCommitScopes, request, persistedByScope);
+        HttpApiSyncSourceOwnership.Validate(declaredEntriesBySource, desiredList, existingById.Values, normalizedRepo);
 
         // Empty-schema spec guard: never let a truncated/schemaless OpenAPI spec wipe active tables unless removeAll: true is set.
         foreach (var (sourceName, (entry, extractedCount)) in declaredEntriesBySource)
@@ -790,6 +797,8 @@ public sealed partial class HttpApiSyncService(
             {
                 if (!usedTableOverrides.Contains(key))
                 {
+                    HttpApiSyncGovernanceDeclarations.RejectUnmatched(entry.Tables[key].Governance, key, entry);
+
                     warnings.Add($"Table configuration 'tables.{key}' in source '{entry.SourceName}' did not match any resolved OpenAPI table.");
                 }
             }

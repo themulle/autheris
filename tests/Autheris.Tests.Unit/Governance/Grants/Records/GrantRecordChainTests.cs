@@ -52,7 +52,7 @@ public sealed class GrantRecordChainTests
     {
         using var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
-        var writer = new GrantWriter(store, signer, new FixedTimeProvider(FixedNow));
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         var verifier = new GrantChainVerifier(store, signer);
         using var tx = new FakeDbTransaction();
 
@@ -89,7 +89,7 @@ public sealed class GrantRecordChainTests
     {
         using var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
-        var writer = new GrantWriter(store, signer, new FixedTimeProvider(FixedNow));
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         using var tx = new FakeDbTransaction();
 
         var consent = CreateSampleConsent();
@@ -110,7 +110,7 @@ public sealed class GrantRecordChainTests
     {
         using var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
         var store = new InMemoryGrantRecordStore();
-        var writer = new GrantWriter(store, signer, new FixedTimeProvider(FixedNow));
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         using var tx = new FakeDbTransaction();
 
         var consent = CreateSampleConsent();
@@ -133,7 +133,7 @@ public sealed class GrantRecordChainTests
         using var signerA = EcdsaGrantRecordSigner.CreateEphemeral("shared-id");
         using var signerB = EcdsaGrantRecordSigner.CreateEphemeral("shared-id");
         var store = new InMemoryGrantRecordStore();
-        var writer = new GrantWriter(store, signerA, new FixedTimeProvider(FixedNow));
+        var writer = new GrantWriter(store, signerA, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         using var tx = new FakeDbTransaction();
 
         await writer.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("{}", "alice", "{}", FixedNow));
@@ -149,7 +149,7 @@ public sealed class GrantRecordChainTests
     {
         using var unavailableSigner = EcdsaGrantRecordSigner.Unavailable("HSM unavailable");
         var store = new InMemoryGrantRecordStore();
-        var writer = new GrantWriter(store, unavailableSigner, new FixedTimeProvider(FixedNow));
+        var writer = new GrantWriter(store, unavailableSigner, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         using var tx = new FakeDbTransaction();
 
         await Should.ThrowAsync<GrantRecordUnavailableException>(() =>
@@ -158,7 +158,7 @@ public sealed class GrantRecordChainTests
         store.Records.ShouldBeEmpty();
         store.ConsentGrantSeqs.ShouldBeEmpty();
 
-        var failingWriter = new GrantWriter(store, new ThrowingGrantSigner(), new FixedTimeProvider(FixedNow));
+        var failingWriter = new GrantWriter(store, new ThrowingGrantSigner(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         await Should.ThrowAsync<GrantRecordUnavailableException>(() =>
             failingWriter.GrantAsync(tx, CreateSampleConsent(), new GrantRecordInput("{}", "alice", "{}", FixedNow)));
 
@@ -223,7 +223,7 @@ public sealed class GrantRecordChainTests
 
         using (var signerV1 = EcdsaGrantRecordSigner.FromPem(keyV1.ExportPkcs8PrivateKeyPem(), "key-v1"))
         {
-            var writerV1 = new GrantWriter(store, signerV1, new FixedTimeProvider(FixedNow));
+            var writerV1 = new GrantWriter(store, signerV1, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
             await writerV1.GrantAsync(tx, consent, input);
         }
 
@@ -232,7 +232,7 @@ public sealed class GrantRecordChainTests
             "key-v2",
             new Dictionary<string, string>(StringComparer.Ordinal) { ["key-v1"] = v1PublicPem });
 
-        var writerV2 = new GrantWriter(store, signerV2, new FixedTimeProvider(FixedNow));
+        var writerV2 = new GrantWriter(store, signerV2, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), new FixedTimeProvider(FixedNow));
         var r2 = await writerV2.RevokeAsync(tx, consent, input);
 
         store.Records[0].KeyId.ShouldBe("key-v1");

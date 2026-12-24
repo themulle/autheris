@@ -29,7 +29,11 @@ public sealed record ApproverSet(
     bool A7GovernanceFallback = false,
     bool RouteInertFallback = false,
     string? RequesterRef = null,
-    string? GranteeRef = null);
+    string? GranteeRef = null)
+{
+    /// <summary>True when the set names at least one party that may decide: an owner group, Data Governance or IT administrators.</summary>
+    public bool HasEligibleDecider => OwnerGroupAssigned || GovernanceEligible || ItAdminEligible;
+}
 
 /// <summary>
 /// Resolves container ownership and eligible approver capacities for a permission request.

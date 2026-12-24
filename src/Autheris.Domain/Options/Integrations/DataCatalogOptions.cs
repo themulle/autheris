@@ -23,15 +23,15 @@ public sealed class DataCatalogOptions
     /// Precedence order of documentation sources from highest to lowest priority.
     /// Sources with a lower rank cannot overwrite existing descriptions from higher-ranked sources.
     /// </summary>
-    public List<string> DocumentationSourcePrecedence { get; init; } =
-    [
-        "Manual",
-        "DataCatalog",
-        "dbt",
-        "OpenApi",
-        "Database",
-        "Default"
-    ];
+    public List<string>? DocumentationSourcePrecedence { get; init; }
+
+    private static readonly string[] DefaultDocumentationSourcePrecedence = ["Manual", "DataCatalog", "dbt", "OpenApi", "Database", "Default"];
+
+    /// <summary>
+    /// <see cref="DocumentationSourcePrecedence"/> when configured (it replaces the default order entirely; the configuration binder appends
+    /// to pre-filled lists, hence no initializer), otherwise Manual, DataCatalog, dbt, OpenApi, Database, Default.
+    /// </summary>
+    public IReadOnlyList<string> GetEffectiveDocumentationSourcePrecedence() => DocumentationSourcePrecedence ?? (IReadOnlyList<string>)DefaultDocumentationSourcePrecedence;
 
 }
 

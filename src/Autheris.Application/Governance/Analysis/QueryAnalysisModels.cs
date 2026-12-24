@@ -65,7 +65,8 @@ public sealed record QueryAnalysisItem(
     string? ProcedureSqlBody = null,
     string? Name = null,
     long? PageSize = null,
-    long? PageOffset = null)
+    long? PageOffset = null,
+    string? MaskedAggregates = null)
 {
     public static QueryAnalysisItem FromGraphQl(
         string query,
@@ -76,8 +77,19 @@ public sealed record QueryAnalysisItem(
     public static QueryAnalysisItem FromSql(
         string sql,
         string? dataSource = null,
-        string? name = null) =>
-        new(SqlQuery: sql, DataSource: dataSource, Name: name);
+        string? name = null,
+        TrinoSqlEngine.MaskedAggregateMode maskedAggregates = TrinoSqlEngine.MaskedAggregateMode.Refuse) =>
+        new(SqlQuery: sql, DataSource: dataSource, Name: name,
+            MaskedAggregates: maskedAggregates == TrinoSqlEngine.MaskedAggregateMode.Null ? Autheris.Application.Sql.MaskedAggregatesOption.NullValue : null);
+
+    /// <summary>
+    /// The mode of <see cref="MaskedAggregates"/> (the request option of <c>POST /api/v1/sql</c>). The surfaces refuse another value before the
+    /// analysis; here it is an error, never a default.
+    /// </summary>
+    internal TrinoSqlEngine.MaskedAggregateMode MaskedAggregateMode =>
+        Autheris.Application.Sql.MaskedAggregatesOption.TryParse(MaskedAggregates, out var mode)
+            ? mode
+            : throw new InvalidOperationException(Autheris.Application.Sql.MaskedAggregatesOption.InvalidMessage);
 
     public static QueryAnalysisItem FromSqlEndpoint(
         SqlEndpointDefinition endpoint,

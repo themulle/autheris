@@ -198,4 +198,45 @@ public sealed class UntrustedMarkdownSanitizerTests
         sanitized[1].ShouldBe("tag2");
         sanitized[2].Length.ShouldBe(20);
     }
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("<<b>img src=x onerror=alert(1)>")]
+    [InlineData("<img src=x onerror=alert(1) '>")]
+    [InlineData("<scr<script></script>ipt>alert(1)</script>")]
+    public void Leaves_no_html_tag_opener_behind(string input)
+    {
+        var result = UntrustedMarkdownSanitizer.Sanitize("# Title\n" + input, DefaultMaxBytes);
+
+        result.Text.ShouldNotContain("<img");
+        result.Text.ShouldNotContain("<script");
+        System.Text.RegularExpressions.Regex.IsMatch(result.Text, "<[/!?a-zA-Z]").ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Rewrites_a_link_whose_scheme_is_written_as_character_references()
+    {
+        var result = UntrustedMarkdownSanitizer.Sanitize("# Title\n[x](&#106;avascript:alert(1))", DefaultMaxBytes);
+
+        result.Text.ShouldNotContain("avascript:");
+        result.Text.ShouldContain("x");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Handles_repeated_opening_brackets_within_a_bounded_time()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        try
+        {
+            UntrustedMarkdownSanitizer.Sanitize("# Title\n" + string.Concat(System.Linq.Enumerable.Repeat("<a", 60_000)), DefaultMaxBytes);
+        }
+        catch (DocValidationException)
+        {
+            // Refused as too complex: also a bounded outcome.
+        }
+
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
+    }
 }

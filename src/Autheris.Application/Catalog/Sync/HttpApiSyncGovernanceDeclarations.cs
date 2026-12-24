@@ -59,6 +59,18 @@ internal static class HttpApiSyncGovernanceDeclarations
         };
     }
 
+    /// <summary>Declared protection must never be dropped by a misspelled or renamed table key: such a key rejects the commit.</summary>
+    internal static void RejectUnmatched(ParsedTableGovernance? governance, string key, ParsedHttpApiEntry entry)
+    {
+        if (governance is not null)
+        {
+            throw new HttpApiSyncRejectedException(
+                HttpApiSyncReasons.FieldInvalid,
+                entry.MetadataFileIndex,
+                $"tables.{key} in source '{entry.SourceName}' declares governance but does not match a resolved table.");
+        }
+    }
+
     /// <summary>Whether two masking rule maps hold the same rule per column (rule type and parameters).</summary>
     internal static bool MaskingRulesEqual(IReadOnlyDictionary<string, MaskingRule> left, IReadOnlyDictionary<string, MaskingRule> right)
     {

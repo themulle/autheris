@@ -36,7 +36,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-1")
         ], "TestAuth")));
 
-    private static (GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, CountingQueryCostQuota Quota) CreateHarness(int orderRows = 1)
+    private static (GovernedSqlExecutionService Governed, FederatedDuckDbExecutionService Federated, CountingQueryCostQuota Quota) CreateHarness(int orderRows = 1, string? deniedTable = null)
     {
         var ordersMeta = new TableMetadata
         {
@@ -116,7 +116,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
         var options = Options.Create(gatewayOptions);
         var auditRepo = new InMemoryAuditLogRepository();
         var quota = new CountingQueryCostQuota();
-        var pdp = new AllowAllAccessDecisionPoint();
+        var pdp = new AllowAllAccessDecisionPoint(deniedTable);
         var staging = new FederatedStagingService(
             connectors,
             StubColumnMaskingProvider.Null,
@@ -211,6 +211,37 @@ public sealed class FederatedExecutionParityAndQuotaTests
         hasMore.ShouldNotBeNull();
         hasMore.Value.ShouldBe(expectedTruncated);
         rows.ShouldBe(maxRows > 0 ? Math.Min(orderRows, maxRows) : orderRows);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(null)]
+    [InlineData("shipments")]
+    [InlineData("orders")]
+    public async Task CrossSource_MaskedAggregatesOption_IsRefusedOnceEveryTableIsAuthorized(string? deniedTable)
+    {
+        var (governed, _, _) = CreateHarness(deniedTable: deniedTable);
+        const string sql = "SELECT s.status, COUNT(o.id) AS n FROM crm.public.orders o JOIN logistics.v1.shipments s ON o.tracking_id = s.id GROUP BY s.status";
+        var request = new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql) { MaskedAggregates = MaskedAggregateMode.Null };
+
+        var refusals = new[]
+        {
+            await Should.ThrowAsync<Exception>(() => governed.ExecuteQueryBufferedAsync(request, Caller())),
+            await Should.ThrowAsync<Exception>(() => governed.ValidateWithHintsAsync(sql, Caller(), null, MaskedAggregateMode.Null))
+        };
+
+        foreach (var refusal in refusals)
+        {
+            Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(refusal, out var mapped).ShouldBeTrue();
+            if (deniedTable is null)
+            {
+                Autheris.Tests.Unit.Governance.MaskedAggregatesOptionTests.AssertOptionRefused(mapped);
+            }
+            else
+            {
+                mapped.Code.ShouldBe("SQL_POLICY_DENIED");   // a caller without access learns nothing about the option
+            }
+        }
     }
 
     [Fact]
@@ -363,10 +394,15 @@ public sealed class FederatedExecutionParityAndQuotaTests
         public Task ChargeFailureFeeAsync(ClaimsPrincipal principal, CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class AllowAllAccessDecisionPoint : IAccessDecisionPoint
+    private sealed class AllowAllAccessDecisionPoint(string? deniedTable = null) : IAccessDecisionPoint
     {
+        private TableAccessDecision Decide(TableIdentifier table) =>
+            string.Equals(table.TableName, deniedTable, StringComparison.Ordinal)
+                ? TableAccessDecision.Denied(table, "denied")
+                : TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+
         public ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default) =>
-            ValueTask.FromResult(TableAccessDecision.Allowed(request.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+            ValueTask.FromResult(Decide(request.Object.Identifier));
 
         public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(
             SecurityPrincipalContext subject,
@@ -375,7 +411,7 @@ public sealed class FederatedExecutionParityAndQuotaTests
             AccessTransport transport,
             CancellationToken ct = default) =>
             ValueTask.FromResult<IReadOnlyList<TableAccessDecision>>(
-                objects.Select(o => TableAccessDecision.Allowed(o.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)).ToList());
+                objects.Select(o => Decide(o.Identifier)).ToList());
 
         public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) =>
             throw new NotSupportedException();

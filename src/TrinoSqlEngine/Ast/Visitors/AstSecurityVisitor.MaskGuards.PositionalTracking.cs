@@ -556,7 +556,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         while (stack.Count > 0)
         {
             var current = stack.Pop();
-            if (current is MaskExpression)
+            if (current is MaskExpression or MaskedAggregateNullExpression)
                 return true;
 
             if (current is SelectStatement subSelect)

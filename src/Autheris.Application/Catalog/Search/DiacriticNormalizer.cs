@@ -92,7 +92,7 @@ public static class DiacriticNormalizer
             return text;
         }
 
-        var normalizedD = text.Normalize(NormalizationForm.FormD);
+        var normalizedD = Autheris.Application.Docs.Services.UntrustedTextRunes.Normalize(text, NormalizationForm.FormD);
         var sb = new StringBuilder(normalizedD.Length);
         foreach (char ch in normalizedD)
         {

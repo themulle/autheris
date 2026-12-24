@@ -174,7 +174,7 @@ public sealed partial class UcProvisioningReconciler
             }
 
             var rows = rowsBySecurable[securableKey];
-            var unsettled = rows.Any(row => desired.ProtectedExternalIds.Contains(row.PrincipalExternalId) ||
+            var unsettled = rows.Any(row => desired.IsHeldBack(row) ||
                                             (desired.Privileges.TryGetValue(row.Key, out var w) && !string.Equals(w.Principal, row.Principal, StringComparison.Ordinal)));
 
             await RepairMissingAsync(dataSource, desired, appliedRows, actual, rows, repaired, now, ct).ConfigureAwait(false);

@@ -220,7 +220,11 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
             ((int)metadata.DataSourceType).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ((int)metadata.Dialect).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ((int)metadata.Table.ObjectKind).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            string.Join('\u001e', columns)
+            string.Join('\u001e', columns),
+            string.Join('\u001e', metadata.RequiredFilterColumns.Select(static c => c.ToLowerInvariant()).Order(StringComparer.Ordinal)),
+            string.Join('\u001e', metadata.RequiredFilterColumnGroups
+                .Select(static g => string.Join('\u001d', g.Select(static c => c.ToLowerInvariant()).Order(StringComparer.Ordinal)))
+                .Order(StringComparer.Ordinal))
         });
     }
 
@@ -285,7 +289,7 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
             catalogColumns,
             metadata.RequiredFilterColumns,
             CatalogColumnVersion.Compute(metadata.Columns),
-            default,
+            metadata.RequiredFilterColumnGroups,
             IsMetricView: metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView);
         return (entry, Fingerprint(connectionOptions, metadata));
     }

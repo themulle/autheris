@@ -25,7 +25,9 @@ public sealed partial class HttpApiSyncService
         ArgumentNullException.ThrowIfNull(appliedOutcome);
         ArgumentNullException.ThrowIfNull(request);
 
+        var governanceFailed = await HttpApiSyncGovernanceStage.UndoAsync(_governance, request, appliedOutcome.Governance).ConfigureAwait(false);
         var compensation = await CompensateRollbackItemsAsync(appliedOutcome.RollbackItems, ct).ConfigureAwait(false);
+        compensation = compensation with { FailedCount = compensation.FailedCount + governanceFailed };
         await TryAuditApplyFailureAsync(
             request,
             phase: "mixed_rollback",
@@ -211,6 +213,8 @@ public sealed partial class HttpApiSyncService
                     }
                     else
                     {
+                        // The store keeps a table that still has grants or protections: it must not stay active.
+                        await DeactivateKeptTableAsync(current, ct).ConfigureAwait(false);
                         failed++;
                         committed.Add(entry.Item);
                     }
@@ -240,6 +244,24 @@ public sealed partial class HttpApiSyncService
         }
 
         return new HttpApiSyncCompensationOutcome(failed, committed, rolledBack);
+    }
+
+    /// <summary>The store keeps a table that still has grants or protections: a table created by a failed commit must not stay active.</summary>
+    private async Task DeactivateKeptTableAsync(TableMetadata table, CancellationToken ct)
+    {
+        var meta = table.Table.SourceMeta is not null
+            ? new Dictionary<string, string>(table.Table.SourceMeta, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        meta[DeactivatedByMetaKey] = DeactivatedBySyncValue;
+        try
+        {
+            await _metadataRepository.UpsertTableMetadataAsync(
+                table with { Table = table.Table with { IsActive = false, SourceMeta = meta }, WriteIntent = GitSyncIntent }, ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Reported through the failed count of the compensation either way.
+        }
     }
 
     private async Task<TableMetadata?> TryFindStoredTableAsync(TableIdentifier identifier, CancellationToken ct)

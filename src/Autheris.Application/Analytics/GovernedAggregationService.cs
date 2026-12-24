@@ -214,12 +214,12 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             groupByColumns = ValidateAndResolveGroupBy(query, metadata, decision);
             resolvedAggregates = ValidateAndResolveAggregates(query, metadata, decision);
 
-            if (effectiveMinGroupSize > 1 && effectiveStrategy != SmallGroupStrategy.MergeIntoOther)
+            if (SmallGroupRule.RefusesExtremes(effectiveMinGroupSize, effectiveStrategy))
             {
                 var groupSet = new HashSet<string>(groupByColumns, StringComparer.OrdinalIgnoreCase);
                 foreach (var agg in resolvedAggregates)
                 {
-                    if (agg.Function is AggregateFunction.Min or AggregateFunction.Max or AggregateFunction.CountDistinct)
+                    if (SmallGroupRule.IsRestrictedExtreme(agg.Function))
                     {
                         if (agg.Column != null && !groupSet.Contains(agg.Column))
                         {
@@ -261,6 +261,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
 
         var survivingBuckets = new List<ComputedBucket>(rawBuckets.Count);
         var smallBuckets = new List<ComputedBucket>();
+        bool mergeSmallGroups = false;
 
         if (effectiveMinGroupSize > 1)
         {
@@ -276,22 +277,13 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
                 }
             }
 
-            // Complementary suppression:
-            // If primary suppression occurred (smallBuckets.Count > 0), suppress at least one additional surviving bucket
-            // so that subtracting surviving groups from marginal totals cannot isolate the suppressed bucket(s).
-            if (smallBuckets.Count > 0 && groupByColumns.Count > 0 && effectiveStrategy != SmallGroupStrategy.MergeIntoOther)
+            // Complementary suppression, unless the small groups are merged into a bucket that itself reaches the minimum:
+            // then nothing is isolated. A merge that stays below the minimum falls back to plain suppression.
+            mergeSmallGroups = effectiveStrategy == SmallGroupStrategy.MergeIntoOther && groupByColumns.Count > 0
+                && smallBuckets.Sum(b => b.Count) >= effectiveMinGroupSize;
+            if (groupByColumns.Count > 0 && !mergeSmallGroups)
             {
-                if (survivingBuckets.Count > 1)
-                {
-                    var complementary = survivingBuckets.OrderBy(b => b.Count).First();
-                    survivingBuckets.Remove(complementary);
-                    smallBuckets.Add(complementary);
-                }
-                else if (survivingBuckets.Count <= 1)
-                {
-                    smallBuckets.AddRange(survivingBuckets);
-                    survivingBuckets.Clear();
-                }
+                SmallGroupRule.ApplyComplementarySuppression(survivingBuckets, smallBuckets, b => b.Count);
             }
         }
         else
@@ -307,7 +299,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
 
         if (effectiveMinGroupSize > 1 && smallBuckets.Count > 0)
         {
-            if (effectiveStrategy == SmallGroupStrategy.MergeIntoOther && groupByColumns.Count > 0)
+            if (mergeSmallGroups)
             {
                 long combinedSmallCount = smallBuckets.Sum(b => b.Count);
                 if (combinedSmallCount >= effectiveMinGroupSize)

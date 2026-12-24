@@ -101,7 +101,8 @@ public sealed class GrantListService(
                 IncludeInactive: filter.State != GrantStateFilter.Active,
                 GrantKind: filter.GrantKind,
                 DomainId: filter.DomainId,
-                Grantees: grantees);
+                Grantees: grantees,
+                IncludePatternGrants: true);
             return new GrantListScope(
                 GrantListOutcome.Ok,
                 view,

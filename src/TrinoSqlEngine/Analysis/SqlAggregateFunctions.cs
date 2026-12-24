@@ -8,7 +8,7 @@ internal static class SqlAggregateFunctions
 {
     public static readonly FrozenSet<string> Names = new[]
     {
-        "count", "sum", "avg", "min", "max", "every", "any_value", "median", "mode",
+        "count", "count_big", "sum", "avg", "min", "max", "every", "any_value", "median", "mode",
         "stddev", "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp", "var", "stdev", "stdevp", "varp",
         "corr", "covar_pop", "covar_samp", "regr_slope", "regr_intercept", "regr_r2",
         "bool_and", "bool_or", "bit_and", "bit_or", "bit_xor", "count_if", "max_by", "min_by", "arbitrary",

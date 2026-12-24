@@ -181,6 +181,27 @@ public sealed class ProductWriteTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExecuteWrite_is_refused_when_a_deny_with_a_row_filter_applies()
+    {
+        var deny = new Consent
+        {
+            Id = Guid.NewGuid(),
+            TableIdentifier = ProductObject,
+            GranteeType = GranteeType.User,
+            GranteeSid = ProductHarness.Carol,
+            Effect = ConsentEffect.Deny,
+            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
+            ValidTo = DateTimeOffset.UtcNow.AddDays(30),
+            RowFilters = [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueJson = "[\"EU\"]" }]
+        };
+        var service = await CreateAsync([Grant(ExecuteWrite()), deny]);
+
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(service));
+        await NeverCalledAsync();
+    }
+
+    [Fact]
     public async Task ExecuteWrite_without_declared_outputs_runs_with_the_write_grant()
     {
         // a write procedure returns no rows, so its contract declares no result table and no outputs (#1900)

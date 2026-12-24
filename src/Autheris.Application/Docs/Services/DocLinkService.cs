@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Discovery;
+using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Docs.Interfaces;
@@ -45,6 +46,7 @@ public interface IDocLinkService
 public sealed class DocLinkService : IDocLinkService
 {
     private readonly ITableMetadataRepository _metadata;
+    private readonly ICatalogVisibilityService _visibility;
     private readonly IContainerOwnership _owners;
     private readonly IDocLinkRepository _links;
     private readonly IDocumentRepository _documents;
@@ -54,6 +56,7 @@ public sealed class DocLinkService : IDocLinkService
 
     public DocLinkService(
         ITableMetadataRepository metadata,
+        ICatalogVisibilityService visibility,
         IContainerOwnership owners,
         IDocLinkRepository links,
         IDocumentRepository documents,
@@ -64,6 +67,7 @@ public sealed class DocLinkService : IDocLinkService
     {
         _search = search;
         _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
+        _visibility = visibility ?? throw new ArgumentNullException(nameof(visibility));
         _owners = owners ?? throw new ArgumentNullException(nameof(owners));
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _documents = documents ?? throw new ArgumentNullException(nameof(documents));
@@ -200,10 +204,19 @@ public sealed class DocLinkService : IDocLinkService
         var isOwner = !isAdmin && await _owners.IsAuthorizedApproverForTableAsync(table.Identifier, actor.Sid, ct).ConfigureAwait(false);
         var manages = isAdmin || isOwner;
         if (table.Table.DiscoveryHidden && !manages) return null;
+        var columns = table.Columns;
+        if (!manages)
+        {
+            // Container visibility applies to everyone who does not manage the object: a closed container answers like an unknown one.
+            var visible = await _visibility.FindVisibleAsync(new CatalogCaller(actor.Principal, CatalogChannel.Rest), table.Identifier, ct).ConfigureAwait(false);
+            if (visible?.Table is not { } visibleTable) return null;
+            columns = visibleTable.Columns;
+        }
+
         string? column = null;
         if (target.Kind == DocLinkTargetKind.Column)
         {
-            var col = table.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, target.Column, StringComparison.OrdinalIgnoreCase));
+            var col = columns.FirstOrDefault(c => string.Equals(c.ColumnName, target.Column, StringComparison.OrdinalIgnoreCase));
             if (col is null || (col.DiscoveryHidden && !manages)) return null;
             column = col.ColumnName;
         }
@@ -242,7 +255,7 @@ public sealed class DocLinkService : IDocLinkService
             string.Equals(sid.Value, DiscoveryCallerGate.AnonymousMcpClientSid, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(sid.Value, DiscoveryCallerGate.AnonymousSidValue, StringComparison.OrdinalIgnoreCase)) return null;
         var scope = CallerScopeResolver.Resolve(principal);
-        return scope == CallerScope.None ? null : new Actor(sid, scope);
+        return scope == CallerScope.None ? null : new Actor(sid, scope, principal);
     }
 
     private AuditLogEntry NewEntry(Actor actor, string eventType, object details) => new()
@@ -258,5 +271,5 @@ public sealed class DocLinkService : IDocLinkService
 
     private static DocLinkResult Fail(DocLinkOutcome outcome, string? message = null) => new(outcome, 0, message);
 
-    private sealed record Actor(Sid Sid, CallerScope Scope);
+    private sealed record Actor(Sid Sid, CallerScope Scope, ClaimsPrincipal Principal);
 }

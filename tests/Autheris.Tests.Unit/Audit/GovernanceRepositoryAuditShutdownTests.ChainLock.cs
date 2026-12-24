@@ -201,6 +201,23 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
     [Theory]
     [InlineData("PostgreSql")]
     [InlineData("SqlServer")]
+    [Trait("Category", "Security")]
+    public async Task Flush_before_a_read_dead_letters_queued_entries_when_the_write_fails_instead_of_dropping_them(string provider)
+    {
+        var db = new FakeAuditStore { FailAuditInsert = _ => new FakeSqlDbException("db offline", "08006") };
+        await using var repo = CreateRepository(provider, db, startAuditProcessor: false);
+        await repo.RecordAuditEventAsync(CreateTierBEntry("queued-query-record"));
+
+        await repo.FlushAuditChannelAsync();
+
+        db.PersistedEntriesCount.ShouldBe(0);
+        db.DeadLetters.Count.ShouldBe(1);
+        db.DeadLetters.Single().BatchJson.ShouldContain("queued-query-record");
+    }
+
+    [Theory]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
     public async Task Grouped_and_enlisted_appends_stamp_the_active_key_id_and_verify_by_key_id(string provider)
     {
         var db = new FakeAuditStore();

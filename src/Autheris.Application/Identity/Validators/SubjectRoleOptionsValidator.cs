@@ -3,6 +3,7 @@ namespace Autheris.Application.Identity.Validators;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options.Security;
 using Autheris.Domain.Security;
@@ -78,7 +79,7 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
             failures.Add($"{prefix}:SubjectRoles requires GroupSource Resolver.");
         }
 
-        if (config.ResolverChain is null || !config.ResolverChain.Exists(static id => string.Equals(id, Providers.SubjectRoleProvider.Id, StringComparison.OrdinalIgnoreCase)))
+        if (!config.GetEffectiveResolverChain().Any(static id => string.Equals(id, Providers.SubjectRoleProvider.Id, StringComparison.OrdinalIgnoreCase)))
         {
             failures.Add($"{prefix}:ResolverChain must list the '{Providers.SubjectRoleProvider.Id}' provider when SubjectRoles is set.");
         }

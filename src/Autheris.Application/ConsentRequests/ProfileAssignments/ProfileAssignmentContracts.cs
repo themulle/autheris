@@ -27,7 +27,8 @@ public sealed record ProfileAssignmentRequestContext(
     IReadOnlyList<ProfileAssignmentSnapshotItem> Items,
     bool IncludesFutureObjects = false,
     Guid? ExtendingConsentId = null,
-    int? ExtendingItemNo = null);
+    int? ExtendingItemNo = null,
+    string? ProfileFingerprint = null);
 
 public sealed record ProfileAssignmentItemRow(
     Guid RequestId,
@@ -180,6 +181,38 @@ public interface IProfileGrantMaterializer
 /// <summary>Reads the snapshot stored in the context of a profile assignment request.</summary>
 public static class ProfileAssignmentSnapshots
 {
+    /// <summary>A stable fingerprint of what assigning the profile grants: masking mode, target tables, row scope and write rules.</summary>
+    public static string Fingerprint(AccessProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var content = JsonSerializer.Serialize(new
+        {
+            profile.MaskingMode,
+            Targets = profile.TargetTables.Select(t => t.Trim().ToUpperInvariant()).OrderBy(t => t, StringComparer.Ordinal).ToArray(),
+            profile.RowScope,
+            profile.WriteRules
+        });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)));
+    }
+
+    /// <summary>The fingerprint of the profile content that was current when the request was submitted; null for a request without one.</summary>
+    public static string? ReadFingerprint(ConsentRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.ContextJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ProfileAssignmentRequestContext>(req.ContextJson)?.ProfileFingerprint;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public static ProfileAssignmentRequestContext Parse(ConsentRequest req)
     {
         if (!string.IsNullOrWhiteSpace(req.ContextJson))

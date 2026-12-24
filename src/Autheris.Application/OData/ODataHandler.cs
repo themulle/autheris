@@ -240,6 +240,7 @@ public sealed partial class ODataHandler : IODataHandler
             {
                 writer.Write(col.ColumnName);
                 writer.Write('\0');
+                ODataColumnTexts.Write(writer, col);
             }
 
             foreach (var pk in t.PrimaryKeyColumns)
@@ -368,8 +369,7 @@ public sealed partial class ODataHandler : IODataHandler
             }
 
             // SEC EX-05: filter columns based on caller's effective permissions (omit Deny columns).
-            var allowedColumns = tableMeta.Columns
-                .Where(c => decision.GetEffectiveColumnAccess(c.ColumnName, tableMeta) != ColumnAccessLevel.Deny).ToList();
+            var allowedColumns = ODataColumnTexts.Visible(tableMeta, decision);
 
             if (allowedColumns.Count == 0 && tableMeta.Columns.Count > 0)
             {

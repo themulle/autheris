@@ -78,7 +78,7 @@ public static class GatewayTelemetryServiceExtensions
             {
                 tracing.AddOtlpExporter(otlp =>
                 {
-                    otlp.Endpoint = new Uri(traceEndpoint);
+                    otlp.Endpoint = OtlpExportUri(traceEndpoint, telemetryOptions, "TRACES");
                     otlp.Protocol = telemetryOptions.Otlp.Protocol == OtlpProtocol.Grpc
                         ? OtlpExportProtocol.Grpc
                         : OtlpExportProtocol.HttpProtobuf;
@@ -113,7 +113,7 @@ public static class GatewayTelemetryServiceExtensions
             {
                 metrics.AddOtlpExporter(otlp =>
                 {
-                    otlp.Endpoint = new Uri(metricEndpoint);
+                    otlp.Endpoint = OtlpExportUri(metricEndpoint, telemetryOptions, "METRICS");
                     otlp.Protocol = telemetryOptions.Otlp.Protocol == OtlpProtocol.Grpc
                         ? OtlpExportProtocol.Grpc
                         : OtlpExportProtocol.HttpProtobuf;
@@ -151,7 +151,7 @@ public static class GatewayTelemetryServiceExtensions
             {
                 otelLogging.AddOtlpExporter(otlp =>
                 {
-                    otlp.Endpoint = new Uri(logEndpoint);
+                    otlp.Endpoint = OtlpExportUri(logEndpoint, telemetryOptions, "LOGS");
                     otlp.Protocol = telemetryOptions.Otlp.Protocol == OtlpProtocol.Grpc
                         ? OtlpExportProtocol.Grpc
                         : OtlpExportProtocol.HttpProtobuf;
@@ -161,6 +161,22 @@ public static class GatewayTelemetryServiceExtensions
         });
 
         return logging;
+    }
+
+    /// <summary>
+    /// The URL an exporter posts to. With OTLP over HTTP the exporter uses the endpoint as given, so the signal path (<c>v1/traces</c>,
+    /// <c>v1/metrics</c>, <c>v1/logs</c>) is appended to a shared base endpoint; a per-signal environment variable is a full URL and stays as is.
+    /// </summary>
+    internal static Uri OtlpExportUri(string resolvedEndpoint, TelemetryOptions options, string signal)
+    {
+        var uri = new Uri(resolvedEndpoint);
+        if (options.Otlp.Protocol == OtlpProtocol.Grpc ||
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable($"OTEL_EXPORTER_OTLP_{signal}_ENDPOINT")))
+        {
+            return uri;
+        }
+
+        return new UriBuilder(uri) { Path = $"{uri.AbsolutePath.TrimEnd('/')}/v1/{signal.ToLowerInvariant()}" }.Uri;
     }
 
     public static string? ResolveOtlpEndpoint(TelemetryOptions options, string signal)

@@ -424,28 +424,49 @@ public sealed partial class SemanticMetricQueryService
             .Select(colName => new ConsentColumnRule { ColumnName = colName, AccessLevel = ColumnAccessLevel.Clear })
             .ToList();
 
-        var projectedRowFilters = sourceConsents
-            .Where(c => c.RowFilters is { Count: > 0 })
-            .SelectMany(c => c.RowFilters)
-            .ToList();
-
-        projected.Add(new Consent
-        {
-            Id = sourceConsents[0].Id,
-            TableId = mvTable.Table.Id,
-            TableIdentifier = mvTable.Identifier,
-            ConsentRequestId = sourceConsents[0].ConsentRequestId,
-            Effect = ConsentEffect.Allow,
-            GranteeType = sourceConsents[0].GranteeType,
-            GranteeSid = sourceConsents[0].GranteeSid,
-            ValidFrom = sourceConsents[0].ValidFrom,
-            ValidTo = sourceConsents[0].ValidTo,
-            IsRevoked = false,
-            ColumnRules = clearColumnRules,
-            RowFilters = projectedRowFilters
-        });
+        projected.AddRange(ProjectSourceGrantsOntoMetricView(sourceConsents, mvTable, clearColumnRules));
 
         return projected;
+    }
+
+    /// <summary>
+    /// Projects the allow grants of the source tables onto the metric view. Grants stay alternatives: each filtered grant becomes one grant of
+    /// its own, and when any source grant has no row filter the view grant has none either (all rows), as in the SQL engine.
+    /// </summary>
+    internal static List<Consent> ProjectSourceGrantsOntoMetricView(
+        IReadOnlyList<Consent> sourceConsents,
+        TableMetadata mvTable,
+        IReadOnlyList<ConsentColumnRule> clearColumnRules)
+    {
+        var filtered = sourceConsents.Where(static c => c.RowFilters is { Count: > 0 }).ToList();
+        if (filtered.Count < sourceConsents.Count)
+        {
+            // A source grant without row filters allows every row, so the view grant has none either.
+            filtered = [];
+        }
+
+        var grants = filtered.Count > 0 ? filtered : [sourceConsents[0]];
+        var projectedGrants = new List<Consent>(grants.Count);
+        foreach (var source in grants)
+        {
+            projectedGrants.Add(new Consent
+            {
+                Id = source.Id,
+                TableId = mvTable.Table.Id,
+                TableIdentifier = mvTable.Identifier,
+                ConsentRequestId = source.ConsentRequestId,
+                Effect = ConsentEffect.Allow,
+                GranteeType = source.GranteeType,
+                GranteeSid = source.GranteeSid,
+                ValidFrom = source.ValidFrom,
+                ValidTo = source.ValidTo,
+                IsRevoked = false,
+                ColumnRules = clearColumnRules.ToList(),
+                RowFilters = filtered.Count > 0 ? source.RowFilters : []
+            });
+        }
+
+        return projectedGrants;
     }
 
     private static List<string> ComputeProjectedClearColumnsForMetricView(

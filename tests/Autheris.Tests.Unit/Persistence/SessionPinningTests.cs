@@ -51,6 +51,12 @@ public sealed class SessionPinningTests
     }
 
     [Fact]
+    public void SqlServerRentalPin_RestoresTheDefaultIsolationLevel()
+    {
+        SessionPinning.SqlServerAnsiPinSql.ShouldContain("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    }
+
+    [Fact]
     public void DefaultSchema_TooLong_Rejected()
     {
         DefaultSchemaPolicy.IsValid(new string('a', 129)).ShouldBeFalse();

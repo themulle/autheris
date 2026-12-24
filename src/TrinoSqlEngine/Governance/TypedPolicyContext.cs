@@ -193,7 +193,8 @@ public sealed class TypedPolicyContext
     public SecurityCoverageVerifier CreateVerifier(
         TargetSqlDialect dialect = TargetSqlDialect.SqlServer,
         int maxSecuredTableReferences = 256,
-        PreExecutionRowCheck? preExecutionRowCheck = null)
+        PreExecutionRowCheck? preExecutionRowCheck = null,
+        MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
         // The verifier keeps its own per-entry cache (never shared with the injector, so it stays an independent check): the requirement of
         // a catalog entry is derived from the providers once per verification instead of once per table reference.
@@ -205,7 +206,8 @@ public sealed class TypedPolicyContext
             dml: Dml,
             capabilities: Capabilities,
             writePermit: Write,
-            preExecutionRowCheck: preExecutionRowCheck);
+            preExecutionRowCheck: preExecutionRowCheck,
+            maskedAggregates: maskedAggregates);
     }
 
     /// <summary>Catalog type by canonical column name; an ambiguous (duplicate) name has no type, so a check that needs it fails closed.</summary>
