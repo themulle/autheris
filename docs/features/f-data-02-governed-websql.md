@@ -264,8 +264,20 @@ The same content is served to agents in the query guide (`autheris://api/docs/qu
 
 #### 4.5.6 Time stamps and time zones
 
-- Date-time values are written in ISO 8601 with a `Z` suffix, for example `2026-03-01T12:00:00Z`. Values of `timestamp with time zone` columns are converted to UTC; values without a zone are written as stored, also with `Z`.
-- `convert_timezone(from_zone, to_zone, ts)` and `convert_timezone(to_zone, zoned_ts)` return the wall-clock time in `to_zone`. Zones are IANA names (`Europe/Berlin`), given as string literals or scalar parameters. The result is a `timestamp` without zone, so it is also written with `Z`, although it is local time in `to_zone`. At most 8 calls per statement. Errors: `SQL_TIMEZONE_INVALID` (400), `SQL_TIMEZONE_ARGUMENT` (422), `SQL_FUNCTION_UNSUPPORTED_DIALECT` (422).
+- Date-time values are written in ISO 8601. Values of `timestamp with time zone` columns are converted to UTC and carry a `Z` suffix, for example `2026-03-01T12:00:00Z`; values without a zone are written as stored, without `Z`.
+- `convert_timezone(from_zone, to_zone, ts)` and `convert_timezone(to_zone, zoned_ts)` return the wall-clock time in `to_zone` as a `timestamp` without zone. Zones are IANA names (`Europe/Berlin`), given as string literals or scalar parameters. At most 8 calls per statement, nested at most 3 deep.
+- The two-argument form accepts every value that is known to have a time zone: a column with zone, `CURRENT_TIMESTAMP`, `MIN` or `MAX` of these, and a column of a CTE or derived table that comes from them in every branch of a set operation. The three-argument form accepts a column without zone (also through a CTE or derived table), a `TIMESTAMP` literal, a `CAST(... AS timestamp)`, and `date_add` of these. A value whose origin is not certain, and a value that reads a masked column anywhere, is refused.
+- `CAST(<value with time zone> AS timestamp)` drops the zone and is not a conversion: SQL Server keeps the wall-clock time of the stored offset, PostgreSQL uses the zone of the session. On these sources `convert_timezone` refuses such a cast; pass the value itself to the two-argument form. The gateway runs its own DuckDB sessions in UTC, so in a statement over several sources the cast gives UTC.
+- Now in local time: `convert_timezone('Europe/Berlin', CURRENT_TIMESTAMP)`. `current_date` and `LOCALTIMESTAMP` follow the database server (SQL Server) or the session (PostgreSQL), and UTC in a statement over several sources.
+- One local day, with the limits converted and the column left alone:
+
+```sql
+WHERE e.ts >= convert_timezone('Europe/Berlin', 'UTC', CAST(@day AS timestamp))
+  AND e.ts <  convert_timezone('Europe/Berlin', 'UTC', date_add('day', 1, CAST(@day AS timestamp)))
+```
+
+  The limits are UTC values without zone. SQL Server compares them with a `datetimeoffset` column as UTC. PostgreSQL compares them with a `timestamptz` column in the zone of the session; if that is not UTC, compare `convert_timezone('Europe/Berlin', e.ts)` with the local limits. On a table with a row policy the cast of a parameter is refused (`ROW_POLICY_EXPRESSION_NOT_ALLOWED`); write the day as a literal, `TIMESTAMP '2026-03-29 00:00:00'`.
+- Errors: `SQL_TIMEZONE_INVALID` (400), `SQL_TIMEZONE_ARGUMENT` (422), `SQL_FUNCTION_UNSUPPORTED_DIALECT` (422). `SQL_TIMEZONE_ARGUMENT` has a `hint` that names the call by its number in the statement and the permitted form, and the `line` and `column` of the call when known.
 
 #### 4.5.7 Limits and response fields
 

@@ -207,7 +207,7 @@ public static class SqlCompilerErrorMapper
         e => e is ClientListException list ? Of(400, list.Code) : null,
         // 130 (A-10): a refused time zone conversion has its own stable code per cause. SqlTimeZoneException is not a SecurityException,
         // and this row precedes the generic 403 row, so a wrapped one never becomes a policy violation. The message is the fixed one of the code.
-        e => e is SqlTimeZoneException zone ? MapTimeZone(zone.Code) : null,
+        e => e is SqlTimeZoneException zone ? MapTimeZone(zone) : null,
         // Phase 5 L3: a user error (a reserved identifier), not a gateway defect: no invariant metric.
         e => e is ReservedIdentifierException ? Of(400, GovernedSqlErrorCodes.ReservedIdentifier) : null,
         // A function refused by the client statement gate. The row precedes the generic SecurityException row (the type derives from it).
@@ -416,13 +416,13 @@ public static class SqlCompilerErrorMapper
         };
     }
 
-    private static SqlErrorMapping MapTimeZone(string code) => code switch
+    private static SqlErrorMapping MapTimeZone(SqlTimeZoneException zone) => zone.Code switch
     {
-        GovernedSqlErrorCodes.TimeZoneInvalid => Of(400, code),
-        GovernedSqlErrorCodes.TimeZoneArgument => Of(422, code),
+        GovernedSqlErrorCodes.TimeZoneInvalid => Of(400, zone.Code),
+        GovernedSqlErrorCodes.TimeZoneArgument => Of(422, zone.Code) with { Line = zone.Line, Column = zone.Column, Hint = TimeZoneHints.For(zone) },
         // GAP-002 (#308): a function the dialect cannot offer is a request the caller can change, not a missing gateway feature (422, was 501).
-        GovernedSqlErrorCodes.FunctionUnsupportedDialect => Of(422, code),
-        GovernedSqlErrorCodes.TimeZoneUnavailable => Of(503, code),
+        GovernedSqlErrorCodes.FunctionUnsupportedDialect => Of(422, zone.Code),
+        GovernedSqlErrorCodes.TimeZoneUnavailable => Of(503, zone.Code),
         // An unknown code is a gateway defect: fail closed.
         _ => Of(500, GovernedSqlErrorCodes.CompilerInvariant)
     };
