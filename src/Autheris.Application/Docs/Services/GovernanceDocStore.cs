@@ -366,7 +366,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         foreach (var record in officialRecords)
         {
             await _searchService.RemoveDocumentAsync(record.Key, ct).ConfigureAwait(false);
-            officialChunks.AddRange(await BuildChunksAsync(record, ct).ConfigureAwait(false));
+            officialChunks.AddRange(await BuildChunksAsync(await WithStoredVisibilityAsync(record, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
         }
 
         if (officialChunks.Count > 0)
@@ -451,9 +451,16 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         return true;
     }
 
+    /// <summary>The record as it is indexed: a document that is hidden from discovery in the store stays hidden after a write.</summary>
+    private async Task<DocRecord> WithStoredVisibilityAsync(DocRecord record, CancellationToken ct)
+    {
+        var stored = await _repository.GetAsync(record.Key, ct).ConfigureAwait(false);
+        return stored is { DiscoveryHidden: true } ? record with { DiscoveryHidden = true } : record;
+    }
+
     private async Task<DocChunkIdentifier?> IndexSavedRecordAsync(DocRecord record, CancellationToken ct)
     {
-        var chunks = await BuildChunksAsync(record, ct).ConfigureAwait(false);
+        var chunks = await BuildChunksAsync(await WithStoredVisibilityAsync(record, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         if (chunks.Count > 0)
         {
             await _searchService.IndexChunksAsync(chunks, ct).ConfigureAwait(false);
