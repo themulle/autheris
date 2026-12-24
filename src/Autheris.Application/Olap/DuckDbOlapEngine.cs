@@ -314,11 +314,17 @@ public sealed class DuckDbOlapEngine : IDuckDbOlapEngine
     }
 
     /// <summary>
+    /// Every DuckDB session of the gateway runs in UTC. Without it a session takes the zone of the host, and casts, date parts and the current date
+    /// of values with time zone would differ between hosts.
+    /// </summary>
+    public const string SessionZoneSql = "SET TimeZone = 'UTC';";
+
+    /// <summary>
     /// Sandbox statements: session temp directory and limits, extension autoinstall/autoload off (BC-OLAP-09c), no external access,
-    /// then the configuration is locked. The order matters: the locks come last.
+    /// the session zone, then the configuration is locked. The order matters: the locks come last.
     /// </summary>
     internal static string BuildSetupSql(string normalizedTempDir, string maxTempSize, string maxMem, int threads) =>
-        $"SET temp_directory = '{normalizedTempDir}'; PRAGMA max_temp_directory_size = '{maxTempSize}'; SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; SET enable_external_access = false; PRAGMA max_memory = '{maxMem}'; PRAGMA threads = {threads}; SET lock_configuration = true;";
+        $"SET temp_directory = '{normalizedTempDir}'; PRAGMA max_temp_directory_size = '{maxTempSize}'; SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; SET enable_external_access = false; PRAGMA max_memory = '{maxMem}'; PRAGMA threads = {threads}; {SessionZoneSql} SET lock_configuration = true;";
 
     private static async Task StageTableAsync(
         DuckDBConnection connection,
