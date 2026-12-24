@@ -148,7 +148,6 @@ WHERE id = @id AND status = @expectedStatus AND version = @expectedVersion";
     public async Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
-        string? actorSid = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
@@ -238,6 +237,7 @@ WHERE id = @id AND status = @expectedStatus AND version = @expectedVersion";
     public async Task<bool> DeleteWorkflowRouteAsync(
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
+        string? actorSid = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
