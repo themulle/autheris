@@ -109,7 +109,7 @@ public sealed class ProcedureDefinitionLoader
                 throw new InvalidOperationException(LegacySqlHeaderMessage);
             }
 
-            _logger?.LogError("{Message}", LegacySqlHeaderMessage);
+            _logger?.LogError("{Detail}", LegacySqlHeaderMessage);
         }
 
         var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

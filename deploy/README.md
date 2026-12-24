@@ -50,6 +50,8 @@ Container and service names still carry the historical prefix `gqlgateway-`.
 | `load-generator` | k6 container running `containers/load-generator/k6-benchmark.js`. |
 | `prometheus`, `grafana` | Metrics scraping and the dashboard in `containers/monitoring/dashboards` (profile `monitoring`). |
 
+The stack needs a decision before it starts as shipped: with `ASPNETCORE_ENVIRONMENT=Development` in a container, startup is refused unless `AUTHERIS_ALLOW_DEV_IN_CONTAINER` is set, and the Development environment does not load `appsettings.Benchmark.json`, which holds the ForwardAuth settings described here. Either run the gateway with `ASPNETCORE_ENVIRONMENT=Benchmark` (TLS PostgreSQL), or set the opt-in and supply the ForwardAuth settings through environment variables.
+
 `ASPNETCORE_ENVIRONMENT=Development` is set for the gateway container; it disables production TLS, auth and secret enforcement (`ConnectionTlsPolicy`). Never copy this block into a shared, staging or production deployment; use PostgreSQL with `SSL Mode=VerifyFull` there.
 
 ---

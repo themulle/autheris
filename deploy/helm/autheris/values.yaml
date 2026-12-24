@@ -73,9 +73,9 @@ service:
 
 ingress:
   enabled: true
-  # The cluster-internal admin routes /api/v1/admin/trusted-documents and /api/v1/admin/tokens are denied at the ingress by default:
+  # The cluster-internal trusted-document and token administration routes are denied at the ingress by default:
   # they are routed to an endpoint-less Service, so the controller answers 503 instead of forwarding them through the catch-all "/" path.
-  # The other admin routes (for example consent and authz) stay reachable and are protected by the application authorization.
+  # The other administration routes (for example consent and authz) stay reachable and are protected by the application authorization.
   # Only the boolean true exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep
   # the NetworkPolicy. The application authorization (GatewayAdmin) stays the real control.
   exposeAdmin: false
