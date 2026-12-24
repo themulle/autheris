@@ -56,6 +56,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     {
         var repo = await CreateRepositoryAsync();
         Available = repo != null;
+        ContainerStartup.RequireWhenMissing(Available, "The governance database of the consent revoke contract");
         if (repo == null)
         {
             return;

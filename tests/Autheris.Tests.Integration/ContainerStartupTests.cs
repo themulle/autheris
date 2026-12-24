@@ -37,6 +37,14 @@ public sealed class ContainerStartupTests
         Should.NotThrow(() => ContainerStartup.FailIfRequired(original, "PostgreSQL", required: false));
     }
 
+    [Fact]
+    public void RequireWhenMissing_Throws_OnlyWhenRequiredAndMissing()
+    {
+        Should.Throw<InvalidOperationException>(() => ContainerStartup.RequireWhenMissing(false, "PostgreSQL", required: true));
+        Should.NotThrow(() => ContainerStartup.RequireWhenMissing(true, "PostgreSQL", required: true));
+        Should.NotThrow(() => ContainerStartup.RequireWhenMissing(false, "PostgreSQL", required: false));
+    }
+
     [Theory]
     [InlineData("true", null, true)]
     [InlineData("TRUE", null, true)]
