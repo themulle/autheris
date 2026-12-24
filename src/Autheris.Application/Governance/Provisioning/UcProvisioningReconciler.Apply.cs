@@ -83,7 +83,7 @@ public sealed partial class UcProvisioningReconciler
             foreach (var row in due)
             {
                 var error = errors.TryGetValue(current[row], out var code) ? code : null;
-                if (gone || (error is null && after is not null && !Holds(after, current[row], row.Privilege)))
+                if (gone || (after is not null && !Holds(after, current[row], row.Privilege)))
                 {
                     removed.Add(row);
                     removedAudit.Add(Audit(AuditEventTypes.GrantDeprovisioned, gone ? "SECURABLE_GONE" : "REVOKED", dataSource, row.Key, []));
