@@ -12,18 +12,18 @@ using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
-/// <summary>The required audit row of a bulk consent. When it cannot be written the profile and its assignment are removed again.</summary>
+/// <summary>The required audit row of a bulk consent. When it cannot be written the grant is taken back by the caller's <c>takeBack</c>.</summary>
 internal static class BulkConsentAudit
 {
     /// <summary>Writes the row and returns its id.</summary>
     public static async Task<Guid> RecordAsync(
         HttpContext context,
-        IAccessProfileRepository accessProfileRepo,
+        Func<Task> takeBack,
         string callerSid,
         AccessProfile profile,
         string subject,
         string subjectType,
-        MaskingPolicyMode mode,
+        string maskingMode,
         IReadOnlyList<string> targetTables,
         int? validDays,
         DateTimeOffset? validTo,
@@ -41,7 +41,7 @@ internal static class BulkConsentAudit
                 profileId = profile.ProfileId,
                 subject,
                 subjectType,
-                maskingMode = mode.ToString(),
+                maskingMode,
                 tables = targetTables,
                 rowScope = profile.RowScope,
                 validDays,
@@ -58,7 +58,7 @@ internal static class BulkConsentAudit
         }
         catch
         {
-            await accessProfileRepo.DeleteProfileAsync(profile.ProfileId, CancellationToken.None).ConfigureAwait(false);
+            await takeBack().ConfigureAwait(false);
             throw;
         }
     }

@@ -338,7 +338,7 @@ public static partial class GovernanceEndpoints
         }
 
         // Tier-A audit anchoring (CONSENT_GRANTED); a grant without its audit row is removed again.
-        var auditEventId = await BulkConsentAudit.RecordAsync(context, accessProfileRepo, callerSid, profile, trimmedSubject, subjectType, mode, targetTables, req.ValidDays, validTo, tablesMatched).ConfigureAwait(false);
+        var auditEventId = await BulkConsentAudit.RecordAsync(context, () => accessProfileRepo.DeleteProfileAsync(profileId, CancellationToken.None), callerSid, profile, trimmedSubject, subjectType, mode.ToString(), targetTables, req.ValidDays, validTo, tablesMatched).ConfigureAwait(false);
 
         // Cluster-wide cache invalidation (AR-01)
         var accessProfileCache = context.RequestServices.GetService<Autheris.Application.Policy.Interfaces.IAccessProfileCache>();
