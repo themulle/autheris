@@ -12,7 +12,7 @@ public sealed class DiscoveryArtifactValidatorTests
 {
     [Theory]
     [InlineData("{\"\\ud800\":1}")]
-    [InlineData("{\"schemaVersion\":1,\"samples\":{\"rows\":[{\"\\ud800\":1}]}}")]
+    [InlineData("{\"schemaVersion\":1,\"samples\":[{\"\\ud800\":1}]}")]
     [InlineData("{\"schemaVersion\":1,\"statistics\":{\"columns\":{\"\\udc00\":{}}}}")]
     public void ValidateRawUtf8_LoneSurrogateEscape_IsReportedAsInvalidJson(string json)
     {

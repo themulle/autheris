@@ -13,7 +13,7 @@ public sealed class SemanticMetricTextSanitizingTests
     public void MetricSummary_RemovesInvisibleAndBidirectionalCharactersFromLabelAndDescription()
     {
         var metric = new DbtMetric(
-            "revenue", "simple", "Total‮ revenue", "Net​ revenue", null, null,
+            "revenue", "simple", Description: "Net\u200B revenue", Label: "Total\u202E revenue", Filter: null, TypeParams: null,
             [], [], new Dictionary<string, string>());
 
         var summary = MetricDefinitionSummary.From(metric);
