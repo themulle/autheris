@@ -193,7 +193,8 @@ public class AccessPlanningService : IAccessPlanningService
         _time = timeProvider ?? TimeProvider.System;
         _store = accessPlanStore
             ?? new InMemoryAccessPlanStore(_time, TimeSpan.FromSeconds(_planOptions.SweepIntervalSeconds));
-        _tokenSigner = new AccessPlanTokenSigner(_secretProvider, _planOptions.SigningKeyRef, clusterTopology?.IsClusterWide == true);
+        _tokenSigner = new AccessPlanTokenSigner(_secretProvider, _planOptions.SigningKeyRef, clusterTopology?.IsClusterWide == true,
+            hostEnvironment == null || hostEnvironment.IsDevelopment());
         _isDev = hostEnvironment?.IsDevelopment() == true;
         // SR-L-06 Part D: the demo directory is only exposed when the host is explicitly a Development host.
         _allowDemoDirectory = _isDev;

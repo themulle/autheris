@@ -799,6 +799,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                 var masterKey = secretProvider.GetSecretBytes(secretRef);
                 if (masterKey != null && masterKey.Length > 0)
                 {
+                    Autheris.Application.Security.SecretKeyRequirements.EnsureMinimumLength(masterKey, "The consent cache integrity key", isDevelopment: false);
                     // SEC H-01: dedicated HKDF sub-key, cryptographically separated from masking and audit keys.
                     return HKDF.DeriveKey(
                         HashAlgorithmName.SHA256,

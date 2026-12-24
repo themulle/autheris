@@ -232,8 +232,12 @@ public sealed class BasicAuthenticationHandler : AuthenticationHandler<Authentic
         if (configuredUser != null)
         {
             guard.ConfigureSharedMarker(secretRef =>
-                (Context.RequestServices?.GetService(typeof(Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)) as Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)
-                ?.GetSecretBytes(secretRef));
+            {
+                var key = (Context.RequestServices?.GetService(typeof(Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)) as Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)
+                    ?.GetSecretBytes(secretRef);
+                // A key below the minimum length leaves the shared marker disabled (every replica verifies itself).
+                return _isDevelopment || key is { Length: >= Autheris.Application.Security.SecretKeyRequirements.MinimumKeyBytes } ? key : null;
+            });
             credentialVersion = BasicAuthAttemptGuard.CredentialVersion(configuredUser.Password);
             if (!isCached)
             {
