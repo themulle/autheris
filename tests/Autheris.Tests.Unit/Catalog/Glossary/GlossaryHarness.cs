@@ -220,6 +220,8 @@ internal sealed class GlossaryHarness
 
         public ValueTask<CatalogSnapshot> GetSnapshotAsync(CancellationToken ct = default) => provider.AttachAsync(_snapshot, ct);
 
+        public ValueTask<CatalogGlossary> GetGlossaryAsync(CancellationToken ct = default) => provider.GetAsync(ct);
+
         public Task RefreshAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 

@@ -57,7 +57,7 @@ public sealed class GlossarySearchSecurityTests
         var with = await (await CreateAsync(Tables(bound: true), Concepts, limits)).AnswersAsync(Queries, ["staff", "region_list"]);
         var without = await (await CreateAsync(Tables(bound: false), Concepts, limits)).AnswersAsync(Queries, ["staff", "region_list"]);
 
-        with.ShouldBe(without);
+        ShouldBeTheSame(with, without);
         string.Concat(with).ShouldNotContain("Monthly salary");
         string.Concat(await (await CreateAsync(Catalog(bound: true), Concepts)).AnswersAsync(Queries, ["staff"])).ShouldContain("Monthly salary", customMessage: "a caller who may read the column sees the term");
     }
@@ -81,7 +81,7 @@ public sealed class GlossarySearchSecurityTests
         var with = await harness.AnswersAsync(Queries, described);
         var without = await (await CreateAsync(Tables(withHidden: false), Concepts, limits)).AnswersAsync(Queries, described);
 
-        with.ShouldBe(without);
+        ShouldBeTheSame(with, without);
         string.Concat(with).ShouldNotContain("orders_main");
         var hits = await harness.SearchAsync("region");
         hits.Count.ShouldBe(3, "the visible copies are one hit");
@@ -125,6 +125,15 @@ public sealed class GlossarySearchSecurityTests
         (attached with { Glossary = null }).ShouldBe(table, "attaching adds the glossary and nothing else");
         ClassificationMetadata.IsTableSensitive(attached).ShouldBe(ClassificationMetadata.IsTableSensitive(table));
         System.Text.Json.JsonSerializer.Serialize(attached).ShouldBe(System.Text.Json.JsonSerializer.Serialize(table), "the glossary is never serialized with the table");
+    }
+
+    private static void ShouldBeTheSame(List<string> with, List<string> without)
+    {
+        with.Count.ShouldBe(without.Count);
+        for (var i = 0; i < with.Count; i++)
+        {
+            with[i].ShouldBe(without[i], $"answer {i}");
+        }
     }
 
     private static TableColumn Hidden(TableColumn c) => new() { Id = c.Id, ColumnName = c.ColumnName, DataType = c.DataType, Meta = c.Meta, DiscoveryHidden = true };
