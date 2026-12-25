@@ -58,6 +58,47 @@ public sealed class ReviewedCatalogTextsTests
         ReviewedCatalogTexts.Compare(Stored(), new ReviewedTextEdit("zz", ReviewedText.DisplayName, null, "Title", "p1")).ShouldBe(ReviewedTextState.ColumnMissing);
     }
 
+    [Theory]
+    [InlineData(ReviewedCatalogTexts.MarkerKey)]
+    [InlineData("AUTHERIS.Reviewed_Texts")]
+    [InlineData(ReviewedCatalogTexts.SourceTextsKey)]
+    public void A_table_that_is_not_stored_yet_starts_without_a_record_of_approvals(string key)
+    {
+        var record = new Dictionary<string, string> { [key] = "{\"DisplayName\":\"p1\",\"Description\":\"p1\"}", ["team"] = "x" };
+        var incoming = DbtWrite(Stored(), "dbt", "dbt text", record);
+        incoming = incoming with { Columns = [new TableColumn { ColumnName = "a", DataType = "int", Description = "first", Meta = record }, new TableColumn { ColumnName = "b", DataType = "int" }] };
+
+        var created = CatalogGovernanceRatchet.Merge(incoming, null);
+
+        created.Table.SourceMeta.ShouldBe(new Dictionary<string, string> { ["team"] = "x" });
+        created.Columns.Select(c => (c.ColumnName, c.Description)).ShouldBe([("a", "first"), ("b", null)]);
+        created.Columns[0].Meta.ShouldBe(new Dictionary<string, string> { ["team"] = "x" });
+
+        var next = CatalogGovernanceRatchet.Merge(DbtWrite(Stored(), "dbt 2", "next text", record), created);
+        (next.Table.DisplayName, next.Table.Description, next.Columns[0].Description).ShouldBe(("dbt 2", "next text", "dbt"));
+        CatalogGovernanceRatchet.Merge(Stored(), null).ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("{\"Description\":\"a\",\"1\":\"b\"}", 1)]
+    [InlineData("{\"Description\":\"a\",\" Description \":\"b\"}", 1)]
+    [InlineData("{\"DisplayName, Description\":\"a\"}", 0)]
+    [InlineData("{\"1\":\"a\"}", 0)]
+    [InlineData("{\"description\":\"a\"}", 0)]
+    [InlineData("{\"Description\":null}", 0)]
+    [InlineData("{\"Description\":\"a\",\"Description\":\"b\"}", 1)]
+    [InlineData("{\"Description\":\"\\ud800\"}", 0)]
+    [InlineData("{\"\\ud800\":\"a\"}", 0)]
+    [InlineData("[\"Description\"]", 0)]
+    [InlineData("not json", 0)]
+    public void A_record_is_read_by_exact_field_names_and_any_other_value_is_an_empty_one(string value, int fields)
+    {
+        var meta = new Dictionary<string, string> { [ReviewedCatalogTexts.MarkerKey] = value };
+
+        ReviewedCatalogTexts.Origins(meta).Count.ShouldBe(fields);
+        ReviewedCatalogTexts.Origins(new Dictionary<string, string> { [ReviewedCatalogTexts.MarkerKey] = value + '\ud800' }).Count.ShouldBeLessThanOrEqualTo(fields);
+    }
+
     [Fact]
     public void An_approval_sets_every_kind_of_text_and_records_where_it_came_from()
     {

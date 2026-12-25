@@ -30,7 +30,7 @@ public static class CatalogGovernanceRatchet
         if (existing == null)
         {
             suppressedRelaxations = Array.Empty<string>();
-            return incoming;
+            return ReviewedCatalogTexts.WithoutRecords(incoming);
         }
 
         var intent = incoming.WriteIntent ?? CatalogWriteIntent.Preserve;

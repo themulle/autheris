@@ -287,6 +287,34 @@ public abstract partial class MetadataProposalStoreContract
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task A_new_table_is_stored_without_a_record_of_approvals()
+    {
+        if (!Store.IsAvailable) return;
+
+        var meta = new Dictionary<string, string> { [ReviewedCatalogTexts.MarkerKey] = """{"DisplayName":"x","Description":"x"}""", ["Autheris.Source_Texts"] = """{"Description":"y"}""", ["team"] = "a" };
+        TableMetadata New(string name) => new()
+        {
+            Identifier = new TableIdentifier("erp", "Dbo", name),
+            Table = new Table { SourceType = "SqlServer", SourceName = "erp", SchemaName = "Dbo", TableName = name, DisplayName = "Title", IsActive = true, SourceMeta = meta },
+            Columns = [new TableColumn { ColumnName = "Id", DataType = "int", Meta = meta }]
+        };
+        var inserted = New("T_" + Guid.NewGuid().ToString("N"));
+        var upserted = New("T_" + Guid.NewGuid().ToString("N"));
+        (await Store.TableMetadata.InsertTableMetadataIfAbsentAsync(inserted)).ShouldNotBeNull();
+        await Store.TableMetadata.UpsertTableMetadataAsync(upserted);
+
+        foreach (var id in new[] { inserted.Identifier, upserted.Identifier })
+        {
+            var stored = await ReadAsync(id);
+            foreach (var storedMeta in new[] { stored.Table.SourceMeta!, stored.Columns.Single().Meta })
+            {
+                storedMeta.ShouldBe(new Dictionary<string, string> { ["team"] = "a" }, $"of {id}");
+            }
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public async Task A_dbt_sync_over_approved_texts_keeps_them_and_shows_its_own()
     {
         if (!Store.IsAvailable) return;
