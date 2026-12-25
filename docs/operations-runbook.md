@@ -395,7 +395,7 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/grants?clamped=true&state=ALL` as an administrator or auditor (paged with `cursor` and `limit`), and plan renewals with the data owners.
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
-- **The queries of 4.ak1 to 4.ak5 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
+- **The queries of 4.ak1 to 4.ak4 and 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
 
 ### 4.ak0 Owner grants of domains and data products
 
@@ -509,7 +509,7 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
 
-### 4.ak5 Grants created by access plans
+### 4.ak6 Grants created by access plans
 
 An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
 

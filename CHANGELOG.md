@@ -43,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   row policy reads keys from another table, stay undelivered.
 - An access plan with a `rowFilter`, or with a grant that names no column, is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`,
   `ACCESS_PLAN_COLUMNS_REQUIRED`), when it is made and when a stored plan is applied. Earlier versions accepted the filter without applying
-  it: list the grants that access plans created and review them (runbook, section 4.ak5).
+  it: list the grants that access plans created and review them (runbook, section 4.ak6).
 - `POST /api/v1/governance/plans` answers a refused grant with the code of the violated rule and a refused self-grant with 403 instead
   of 500.
 - A mask override or classification that is added after a grant was approved also masks columns that the grant only recorded as clear
