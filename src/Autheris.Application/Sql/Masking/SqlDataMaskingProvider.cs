@@ -130,7 +130,8 @@ public sealed class SqlDataMaskingProvider
                 ?? Redact(new MaskParameterNames(columnName), DefaultRedactText(rule));
         }
 
-        return BuildUnkeyedMaskSpec(rule, columnName, dialect);
+        var spec = BuildUnkeyedMaskSpec(rule, columnName, dialect);
+        return spec.Kind == MaskKind.GeoJitter && MaskFunctionCatalog.HoldsWholeNumbers(dataType) ? Redact(new MaskParameterNames(columnName), "***") : spec;
     }
 
     /// <summary>The typed mask of every rule that needs no key (everything except HMAC, which degrades to Redact here).</summary>
@@ -241,7 +242,8 @@ public sealed class SqlDataMaskingProvider
         }
 
         var family = MaskFunctionCatalog.ClassifyColumnType(dataType);
-        bool typeFallback = !MaskFunctionCatalog.IsCompatibleWithType(requestedFunction, family);
+        bool typeFallback = !MaskFunctionCatalog.IsCompatibleWithType(requestedFunction, family)
+            || (requestedFunction == MaskFunction.GeoJitter && MaskFunctionCatalog.HoldsWholeNumbers(dataType));
         var effectiveFunction = typeFallback ? MaskFunction.TypeSafeRedact : requestedFunction;
         if (typeFallback)
         {

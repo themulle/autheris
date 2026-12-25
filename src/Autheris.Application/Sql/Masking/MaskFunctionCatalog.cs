@@ -55,6 +55,11 @@ public static partial class MaskFunctionCatalog
         "binary_float", "binary_double"
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> IntegerTypeNames = new[]
+    {
+        "int", "integer", "int2", "int4", "int8", "bigint", "smallint", "tinyint", "hugeint", "utinyint", "usmallint", "uinteger", "ubigint"
+    }.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly FrozenSet<string> DateOrTimestampTypeNames = new[]
     {
         "date", "datetime", "datetime2", "datetimeoffset", "smalldatetime", "timestamp",
@@ -87,6 +92,10 @@ public static partial class MaskFunctionCatalog
         if (BooleanTypeNames.Contains(name)) return ClassificationColumnFamily.Boolean;
         return ClassificationColumnFamily.BinaryOrOther;
     }
+
+    /// <summary>Rounding to decimals changes no whole number, so a coordinate mask on a column of whole numbers would show the value.</summary>
+    public static bool HoldsWholeNumbers(string? dataType) =>
+        TypeNameRegex().Match(dataType?.Trim() ?? string.Empty) is { Success: true } match && IntegerTypeNames.Contains(match.Groups["name"].Value.ToLowerInvariant());
 
     public static bool IsCompatibleWithType(MaskFunction function, ClassificationColumnFamily family) => function switch
     {

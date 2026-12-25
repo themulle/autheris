@@ -180,7 +180,8 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
 
     private object? MaskGeoJitter(object? value, MaskingRule rule, string columnName = "")
     {
-        if (value is null or DBNull) return null;
+        // Rounding to decimals changes no whole number: such a value is redacted, as in SQL.
+        if (value is null or DBNull or sbyte or byte or short or ushort or int or uint or long or ulong) return null;
 
         double d;
         if (value is double dbl)

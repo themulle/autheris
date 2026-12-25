@@ -427,7 +427,7 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
                 string width = context.BindPolicy(args.BucketWidth ?? throw MissingArgument(mask, "BucketWidth"));
                 string calc = IsFloatingType(type) ? "double precision" : "numeric";
                 Put(ref builder, "CAST(FLOOR(CAST(", column, " AS ", calc, ") / CAST(", width, " AS ", calc, ")) * CAST(", width, " AS ", calc, ")");
-                AppendStructural(ref builder, context, ") AS " + type + ")");
+                AppendStructural(ref builder, context, " AS " + type + ")");
                 break;
             }
 
