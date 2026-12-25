@@ -316,6 +316,27 @@ public sealed class ProductAvailabilityTests : IDisposable
     }
 
     [Fact]
+    public async Task Rows_that_a_new_definition_put_into_the_view_before_they_were_read_are_not_returned()
+    {
+        await CreateAsync(new LoadSettings(LoadMode.Live));
+        (await ReadAsync()).ShouldBe("1,2");
+        var decision = await DecideAsync();
+
+        var result = await ReadDecidedAsync(decision, _loader, _catalog, _store, beforeRows: async () =>
+        {
+            await _h.Service.PutAsync(new ProductPutRequest(
+                _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT total AS id FROM crm.public.orders", ProductHarness.Bob,
+                new LoadSettings(LoadMode.Live)));
+            _runner.Rows = static _ => [[7L, "new"]];
+            _time.Advance(TimeSpan.FromSeconds(1));
+            await _loader.LoadAsync((await _h.Store.GetProductAsync("sales", "orders_view"))!);
+        });
+
+        result.ShouldBe(ProductErrorCodes.DefinitionChanged);
+        (await ReadAsync()).ShouldBe("7");
+    }
+
+    [Fact]
     public async Task Reader_of_a_new_definition_never_gets_the_rows_of_a_running_load_of_the_old_one()
     {
         await CreateAsync(new LoadSettings(LoadMode.Live));
@@ -522,9 +543,10 @@ public sealed class ProductAvailabilityTests : IDisposable
     private Task<string> ReadDecidedAsync(TableAccessDecision decision, string? query = null) => ReadDecidedAsync(decision, _loader, _catalog, _store, query);
 
     private async Task<string> ReadDecidedAsync(
-        TableAccessDecision decision, ProductLoadService loader, TableCacheCatalog catalog, ITableCacheStore store, string? query = null)
+        TableAccessDecision decision, ProductLoadService loader, TableCacheCatalog catalog, ITableCacheStore store, string? query = null, Func<Task>? beforeRows = null)
     {
-        var reader = ProductConnector.TryCreate(_h.CatalogObjects.Objects[ProductObject], new ProductResultRouter(_h.Store, loader, catalog), store, null)!;
+        var router = new InterruptedRouter(new ProductResultRouter(_h.Store, loader, catalog), beforeRows);
+        var reader = ProductConnector.TryCreate(_h.CatalogObjects.Objects[ProductObject], router, store, null)!;
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows;
         try
         {
@@ -564,6 +586,24 @@ public sealed class ProductAvailabilityTests : IDisposable
         Roles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
+
+    /// <summary>The production router with something that happens between its answer and the read of the rows.</summary>
+    private sealed class InterruptedRouter(IProductResultRouter inner, Func<Task>? beforeRows) : IProductResultRouter
+    {
+        public async Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default)
+        {
+            var route = await inner.RouteAsync(table, decidedBinding, ct);
+            if (beforeRows is not null)
+            {
+                await beforeRows();
+            }
+
+            return route;
+        }
+
+        public Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default) =>
+            inner.EnsureUnchangedAsync(table, decidedBinding, ct);
+    }
 
     private sealed class SwitchableColumns(Func<bool> segmentIsProtected) : IProductCatalogColumns
     {

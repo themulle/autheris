@@ -158,6 +158,26 @@ public sealed class SeparateRowPolicyMergeTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Grant_that_does_not_cover_the_table_does_not_lower_a_classified_column(bool write)
+    {
+        var table = Table(Orders).WithPii("region");
+        var request = write ? Request(table, "amount") : Request(table);
+        var covering = Updating(Grant(Orders, ["id", "region", "amount"], Scope("client_scope", "EU")), "amount");
+        var alone = await Pdp([covering], [], classified: true).DecideAsync(request);
+        alone.GetColumnAccess("region").ShouldBeOneOf(ColumnAccessLevel.Mask, ColumnAccessLevel.Clear);
+
+        // The row filter puts the added grant into a group of its own; the lowest level over the groups wins.
+        var uncovered = Grant(Orders, ["id"], Scope("department_scope", "HR"));
+        uncovered.RowFilters = [new ConsentRowFilter { ColumnName = "org_id", Operator = "EQ", ValueType = "string", ValueJson = "\"ACME\"" }];
+        var both = await Pdp([covering, uncovered], [], classified: true).DecideAsync(request);
+
+        both.IsAllowed.ShouldBeTrue(string.Join(';', both.DeniedReasons));
+        both.ColumnAccess.OrderBy(static c => c.Key).ShouldBe(alone.ColumnAccess.OrderBy(static c => c.Key));
+    }
+
+    [Theory]
     [InlineData(WriteRowScope.OwnRows)]
     [InlineData(WriteRowScope.AllRows)]
     public async Task Write_rule_of_a_grant_that_does_not_cover_the_table_permits_no_write(WriteRowScope rows)
@@ -184,7 +204,14 @@ public sealed class SeparateRowPolicyMergeTests
     [Fact]
     public async Task Statement_that_writes_a_table_and_reads_it_per_cell_binds_the_values_of_both_sides()
     {
-        var write = await Pdp([Updating(Grant(Orders, scope: Scope("client_scope", "WRITE")), "amount")], []).DecideAsync(Request(Table(Orders), "amount"));
+        // Both sides rename a parameter to the first free name: the write its second rule, the read the profile.
+        var grant = Grant(Orders);
+        grant.WriteRules =
+        [
+            new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["amount"], WriteRowScope.AllRows, RowFilter: [Scope("client_scope", "RULE-1")]),
+            new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["region"], WriteRowScope.AllRows, RowFilter: [Scope("client_scope", "RULE-2")])
+        ];
+        var write = await Pdp([grant], []).DecideAsync(Request(Table(Orders), "amount", "region"));
         var read = await Pdp(
             [Grant(Orders, ["id"], Scope("client_scope", "EU")), Grant(Orders, ["id", "amount"], Scope("client_scope", "US"))],
             [Profile(Scope("org_scope", "ACME"))]).DecideAsync(Request(Table(Orders)));
@@ -193,9 +220,9 @@ public sealed class SeparateRowPolicyMergeTests
         var merged = new Autheris.Application.Sql.Services.GovernedSqlRewriter(Options.Create(new GatewayOptions()))
             .MergeDuplicateTableDecision(write, read, Table(Orders), "orders");
 
-        BoundValues(merged).Distinct().ShouldBe(["ACME", "EU", "US", "WRITE"]);
+        BoundValues(merged).Distinct().ShouldBe(["ACME", "EU", "RULE-1", "RULE-2", "US"]);
         var cells = merged.PerCellColumns.ShouldBeOfType<PerCellColumnPolicy>().TypedPolicy;
-        cells.NarrowingPredicate!.Parameters.Values.Select(static v => v.Value).ShouldContain("WRITE");
+        cells.NarrowingPredicate!.Parameters.Values.Select(static v => v.Value).Distinct().Order().ShouldBe(["ACME", "EU", "RULE-1", "RULE-2", "US"]);
     }
 
     public static TheoryData<string, bool> PolicyChanges => new()
@@ -293,7 +320,7 @@ public sealed class SeparateRowPolicyMergeTests
     private static IEnumerable<object?> BoundValues(TableAccessDecision decision) =>
         decision.RowFilterParameters!.Values.Order();
 
-    private static AccessDecisionPoint Pdp(Consent[] grants, AccessProfile[] profiles, TableIdentifier? conflictOn = null)
+    private static AccessDecisionPoint Pdp(Consent[] grants, AccessProfile[] profiles, TableIdentifier? conflictOn = null, bool classified = false)
     {
         var consents = new FakeConsentRepository();
         foreach (var grant in grants)
@@ -302,6 +329,7 @@ public sealed class SeparateRowPolicyMergeTests
         }
 
         var rows = new RowPolicyFactory(new PolicyPredicateRenderer());
+        var masks = new SqlDataMaskingProvider(Options.Create(new GatewayOptions()));
         var snapshot = new VirtualFilterSnapshot(1, [Policy("client_scope", "client_id"), Policy("org_scope", "org_id"), Policy("department_scope", "department")], []);
         return new AccessDecisionPoint(
             Options.Create(new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, AllowDml = true } }),
@@ -310,7 +338,8 @@ public sealed class SeparateRowPolicyMergeTests
             accessProfileRepository: NullFake.Create<IAccessProfileRepository>((m, _) =>
                 m.Name == nameof(IAccessProfileRepository.GetProfilesForSubjectsAsync) ? Task.FromResult<IReadOnlyList<AccessProfile>>(profiles) : NullFake.UseDefault),
             writeGrantEvaluator: new WriteGrantEvaluator(consents, Autheris.Tests.Common.Fakes.NoRowPolicyDependencyIndex.Instance),
-            typedPolicies: new TypedPolicySources(rows, new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(Options.Create(new GatewayOptions())))),
+            typedPolicies: new TypedPolicySources(
+                rows, new ColumnMaskPolicyFactory(masks), ClassificationResolver: classified ? new Autheris.Application.Policy.Classification.ClassificationAccessResolver(masks) : null),
             rowScopeCompiler: new RowScopeCompiler(new FixedSnapshot(snapshot), new StructuredFilterSqlBuilder(), rowPolicyFactory: rows)
             {
                 PerCellCompileOverrideForTesting = (_, query, _, _) =>
