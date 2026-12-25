@@ -477,14 +477,14 @@ public sealed partial class RobinScenarios
     });
 
     [ParityTheory]
-    [InlineData("join")]
-    [InlineData("single")]
+    [InlineData("join"), InlineData("join_existing_schema"), InlineData("single")]
     public Task Robin_30_FederatedUnknownSourceSameCode(string variant) => Run("WebSql", "federated_unknown_source_same_code", async () =>
     {
-        var (unknownSource, unknownTable) = variant == "join"
-            ? (await Sql("SELECT a.id AS id FROM default.public.parity_sales a JOIN nope.public.parity_sales b ON a.id = b.id"),
-               await Sql("SELECT a.id AS id FROM default.public.parity_sales a JOIN second.public.parity_nope b ON a.id = b.id"))
-            : (await Sql("SELECT id FROM nope.public.parity_sales"), await Sql("SELECT id FROM parity_nope"));
+        const string from = "SELECT a.id AS id FROM default.public.parity_sales a JOIN ", on = " b ON a.id = b.id";
+        var (unknownSource, unknownTable) = variant == "join" // "second" has no schema "main", but it has "public"
+            ? (await Sql(from + "nope.main.parity_sales" + on), await Sql(from + "second.main.parity_nope" + on))
+            : variant == "single" ? (await Sql("SELECT id FROM nope.public.parity_sales"), await Sql("SELECT id FROM parity_nope"))
+            : (await Sql(from + "nope.public.parity_sales" + on), await Sql(from + "second.public.parity_nope" + on));
 
         // SEC-R100-13: no existence oracle between an unknown source and an unknown table.
         foreach (var r in new[] { unknownSource, unknownTable })
