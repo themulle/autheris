@@ -23,8 +23,11 @@ public static class ChangeDetectionErrorCodes
 /// </summary>
 public sealed record ChangeDetectionOptions
 {
-    /// <summary>HMAC-SHA256 signing secret for stateless change tokens and cursors. Without one, each process signs with its own random key.</summary>
-    public string SigningSecret { get; init; } = string.Empty;
+    /// <summary>
+    /// HMAC-SHA256 signing secret for stateless change tokens and cursors. The host derives it from the cursor signing key that all replicas share;
+    /// without one (a service built outside the host) each process signs with its own random key.
+    /// </summary>
+    public string SigningSecret { get; set; } = string.Empty;
 
     /// <summary>Maximum age of an issued cursor before it is rejected with <c>CURSOR_EXPIRED</c>.</summary>
     public TimeSpan MaxCursorAge { get; init; } = TimeSpan.FromDays(7);

@@ -25,6 +25,11 @@ public static class DataApiServiceExtensions
         services.TryAddSingleton<Autheris.Application.DataSources.Relations.ICrossSourceRowReader, Autheris.Application.DataSources.Relations.GovernedCrossSourceRowReader>();
         services.TryAddScoped<Autheris.Application.DataSources.Relations.ICrossSourceRelationResolver, Autheris.Application.DataSources.Relations.CrossSourceRelationResolver>();
         services.TryAddSingleton<Autheris.Application.DataSources.Changes.IChangeVersionProvider, Autheris.Application.DataSources.Changes.NoChangeLogVersionProvider>();
+        // The key every other cursor is derived from, so a token of one replica is valid on all of them and after a restart.
+        services.AddOptions<Autheris.Application.DataSources.Changes.ChangeDetectionOptions>()
+            .Configure<Microsoft.Extensions.Options.IOptions<GatewayOptions>, IHostEnvironment>(static (options, gateway, environment) =>
+                options.SigningSecret = Convert.ToBase64String(Autheris.Application.Common.Paging.CursorSigningKeyResolver.DeriveSubKey(
+                    Autheris.Application.Common.Paging.CursorSigningKeyResolver.Resolve(gateway.Value, environment), "autheris-change-detection-v1")));
         services.TryAddScoped<Autheris.Application.DataSources.Changes.IGovernedChangeDetectionService, Autheris.Application.DataSources.Changes.GovernedChangeDetectionService>();
         services.TryAddSingleton<IKeysetCursorEncoder, KeysetCursorEncoder>();
         services.TryAddSingleton<Autheris.Application.Common.Paging.IListCursorCodec, Autheris.Application.Common.Paging.ListCursorCodec>();
