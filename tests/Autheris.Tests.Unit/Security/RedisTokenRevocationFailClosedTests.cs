@@ -145,7 +145,7 @@ public class RedisTokenRevocationFailClosedTests
         {
             nextCalled = true;
             return Task.CompletedTask;
-        });
+        }, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()), new Autheris.Infrastructure.RateLimiting.InMemoryRateLimiterService());
         var context = new DefaultHttpContext
         {
             User = Principal("S-1-5-21-FC-9", DateTimeOffset.UtcNow.AddMinutes(-10))
@@ -168,7 +168,10 @@ public class RedisTokenRevocationFailClosedTests
         var revocation = Substitute.For<ITokenRevocationService>();
         revocation.IsRevokedAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<System.Threading.CancellationToken>())
             .Returns(new ValueTask<bool>(true));
-        var middleware = new TokenRevocationMiddleware(_ => Task.CompletedTask);
+        var middleware = new TokenRevocationMiddleware(
+            _ => Task.CompletedTask,
+            Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()),
+            new Autheris.Infrastructure.RateLimiting.InMemoryRateLimiterService());
         var context = new DefaultHttpContext { User = Principal("S-1-5-21-FC-10", DateTimeOffset.UtcNow) };
         context.Response.Body = new MemoryStream();
 

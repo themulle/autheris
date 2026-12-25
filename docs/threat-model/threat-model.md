@@ -39,7 +39,7 @@ Inside the gateway, TB-3 (control plane) and TB-4/TB-5 (data plane, AI agents) s
 | TB-8 Code trust | Module and plugin code and the gateway process | Everything the process can reach |
 | TB-9 State and keys | The gateway and its stores | Audit chain, key ring, HMAC keys, KEKs, cache and epoch state |
 
-Autheris has no tenant dimension: one deployment is one governance domain. A request carrying `X-Tenant-ID` (or `?tenant=`, `?tenantId=`) is rejected before authentication with `400`, and removed tenancy configuration keys fail startup.
+Autheris has no tenant dimension: one deployment is one governance domain. A request carrying `X-Tenant-ID` (or `?tenant=`, `?tenantId=`) is rejected with `400` before authorization, and removed tenancy configuration keys fail startup.
 
 ---
 
@@ -50,7 +50,7 @@ Autheris has no tenant dimension: one deployment is one governance domain. A req
 | S | A client sends identity headers that only a trusted proxy may set (`X-Forwarded-User`, `X-Forwarded-Groups`, `X-Autheris-*`). | `EdgeHeaderStrippingMiddleware` removes the gateway's internal headers (`X-Autheris-Principal`, `-Roles`, `-Groups`, `-Decision`, `-Signature` and others) from every request, and in direct mode all ForwardAuth headers. `UntrustedProxyHeaderStrippingMiddleware` drops `X-Forwarded-*` from connections without a peer address. The exported Envoy filter removes every `x-autheris-` request header at the mesh ingress before `ext_authz`; only headers returned by the check reach the upstream. |
 | S | Forwarded client IPs are forged to evade lockout and rate limits. | The client IP is resolved by `IClientIpResolver` from trusted proxies only. |
 | T | Smuggled tenant selectors. | `TenantHeaderRejectionMiddleware` answers `400` and never echoes the value (the Envoy check route is exempt because it forwards the headers of the checked request). |
-| D | Floods before authentication. | A pre-authentication rate limiter per client IP runs before the authentication middleware; webhook, SCIM and upload bodies are size-capped. |
+| D | Floods before authentication. | A pre-authentication rate limiter per client IP runs before the authentication middleware; a request with a credential is charged after authentication, to its caller or, when it is refused before a caller is known, to its client IP. Refused anonymous requests are audited as one row per route and minute plus a summary; webhook, SCIM and upload bodies are size-capped. |
 
 Residual risk: TLS termination and network policies belong to the operator. Every `danger_*` switch, including `danger_allow_insecure_transport`, blocks startup outside Development and Test.
 

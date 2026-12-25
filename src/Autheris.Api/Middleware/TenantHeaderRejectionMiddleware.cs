@@ -7,8 +7,8 @@ using Autheris.Api.Errors;
 using Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Autheris has a single governance domain, so the former tenant selectors are refused instead of being ignored. Runs before authentication,
-/// so an anonymous request is refused too, and never echoes the rejected value.
+/// Autheris has a single governance domain, so the former tenant selectors are refused instead of being ignored. Runs before
+/// authorization, so an anonymous request is refused too, and after the rate limits. Never echoes the rejected value.
 /// <list type="number">
 /// <item>Any <c>X-Tenant-ID</c> request header (any casing, also empty or repeated) answers 400 <c>TENANT_HEADER_NOT_SUPPORTED</c>. The
 /// Envoy ext_authz check route is exempt: it forwards the headers of the checked upstream request, which are not addressed to Autheris.</item>

@@ -56,32 +56,36 @@ public sealed class PreAuthIpRateLimitingMiddleware
         // They are strictly governed downstream by PostAuthSidRateLimitingMiddleware (per-identity SID bucket) and CostQuota.
         // Basic credentials are exempt in the same way. Failed Basic attempts are throttled by the credential guard BEFORE any password
         // hash is computed (per user+IP and per IP) and unauthenticated requests are charged against this budget after authentication.
+        // Only a request that matched an endpoint is exempt: an unmatched path, and a document that an authentication handler serves
+        // itself (OAuth resource metadata), is answered before the checks downstream could charge anybody.
         if (_options.ExemptAuthenticatedRequests &&
+            context.GetEndpoint() is not null &&
             context.Request.Headers.TryGetValue("Authorization", out var authHeader) &&
             (authHeader.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ||
              (_gatewayOptions.Authentication.BasicAuth.Enabled &&
               authHeader.ToString().StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))))
         {
-            context.Items["Autheris_PreAuthExempted"] = true;
-            await _next(context);
+            PreAuthIpBudget.Defer(context);
+            try
+            {
+                await _next(context);
+            }
+            catch (Exception) when (PreAuthIpBudget.IsDeferred(context) && !context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
+            {
+                // Authentication failed with an error before anybody was charged.
+                if (await PreAuthIpBudget.TryChargeDeferredAsync(context, _gatewayOptions, _rateLimiter).ConfigureAwait(false))
+                {
+                    throw;
+                }
+            }
+
             return;
         }
 
-        string ip = ResolveClientIp(context, _gatewayOptions);
-
-        // SEC M-08: Aggregate IPv6 clients to /64 so address rotation within a prefix does not yield fresh buckets.
-        ip = Autheris.Infrastructure.RateLimiting.ClientIpRateLimitKey.Normalize(ip);
-
-        var result = await _rateLimiter.CheckPreAuthIpAsync(ip, _options, context.RequestAborted);
-
-        if (!result.Allowed)
+        if (await PreAuthIpBudget.TryChargeAsync(context, _gatewayOptions, _rateLimiter).ConfigureAwait(false))
         {
-            RecordRejection("pre_auth_ip");
-            await ApiProblems.WriteTooManyRequests(context, ApiErrorCodes.RateLimitExceeded, "Pre-auth IP rate limit exceeded. Wait before retrying.", result.RetryAfterSeconds, context.RequestAborted).ConfigureAwait(false);
-            return;
+            await _next(context);
         }
-
-        await _next(context);
     }
 
     internal static string ResolveClientIp(HttpContext context, GatewayOptions gatewayOptions)
@@ -107,6 +111,51 @@ public sealed class PreAuthIpRateLimitingMiddleware
             ip = context.Connection.RemoteIpAddress.ToString();
         }
         return ip;
+    }
+}
+
+/// <summary>
+/// The pre-authentication IP budget of a request. A request with a bearer or Basic credential defers the charge until its caller is known;
+/// afterwards exactly one budget is charged: the SID bucket of an authenticated caller, or the IP budget at every point that answers a
+/// request before the SID bucket is reached.
+/// </summary>
+internal static class PreAuthIpBudget
+{
+    private const string DeferredItemKey = "Autheris_PreAuthExempted";
+
+    public static void Defer(HttpContext context) => context.Items[DeferredItemKey] = true;
+
+    public static bool IsDeferred(HttpContext context) => context.Items.ContainsKey(DeferredItemKey);
+
+    /// <summary>Another limit governs the request from here on.</summary>
+    public static void Settle(HttpContext context) => context.Items.Remove(DeferredItemKey);
+
+    /// <summary>Charges a deferred request now; true without a charge when nothing is deferred. False: the 429 answer is written.</summary>
+    public static async Task<bool> TryChargeDeferredAsync(HttpContext context, GatewayOptions gatewayOptions, IRateLimiterService rateLimiter)
+    {
+        if (gatewayOptions.IsRateLimitingDisabled || !IsDeferred(context))
+        {
+            return true;
+        }
+
+        Settle(context);
+        return await TryChargeAsync(context, gatewayOptions, rateLimiter).ConfigureAwait(false);
+    }
+
+    /// <summary>Charges the request to its client IP. False: the budget is used up and the 429 answer is written.</summary>
+    public static async Task<bool> TryChargeAsync(HttpContext context, GatewayOptions gatewayOptions, IRateLimiterService rateLimiter)
+    {
+        // SEC M-08: Aggregate IPv6 clients to /64 so address rotation within a prefix does not yield fresh buckets.
+        var ip = Autheris.Infrastructure.RateLimiting.ClientIpRateLimitKey.Normalize(PreAuthIpRateLimitingMiddleware.ResolveClientIp(context, gatewayOptions));
+        var result = await rateLimiter.CheckPreAuthIpAsync(ip, gatewayOptions.RateLimiting.PreAuthIpRateLimit, context.RequestAborted).ConfigureAwait(false);
+        if (result.Allowed)
+        {
+            return true;
+        }
+
+        PreAuthIpRateLimitingMiddleware.RecordRejection("pre_auth_ip");
+        await ApiProblems.WriteTooManyRequests(context, ApiErrorCodes.RateLimitExceeded, "Pre-auth IP rate limit exceeded. Wait before retrying.", result.RetryAfterSeconds, context.RequestAborted).ConfigureAwait(false);
+        return false;
     }
 }
 
@@ -138,6 +187,7 @@ public sealed class PostAuthSidRateLimitingMiddleware
             GatewayAuthSchemes.IsScimPath(context.Request.Path) ||
             _gatewayOptions.IsRateLimitingDisabled)
         {
+            PreAuthIpBudget.Settle(context);
             await _next(context);
             return;
         }
@@ -154,10 +204,16 @@ public sealed class PostAuthSidRateLimitingMiddleware
         var sid = context.User.GetUserSid()?.Value;
         if (string.IsNullOrEmpty(sid))
         {
+            if (!await PreAuthIpBudget.TryChargeDeferredAsync(context, _gatewayOptions, _rateLimiter).ConfigureAwait(false))
+            {
+                return;
+            }
+
             await ApiProblems.WriteAsync(context, StatusCodes.Status401Unauthorized, ApiErrorCodes.UnauthorizedNoSid, "Authenticated user lacks a valid SID claim.", context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
+        PreAuthIpBudget.Settle(context);
         var result = await _rateLimiter.CheckPostAuthSidAsync(sid, _options, context.RequestAborted);
         if (!result.Allowed)
         {
@@ -196,23 +252,9 @@ public sealed class UnauthenticatedBearerIpRateLimitingMiddleware
         if (_gatewayOptions.IsRateLimitingDisabled ||
             GatewayEndpointMetadata.IsHealthProbe(context) ||
             context.User.Identity?.IsAuthenticated == true ||
-            !context.Items.ContainsKey("Autheris_PreAuthExempted"))
+            await PreAuthIpBudget.TryChargeDeferredAsync(context, _gatewayOptions, _rateLimiter).ConfigureAwait(false))
         {
             await _next(context);
-            return;
         }
-
-        string clientIp = PreAuthIpRateLimitingMiddleware.ResolveClientIp(context, _gatewayOptions);
-        clientIp = Autheris.Infrastructure.RateLimiting.ClientIpRateLimitKey.Normalize(clientIp);
-        var preAuthOptions = _gatewayOptions.RateLimiting.PreAuthIpRateLimit;
-        var ipResult = await _rateLimiter.CheckPreAuthIpAsync(clientIp, preAuthOptions, context.RequestAborted);
-        if (!ipResult.Allowed)
-        {
-            PreAuthIpRateLimitingMiddleware.RecordRejection("pre_auth_ip");
-            await ApiProblems.WriteTooManyRequests(context, ApiErrorCodes.RateLimitExceeded, "Pre-auth IP rate limit exceeded. Wait before retrying.", ipResult.RetryAfterSeconds, context.RequestAborted).ConfigureAwait(false);
-            return;
-        }
-
-        await _next(context);
     }
 }

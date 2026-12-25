@@ -56,6 +56,7 @@ public sealed class PreAuthRateLimitAndProtocolKillSwitchTests
         var context = new DefaultHttpContext();
         context.Request.Path = "/graphql";
         context.Request.Headers["Authorization"] = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M";
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(), "routed-test"));
 
         // Act
         await middleware.InvokeAsync(context);

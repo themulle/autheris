@@ -40,6 +40,7 @@ public sealed class AccessAuditMiddlewareTests
     {
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/v1/protected";
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(), "routed-test"));
         auditContext = new AuditContext();
         context.Features.Set(auditContext);
         context.Response.StatusCode = status;

@@ -16,6 +16,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -209,10 +210,12 @@ public sealed class AccessAuditMiddleware
         int statusCode = statusOverride ?? context.Response.StatusCode;
 
         // Router-produced 4xx (404/405/400...) on unrouted paths are scanner noise: never persist a chain row with a
-        // client-chosen target. 401/403/429 and any exception/5xx path keep the regular audit behaviour (fail-closed).
+        // client-chosen target. 401/403/429 and any exception/5xx path keep the regular audit behaviour (fail-closed). The same holds for a
+        // public document that middleware served to an anonymous caller: no endpoint ran, so nothing was read.
+        var anonymous = context.User?.Identity?.IsAuthenticated != true;
         if (endpoint == null
             && !exceptionOccurred
-            && statusCode >= StatusCodes.Status400BadRequest
+            && (anonymous || statusCode >= StatusCodes.Status400BadRequest)
             && statusCode < StatusCodes.Status500InternalServerError
             && statusCode is not (StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden or StatusCodes.Status429TooManyRequests))
         {
@@ -249,7 +252,7 @@ public sealed class AccessAuditMiddleware
                 auditContext.Error($"HTTP_{statusCode}", AuditEventTypes.QueryExecutionError);
             }
         }
-        else if (isDelegated && statusCode >= StatusCodes.Status400BadRequest && statusCode < 500 && auditContext.Decision == "ALLOW")
+        else if ((isDelegated || anonymous) && statusCode >= StatusCodes.Status400BadRequest && statusCode < 500 && auditContext.Decision == "ALLOW")
         {
             auditContext.Deny($"HTTP_{statusCode}", AuditEventTypes.AuthzEndpointDenied);
         }
@@ -283,6 +286,7 @@ public sealed class AccessAuditMiddleware
             DetailsJson = detailsBuilder.Build()
         };
 
+        var anonymousRefusal = anonymous && statusCode is >= StatusCodes.Status400BadRequest and < StatusCodes.Status500InternalServerError;
         if (statusCode == StatusCodes.Status401Unauthorized && _authFailureAggregator != null)
         {
             await _authFailureAggregator.RecordFailureAsync(
@@ -303,13 +307,22 @@ public sealed class AccessAuditMiddleware
                 context.Request.Path.Value ?? "/",
                 CancellationToken.None).ConfigureAwait(false);
         }
+        else if (anonymousRefusal && _authFailureAggregator != null)
+        {
+            // One row per route and minute plus a summary, whatever path the client chose: an anonymous client cannot fill the audit queue
+            // that governed reads need.
+            await _authFailureAggregator.RecordForbiddenAsync(
+                entry,
+                (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted",
+                CancellationToken.None).ConfigureAwait(false);
+        }
         else
         {
             // Denials never depend on the audit outcome: a DENY is written best-effort (failures are logged and counted by
             // the writer), whereas non-denial outcomes use required audit and fail closed via AuditUnavailableException.
             // Required-audit REST/attributed routes buffer their response body so RecordRequiredAsync completes before
             // response bytes reach the client; non-buffered or pass-through fallback writes record with CancellationToken.None.
-            if (auditContext.Decision == "DENY")
+            if (auditContext.Decision == "DENY" || anonymousRefusal)
             {
                 await auditWriter.RecordBestEffortAsync(entry, CancellationToken.None).ConfigureAwait(false);
             }

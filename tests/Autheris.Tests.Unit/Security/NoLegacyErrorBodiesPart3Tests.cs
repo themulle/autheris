@@ -72,7 +72,7 @@ public sealed class NoLegacyErrorBodiesPart3Tests
         service.IsRevokedAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<bool>(true));
         var ctx = Authenticated();
 
-        await new TokenRevocationMiddleware(_ => Task.CompletedTask).InvokeAsync(ctx, service);
+        await new TokenRevocationMiddleware(_ => Task.CompletedTask, Options.Create(new GatewayOptions()), new Autheris.Infrastructure.RateLimiting.InMemoryRateLimiterService()).InvokeAsync(ctx, service);
 
         ShouldBeGovernedProblem(await Read(ctx), StatusCodes.Status401Unauthorized, "TOKEN_REVOKED");
     }
@@ -85,7 +85,7 @@ public sealed class NoLegacyErrorBodiesPart3Tests
             .Returns<ValueTask<bool>>(_ => throw new TokenRevocationUnavailableException(Canary));
         var ctx = Authenticated();
 
-        await new TokenRevocationMiddleware(_ => Task.CompletedTask).InvokeAsync(ctx, service);
+        await new TokenRevocationMiddleware(_ => Task.CompletedTask, Options.Create(new GatewayOptions()), new Autheris.Infrastructure.RateLimiting.InMemoryRateLimiterService()).InvokeAsync(ctx, service);
 
         ShouldBeGovernedProblem(await Read(ctx), StatusCodes.Status503ServiceUnavailable, "TOKEN_REVOCATION_UNAVAILABLE");
         ctx.Response.Headers.RetryAfter.ToString().ShouldBe("5");

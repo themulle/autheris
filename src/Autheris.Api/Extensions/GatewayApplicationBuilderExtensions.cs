@@ -83,8 +83,6 @@ public static class GatewayApplicationBuilderExtensions
 
         app.UseMiddleware<AccessAuditMiddleware>();
         app.UseMiddleware<PreAuthIpRateLimitingMiddleware>();
-        // Single governance domain: X-Tenant-ID and the retired tenant query selectors answer 400 before authentication.
-        app.UseMiddleware<TenantHeaderRejectionMiddleware>();
         app.UseAuthentication();
         // SR-M-02: IP-limit Bearer-exempted but unauthenticated requests before authorization can short-circuit with 401/403
         app.UseMiddleware<UnauthenticatedBearerIpRateLimitingMiddleware>();
@@ -100,6 +98,9 @@ public static class GatewayApplicationBuilderExtensions
         // Enforce per-SID rate limits as soon as authentication has resolved the principal, before
         // ReadOnlyTokenMiddleware and UseAuthorization can generate unbounded 403 loops.
         app.UseMiddleware<PostAuthSidRateLimitingMiddleware>();
+        // Single governance domain: X-Tenant-ID and the retired tenant query selectors answer 400, for anonymous callers too. Placed after the
+        // rate limits, so every refused request is charged to its caller or client IP.
+        app.UseMiddleware<TenantHeaderRejectionMiddleware>();
 
         // Finding 3.3 / R13: read-only agent and app tokens may only reach the query endpoints
         app.UseMiddleware<ReadOnlyTokenMiddleware>(

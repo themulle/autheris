@@ -38,7 +38,7 @@ flowchart TD
 
 ### Component Details
 
-- **`PreAuthIpRateLimitingMiddleware`:** Inspects incoming `Authorization: Bearer <token>` headers. When `ExemptAuthenticatedRequests = true`, authenticated requests skip the crude IP-based pre-auth bucket while remaining strictly constrained by downstream identity-based SID and cost limiters. Dynamic `Retry-After: <seconds>` headers inform throttled clients of the remaining window duration.
+- **`PreAuthIpRateLimitingMiddleware`:** Inspects incoming `Authorization: Bearer <token>` headers. When `ExemptAuthenticatedRequests = true`, requests with a credential that match an endpoint skip the crude IP-based pre-auth bucket while remaining strictly constrained by downstream identity-based SID and cost limiters. When such a request is refused before the SID limiter (failed authentication, revoked token, missing SID), it is charged to the IP bucket instead. Dynamic `Retry-After: <seconds>` headers inform throttled clients of the remaining window duration.
 - **Protocol Kill-Switches (`GatewayOptions`):** Independent toggle switches for `OData.Enabled`, `Arrow.Enabled`, `Lakehouse.Enabled`, and `DuckDbOlap.Enabled`. Disabled protocols are not mapped in Kestrel and are filtered out of `McpDatasetCatalog`.
 - **Inbound Kerberos/Negotiate is experimental:** it is not tested end to end (no KDC-backed integration test). The hardening below is covered by unit tests only.
 - **`NegotiateHardening` & Authentication Schemes:** `AddNegotiate(...)` is only registered when `gatewayOptions.Authentication.IsKerberosConfigured = true`. Fallback challenges return `Bearer`. `OnAuthenticationFailed` intercepts malformed SPNEGO payloads and cleanly fails with 401.
