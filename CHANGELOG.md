@@ -36,6 +36,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- The "GDPR Art. 15" report is called what it is in all texts: a table access report that lists who queried a table through the gateway
+  (#2065). The PDF title and file name (`Table_Access_Report_...`), the text in `legalBasisNotice` and two error messages change. The
+  route, the GraphQL fields and the options keep their names.
 - A mask override or classification that is added after a grant was approved also masks columns that the grant only recorded as clear
   because they were unprotected (#2042). Filters, sorting, grouping and aggregates on such a column are then refused as on any masked
   column. A column released on purpose stays in clear. Existing grants count as recorded unless the stored data proves a release: run the
@@ -127,6 +130,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A second, different time bucket on the same column of an aggregation is refused.
 - The metadata of the Iceberg REST catalog uses the names of the specification.
 - Startup warnings appear in the log, also for settings without effect.
+
+### Removed
+- **Breaking:** the EU AI Act Article 10 certificate: the route `GET /api/v1/governance/eu-ai-act/article-10-certificate`, its response
+  headers and the policy `ComplianceCertificateRead` (#2065). Its seal was a plain hash without a key and did not prove anything. The audit
+  chain, its signed anchors, the audit listing and the other exports are unchanged; use them as evidence.
+- Sizing and latency figures in the documentation that no measurement backs (#2065).
 
 ### Fixed
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table

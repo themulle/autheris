@@ -213,7 +213,6 @@ Autheris.Application.Governance.Services.ClassificationWorkflowStateMachine|9
 Autheris.Application.Governance.Services.DatasetCatalogAdminService|4
 Autheris.Application.Governance.Services.DeclarativeConsentApplyService|8
 Autheris.Application.Governance.Services.EffectiveAccessExplanationService|7
-Autheris.Application.Governance.Services.EuAiActAuditExporter|1
 Autheris.Application.Governance.Services.SchemaSunsettingService|1
 Autheris.Application.Governance.Services.WormConfigurationAuditService|2
 Autheris.Application.Governance.TrustedDocuments.TrustedDocumentAppRegistry|1

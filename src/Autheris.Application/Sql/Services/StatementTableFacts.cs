@@ -12,7 +12,7 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// The table-level facts of one SQL read statement. A statement entry names the data source it ran on; these entries name each table
-/// it read, so every report that filters by table (owner audit list, GDPR disclosure report, impact analysis) finds the read.
+/// it read, so every report that filters by table (owner audit list, table access report, impact analysis) finds the read.
 /// </summary>
 internal static class StatementTableFacts
 {

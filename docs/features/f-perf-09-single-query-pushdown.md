@@ -12,8 +12,8 @@ Standard GraphQL gateways suffer from the notorious N+1 query problem when fetch
 
 ## 2. Business Value
 
-- **Deep Graph Resolution Pushdown**: Reduces database roundtrip overhead by up to 98% for deeply nested queries.
-- **Drastic Database Connection Pool Relief**: Resolving a complex nested query consumes exactly one database connection for a fraction of the time.
+- **Deep Graph Resolution Pushdown**: A nested query needs one database roundtrip instead of one per parent row.
+- **Connection Pool Relief**: Resolving a nested query uses one database connection.
 - **Zero Client Modification**: Works transparently on standard GraphQL queries without requiring custom client syntax.
 
 ---

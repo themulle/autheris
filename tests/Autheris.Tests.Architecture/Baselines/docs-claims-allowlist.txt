@@ -5,14 +5,6 @@
 docs/configuration-guide.md:- `X-Trino-Wait-Timeout`: How long a request waits for a synchronous result (e.g. `5s`, `500ms`, `1m`).
 # docs/operations-runbook.md config/SLA value
 docs/operations-runbook.md:Required audit writes (administrative changes, security events, denials and allow records written through `IAuditWriter.RecordRequiredAsync`) are coalesced by `AuditGroupCommitSink` into batches of up to 64 entries (5 ms coalescing window, 4,096 pending entries before back-pressure), each written in one transaction with one chain-tail read and one anchor ([F-AUDIT-01, section 10](features/f-audit-01-hardened-cryptographic-audit.md)).
-# docs/operations-runbook.md config/SLA value
-docs/operations-runbook.md:* **L1 Cache Hit (In-Memory Policy):** P50 < 0.2 ms, P99 < 1.0 ms
-# docs/operations-runbook.md config/SLA value
-docs/operations-runbook.md:* **L2 Cache Hit (Redis Roundtrip):** P50 < 1.5 ms, P99 < 4.0 ms
-# docs/operations-runbook.md config/SLA value
-docs/operations-runbook.md:* **End-to-End GraphQL Request (with RLS Pushdown):** P50 < 4.0 ms, P95 < 9.0 ms, P99 < 15.0 ms
-# docs/operations-runbook.md config/SLA value
-docs/operations-runbook.md:| Redis | Standalone or Redis Cluster (epoch reads are single-key and Cluster-safe). About 2,000 ops/s at peak; the 150 ms staleness budget saves one round trip per request for non-sensitive tables. Enable AOF persistence (F-OPS-02). |
 # docs/adr/ADR-020-unified-authorization-model.md config/SLA value
 docs/adr/ADR-020-unified-authorization-model.md:- PDP p95 latency above 5 ms per object on the parity benchmark after caching.
 # docs/features/f-audit-02-retention-purge-and-checkpoints.md config/SLA value

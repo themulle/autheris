@@ -6,16 +6,16 @@
 
 ## 1. Overview & Problem Statement
 
-Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) fully compatible with the Trino/Presto query language and REST client protocol.
+Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) that parses the Trino SQL grammar and speaks a subset of the Trino client protocol.
 
 Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-dialect-02-ast-sql-compiler.md)): parsed with an ANTLR4 parser, checked against AST security rules, secured with typed consent and row filters and column masks, emitted for the target dialect (PostgreSQL, SQL Server, Oracle) with every value bound as a parameter, and executed over standard HTTPS.
 
 ---
 
-## 2. Business Value & Trino Ecosystem Compatibility
+## 2. Business Value
 
 - **Zero Exposed Database Ports**: Operational databases remain isolated within private subnets; all analytics traffic passes through standard HTTPS (port 443).
-- **100% Trino Protocol & Client Compatibility**: Works out-of-the-box with standard Trino clients (Trino CLI, Python `trino-python-client`, DBeaver Trino driver, Apache Superset) via `POST /v1/statement`.
+- **Trino Client Protocol**: `POST /v1/statement` accepts Trino clients. A subset of Trino is supported.
 - **Synchronous & Asynchronous Long-Polling (`wait_timeout`)**:
   - **Synchronous Fast-Path**: When queries finish within `X-Trino-Wait-Timeout` (or `?wait_timeout=...`), the server responds immediately with HTTP 200 and status `FINISHED` including all rows.
   - **Asynchronous Continuation**: Queries exceeding the timeout respond immediately with status `RUNNING` and a continuation `nextUri` (`GET /v1/statement/queued/{id}`), preventing gateway/proxy timeouts on long-running queries.

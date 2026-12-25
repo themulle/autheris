@@ -123,7 +123,7 @@
     <text x="14" y="252" font-size="12" font-weight="600" fill="#34d399">WORM Audit &amp; Pure-YAML Procs</text>
     <text x="14" y="272" font-size="10" fill="#c9d1d9">• Cryptographic HMAC-SHA256 Hash Chain</text>
     <text x="14" y="288" font-size="10" fill="#c9d1d9">• SEC Rule 17a-4 S3 Object Lock Export</text>
-    <text x="14" y="304" font-size="10" fill="#c9d1d9">• GDPR Art. 15 Subject Access Disclosure</text>
+    <text x="14" y="304" font-size="10" fill="#c9d1d9">• Table Access Report (who queried a table)</text>
     <text x="14" y="320" font-size="10" fill="#c9d1d9">• Zero-Privilege Declared Procs (DDL Hash)</text>
   </g>
 

@@ -9,7 +9,6 @@
 /api/v1/dev/personas|GET|no side effect: lists Development login personas without signing in
 /api/v1/governance/classification/config-hash|GET|no side effect: reads classification config hash
 /api/v1/governance/classification/proposals/{proposalId:guid}|GET|no side effect: reads single classification proposal
-/api/v1/governance/eu-ai-act/article-10-certificate|GET|no side effect: generates read-only Article 10 compliance export
 /api/v1/governance/gdpr/export-pdf|GET|no side effect: generates read-only GDPR compliance PDF export
 /api/v1/governance/plans/{planId}|GET|no side effect: reads governance execution plan status
 /api/v1/governance/principals|GET|no side effect: lists governance principals

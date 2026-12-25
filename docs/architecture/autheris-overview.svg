@@ -176,7 +176,7 @@
       <text x="12" y="20" font-size="12.5" font-weight="700" fill="#fbbf24">WORM Audit &amp; Compliance</text>
       <text x="12" y="38" font-size="11" fill="#d1d5db">• Tamper-Evident HMAC-SHA256 Hash Chain</text>
       <text x="12" y="54" font-size="11" fill="#d1d5db">• Automated Export to AWS S3 WORM Object Lock</text>
-      <text x="12" y="70" font-size="11" fill="#d1d5db">• GDPR Art. 15 Disclosure Reporting (365-Day Log)</text>
+      <text x="12" y="70" font-size="11" fill="#d1d5db">• Table Access Report (365-Day Log)</text>
       <text x="12" y="90" font-size="10.5" font-weight="600" fill="#f59e0b">📜 SEC Rule 17a-4 &amp; GDPR Compliant</text>
     </g>
   </g>

@@ -905,7 +905,7 @@ Every DuckDB session of the gateway (cross-source statements, OLAP requests, the
 
 ### 2.19 `WebSql` (Governed SQL & Trino REST Protocol)
 
-Autheris provides an integrated, secured WebSQL interface that is 100% compatible with the Trino/Presto SQL syntax and the native Trino REST client protocol. Queries can be submitted over standard HTTP/HTTPS without opening database ports to the outside.
+Autheris provides an integrated, secured WebSQL interface that parses the Trino SQL grammar and speaks a subset of the Trino client protocol. Queries can be submitted over standard HTTP/HTTPS without opening database ports to the outside.
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |

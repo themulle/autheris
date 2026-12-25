@@ -96,7 +96,6 @@ GET /api/v1/governance/deputies
 GET /api/v1/governance/domains
 GET /api/v1/governance/domains/{id:guid}
 GET /api/v1/governance/effective-filters
-GET /api/v1/governance/eu-ai-act/article-10-certificate
 GET /api/v1/governance/filter-profiles/{name}
 GET /api/v1/governance/gdpr/export-pdf
 GET /api/v1/governance/plans/{planId}
