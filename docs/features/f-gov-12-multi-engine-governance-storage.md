@@ -22,7 +22,7 @@ Feature, schema, and concurrency behavior are the same on **PostgreSQL** (defaul
 
 ## Versioned Schema Migrations
 
-The governance schema is created and evolved by ordered, checksummed migrations recorded in `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`). They run once at startup under the cross-replica schema lock, or as a separate step with `--migrate-governance` (see the [configuration guide](../configuration-guide.md) and the [operations runbook](../operations-runbook.md)). Every engine has the same catalogue:
+The governance schema is created and evolved by ordered, checksummed migrations recorded in `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`, `min_compatible_version`). They run once at startup under the cross-replica schema lock, or as a separate step with `--migrate-governance` (see the [configuration guide](../configuration-guide.md) and the [operations runbook](../operations-runbook.md)). Every engine has the same catalogue:
 
 | Version | Name | Content |
 | :--- | :--- | :--- |
