@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Autheris.Tests.Common;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources;
 using Autheris.Domain.Options.DataSources;
