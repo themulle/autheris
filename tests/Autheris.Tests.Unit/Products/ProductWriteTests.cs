@@ -309,6 +309,38 @@ public sealed class ProductWriteTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Write_outcome_audit_failure_after_the_call_does_not_fail_the_completed_write()
+    {
+        var service = await CreateAsync([Grant(ExecuteWrite())],
+            onAudit: entry => entry.EventType == "PROCEDURE_WRITE_OUTCOME" ? throw new InvalidOperationException("audit store down") : Task.CompletedTask);
+
+        var result = await RunAsync(service);
+
+        result.ShouldNotBeNull();
+        _order.ShouldContain("CALL");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Write_cancelled_during_the_call_records_an_unknown_outcome()
+    {
+        var service = await CreateAsync([Grant(ExecuteWrite())]);
+        using var cts = new CancellationTokenSource();
+        _invoker.ExecuteWriteAsync(Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns<Task<ProcedureWriteOutcome>>(_ =>
+            {
+                _order.Add("CALL");
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        await Should.ThrowAsync<OperationCanceledException>(() => RunAsync(service));
+
+        _entries.Single(e => e.EventType == "PROCEDURE_WRITE_OUTCOME").DetailsJson.ShouldContain("unknown");
+    }
+
+    [Fact]
     public async Task Write_parameters_typed_and_bounded()
     {
         var service = await CreateAsync([Grant(ExecuteWrite())]);

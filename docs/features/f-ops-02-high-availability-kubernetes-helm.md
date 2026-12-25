@@ -146,8 +146,15 @@ helm upgrade --install autheris ./deploy/helm/autheris \
   --set gateway.authentication.entraId.tenantId=<tenant-id> \
   --set gateway.authentication.entraId.clientId=<client-id> \
   --set gateway.authentication.entraId.audience=api://autheris \
-  --set 'gateway.authentication.entraId.allowedClientIds={<caller-client-id>}'
+  --set 'gateway.authentication.entraId.allowedClientIds={<caller-client-id>}' \
+  --set gateway.authentication.realms.workforce.kind=EntraWorkforce \
+  --set gateway.security.hmacSecretExistingSecret=<hmac-secret> \
+  --set gateway.security.bulkStreamSigningKey.existingSecret=<bulk-stream-key-secret> \
+  --set gateway.security.grantRecordsSigningKey.existingSecret=<grant-records-key-secret> \
+  --set gateway.audit.anchor.persistentVolumeClaim.existingClaim=<anchor-pvc>
 ```
+
+The secrets and the claim are created before the install (see the comments in `values.production.yaml`). The audit anchor needs `persistentVolumeClaim.existingClaim` or `gateway.audit.anchor.signerKey`.
 
 ### 5.2 Helm Configuration Highlights (`values.yaml`)
 
@@ -217,6 +224,10 @@ With `gateway.production.enforceRequiredSettings: true` (set in `values.producti
 | Authentication provider | Exactly one of `gateway.authentication.entraId`, `adfs`, `forwardAuth`, `kerberos` is enabled. EntraId requires `tenantId`, `clientId` and `audience`; ADFS requires `authority` and `audience` (these field checks apply whenever the provider is enabled). Both also need `allowedClientIds`: the gateway refuses to start outside Development without at least one client id, so the chart prints a warning in `NOTES.txt` when it is empty. |
 | Redis | `gateway.redis.enabled` renders `Gateway__Caching__Redis__Enabled=true` together with the configuration Secret reference; an enabled Redis without `existingSecret` or `configurationSecretKey` fails the render. Replicas above 1 (or autoscaling) require it. The chart value wins over the same key in `extraEnvFrom` (an explicit `env` entry beats `envFrom`). |
 | Reverse proxy networks | `gateway.reverseProxy.knownNetworks` lists the CIDR ranges of the ingress controller or load balancer whose `X-Forwarded-*` headers are honoured (default: loopback only). Set it behind an ingress: otherwise the client address, and with it the pre-authentication rate-limit key, is the ingress pod address shared by all users. |
+| Identity realm | Every enabled provider needs a realm of the matching kind in `gateway.authentication.realms` (`EntraWorkforce`, `Adfs`, `ForwardAuth`, `Kerberos`); there are no implicit realms. |
+| HMAC key | `gateway.security.hmacSecretExistingSecret` or `gateway.security.hmacSecretKeyVaultRef`. |
+| Signing keys | `gateway.security.bulkStreamSigningKey` and `gateway.security.grantRecordsSigningKey` each name an `existingSecret` and a `key`. |
+| Audit anchor | `gateway.audit.anchor.persistentVolumeClaim.existingClaim`, or `gateway.audit.anchor.signerKey` (the chart then creates the anchor claim); the mount path must be an absolute directory outside `/app/data` and `/tmp`. |
 | ForwardAuth trusted proxies | `forwardAuth.trustedProxies` lists the proxy addresses (required whenever ForwardAuth is enabled). |
 | ForwardAuth trusted networks | `forwardAuth.trustedNetworks` is set explicitly; the generic `gateway.security.trustedNetworks` fallback is accepted only without enforcement. |
 | ForwardAuth shared secret | `forwardAuth.sharedSecret.existingSecret` (mounted as `Gateway__Authentication__ForwardAuth__SharedSecret`) or `sharedSecret.keyVaultRef`. |

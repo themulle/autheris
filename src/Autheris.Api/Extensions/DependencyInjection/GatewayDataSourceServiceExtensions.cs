@@ -46,7 +46,19 @@ public static class GatewayDataSourceServiceExtensions
         services.TryAddScoped<IIngressTransportContext, IngressTransportContext>();
         services.TryAddScoped<ITransportDenialRecorder, TransportDenialRecorder>();
         services.TryAddScoped<IDataSourceTransportGate, DataSourceTransportGate>();
-        // Issue #447 warns about sources that allow no reachable transport (start and reload); never fails the start.
+        services.Replace(ServiceDescriptor.Singleton<IDataSourceTelemetryPolicyProvider, HierarchicalDataSourceTelemetryPolicyProvider>());
+
+        return services;
+    }
+
+    /// <summary>
+    /// Warns about sources that allow no reachable transport (start and reload); never fails the start. It reads the catalog, so it
+    /// must be registered after the governance migration hosted service.
+    /// </summary>
+    public static IServiceCollection AddDataSourceTransportReporter(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddHostedService(sp =>
         {
             var gateway = sp.GetRequiredService<IOptionsMonitor<Autheris.Domain.Options.GatewayOptions>>();
@@ -57,8 +69,6 @@ public static class GatewayDataSourceServiceExtensions
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Autheris.Api.Configuration.Validation.DataSourceTransportConfigurationReporter>>(),
                 sp.GetService<IServiceScopeFactory>());
         });
-        services.Replace(ServiceDescriptor.Singleton<IDataSourceTelemetryPolicyProvider, HierarchicalDataSourceTelemetryPolicyProvider>());
-
         return services;
     }
 }

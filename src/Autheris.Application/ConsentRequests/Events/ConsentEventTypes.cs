@@ -76,9 +76,11 @@ public static class ConsentEventPayloads
         int? reminderStage = null)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        var objectId = !string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName)
-            ? consent.TableIdentifier.ToString()
-            : consent.TableId.ToString("D");
+        var objectId = consent.IsPatternGrant
+            ? consent.ObjectPattern!
+            : !string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName)
+                ? consent.TableIdentifier.ToString()
+                : consent.TableId.ToString("D");
         return new ConsentThinEventPayload(
             consent.ConsentRequestId,
             consent.Id,

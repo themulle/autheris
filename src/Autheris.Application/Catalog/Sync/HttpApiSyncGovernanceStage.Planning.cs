@@ -25,6 +25,8 @@ public sealed partial class HttpApiSyncGovernanceStage
 
         public SecurityPrincipalContext? Security { get; } = security;
 
+        public List<string> Warnings { get; } = [];
+
         public async Task<IReadOnlyList<GovernanceDomain>> ContainersAsync(CancellationToken ct)
         {
             if (_containers is not null)
@@ -82,6 +84,18 @@ public sealed partial class HttpApiSyncGovernanceStage
         {
             ThrowIfLowered(declaredClass, baseline, fileIndex, $"table '{id}'");
             tableClass = current?.DeclaredTableClass == declaredClass ? null : declaredClass;
+            if (tableClass is not null && existing is not null && _protectionWriter.CanWriteTableProtection)
+            {
+                // A class a Data Governance decision holds back is reported as kept, not as set.
+                var preview = await _protectionWriter.SetTableProtectionAsync(
+                    ProtectionActor, id.ToString(), tableClass, current?.TableMaskCategory, dryRun: true, ct).ConfigureAwait(false);
+                if (preview.Value?.Outcome == ColumnWriteOutcome.SkippedByPrecedence)
+                {
+                    tableClass = null;
+                    context.Warnings.Add($"The classification of '{id}' was kept: a Data Governance decision takes precedence over the declared class.");
+                }
+            }
+
             Line("classification", tableClass is null ? ActionUnchanged : ActionSet, value: declaredClass.ToCanonicalName());
         }
 

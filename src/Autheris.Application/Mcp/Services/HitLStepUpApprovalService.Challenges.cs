@@ -258,6 +258,37 @@ public sealed partial class HitLStepUpApprovalService
                VerifyTicketSignature(_hmacKey, ticket);
     }
 
+    /// <summary>A decision taken on another node replaces the local pending state (verified by signature).</summary>
+    private async Task RefreshPendingFromClusterAsync(TicketEntry existing, string approvalId, CancellationToken ct)
+    {
+        if (_clusterState == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var remoteUpdate = await _clusterState.GetAsync<HitLApprovalTicket>($"hitl:ticket:{approvalId}", ct).ConfigureAwait(false);
+            if (remoteUpdate != null &&
+                remoteUpdate.Status != HitLApprovalStatus.Pending &&
+                VerifyTicketSignature(_hmacKey, remoteUpdate))
+            {
+                lock (existing.Lock)
+                {
+                    if (existing.Ticket.Status == HitLApprovalStatus.Pending)
+                    {
+                        existing.Ticket = remoteUpdate;
+                        existing.CompletedAt ??= _timeProvider.GetUtcNow();
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to refresh pending HitL ticket '{ApprovalId}' from cluster state.", SanitizeForLog(approvalId));
+        }
+    }
+
     private async Task<TicketEntry?> GetOrLoadEntryAsync(string approvalId, CancellationToken ct)
     {
         if (_tickets.TryGetValue(approvalId, out var existing))
@@ -268,29 +299,9 @@ public sealed partial class HitLStepUpApprovalService
                 localStatus = existing.Ticket.Status;
             }
 
-            if (localStatus == HitLApprovalStatus.Pending && _clusterState != null)
+            if (localStatus == HitLApprovalStatus.Pending)
             {
-                try
-                {
-                    var remoteUpdate = await _clusterState.GetAsync<HitLApprovalTicket>($"hitl:ticket:{approvalId}", ct).ConfigureAwait(false);
-                    if (remoteUpdate != null &&
-                        remoteUpdate.Status != HitLApprovalStatus.Pending &&
-                        VerifyTicketSignature(_hmacKey, remoteUpdate))
-                    {
-                        lock (existing.Lock)
-                        {
-                            if (existing.Ticket.Status == HitLApprovalStatus.Pending)
-                            {
-                                existing.Ticket = remoteUpdate;
-                                existing.CompletedAt ??= _timeProvider.GetUtcNow();
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Failed to refresh pending HitL ticket '{ApprovalId}' from cluster state.", SanitizeForLog(approvalId));
-                }
+                await RefreshPendingFromClusterAsync(existing, approvalId, ct).ConfigureAwait(false);
             }
 
             return existing;

@@ -26,15 +26,39 @@ internal sealed record DmlIdempotencyOutcome(int StatusCode, string ContentType,
 internal sealed class DmlIdempotencyLease
 {
     private readonly IIdempotencyStore _store;
+    private readonly string _reservationKey;
     private readonly string _outcomeKey;
     private readonly TimeSpan _ttl;
 
-    internal DmlIdempotencyLease(IIdempotencyStore store, string outcomeKey, TimeSpan ttl)
+    internal DmlIdempotencyLease(IIdempotencyStore store, string reservationKey, string outcomeKey, TimeSpan ttl)
     {
         _store = store;
+        _reservationKey = reservationKey;
         _outcomeKey = outcomeKey;
         _ttl = ttl;
     }
+
+    /// <summary>Gives the key back after a refusal that happened before the statement ran, so a corrected retry can use it.</summary>
+    internal async Task ReleaseAsync()
+    {
+        try
+        {
+            await _store.RemoveAsync(_reservationKey, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // the reservation then expires with its time to live; the caller can use a new key
+        }
+    }
+
+    /// <summary>True for a refusal that is raised before any statement text is executed (policy, parse and transport refusals).</summary>
+    internal static bool IsRefusalBeforeExecution(Exception ex) =>
+        ex is Autheris.Application.Sql.WebSqlPolicyException or Autheris.Application.Sql.WebSqlSecurityException or ArgumentException;
+
+    internal static bool IsRefusalBeforeExecution(Autheris.Application.Sql.Errors.SqlFailure? failure) =>
+        failure?.Kind is Autheris.Application.Sql.Errors.SqlFailureKind.InvalidQuery or Autheris.Application.Sql.Errors.SqlFailureKind.PolicyDenied
+            or Autheris.Application.Sql.Errors.SqlFailureKind.TransportDenied or Autheris.Application.Sql.Errors.SqlFailureKind.NotSupported
+            or Autheris.Application.Sql.Errors.SqlFailureKind.Throttled;
 
     internal Task SaveOutcomeAsync(int statusCode, string contentType, string body, CancellationToken ct) =>
         _store.SetIfNotExistsAsync(_outcomeKey, new DmlIdempotencyOutcome(statusCode, contentType, body), _ttl, ct);
@@ -125,7 +149,7 @@ public static class DmlRequestGuard
 
                 if (reserved)
                 {
-                    return (false, new DmlIdempotencyLease(store, outcomeKey, ttl));
+                    return (false, new DmlIdempotencyLease(store, reservationKey, outcomeKey, ttl));
                 }
 
                 existing = await store.GetAsync<DmlIdempotencyReservation>(reservationKey, ct).ConfigureAwait(false);

@@ -280,4 +280,15 @@ public class SqlServerPortableSqlTests
             }
         }
     }
+
+    [Theory]
+    [InlineData("SELECT a, b FROM t ORDER BY 2 DESC NULLS FIRST", "CASE WHEN [b] IS NULL THEN 0 ELSE 1 END, 2 DESC")]
+    [InlineData("SELECT a, b AS c FROM t ORDER BY c DESC NULLS FIRST", "CASE WHEN [b] IS NULL THEN 0 ELSE 1 END, [c] DESC")]
+    [InlineData("SELECT a, b FROM t ORDER BY 1 ASC NULLS LAST", "CASE WHEN [a] IS NULL THEN 1 ELSE 0 END, 1 ASC")]
+    public void NullPlacement_OfAnOutputPositionOrAlias_TestsTheProjectedExpression(string sql, string expected)
+    {
+        var compiled = Sql(sql);
+
+        Assert.Contains(expected, compiled.Sql);
+    }
 }

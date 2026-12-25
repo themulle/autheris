@@ -131,6 +131,27 @@ public sealed class TimeBucketingAggregateParserTests
     }
 
     [Fact]
+    public void Parse_SecondDifferentTimeBucketOnTheSameColumn_IsRefused()
+    {
+        var table = CreateCatalogTable();
+        static ObjectValueNode Bucket(string name) => new(
+            new ObjectFieldNode("column", new EnumValueNode("created_at")),
+            new ObjectFieldNode("bucket", new EnumValueNode(name)));
+        var aggregatesNode = new ListValueNode(
+            new ObjectValueNode(
+                new ObjectFieldNode("fn", new EnumValueNode("SUM")),
+                new ObjectFieldNode("column", new EnumValueNode("duration_ms")),
+                new ObjectFieldNode("alias", new StringValueNode("total_duration"))));
+
+        Should.Throw<HotChocolate.GraphQLException>(() => AggregateArgumentParser.Parse(
+            table, null, aggregatesNode, null, null, new AggregationOptions(), _ => null, new ListValueNode(Bucket("DAY"), Bucket("MONTH"))));
+
+        var same = AggregateArgumentParser.Parse(
+            table, null, aggregatesNode, null, null, new AggregationOptions(), _ => null, new ListValueNode(Bucket("DAY"), Bucket("DAY")));
+        same.TimeBuckets!.Count.ShouldBe(1);
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public void TimeBucket_NonDateTimeField_TimeBucketUnsupported()
     {

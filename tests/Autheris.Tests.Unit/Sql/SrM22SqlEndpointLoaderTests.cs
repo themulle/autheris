@@ -54,6 +54,24 @@ public sealed class SrM22SqlEndpointLoaderTests : IDisposable
     }
 
     [Fact]
+    public void LoadFile_SecondFileWithTheSameName_IsRefusedAndKeepsTheFirstEndpoint()
+    {
+        var registry = new InMemorySqlEndpointRegistry();
+        using var loader = new SqlEndpointLoader(registry);
+        string first = Path.Combine(_dir, "first.sql");
+        Directory.CreateDirectory(Path.Combine(_dir, "sub"));
+        string second = Path.Combine(_dir, "sub", "second.sql");
+        File.WriteAllText(first, "-- @name: shared\nSELECT 1");
+        File.WriteAllText(second, "-- @name: shared\nSELECT 2");
+        loader.LoadFile(first);
+
+        Should.Throw<InvalidOperationException>(() => loader.LoadFile(second));
+
+        registry.TryGet("shared", out var kept).ShouldBeTrue();
+        kept!.RawSql.ShouldContain("SELECT 1");
+    }
+
+    [Fact]
     public void SR_M_22_LoadFromDirectory_DoesNotFollowDirectorySymlinks()
     {
         string outside = Path.Combine(Path.GetTempPath(), "srm22_out_" + Guid.NewGuid().ToString("N"));

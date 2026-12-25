@@ -495,7 +495,10 @@ public partial class GovernanceRepository
             };
             await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
 
-            if (targetConsent.IsPatternGrant) patternVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
+            if (targetConsent.IsPatternGrant)
+                patternVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
+            else
+                await IncrementTableEpochInternalAsync(conn, tx, tableId, ct).ConfigureAwait(false);
 
             // The revocation appends its grant.revoked itself, as its last write (the event lock is the last lock before the audit chain lock of the commit).
             await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tableId, now)], ct)

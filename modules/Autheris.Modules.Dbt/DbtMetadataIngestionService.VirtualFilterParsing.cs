@@ -231,8 +231,18 @@ public sealed partial class DbtMetadataIngestionService
     private static ImmutableArray<string>? ParseMetaRequiredFilterColumns(IReadOnlyDictionary<string, string>? meta) =>
         DbtSourceMetaMerger.ParseMetaRequiredFilterColumns(meta);
 
-    private static ImmutableArray<ImmutableArray<string>>? ParseMetaRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta) =>
-        DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(meta);
+    /// <summary>Reads the declared groups; a declaration that cannot be read is reported as a finding instead of passing as "no requirement".</summary>
+    private static ImmutableArray<ImmutableArray<string>>? ParseMetaRequiredFilterColumnGroups(
+        IReadOnlyDictionary<string, string>? meta, TableIdentifier table, List<DbtSuppressedRelaxation> findings)
+    {
+        if (DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(meta))
+        {
+            findings.Add(new DbtSuppressedRelaxation(
+                table, "required_filter_column_groups", "The declared required filter column groups could not be read and were not applied."));
+        }
+
+        return DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(meta);
+    }
 
     /// <summary>Stored required filter columns (a conjunction) missing from the incoming set; each one is a relaxation.</summary>
     private static List<string> RemovedRequiredFilterColumns(ImmutableArray<string> stored, ImmutableArray<string> incoming)

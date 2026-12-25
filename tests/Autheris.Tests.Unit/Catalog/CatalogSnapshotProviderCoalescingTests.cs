@@ -89,9 +89,10 @@ public sealed class CatalogSnapshotProviderCoalescingTests
         Volatile.Read(ref tableLoadCount).ShouldBe(1);
 
         time.Advance(CatalogSnapshotProvider.MinimumRefreshInterval);
-        await WaitHelper.WaitUntil(() => Volatile.Read(ref tableLoadCount) == 2, TimeSpan.FromSeconds(5));
+        // The load is counted when it starts; the snapshot is published after it.
+        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == new CatalogVersion(1001, 1001), TimeSpan.FromSeconds(5));
 
-        provider.CurrentSnapshot.Version.ShouldBe(new CatalogVersion(1001, 1001));
+        Volatile.Read(ref tableLoadCount).ShouldBe(2);
         refreshTimestamps.Count.ShouldBe(2);
         (refreshTimestamps[1] - refreshTimestamps[0]).ShouldBeGreaterThanOrEqualTo(CatalogSnapshotProvider.MinimumRefreshInterval);
     }

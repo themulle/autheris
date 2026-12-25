@@ -220,8 +220,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
         }
 
-        var tableMetadata = resolvedTables[targetModel.Name];
-        var tableId = tableMetadata.Identifier;
+        var tableMetadata = resolvedTables[targetModel.Name]; var tableId = tableMetadata.Identifier;
 
         // Evaluate table consent OR metric/semantic-object consent for every involved model.
         var tableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase);
@@ -262,6 +261,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             anyMetricConsent |= modelMetricConsent;
         }
 
+        ReportPolicySnapshots(allInvolvedModels, resolvedTables, tableDecisions);
         if (_hitlStepUpEnforcer is not null && !request.PlanOnly && allInvolvedModels.Count > 0)
         {
             var targets = allInvolvedModels
@@ -511,6 +511,28 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             DatasetFacts = datasetFacts
         };
     }
+
+    /// <summary>
+    /// Reports the policy each backing table was decided under to a finished-statement poll that listens for it; the semantic models of the
+    /// statement are composed of those tables, so the poll decides the backing tables again.
+    /// </summary>
+    private static void ReportPolicySnapshots(
+        IReadOnlyList<DbtSemanticModel> models,
+        IReadOnlyDictionary<string, TableMetadata> resolvedTables,
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions) =>
+        Autheris.Application.Sql.Services.TablePolicySnapshots.Report(
+            () =>
+            {
+                var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>();
+                foreach (var model in models)
+                {
+                    snapshots[resolvedTables[model.Name].Identifier] = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(resolvedTables[model.Name], tableDecisions[model.Name]);
+                }
+
+                return snapshots;
+            },
+            models.Select(model => resolvedTables[model.Name].Identifier),
+            models.Select(model => SemanticVirtualTables.IdentifierFor(model.Name)));
 
     private static List<AggregateSelection> BuildValueKindSelections(
         IReadOnlyDictionary<string, ResolvedSemanticMeasure> requiredMeasures,

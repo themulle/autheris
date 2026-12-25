@@ -59,7 +59,8 @@ public sealed class PermissionRequestEngineSubmitTests
         Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter? router = null,
         GatewayOptions? gatewayOptions = null,
         Autheris.Application.ConsentRequests.Events.IConsentEventOutbox? eventOutbox = null,
-        bool systemEnabled = true)
+        bool systemEnabled = true,
+        Autheris.Application.Governance.Notifications.IGovernanceNotificationDispatcher? notifications = null)
     {
         metadata ??= DefaultMetadata();
         return new PermissionRequestEngine(
@@ -84,7 +85,8 @@ public sealed class PermissionRequestEngineSubmitTests
                 m.Name == nameof(IConsentWorkflowConfigRepository.GetExternalWorkflowSystemAsync)
                     ? Task.FromResult<ExternalWorkflowSystem?>(new ExternalWorkflowSystem((Guid)args![0]!, "ticketing", "client", "https://tickets.example/cb", string.Empty, systemEnabled, "admin", Now, null))
                     : NullFake.UseDefault),
-            eventOutbox: eventOutbox);
+            eventOutbox: eventOutbox,
+            notificationDispatcher: notifications);
     }
 
     [Theory]
@@ -209,6 +211,19 @@ public sealed class PermissionRequestEngineSubmitTests
             m.Name == nameof(IConsentApprovalRepository.CreateConsentRequestAsync)
                 ? Autheris.Tests.Common.Fakes.CreateConsentRequestFake.RunAsync(args!)
                 : NullFake.UseDefault);
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_failing_notification_does_not_fail_a_committed_submission()
+    {
+        var engine = CreateEngine(
+            CapturingApprovals(),
+            notifications: new RecordingNotificationDispatcher { Failure = new InvalidOperationException("webhook down") });
+
+        var res = await SubmitOrdersAsync(engine);
+
+        res.Request.Status.ShouldBe("PENDING");
+    }
 
     [Fact]
     public async Task Route_to_a_disabled_external_system_is_an_internal_route()

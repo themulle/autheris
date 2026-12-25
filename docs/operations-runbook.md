@@ -876,6 +876,11 @@ The error names the tables, keys and counts and lists at most ten tenant ids. Wh
 3. For a key collision, remove or rename the duplicate rows listed in the error (for example two access profiles with the same id in different tenants).
 4. Rerun `Autheris.Api --migrate-governance` (or start the new build in `Apply` mode). Do not edit `autheris_schema_migrations`.
 
+Two situations that the precondition does not report in these words:
+
+- **One group mapped to both `ClusterAdmin` and `TenantAdmin`.** Both rows become `GatewayAdmin`, which breaks the key of the role mapping, and the step fails with a unique-violation error and rolls back. Before the upgrade, delete one of the two mappings of such a group (the remaining one keeps the same effect).
+- **Several Autheris instances in one PostgreSQL database, each with its own schema.** The guards of steps `0002` to `0007` look up tables by name without the schema, so a login that can see the other schema skips a step and the shape check then refuses to start. Run each instance with a login that sees only its own schema until the upgrade has completed.
+
 ### 13.3 Redis
 
 Cache keys and token revocation keys no longer contain a tenant. The new version writes its Redis keys (idempotency records, consent decisions, quotas, write budgets, async jobs, subscription slots) and publishes its pub/sub messages (governance changes, CDC events, caller attribute invalidations, async job cancellation) under version-bumped prefixes and channel names, so it ignores entries and messages of the old version instead of misreading them. At startup the new version converts tenant-scoped token revocations into non-admin revocations (which never match a `GatewayAdmin` token); startup fails when Redis cannot be read. Old and new versions must not share one Redis: stop every old replica before the first new replica starts, and do not roll back to the old version against the converted Redis (flush it if you must).

@@ -114,7 +114,7 @@ SET workflow_mode = @targetMode,
     status = @newStatus,
     version = version + 1,
     updated_at = @now
-WHERE id = @id AND status = @expectedStatus";
+WHERE id = @id AND status = @expectedStatus AND version = @expectedVersion";
 
     private const string CountObserverReferencesSql = @"SELECT
     (SELECT COUNT(*) FROM CONSENT_WORKFLOW_ROUTES WHERE external_system_id = @id)
@@ -237,6 +237,7 @@ WHERE id = @id AND status = @expectedStatus";
     public async Task<bool> DeleteWorkflowRouteAsync(
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
+        string? actorSid = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
@@ -254,7 +255,7 @@ WHERE id = @id AND status = @expectedStatus";
                 await _session.EnlistAuditEventAsync(new AuditLogEntry
                 {
                     EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
-                    ActorSid = new Sid("SYSTEM"),
+                    ActorSid = new Sid(string.IsNullOrWhiteSpace(actorSid) ? "SYSTEM" : actorSid),
                     TargetTable = $"{scopeKind.ToSqlString()}:{scopeRef}",
                     Decision = "DELETED",
                     TraceId = Guid.NewGuid().ToString("N"),
@@ -280,6 +281,7 @@ WHERE id = @id AND status = @expectedStatus";
     public async Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(
         ExternalWorkflowSystem system,
         long? expectedRowVersion,
+        string? actorSid = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(system);
@@ -346,7 +348,7 @@ WHERE id = @id AND status = @expectedStatus";
             await _session.EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
-                ActorSid = new Sid(system.CreatedBy),
+                ActorSid = new Sid(string.IsNullOrWhiteSpace(actorSid) ? system.CreatedBy : actorSid),
                 TargetTable = $"EXTERNAL_SYSTEM:{system.Id}",
                 Decision = system.Enabled ? "ENABLED" : "DISABLED",
                 TraceId = Guid.NewGuid().ToString("N"),
@@ -610,6 +612,7 @@ WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPRO
                 updateCmd.AddBound("@now", occurredAt.ToUniversalTime(), DbType.DateTimeOffset);
                 updateCmd.AddBound("@id", candidate.RequestId.ToString("D"));
                 updateCmd.AddBound("@expectedStatus", candidate.Status);
+                updateCmd.AddBound("@expectedVersion", candidate.Version, DbType.Int32);
                 if (await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
                 {
                     continue;

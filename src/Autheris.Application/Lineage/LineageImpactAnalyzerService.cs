@@ -395,8 +395,6 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                         actorCount = Math.Max(actorCount, count);
                     }
 
-                    var matchingSids = runtimeConsumers.Select(r => r.ActorSid).Distinct().ToList();
-
                     privilegedUsages.Add(new CallingApplicationUsage(
                         Application: s.Application,
                         Day: s.Day,
@@ -407,7 +405,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
                         Versions: s.Versions,
                         QueryNames: s.QueryNames,
                         DistinctActors: actorCount,
-                        ActorSids: matchingSids,
+                        ActorSids: s.ActorSids,
                         ClientId: s.ClientId,
                         IsClientAsserted: s.IsClientAsserted ?? false
                     ));

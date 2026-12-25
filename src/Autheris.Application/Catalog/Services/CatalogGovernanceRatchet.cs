@@ -160,6 +160,7 @@ public static class CatalogGovernanceRatchet
             PrimaryKeyDirections = replace ? incoming.PrimaryKeyDirections : existing.PrimaryKeyDirections,
             Indexes = replace ? incoming.Indexes : existing.Indexes,
             CatalogView = existing.CatalogView,
+            WithheldColumns = [],
             ReplaceKeyDefinition = replace,
             ReplaceColumns = incoming.ReplaceColumns,
             WriteIntent = intent,

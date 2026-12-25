@@ -69,7 +69,15 @@ public static class DiscoveryArtifactValidator
 
         using (doc)
         {
-            return ValidateDocument(doc.RootElement, table, settings);
+            try
+            {
+                return ValidateDocument(doc.RootElement, table, settings);
+            }
+            catch (InvalidOperationException)
+            {
+                // A string with a lone surrogate escape parses but cannot be read as text.
+                return Invalid("INVALID_JSON", "Artifact payload is not valid JSON.");
+            }
         }
     }
 

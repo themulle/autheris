@@ -81,7 +81,7 @@ public sealed partial class HttpApiSyncService
         var result = new Dictionary<string, PersistedGitCommitInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in existingTables)
         {
-            if (table.Table.DataSourceType != DataSourceType.HttpDeclarative || !IsGitManaged(table))
+            if (!HttpApiSyncPluginTables.IsSyncedTableType(table.Table.DataSourceType) || !IsGitManaged(table))
             {
                 continue;
             }
@@ -287,14 +287,8 @@ public sealed partial class HttpApiSyncService
             // Fallback to single lookup if custom test fake does not support QueryTablesAsync filtering.
         }
 
-        try
-        {
-            return await _metadataRepository.GetTableMetadataAsync(identifier, ct).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        // A read error propagates: the caller counts the table as not rolled back instead of as already gone.
+        return await _metadataRepository.GetTableMetadataAsync(identifier, ct).ConfigureAwait(false);
     }
 
     private async Task TryAuditApplyFailureAsync(

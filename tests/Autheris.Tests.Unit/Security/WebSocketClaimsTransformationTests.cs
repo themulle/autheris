@@ -60,7 +60,8 @@ public sealed class WebSocketClaimsTransformationTests
             NullLogger<JwtSocketTokenValidator>.Instance,
             subjectResolver ?? new FakeIdentitySubjectResolver(),
             pipeline ?? TestIdentityPipeline.Create(),
-            Autheris.Domain.Security.RestrictedScopePolicy.Default);
+            Autheris.Domain.Security.RestrictedScopePolicy.Default,
+            new Autheris.Api.Security.GenericOidcSchemeMap());
     }
 
     private string GenerateToken(

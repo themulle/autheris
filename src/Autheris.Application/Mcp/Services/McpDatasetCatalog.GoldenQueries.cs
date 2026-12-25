@@ -23,10 +23,11 @@ public sealed partial class McpDatasetCatalog
         TableIdentifier owner,
         GraphQlTableMapping? graphQl,
         IReadOnlyDictionary<string, GraphQlColumnMapping> graphQlColumns,
-        IReadOnlySet<string> hiddenColumns,
+        IReadOnlySet<string>? hiddenColumns,
         CancellationToken ct)
     {
-        if (goldenQueryService == null)
+        // Without the hidden set (the full column list is unavailable) no example can be proven safe.
+        if (goldenQueryService == null || hiddenColumns is null)
         {
             return [];
         }
@@ -39,15 +40,14 @@ public sealed partial class McpDatasetCatalog
             return [];
         }
 
-        var preloadedColumns = new Dictionary<TableIdentifier, IReadOnlySet<string>?>();
+        var visibleTargets = new Dictionary<TableIdentifier, TableMetadata>();
         var view = await GoldenQueryCallerView.BuildAsync(
             [new GoldenQueryCallerView.Seed(owner.Domain, owner.TableName, owner, graphQl)],
             graphQlMap,
-            (targets, token) => FilterVisibleTargetsWithColumnsAsync(principal, targets, preloadedColumns, token),
+            (targets, token) => FilterVisibleTargetsAsync(principal, targets, visibleTargets, token),
             async (id, domain, table, mapping, token) =>
             {
-                if (string.Equals(domain, owner.Domain, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(table, owner.TableName, StringComparison.OrdinalIgnoreCase))
+                if (id == owner)
                 {
                     return hiddenColumns;
                 }
@@ -57,17 +57,15 @@ public sealed partial class McpDatasetCatalog
                     return null;
                 }
 
-                if (!preloadedColumns.TryGetValue(target, out var visibleColumns))
+                if (!visibleTargets.TryGetValue(target, out var visibleTable))
                 {
-                    visibleColumns = await VisibleTargetColumnsAsync(principal, target, token).ConfigureAwait(false);
+                    visibleTable = await VisibleTargetTableAsync(principal, target, token).ConfigureAwait(false);
                 }
 
-                return visibleColumns is null
-                    ? null
-                    : (mapping?.Columns.Select(c => c.ColumnName).Where(c => !visibleColumns.Contains(c)).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                        ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                return visibleTable is null ? null : ExampleHiddenColumns.Of(visibleTable);
             },
             candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
+            options?.Value.WebSql?.DefaultDataSourceName,
             ct).ConfigureAwait(false);
 
         var context = view.ToContext();
@@ -83,10 +81,10 @@ public sealed partial class McpDatasetCatalog
         return examples;
     }
 
-    private async Task<IReadOnlySet<TableIdentifier>> FilterVisibleTargetsWithColumnsAsync(
+    private async Task<IReadOnlySet<TableIdentifier>> FilterVisibleTargetsAsync(
         ClaimsPrincipal principal,
         IReadOnlyList<TableIdentifier> targets,
-        Dictionary<TableIdentifier, IReadOnlySet<string>?> preloadedColumns,
+        Dictionary<TableIdentifier, TableMetadata> visibleTargets,
         CancellationToken ct)
     {
         if (IsBypassed)
@@ -100,12 +98,9 @@ public sealed partial class McpDatasetCatalog
         }
 
         var resolved = await ResolveVisibleTargetsAndColumnsAsync(principal, targets, ct).ConfigureAwait(false);
-        if (resolved.ColumnsByTarget is { } columnsByTarget)
+        foreach (var (targetId, table) in resolved.LoadedTables)
         {
-            foreach (var (targetId, cols) in columnsByTarget)
-            {
-                preloadedColumns[targetId] = cols;
-            }
+            visibleTargets[targetId] = table;
         }
 
         return resolved.VisibleTables;
@@ -137,17 +132,5 @@ public sealed partial class McpDatasetCatalog
                 referencedTargets,
                 elapsedMs);
         }
-    }
-
-    /// <summary>Hidden-text columns plus every mapped column that discovery already withheld from the caller.</summary>
-    private static IReadOnlySet<string> ExampleHiddenColumns(IReadOnlySet<string> hiddenText, GraphQlTableMapping? graphQl, Autheris.Domain.Model.DiscoveryObject obj)
-    {
-        var hidden = new HashSet<string>(hiddenText, StringComparer.OrdinalIgnoreCase);
-        if (graphQl is not null)
-        {
-            hidden.UnionWith(graphQl.Columns.Select(c => c.ColumnName).Where(n => !obj.Columns.Any(c => string.Equals(c.Name, n, StringComparison.OrdinalIgnoreCase))));
-        }
-
-        return hidden;
     }
 }

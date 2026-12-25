@@ -73,6 +73,20 @@ internal static class AggregateArgumentParser
             _ => throw AggregateErrors.ArgumentInvalid()
         };
 
+    /// <summary>A column has one time bucket: the same specification twice is one, a different second one is refused.</summary>
+    private static void AddTimeBucket(List<TimeBucketSpecification> timeBuckets, TimeBucketSpecification spec)
+    {
+        var existing = timeBuckets.FirstOrDefault(tb => string.Equals(tb.Column, spec.Column, StringComparison.OrdinalIgnoreCase));
+        if (existing is null)
+        {
+            timeBuckets.Add(spec);
+        }
+        else if (existing != spec)
+        {
+            throw AggregateErrors.ArgumentInvalid();
+        }
+    }
+
     private static (List<CatalogColumnField> Columns, List<TimeBucketSpecification> TimeBuckets) ParseGroupBy(
         IValueNode? groupByNode,
         IValueNode? timeBucketsNode,
@@ -102,7 +116,7 @@ internal static class AggregateArgumentParser
                     {
                         groupCols.Add(col);
                     }
-                    timeBuckets.Add(spec);
+                    AddTimeBucket(timeBuckets, spec);
                 }
                 else
                 {
@@ -136,10 +150,7 @@ internal static class AggregateArgumentParser
                     }
                     groupCols.Add(col);
                 }
-                if (!timeBuckets.Any(tb => string.Equals(tb.Column, spec.Column, StringComparison.OrdinalIgnoreCase)))
-                {
-                    timeBuckets.Add(spec);
-                }
+                AddTimeBucket(timeBuckets, spec);
             }
         }
 

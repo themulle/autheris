@@ -223,7 +223,13 @@ public sealed class IcebergMetadataReader : IIcebergMetadataReader
                     {
                         var fid = f.GetProperty("id").GetInt32();
                         var fname = f.GetProperty("name").GetString() ?? "";
-                        var ftype = f.GetProperty("type").GetString() ?? "string";
+                        var typeElement = f.GetProperty("type");
+                        // A primitive type is a string; a struct, list or map is an object whose own "type" names it.
+                        var ftype = typeElement.ValueKind == JsonValueKind.String
+                            ? typeElement.GetString() ?? "string"
+                            : typeElement.TryGetProperty("type", out var innerType) && innerType.ValueKind == JsonValueKind.String
+                                ? innerType.GetString() ?? "struct"
+                                : "struct";
                         var freq = f.TryGetProperty("required", out var r) && r.GetBoolean();
                         schemaFields.Add(new IcebergField(fid, fname, ftype, freq));
                     }

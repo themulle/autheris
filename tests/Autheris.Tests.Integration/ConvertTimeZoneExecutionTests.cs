@@ -57,6 +57,7 @@ public sealed class ConvertTimeZoneFixture : IAsyncLifetime, IDisposable
             await using var conn = new NpgsqlConnection(Pg.ConnectionString);
             await conn.OpenAsync();
             await Exec(conn, "CREATE TABLE public.events (id integer PRIMARY KEY, tenantid text NOT NULL, ts timestamp NOT NULL);" + Insert(null));
+            await Exec(conn, "CREATE TABLE public.readings (id integer PRIMARY KEY, device integer NOT NULL, ts timestamptz NOT NULL);" + ConvertTimeZoneZonedExecutionTests.InsertReadings("public.readings"));
         }
 
         Mssql = await SqlServerTestDatabase.CreateAsync();
@@ -65,6 +66,7 @@ public sealed class ConvertTimeZoneFixture : IAsyncLifetime, IDisposable
             await using var conn = new SqlConnection(Mssql.ConnectionString);
             await conn.OpenAsync();
             await Exec(conn, "CREATE TABLE dbo.events (id int NOT NULL PRIMARY KEY, tenantid nvarchar(64) NOT NULL, ts datetime2(3) NOT NULL);" + Insert(null));
+            await Exec(conn, "CREATE TABLE dbo.readings (id int NOT NULL PRIMARY KEY, device int NOT NULL, ts datetimeoffset(3) NOT NULL);" + ConvertTimeZoneZonedExecutionTests.InsertReadings("dbo.readings"));
         }
     }
 

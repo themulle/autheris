@@ -13,15 +13,15 @@ internal sealed class AccessPlanTokenSigner
     private const string SigningKeyInfo = "autheris/access-plan/confirmation-token/v1";
     private readonly byte[] _hmacKey;
 
-    public AccessPlanTokenSigner(IKeyVaultSecretProvider? provider, string? signingKeyRef, bool clusterWide)
+    public AccessPlanTokenSigner(IKeyVaultSecretProvider? provider, string? signingKeyRef, bool clusterWide, bool isDevelopment)
     {
-        _hmacKey = ResolveSigningKey(provider, signingKeyRef, clusterWide);
+        _hmacKey = ResolveSigningKey(provider, signingKeyRef, clusterWide, isDevelopment);
     }
 
     public static string HashToken(string token)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    private static byte[] ResolveSigningKey(IKeyVaultSecretProvider? provider, string? signingKeyRef, bool clusterWide)
+    private static byte[] ResolveSigningKey(IKeyVaultSecretProvider? provider, string? signingKeyRef, bool clusterWide, bool isDevelopment)
     {
         if (string.IsNullOrWhiteSpace(signingKeyRef))
         {
@@ -46,6 +46,7 @@ internal sealed class AccessPlanTokenSigner
             throw new InvalidOperationException($"The secret referenced by {AccessPlanOptions.SectionName}:SigningKeyRef is empty.");
         }
 
+        Autheris.Application.Security.SecretKeyRequirements.EnsureMinimumLength(ikm, "The access plan signing key (SigningKeyRef)", isDevelopment);
         return HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, 32, salt: null, info: Encoding.UTF8.GetBytes(SigningKeyInfo));
     }
 

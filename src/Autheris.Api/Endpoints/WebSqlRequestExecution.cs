@@ -304,6 +304,11 @@ internal static class WebSqlRequestExecution
                 return;
             }
 
+            if (idempotencyLease != null && string.Equals(status.State, "FAILED", StringComparison.Ordinal) && DmlIdempotencyLease.IsRefusalBeforeExecution(status.Failure))
+            {
+                await idempotencyLease.ReleaseAsync();
+            }
+
             await WebSqlEndpoints.WriteWebSqlStatementResponseAsync(httpContext, status, ct, isSubmit: true);
         }
         catch (Exception ex)
@@ -311,6 +316,10 @@ internal static class WebSqlRequestExecution
             if (idempotencyLease != null && !submitted)
             {
                 await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, dataSource, logger);
+                if (DmlIdempotencyLease.IsRefusalBeforeExecution(ex))
+                {
+                    await idempotencyLease.ReleaseAsync();
+                }
             }
 
             await WebSqlEndpoints.WriteWebSqlErrorAsync(httpContext, ex, logger, ct);
@@ -419,7 +428,13 @@ internal static class WebSqlRequestExecution
         catch (Exception ex)
         {
             if (idempotencyLease != null && !governedExecutionCompleted)
+            {
                 await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, dataSource, logger);
+                if (DmlIdempotencyLease.IsRefusalBeforeExecution(ex))
+                {
+                    await idempotencyLease.ReleaseAsync();
+                }
+            }
 
             writer?.Reset();
             await WebSqlEndpoints.WriteWebSqlErrorAsync(httpContext, ex, logger, ct);
