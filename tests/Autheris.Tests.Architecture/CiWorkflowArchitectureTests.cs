@@ -326,7 +326,7 @@ public sealed partial class CiWorkflowArchitectureTests
     public void No_security_class_is_only_in_a_nightly_category()
     {
         // WP-OI-CI-5 (#522): verify Oracle and Stress traits are applied to the planned classes, and no Security class is routed only to nightly.
-        var (classes, _) = ScanIntegrationTraits();
+        var (classes, _) = PullRequestSuiteTraits.Value;
         string[] expectedOracle =
         [
             "Autheris.Tests.Integration.OracleGatewayPathTests",
@@ -358,8 +358,9 @@ public sealed partial class CiWorkflowArchitectureTests
     [Trait("Category", "Security")]
     public void Security_spark_oracle_stress_combinations_do_not_grow()
     {
-        // SEC-OI-522-1 / Q-SEC8-1: shrink-only baseline of classes combining Category=Security with Spark/Parity/Oracle/Stress.
-        var (classes, methods) = ScanIntegrationTraits();
+        // SEC-OI-522-1 / Q-SEC8-1: shrink-only baseline of classes combining Category=Security with a category that the pull request
+        // suite leaves out, in every project of that suite: a unit or module test with such a category runs in no workflow at all.
+        var (classes, methods) = PullRequestSuiteTraits.Value;
         var baseline = LoadSecurityNightlyCombinationsBaseline();
         string[] gatedCategories = ["Spark", "Parity", "Oracle", "Stress", "NightlyGate", "Metamorphic", "Fuzz", "Mutant"];
 
@@ -657,18 +658,39 @@ public sealed partial class CiWorkflowArchitectureTests
         }
     }
 
-    private static (Dictionary<string, HashSet<string>> Classes, Dictionary<string, HashSet<string>> Methods) ScanIntegrationTraits()
+    /// <summary>The categories of the integration, unit and module test projects, which one filter of ci.yml selects from.</summary>
+    private static readonly Lazy<(Dictionary<string, HashSet<string>> Classes, Dictionary<string, HashSet<string>> Methods)> PullRequestSuiteTraits = new(static () =>
+    {
+        var moduleTests = Directory.GetDirectories(Path.Combine(RepositoryScan.RepoRoot, "modules"), "*.Tests").Select(static d => $"modules/{Path.GetFileName(d)}").ToList();
+        moduleTests.Count.ShouldBeGreaterThan(3, "expected the test projects of the modules");
+        var all = (Classes: new Dictionary<string, HashSet<string>>(StringComparer.Ordinal), Methods: new Dictionary<string, HashSet<string>>(StringComparer.Ordinal));
+        foreach (var project in moduleTests.Prepend("tests/Autheris.Tests.Unit").Prepend("tests/Autheris.Tests.Integration"))
+        {
+            var (classes, methods) = ScanTraits(project);
+            classes.ShouldNotBeEmpty($"no test class found in {project}");
+            foreach (var (name, categories) in classes) all.Classes[name] = categories;
+            foreach (var (name, categories) in methods) all.Methods[name] = categories;
+        }
+
+        all.Classes.ShouldContainKey("Autheris.Tests.Unit.Security.CatalogSearchMetamorphicTests");
+        return all;
+    });
+
+    private static (Dictionary<string, HashSet<string>> Classes, Dictionary<string, HashSet<string>> Methods) ScanIntegrationTraits() =>
+        ScanTraits("tests/Autheris.Tests.Integration");
+
+    private static (Dictionary<string, HashSet<string>> Classes, Dictionary<string, HashSet<string>> Methods) ScanTraits(string project)
     {
         var rawClasses = new Dictionary<string, (string Namespace, bool IsAbstract, string? BaseName, HashSet<string> Categories, Dictionary<string, HashSet<string>> Methods)>(StringComparer.Ordinal);
         var byShortName = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var relPath in RepositoryScan.EnumerateFiles("tests/Autheris.Tests.Integration", "*.cs"))
+        foreach (var relPath in RepositoryScan.EnumerateFiles(project, "*.cs"))
         {
             string source = RepositoryScan.ReadText(relPath);
             var root = CSharpSyntaxTree.ParseText(source).GetRoot();
             foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                string ns = cls.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? "Autheris.Tests.Integration";
+                string ns = cls.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? Path.GetFileName(project);
                 string fullName = $"{ns}.{cls.Identifier.Text}";
                 bool isAbstract = cls.Modifiers.Any(m => m.IsKind(SyntaxKind.AbstractKeyword));
                 string? baseName = cls.BaseList?.Types
