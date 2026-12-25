@@ -753,15 +753,13 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             return true;
         }
 
-        private static bool IsSameTable(NamedTableSource source, TableAccessTarget target)
+        private static bool IsSameTable(NamedTableSource source, TableAccessTarget target) =>
+            string.Equals(source.Alias?.Value, target.Alias, StringComparison.OrdinalIgnoreCase) && NamesTable(source, target);
+
+        private static bool NamesTable(NamedTableSource source, TableAccessTarget target)
         {
             var parts = source.Name.Parts;
             if (!string.Equals(parts[^1].Value, target.TableName, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (!string.Equals(source.Alias?.Value, target.Alias, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -845,13 +843,10 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             {
                 stagingName = s;
             }
-            else
+            else if (_tables.Any(t => NamesTable(node, t.Target)) && _targetToStaging.TryGetValue(node.Name.Parts[^1].Value, out var sLast))
             {
-                var lastName = node.Name.Parts[^1].Value;
-                if (_targetToStaging.TryGetValue(lastName, out var sLast))
-                {
-                    stagingName = sLast;
-                }
+                // The last part alone identifies a table only while the written schema and source do not name another one.
+                stagingName = sLast;
             }
 
             // ST-27: a name that is neither a resolved table nor a CTE is never guessed (no "s0" fallback).

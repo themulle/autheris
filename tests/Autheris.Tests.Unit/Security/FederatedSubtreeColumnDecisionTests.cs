@@ -139,8 +139,13 @@ public sealed class FederatedSubtreeColumnDecisionTests
     {
         var a = Meta("pg", "orders", null, "id");
         var b = Meta("pg", "items", null, "id");
-        var plan = Plan(Build("SELECT o.id FROM pg.public.orders o JOIN pg.public.items i ON o.id = i.id", (a, Open(a)), (b, Open(b))));
-        Pushed(plan).Count().ShouldBe(2);
+        var scenario = Build("SELECT o.id FROM pg.public.orders o JOIN pg.public.items i ON o.id = i.id", (a, Open(a)), (b, Open(b)));
+
+        // The subtree compiler accepts the tables; the planner stages each of them on its own while it does not push joins down.
+        SubtreePlans.Request(Engine, scenario.Sql, scenario.Tables, scenario.Decisions).Subtree!.MemberTables.Count.ShouldBe(2);
+        var plan = Plan(scenario);
+        Pushed(plan).ShouldBeEmpty();
+        plan.StagingRequests.Select(r => r.Metadata.Identifier).ShouldBe([a.Identifier, b.Identifier]);
     }
 
     [Fact]

@@ -372,7 +372,7 @@ public sealed partial class QueryAnalysisService
                             GroupName: partition.CoLocationGroup,
                             Databases: partition.DistinctDatabases,
                             MemberTables: partition.Tables.Select(t => !string.IsNullOrWhiteSpace(t.Target.FullName) ? t.Target.FullName : t.Target.TableName).ToList(),
-                            SingleStatementExecuted: true));
+                            SingleStatementExecuted: SubtreeCompiler.PushesDownJoins && partition.Tables.All(SubtreeCompiler.IsPushdownDialect)));
                     }
                 }
             }

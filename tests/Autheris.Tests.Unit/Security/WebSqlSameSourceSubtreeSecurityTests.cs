@@ -121,10 +121,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             [shipMeta.Identifier] = TableAccessDecision.Allowed(shipMeta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
         };
 
-        var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
-
-        var pgStaging = plan.StagingRequests.Single(r => r.StagingName == "s0");
+        var pgStaging = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, sql, tables, decisions);
         pgStaging.Subtree.ShouldNotBeNull();
 
         var compiledSubtreeSql = pgStaging.Subtree!.Compiled.Sql;
@@ -299,10 +296,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
-        var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
-
-        var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
+        var subtreeRequest = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, sql, tables, decisions);
 
         // Case 1: Subtree returns 5 joined rows (well under limit of 100) -> Succeeds!
         var joinedRows = Enumerable.Range(1, 5)
@@ -381,9 +375,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
-        var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
-        var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
+        var subtreeRequest = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, sql, tables, decisions);
 
         var connector = new StubAutherisConnector(
             "pg",
@@ -502,10 +494,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
-        var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
-
-        var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
+        var subtreeRequest = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, sql, tables, decisions);
         var subtree = subtreeRequest.Subtree!;
 
         // The subtree must project the requested output columns (o.id, oi.item_name) AND the join column (o.id)
@@ -541,9 +530,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         var decisions = tables.ToDictionary(
             t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
-        var plan = new CrossSourcePlanner(Engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true },
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
-        var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
+        var subtreeRequest = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, sql, tables, decisions);
 
         ConnectorSessionContext? captured = null;
         var connector = new StubAutherisConnector(
