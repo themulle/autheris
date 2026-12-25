@@ -265,7 +265,10 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
         return loadedCount;
     }
 
-    /// <summary>EXT-18: a dependency that cannot be resolved hides only its own types, not the whole assembly.</summary>
+    /// <summary>
+    /// EXT-18: a dependency that cannot be resolved hides only its own types, not the whole assembly. Outside Development that is fatal for an
+    /// assembly that uses the plugin contracts: the hidden type can be an authorization hook, and without it every request would be allowed.
+    /// </summary>
     private IEnumerable<Type> GetLoadableTypes(Assembly assembly, string dllFile)
     {
         try
@@ -274,6 +277,15 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
         }
         catch (ReflectionTypeLoadException ex)
         {
+            var contracts = typeof(IPluginAuthorizationHook).Assembly.GetName().Name;
+            if (!TrustedPluginDirectory.IsDevelopment(_serviceProvider)
+                && Array.Exists(assembly.GetReferencedAssemblies(), r => string.Equals(r.Name, contracts, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new SecurityException(
+                    $"Security error: not every type of the plugin assembly '{Path.GetFileName(dllFile)}' could be loaded ({ex.LoaderExceptions.FirstOrDefault(static e => e is not null)?.Message}). Add the missing dependency to the plugin directory and to Plugins:TrustedPluginHashes.",
+                    ex);
+            }
+
             _logger.LogWarning(ex, "Some types of '{DllPath}' could not be loaded; continuing with the loadable ones.", dllFile);
             return ex.Types.OfType<Type>();
         }
