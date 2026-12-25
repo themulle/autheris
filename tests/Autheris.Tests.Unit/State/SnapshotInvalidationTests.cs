@@ -1,4 +1,5 @@
 using Autheris.Application.Catalog;
+using Autheris.Application.Governance.Contracts;
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Governance.TrustedDocuments;
 using Autheris.Application.Identity.Attributes;
@@ -24,6 +25,7 @@ public sealed class SnapshotInvalidationTests
     [InlineData("row policies")]
     [InlineData("caller attributes")]
     [InlineData("trusted documents")]
+    [InlineData("data contracts")]
     public async Task Request_during_the_reload_waits_for_the_new_snapshot(string kind)
     {
         var (read, invalidate) = Provider(kind);
@@ -45,6 +47,7 @@ public sealed class SnapshotInvalidationTests
     [InlineData("row policies")]
     [InlineData("caller attributes")]
     [InlineData("trusted documents")]
+    [InlineData("data contracts")]
     public async Task Write_during_the_reload_is_loaded_by_the_next_request(string kind)
     {
         var (read, invalidate) = Provider(kind);
@@ -98,11 +101,30 @@ public sealed class SnapshotInvalidationTests
                 var attributes = new CallerAttributeRegistry(
                     NullFake.Create<ICallerAttributeRepository>((m, _) => _store.Answer(m.Name, static g => new CallerAttributeStoreSnapshot(g, [], []))));
                 return (async () => (await attributes.GetAsync(CancellationToken.None)).Generation, attributes.Invalidate);
+            case "data contracts":
+                var contracts = new DataContractSnapshotProvider(
+                    NullFake.Create<IDataContractStore>((m, _) => _store.Answer(m.Name, static g => new ContractStoreSnapshot(g, []))));
+                return (async () => (await contracts.GetAsync()).Snapshot!.Generation, contracts.Invalidate);
             default:
                 var documents = new TrustedDocumentAppRegistry(
                     NullFake.Create<ITrustedDocumentRepository>((m, _) => _store.Answer(m.Name, static g => new TrustedDocumentStoreSnapshot(g, []))));
                 return (async () => (await documents.GetAsync(CancellationToken.None)).Generation, documents.Invalidate);
         }
+    }
+
+    [Fact]
+    public async Task Request_after_a_write_does_not_settle_for_the_reload_that_began_before_it()
+    {
+        var (read, invalidate) = Provider("data contracts");
+        _store.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = read();
+        _store.Generation = 2;
+        invalidate();
+        var second = read();
+        _store.Gate.SetResult();
+
+        (await first).ShouldBe(1);
+        (await second).ShouldBe(2);
     }
 
     /// <summary>A store whose generation and snapshot reads can be held open.</summary>

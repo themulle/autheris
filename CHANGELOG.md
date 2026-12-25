@@ -165,7 +165,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the ones the result was produced with. Job results from before this version have to be requested again.
 - A finished statement and a materialized copy are checked again after every change of a grant, a row policy or the rules of their tables,
   and at the latest every 5 seconds, so a grant that ended by its date ends them too. When the access changed, run the statement again.
-- A row policy, caller attribute or trusted document that was saved applies to the first request after the save, also while the gateway
+- A row policy, caller attribute, trusted document or data contract that was saved applies to the first request after the save, also while the gateway
   still loads the new state.
 - With `GovernanceDb:Migrations:AllowNewerSchema=true` a replica stays ready next to a newer governance schema and reports it as degraded.
   The runbook (4.ac) describes rolling upgrades; the upgrade from 3.4.0 to a release with schema steps needs a short maintenance window.
