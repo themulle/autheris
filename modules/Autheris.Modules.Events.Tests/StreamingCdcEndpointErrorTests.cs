@@ -1,6 +1,7 @@
 #pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,8 +11,10 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -97,5 +100,36 @@ public sealed class StreamingCdcEndpointErrorTests
         problem.ProblemDetails.Detail.ShouldNotBeNull();
         problem.ProblemDetails.Detail.ShouldNotContain(internalDetail);
         problem.ProblemDetails.Extensions["code"].ShouldBe("CDC_SUBSCRIPTION_QUOTA_EXCEEDED");
+    }
+
+    [Theory]
+    [InlineData(true, StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(false, StatusCodes.Status202Accepted)]
+    public async Task CdcIngestion_OfAnEventThatReachedThisReplicaOnly_AsksTheSenderToRepeat(bool broadcastFails, int expected)
+    {
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton<Autheris.Modules.Abstractions.IModuleRequestContext, Autheris.Api.Hosting.ModuleRequestContext>();
+        builder.Services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcEventIngestionService>(new Ingestion(broadcastFails));
+        await using var app = builder.Build();
+        StreamingCdcEndpoints.MapEndpoints(((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).MapGroup("/api/v1/events-test"));
+        var endpoint = ((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints)
+            .Single(e => e.DisplayName!.Contains("POST /api/v1/events-test/events", StringComparison.Ordinal));
+        var context = new DefaultHttpContext { RequestServices = app.Services, User = CreateAdminContext(Substitute.For<ICloudEventSubscriptionStore>()).User };
+        context.Request.Method = "POST";
+        context.Request.ContentType = "application/json";
+        context.Request.Body = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            """{ "op": "c", "after": { "id": 1 }, "source": { "connector": "postgresql", "name": "srv", "db": "sales", "schema": "public", "table": "orders", "lsn": 7 } }"""));
+        context.Response.Body = new System.IO.MemoryStream();
+
+        await endpoint.RequestDelegate!(context);
+
+        context.Response.StatusCode.ShouldBe(expected);
+    }
+
+    private sealed class Ingestion(bool broadcastFails) : Autheris.Application.Streaming.Interfaces.ICdcEventIngestionService
+    {
+        public ValueTask PublishEventAsync(CdcEvent cdcEvent, CancellationToken ct = default) => broadcastFails
+            ? throw new Autheris.Application.Streaming.Interfaces.CdcBroadcastFailedException("local only")
+            : ValueTask.CompletedTask;
     }
 }
