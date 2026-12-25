@@ -121,6 +121,7 @@ public static class GatewayConfigurationSchema
             [GatewaySections.Dbt] = "dbt",
             [GatewaySections.Events] = "events",
             [GatewaySections.Lineage] = "lineage",
+            [GatewaySections.DataProducts] = "dataproducts",
             [Root + ":AiGateway"] = "ai-gateway",
             [Root + ":SemanticLayer"] = "semantic-layer",
             [Root + ":DataQuality"] = "data-quality",
@@ -139,6 +140,7 @@ public static class GatewayConfigurationSchema
             [GatewaySections.Dbt] = "dbt",
             [GatewaySections.Events] = "events",
             [GatewaySections.Lineage] = "lineage",
+            [GatewaySections.DataProducts] = "dataproducts",
         };
 
     /// <summary>

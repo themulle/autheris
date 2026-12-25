@@ -13,6 +13,15 @@ public enum LoadMode { Schedule, OnDemand, Live }
 
 public enum DataProductStatus { Active, Stale, Invalid, Retired }
 
+/// <summary>
+/// Where a product stands in its life, separate from <see cref="DataProductStatus"/> because a load writes the status and must never change the
+/// lifecycle. Only <see cref="Published"/> and <see cref="Deprecated"/> products are discoverable by everyone, loadable and readable.
+/// </summary>
+public enum DataProductLifecycle { Proposed, InReview, Deferred, Rejected, Published, Deprecated }
+
+/// <summary>The decision of an intake review of a proposed product.</summary>
+public enum ProductIntakeDecisionKind { Build, Extend, Defer, Reject }
+
 /// <summary>The creation authority a product was created under (decides who may change its definition).</summary>
 public enum ProductCreatorAuthority { BaseOwner, DataProductAdmin, GitSync }
 
@@ -79,7 +88,11 @@ public sealed record DataProduct(
     int Version = 1,
     DateTimeOffset CreatedAt = default,
     DateTimeOffset UpdatedAt = default,
-    IReadOnlyDictionary<string, string>? SourceMeta = null);
+    IReadOnlyDictionary<string, string>? SourceMeta = null,
+    DataProductLifecycle Lifecycle = DataProductLifecycle.Published,
+    DateTimeOffset? SunsetAt = null,
+    string? ReplacementSchema = null,
+    string? ReplacementName = null);
 
 /// <summary>One immutable definition revision of a product.</summary>
 public sealed record DataProductVersion(

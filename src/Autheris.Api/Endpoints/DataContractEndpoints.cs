@@ -25,7 +25,7 @@ public static class DataContractEndpoints
         // 1. Declarative Data Contract Apply API
         app.MapPost("/api/v1/governance/contracts/apply", HandleApplyAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin)
           .WithRequestBodyLimit(10 * 1024 * 1024)
-          .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+          .WithAudit(AuditLevel.Full, AuditEventTypes.DataContractChanged);
 
         // 2. Query Data Contracts
         app.MapGet("/api/v1/governance/contracts", async (
@@ -77,7 +77,7 @@ public static class DataContractEndpoints
             DryRunQuery.MarkAudit(context, dryRun);
             if (!dryRun)
             {
-                await contractEngine.RegisterContractAsync(contract, context.RequestAborted);
+                await contractEngine.RegisterContractAsync(contract, context.User.GetUserSid()?.Value ?? "unknown", context.RequestAborted);
             }
 
             return Results.Ok(new

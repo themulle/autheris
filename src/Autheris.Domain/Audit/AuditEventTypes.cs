@@ -282,5 +282,20 @@ public static class AuditEventTypes
 
     // dbt sync opt-in deactivation of an entry whose node left the manifest (Issue #1718)
     public const string DbtOrphanDeactivated = "DBT_ORPHAN_DEACTIVATED";
-}
 
+    // Data contract apply and enforcement changes (Issue #1971)
+    public const string DataContractChanged = "DATA_CONTRACT_CHANGED";
+
+    // Decision on a metadata proposal, a change that needs a second person (Issue #1971)
+    public const string MetadataProposalDecided = "METADATA_PROPOSAL_DECIDED";
+
+    // Assertion results reported for data contracts (Issue #1971)
+    public const string ContractResultsRecorded = "CONTRACT_RESULTS_RECORDED";
+
+    // A data contract exported as an ODCS document for a caller (Issue #1971)
+    public const string ContractExported = "CONTRACT_EXPORTED";
+
+    // An ODCS contract import that was applied or planned, and one that was refused (Issue #1971)
+    public const string ContractImportApplied = "CONTRACT_IMPORT_APPLIED";
+    public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";
+}

@@ -13,4 +13,8 @@ public static class ModuleErrorCodes
     public const string InvalidJson = "INVALID_JSON";
     public const string MissingRequiredField = "MISSING_REQUIRED_FIELD";
     public const string PayloadTooLarge = "PAYLOAD_TOO_LARGE";
+    public const string RateLimitExceeded = "RATE_LIMIT_EXCEEDED";
+    public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";
+    public const string ContractImportConflict = "CONTRACT_IMPORT_CONFLICT";
+    public const string ContractImportBusy = "CONTRACT_IMPORT_BUSY";
 }

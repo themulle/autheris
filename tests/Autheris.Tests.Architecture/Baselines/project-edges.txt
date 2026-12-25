@@ -15,6 +15,14 @@ Autheris.Infrastructure->Autheris.Application
 Autheris.Infrastructure->Autheris.Domain
 Autheris.ModuleSigner->Autheris.Infrastructure
 Autheris.Modules.Abstractions->Autheris.Domain
+Autheris.Modules.DataProducts->Autheris.Application
+Autheris.Modules.DataProducts->Autheris.Domain
+Autheris.Modules.DataProducts->Autheris.Modules.Abstractions
+Autheris.Modules.DataProducts.Tests->Autheris.Api
+Autheris.Modules.DataProducts.Tests->Autheris.Application
+Autheris.Modules.DataProducts.Tests->Autheris.Domain
+Autheris.Modules.DataProducts.Tests->Autheris.Modules.Abstractions
+Autheris.Modules.DataProducts.Tests->Autheris.Modules.DataProducts
 Autheris.Modules.Dbt->Autheris.Application
 Autheris.Modules.Dbt->Autheris.Domain
 Autheris.Modules.Dbt->Autheris.Modules.Abstractions
@@ -62,6 +70,7 @@ Autheris.Tests.Architecture->Autheris.Domain
 Autheris.Tests.Architecture->Autheris.GraphQL
 Autheris.Tests.Architecture->Autheris.Infrastructure
 Autheris.Tests.Architecture->Autheris.Modules.Abstractions
+Autheris.Tests.Architecture->Autheris.Modules.DataProducts
 Autheris.Tests.Architecture->Autheris.Modules.Dbt
 Autheris.Tests.Architecture->Autheris.Modules.Events
 Autheris.Tests.Architecture->Autheris.Modules.Lakehouse

@@ -117,6 +117,10 @@
 /health/ready|GET|no side effect: readiness probe
 /metrics|ANY|no side effect: Prometheus metrics scrape endpoint
 /api/v1/integrations/dbt/exposures|GET|no side effect: lists dbt exposures metadata
+/api/v1/integrations/data-products/contracts/{contractId}/evaluations|GET|no side effect: lists the evaluation history of a contract for governance administrators (the read is audited, nothing is changed)
+/api/v1/integrations/data-products/contracts/{datasetId}/export|GET|no side effect: writes the contract of a table as ODCS for the caller from stored state (the read is audited, nothing is changed)
+/api/v1/integrations/data-products/products/kpis|GET|no side effect: sums the load history of the products for governance administrators (the read is audited, nothing is changed)
+/api/v1/integrations/data-products/products/{productId:guid}/kpis|GET|no side effect: sums the load history of one product for its owners (the read is audited, nothing is changed)
 /api/v1/integrations/dbt/health|GET|no side effect: reads dbt extension health status
 /api/v1/integrations/dbt/proposals|GET|no side effect: lists dbt governance proposals
 /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables/{table}|GET|no side effect: reads Iceberg table metadata

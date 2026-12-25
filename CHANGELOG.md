@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Data contract import (#1971): the id of a quality rule comes from its column and its id or name, never from its position. Every change of a
+  critical rule is a proposal that carries both definitions. `autheris_nonPersonal` requires a reason. The proposals of the last import
+  replace pending ones of the same field. A contract that somebody else creates during an import is a conflict and is not replaced.
+- Data contract export (#1971): the texts and rules of a column whose catalog text is withheld from the caller are left out.
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
   administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
