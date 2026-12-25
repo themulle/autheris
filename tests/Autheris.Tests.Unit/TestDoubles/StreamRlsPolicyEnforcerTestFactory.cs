@@ -1,6 +1,7 @@
 namespace Autheris.Tests.Unit.TestDoubles;
 
 using System;
+using System.Collections.Generic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources;
 using Autheris.Application.Identity.Attributes;
@@ -11,7 +12,9 @@ using Autheris.Application.Sql.Masking;
 using Autheris.Application.Sql.Policy;
 using Autheris.Application.Streaming.Services;
 using Autheris.Application.VirtualFilters;
+using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Logging;
@@ -63,18 +66,33 @@ internal static class StreamRlsPolicyEnforcerTestFactory
         IMandatoryRowFilterResolver? mandatoryFilters = null,
         ICallerAttributeResolver? callerAttributes = null,
         RowScopeCompiler? rowScopes = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        Autheris.Application.Plugins.Auth.IAuthPluginHost? authorizationHooks = null)
     {
-        var options = Options.Create(new GatewayOptions());
+        var options = Options.Create(new GatewayOptions
+        {
+            Plugins = new PluginsOptions { Auth = new Autheris.Domain.Options.Plugins.AuthPluginOptions { Enabled = authorizationHooks is not null, AllowAuthorizationHooks = authorizationHooks is not null } }
+        });
         return new AccessDecisionPoint(
             options,
             resolutionService,
             consentRepository,
             cacheService,
+            authPluginHost: authorizationHooks,
             mandatoryFilters: mandatoryFilters,
             typedPolicies: new TypedPolicySources(
-                new RowPolicyFactory(new PolicyPredicateRenderer()), new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options)), callerAttributes),
+                new RowPolicyFactory(new PolicyPredicateRenderer(), Autheris.Application.Policy.Lint.PolicyParserSetup.CreateParser()), new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options)), callerAttributes),
             timeProvider: time,
             rowScopeCompiler: rowScopes);
+    }
+
+    /// <summary>A decision with a typed row policy, as the decision point gives it for a SQL source.</summary>
+    public static TableAccessDecision Filtered(TableIdentifier table, string filter)
+    {
+        var rows = new RowPolicyFactory(new PolicyPredicateRenderer(), Autheris.Application.Policy.Lint.PolicyParserSetup.CreateParser());
+        var predicate = rows.ParseAdminPredicate(
+            filter, new TrinoSqlEngine.Governance.TableIdentity(table.Schema, table.TableName), ["status", "amount", "email", "level", "department"], DatabaseDialect.PostgreSql);
+        return TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
+            .WithAdditionalRowPolicy(rows.FromPredicate(predicate, DatabaseDialect.PostgreSql));
     }
 }

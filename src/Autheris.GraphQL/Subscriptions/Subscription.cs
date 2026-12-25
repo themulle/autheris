@@ -206,8 +206,6 @@ public sealed class Subscription
             }
         }
 
-        var subscriber = principal;
-
         await using var enumerator = sourceStream.GetAsyncEnumerator(guardCts.Token);
         while (true)
         {
@@ -250,9 +248,10 @@ public sealed class Subscription
                 continue; // Step-up table on the all-tables stream: nothing of the event (row, table name, metadata) is delivered.
             }
 
-            var decision = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber, ct);
+            var decision = await enforcer.EvaluateAndMaskAsync(cdcEvent, principal, ct);
             if (!decision.IsAllowed || decision.MaskedPayload == null)
             {
+                RefuseNotEnforceable(tableId, decision);
                 if (EndsStream(tableId, decision))
                 {
                     break;
@@ -269,6 +268,22 @@ public sealed class Subscription
                 PayloadJson: JsonSerializer.Serialize(decision.MaskedPayload),
                 Timestamp: cdcEvent.Timestamp
             );
+        }
+    }
+
+    /// <summary>
+    /// Ends a single-table stream with an error when the row rules of the subscriber cannot be applied to events of the table: it would stay
+    /// open without ever delivering one.
+    /// </summary>
+    private static void RefuseNotEnforceable(TableIdentifier? admittedTable, StreamSecurityDecision decision)
+    {
+        if (admittedTable is not null && decision.IsNotEnforceable)
+        {
+            throw new GraphQLException(
+                ErrorBuilder.New()
+                    .SetMessage(GraphQlGateErrorCodes.FixedMessage(GraphQlGateErrorCodes.ChangeEventsNotEnforceable))
+                    .SetCode(GraphQlGateErrorCodes.ChangeEventsNotEnforceable)
+                    .Build());
         }
     }
 

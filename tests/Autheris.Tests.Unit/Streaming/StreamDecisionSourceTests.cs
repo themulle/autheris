@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.RowScopes;
+using Autheris.Application.Plugins.Auth;
 using Autheris.Application.Policy;
 using Autheris.Application.Services;
 using Autheris.Application.Sql.Policy;
@@ -14,6 +15,7 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Plugins.Auth;
 using Autheris.Domain.Security;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Governance;
@@ -44,6 +46,7 @@ public sealed class StreamDecisionSourceTests
         after.CombinedRowFilterSql.ShouldBe(before.CombinedRowFilterSql);
         after.RowFilterParameters!.Values.ShouldBe(["EU"]);
         delivered.IsAllowed.ShouldBeFalse("the key source of the policy cannot be read for one event");
+        delivered.IsNotEnforceable.ShouldBeTrue();
     }
 
     [Theory]
@@ -61,6 +64,51 @@ public sealed class StreamDecisionSourceTests
         (await DecideAsync(pdp)).CombinedRowFilterSql.ShouldNotBeNullOrEmpty();
     }
 
+    [Theory]
+    [InlineData("row filter", "territory = 'US'", false, false)] // not a column of the catalog: the filter stays text, and queries are refused
+    [InlineData("columns per row", "territory = 'US'", false, false)]
+    [InlineData("no filter", "territory = 'US'", false, false)]
+    [InlineData("row filter", "LOWER(region) = 'us'", false, true)] // only the source can evaluate it
+    [InlineData("columns per row", "LOWER(region) = 'us'", false, true)]
+    [InlineData("row filter", "region = 'US'", false, true)]
+    [InlineData("columns per row", "region = 'US'", false, true)]
+    [InlineData("row filter", "region = 'EU'", true, true)]
+    [InlineData("columns per row", "region = 'EU'", true, true)]
+    [InlineData("no filter", "region = 'EU'", true, true)]
+    public async Task Filter_of_an_authorization_hook_applies_to_events_as_to_queries(string grants, string hookFilter, bool delivered, bool queryAllowed)
+    {
+        var filtered = Grant(scope: null);
+        filtered.RowFilters = grants == "no filter" ? [] : [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = "\"EU\"" }];
+        if (grants == "columns per row")
+        {
+            filtered.ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }, new ConsentColumnRule { ColumnName = "region", AccessLevel = ColumnAccessLevel.Clear }];
+            var unfiltered = Grant(scope: null);
+            unfiltered.ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }];
+            await _consents.CreateConsentAsync(unfiltered);
+        }
+
+        await _consents.CreateConsentAsync(filtered);
+
+        var pdp = StreamRlsPolicyEnforcerTestFactory.DecisionPoint(
+            _consents, new ConsentResolutionService(), _cache,
+            authorizationHooks: Autheris.Tests.Unit.Security.NullFake.Create<IAuthPluginHost>((m, _) => m.Name switch
+            {
+                "get_HasAuthorizationHooks" => true,
+                nameof(IAuthPluginHost.EvaluateAuthorizationHooksAsync) => new ValueTask<PluginAuthorizationResult>(
+                    Task.FromResult(PluginAuthorizationResult.Restrict(additionalRowFilterSql: hookFilter))),
+                _ => Autheris.Tests.Unit.Security.NullFake.UseDefault
+            }));
+        var decision = await DecideAsync(pdp);
+        decision.IsAllowed.ShouldBeTrue(string.Join(';', decision.DeniedReasons));
+        (decision.PerCellColumns is not null).ShouldBe(grants == "columns per row");
+
+        var result = await Enforcer(pdp).EvaluateAndMaskAsync(Event("EU"), Principal());
+
+        result.IsAllowed.ShouldBe(delivered, result.FilterReason);
+        result.IsNotEnforceable.ShouldBe(!hookFilter.StartsWith("region", StringComparison.Ordinal));
+        decision.RequireTypedRowPolicy().IsAllowed.ShouldBe(queryAllowed);
+    }
+
     [Fact]
     public async Task Table_whose_row_rules_live_in_the_source_delivers_no_event()
     {
@@ -68,7 +116,9 @@ public sealed class StreamDecisionSourceTests
         var pdp = Pdp();
 
         (await Enforcer(pdp, EnforcementMode.AutherisEnforced).EvaluateAndMaskAsync(Event("EU"), Principal())).IsAllowed.ShouldBeTrue();
-        (await Enforcer(pdp, EnforcementMode.Delegated).EvaluateAndMaskAsync(Event("EU"), Principal())).IsAllowed.ShouldBeFalse();
+        var refused = await Enforcer(pdp, EnforcementMode.Delegated).EvaluateAndMaskAsync(Event("EU"), Principal());
+        refused.IsAllowed.ShouldBeFalse();
+        refused.IsNotEnforceable.ShouldBeTrue();
     }
 
     private AccessDecisionPoint Pdp()

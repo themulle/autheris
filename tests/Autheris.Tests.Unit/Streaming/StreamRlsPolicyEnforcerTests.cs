@@ -228,14 +228,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "status", "amount"]);
-        SetupDecision(new TableAccessDecision(
-            Table: table,
-            IsAllowed: true,
-            ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
-            CombinedRowFilterSql: "status IN ('PENDING', 'PROCESSING') AND amount >= 100",
-            DeniedReasons: Array.Empty<string>(),
-            HasUnconstrainedColumnAllow: true
-        ));
+        SetupDecision(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "status IN ('PENDING', 'PROCESSING') AND amount >= 100"));
 
         var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
@@ -264,14 +257,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "status", "amount"]);
-        SetupDecision(new TableAccessDecision(
-            Table: table,
-            IsAllowed: true,
-            ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
-            CombinedRowFilterSql: "amount >= 100",
-            DeniedReasons: Array.Empty<string>(),
-            HasUnconstrainedColumnAllow: true
-        ));
+        SetupDecision(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "amount >= 100"));
 
         var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
@@ -299,14 +285,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "email", "level"]);
-        SetupDecision(new TableAccessDecision(
-            Table: table,
-            IsAllowed: true,
-            ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
-            CombinedRowFilterSql: "(level = 'GOLD' OR level = 'PLATINUM') AND email LIKE '%.client@%'",
-            DeniedReasons: Array.Empty<string>(),
-            HasUnconstrainedColumnAllow: true
-        ));
+        SetupDecision(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "(level = 'GOLD' OR level = 'PLATINUM') AND email LIKE '%.client@%'"));
 
         var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 

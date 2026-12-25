@@ -137,7 +137,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         if (metadata.IsDelegatedSource)
         {
             _logger.LogDebug("Streaming event '{EventId}' dropped: table '{Table}' leaves its row rules to the source", cdcEvent.EventId, cdcEvent.Table.ToQualifiedName());
-            return StreamSecurityDecision.Denied("Row rules of a delegated source cannot be enforced on change events");
+            return StreamSecurityDecision.NotEnforceable("Row rules of a delegated source cannot be enforced on change events");
         }
 
         // 4. The decision point: one Streaming read decision per event and table. Its caches are keyed by subject context and policy epoch and
@@ -180,7 +180,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             _logger.LogDebug(
                 "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': virtual filters apply.",
                 cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
-            return StreamSecurityDecision.Denied("Virtual filters cannot be enforced on change events");
+            return StreamSecurityDecision.NotEnforceable("Virtual filters cannot be enforced on change events");
         }
 
         // A row rule on attributes of the caller holds for the token they came from.
@@ -190,6 +190,14 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         }
 
         // 5. Row policy (fail closed, SQL three-valued logic)
+        if (!IsRowPolicyEnforceable(decision, metadata))
+        {
+            _logger.LogDebug(
+                "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': the row policy cannot be evaluated on a change event.",
+                cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
+            return StreamSecurityDecision.NotEnforceable("The row policy cannot be enforced on change events");
+        }
+
         if (!MatchesRowPolicy(decision, rawPayload, metadata, out var matchedPerCellSignatures))
         {
             _logger.LogDebug("Streaming event '{EventId}' filtered out by the row policy for subscriber '{UserSid}'", cdcEvent.EventId, userSid.Value);
@@ -238,13 +246,36 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
     }
 
     /// <summary>
+    /// True when the whole row policy of the decision can be evaluated on one row. Like the SQL path, a decision on a SQL source (and every
+    /// decision with a typed policy or a policy per cell) must be typed as a whole: a filter that exists as text only would be missed.
+    /// </summary>
+    private static bool IsRowPolicyEnforceable(TableAccessDecision decision, TableMetadata metadata)
+    {
+        var mustBeTyped = metadata.DataSourceType == DataSourceType.Sql || decision.RowPolicy is not null || decision.PerCellColumns is not null;
+        if (mustBeTyped && !decision.RequireTypedRowPolicy().IsAllowed)
+        {
+            return false;
+        }
+
+        return decision.RowPolicy is null
+            || (decision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy typed
+                && PolicyPredicateRowEvaluator.TryFilter([], typed.Predicate, metadata, out _) == RowPredicateOutcome.Enforceable);
+    }
+
+    /// <summary>
     /// True when the decision gives the caller the row of the event. For a decision per cell, <paramref name="signatures"/> are the grant
-    /// signatures whose scope covers the row. A policy that cannot be evaluated on a single row (a key source) is not true for it.
+    /// signatures whose scope covers the row. Every part applies: the policy of the table and the scopes per cell.
     /// </summary>
     private static bool MatchesRowPolicy(
         TableAccessDecision decision, IReadOnlyDictionary<string, object?> payload, TableMetadata metadata, out List<int>? signatures)
     {
         signatures = null;
+        if (decision.RowPolicy is not null &&
+            (decision.RowPolicy is not Autheris.Application.Policy.PolicyPredicateRowPolicy typed || !PolicyPredicateRowEvaluator.Matches(payload, typed.Predicate, metadata)))
+        {
+            return false;
+        }
+
         if (decision.PerCellColumns is not null)
         {
             if (decision.PerCellColumns is not Autheris.Application.Policy.RowScopes.PerCellColumnPolicy cells || !cells.TryEvaluateNarrowing(payload, metadata))
@@ -256,13 +287,8 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return signatures.Count > 0;
         }
 
-        if (decision.RowPolicy is not null)
-        {
-            return decision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy typed && PolicyPredicateRowEvaluator.Matches(payload, typed.Predicate, metadata);
-        }
-
         // A filter without a typed form (a source that is not SQL): the text decides.
-        return string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
+        return decision.RowPolicy is not null || string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
             || StreamingRowFilterAstEvaluator.Matches(payload, decision.CombinedRowFilterSql, metadata.Dialect);
     }
 

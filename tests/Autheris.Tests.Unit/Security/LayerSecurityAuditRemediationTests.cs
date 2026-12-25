@@ -67,11 +67,7 @@ public sealed class LayerSecurityAuditRemediationTests
 
         // Policy allows read but with RLS filter: department = 'HR'
         policyMock.DecideAsync(Arg.Any<Autheris.Application.Policy.Pdp.AccessRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TableAccessDecision>(TableAccessDecision.Allowed(
-                table,
-                new Dictionary<string, ColumnAccessLevel>(),
-                rowFilterSql: "department = 'HR'",
-                hasUnconstrainedColumnAllow: true)));
+            .Returns(new ValueTask<TableAccessDecision>(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "department = 'HR'")));
 
         metadataMock.GetTableMetadataAsync(table, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableMetadata?>(new TableMetadata
