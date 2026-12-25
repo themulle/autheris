@@ -502,10 +502,12 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 break;
             case JoinedTableSource joined:
                 GenerateTableSource(joined.Left, ref builder, context);
-                if (joined.Type == JoinType.Natural && !SupportsJoinUsing)
+                if (!SupportsJoinUsing && (joined.Type == JoinType.Natural || joined.Condition is UsingJoinCondition))
                 {
-                    // A natural join merges its columns like USING, so a dialect without USING has no form for it either.
-                    throw UnsupportedConstruct("NATURAL JOIN", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JoinNatural);
+                    // ON l.c = r.c is not equivalent (USING and NATURAL merge the column), so the construct is rejected.
+                    throw joined.Type == JoinType.Natural
+                        ? UnsupportedConstruct("NATURAL JOIN", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JoinNatural)
+                        : UnsupportedConstruct("JOIN … USING", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JoinUsing);
                 }
 
                 builder.Append(' ');
@@ -527,12 +529,6 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 }
                 else if (joined.Condition is UsingJoinCondition usingCond)
                 {
-                    if (!SupportsJoinUsing)
-                    {
-                        // ON l.c = r.c is not equivalent (USING merges the column), so the construct is rejected.
-                        throw UnsupportedConstruct("JOIN … USING", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JoinUsing);
-                    }
-
                     builder.Append(" USING (");
                     for (int i = 0; i < usingCond.Columns.Count; i++)
                     {
