@@ -177,12 +177,13 @@ public partial class GovernanceRepository
                 }
             }
 
-            foreach (var table in tables.Values)
+            // The catalog version is locked before the table epochs, and the epochs in one order, as in every other catalog write.
+            patternVersion = patternTouched ? await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false) : null;
+            foreach (var (_, table) in tables.OrderBy(static t => t.Key, StringComparer.OrdinalIgnoreCase))
             {
                 await IncrementTableEpochInternalAsync(conn, tx, table, ct).ConfigureAwait(false);
             }
 
-            patternVersion = patternTouched ? await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false) : null;
             await EmitGrantRevokedEventsInTransactionAsync(conn, tx, revokedEvents, ct).ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
         }

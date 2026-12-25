@@ -395,16 +395,21 @@ public partial class GovernanceRepository
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
+                // The catalog version is locked before the table epoch, as in every other catalog write; the opposite order can deadlock with an import.
+                Autheris.Application.Catalog.CatalogVersion newVersion = default;
                 change = await CatalogKeyDefinitionStore.ReplaceNarrowAsync(
                     conn, tx, KeyDialect, table, primaryKey, indexes, primaryKeyDirections,
-                    () => IncrementTableEpochInternalAsync(conn, tx, table, ct), ct).ConfigureAwait(false);
+                    async () =>
+                    {
+                        newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
+                        await IncrementTableEpochInternalAsync(conn, tx, table, ct).ConfigureAwait(false);
+                    }, ct).ConfigureAwait(false);
                 if (change is null)
                 {
                     await tx.RollbackAsync(ct).ConfigureAwait(false);
                     return null;
                 }
 
-                var newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
                 await SetTableEpochChangeVersionInternalAsync(conn, tx, table, newVersion.StructureVersion + newVersion.ContentVersion, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 await PublishCatalogChangedEventAsync(newVersion, ct).ConfigureAwait(false);
