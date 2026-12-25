@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Answers with rows of a data product that could not be refreshed say so: the header `X-Autheris-Stale-As-Of`, `staleAsOf` in WebSQL, REST
+  data, job and MCP results, `extensions.staleAsOf` in GraphQL and the Trino warning `AUTHERIS_STALE_DATA` carry the load time.
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
   administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
@@ -138,12 +140,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Row scopes of grants, access profiles, write rules and hard policies apply together to one table, and to joined tables, also when they
   use different values. Row policies that cannot be combined deny their own table only.
 - A grant whose row scope does not cover a table no longer removes the access that other grants give there.
-- Catalog and profile requests can be decided and time out when a workflow route for a domain exists. A request that cannot be handled no
-  longer stops the timeout sweep.
-- `live` and `onDemand` data products recover from a failed load: a later read loads them again, after a pause of 10 seconds. A product
-  whose base object was inactive for a while is readable again within about a minute after the base object is active.
-- The last result of a `live` or `onDemand` product stays available as the fallback of a failed reload until `maxStaleness`, or for 15
-  minutes after its ttl without one. A data product whose new result is empty no longer keeps serving the previous rows.
+- Catalog and profile requests can be decided and time out when a workflow route for a domain exists. A request that cannot be handled, or
+  whose own call times out, no longer stops the timeout sweep.
+- `live` and `onDemand` data products recover from a failed load: a later read loads them again. The pause between two attempts starts at 10
+  seconds and grows with every failure up to 5 minutes; it is 1 to 15 minutes when waiting does not repair the cause (a definition the source
+  refuses, missing rights, a load limit). A product whose base object was inactive for a while is readable again within about a minute after
+  the base object is active.
+- The last result of a `live` or `onDemand` product stays available as the fallback of a failed reload until `maxStaleness`; without one for
+  1 minute (`live`) or 15 minutes after its ttl (`onDemand`). A data product whose new result is empty no longer keeps serving the previous rows.
+- A read of a data product returns only rows of the definition and the column classes it was authorized with. When a base column was
+  classified or the definition changed in the meantime, the request answers 409 `PRODUCT_DEFINITION_CHANGED` and the next one is decided anew.
+- Writes follow the coverage rule of reads: a grant whose row scope does not cover the table neither removes nor adds writable columns.
+- Joined tables with columns of the same name and different masks can be queried together; every column keeps its own mask.
+- The rows of a finished statement and of an async job are handed out only while the values of row scopes, column rules per row and masks are
+  the ones the result was produced with. Job results from before this version have to be requested again.
 - With `GovernanceDb:Migrations:AllowNewerSchema=true` a replica stays ready next to a newer governance schema and reports it as degraded.
   The runbook (4.ac) describes rolling upgrades; the upgrade from 3.4.0 to a release with schema steps needs a short maintenance window.
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
