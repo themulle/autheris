@@ -447,7 +447,13 @@ public static partial class StreamingRowFilterAstEvaluator
 
         return payload =>
         {
-            bool hasVal = TryGetPayloadValue(payload, leftCol, out var val) && val != null && val is not DBNull;
+            // A column that is absent from the payload is unknown, not NULL: the event does not pass.
+            if (!TryGetPayloadValue(payload, leftCol, out var val))
+            {
+                return null;
+            }
+
+            bool hasVal = val != null && val is not DBNull;
             return isNot ? hasVal : !hasVal;
         };
     }

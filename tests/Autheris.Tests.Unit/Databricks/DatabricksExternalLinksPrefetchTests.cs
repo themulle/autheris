@@ -13,7 +13,7 @@ using static Autheris.Tests.Unit.Databricks.DatabricksExternalLinksTestSupport;
 using static Autheris.Tests.Unit.Databricks.DatabricksTestSupport;
 
 /// <summary>#2024: EXTERNAL_LINKS chunks downloaded ahead in parallel while rows are delivered in strict chunk order (HTTP fakes only).</summary>
-public sealed class DatabricksExternalLinksPrefetchTests(ITestOutputHelper output)
+public sealed class DatabricksExternalLinksPrefetchTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
 
@@ -78,27 +78,24 @@ public sealed class DatabricksExternalLinksPrefetchTests(ITestOutputHelper outpu
     }
 
     [Fact]
-    public async Task Parallel_download_is_faster_than_the_sequential_one_with_latency_on_every_chunk()
+    public async Task Parallel_download_overlaps_the_chunk_latencies_that_the_sequential_one_pays_one_after_the_other()
     {
         var sequential = new ChunkedResult(8) { Latency = TimeSpan.FromMilliseconds(100) };
         var parallel = new ChunkedResult(8) { Latency = TimeSpan.FromMilliseconds(100) };
 
-        var watch = Stopwatch.StartNew();
         await using (var reader = await sequential.OpenAsync(prefetch: 0))
         {
             (await ChunkedResult.ReadAllAsync(reader).WaitAsync(Guard)).ShouldBe(sequential.ExpectedRows);
         }
 
-        var sequentialTime = watch.Elapsed;
-        watch.Restart();
         await using (var reader = await parallel.OpenAsync(prefetch: 3))
         {
             (await ChunkedResult.ReadAllAsync(reader).WaitAsync(Guard)).ShouldBe(parallel.ExpectedRows);
         }
 
-        var parallelTime = watch.Elapsed;
-        output.WriteLine($"SIMULATION (fake HTTP handlers, 100 ms latency per chunk, 8 chunks): sequential {sequentialTime.TotalMilliseconds:F0} ms, parallel (3 ahead) {parallelTime.TotalMilliseconds:F0} ms");
-        parallelTime.ShouldBeLessThan(sequentialTime * 0.7);
+        // The number of downloads in flight at the same time decides the total latency (8 chunks of 100 ms), not the speed of the machine.
+        sequential.MaxConcurrentDownloads.ShouldBe(1);
+        parallel.MaxConcurrentDownloads.ShouldBeGreaterThan(1);
     }
 
     [Fact]

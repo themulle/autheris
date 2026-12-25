@@ -111,7 +111,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 1. Governed REST Data API: /api/v1/data/{domain}/{schema}/{table} or /api/v1/data/{datasetId}
         if (normEndpoint.StartsWith("/api/v1/data", StringComparison.OrdinalIgnoreCase))
         {
-            if (!DataBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!DataBranchAllowed || normMethod != "GET" || !IsDataReadPath(normEndpoint)) return UnknownEndpoint(endpoint, method);
             if (_dataQueryService == null)
             {
                 return SerializeError("ServiceUnavailable", 503, "GovernedDataQueryService is not registered.");
@@ -139,7 +139,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 2. Catalog datasets list: /api/v1/catalog/datasets
         if (normEndpoint.Equals("/api/v1/catalog/datasets", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -153,7 +153,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 3. Catalog dataset detail: /api/v1/catalog/datasets/{datasetId}
         if (normEndpoint.StartsWith("/api/v1/catalog/datasets/", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -175,7 +175,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 4. Catalog search: /api/v1/catalog/search
         if (normEndpoint.StartsWith("/api/v1/catalog/search", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -191,7 +191,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         // 5. Catalog datasources: /api/v1/catalog/datasources
         if (normEndpoint.StartsWith("/api/v1/catalog/datasources", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CatalogBranchAllowed) return UnknownEndpoint(endpoint, method);
+            if (!CatalogBranchAllowed || normMethod != "GET") return UnknownEndpoint(endpoint, method);
             McpResultMasking.Report(false);
             if (_catalogDiscoveryService == null)
             {
@@ -463,6 +463,13 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         return sql;
     }
 
+    /// <summary>True for <c>/api/v1/data</c> with at most domain, schema and table; a longer path is another operation of the data API.</summary>
+    private static bool IsDataReadPath(string endpoint)
+    {
+        var segments = endpoint.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length is >= 3 and <= 6 && segments[2] == "data";
+    }
+
     internal static TableIdentifier? ExtractTableIdentifier(string endpoint, IReadOnlyDictionary<string, object?> parameters)
     {
         if (parameters.TryGetValue("dataset", out var dsObj) && dsObj is string dsStr && McpDatasetCatalog.TryParseDatasetId(dsStr, out var tid))
@@ -479,7 +486,7 @@ public sealed class ApiDispatcherService : IApiDispatcherService
         }
 
         // segments: ["api", "v1", "data", {domain}, {schema}, {table}]; the former two-part facade form defaults the schema to "public".
-        if (segments.Length >= 5 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "data")
+        if (segments.Length is 5 or 6 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "data")
         {
             var domain = segments[3];
             var schema = segments.Length >= 6 ? segments[4] : "public";

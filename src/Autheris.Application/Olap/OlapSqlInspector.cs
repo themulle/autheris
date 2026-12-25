@@ -236,7 +236,7 @@ public static class OlapSqlInspector
         using var setup = connection.CreateCommand();
         setup.CommandText =
             "SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; SET enable_external_access = false; " +
-            "PRAGMA max_memory = '64MB'; PRAGMA threads = 1; SET lock_configuration = true;";
+            "PRAGMA max_memory = '64MB'; PRAGMA threads = 1; " + DuckDbOlapEngine.SessionZoneSql + " SET lock_configuration = true;";
         setup.ExecuteNonQuery();
         return connection;
     }

@@ -95,6 +95,20 @@ public sealed class RedisRevocationConversionSecurityTests
         (await service.IsRevokedAsync(Token(FreshSubject, revokedAt.AddMinutes(-1)))).ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RedisRevocation_LegacyConversion_FailsWhenNoPrimaryIsConnected()
+    {
+        var redis = new FakeRedis();
+        redis.Server.IsConnected.Returns(false);
+        var service = new RedisTokenRevocationService(
+            redis.Multiplexer,
+            Microsoft.Extensions.Options.Options.Create(new CachingOptions()),
+            NullLogger<RedisTokenRevocationService>.Instance);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => service.ConvertLegacyTenantScopedKeysAsync());
+    }
+
     private static string LegacyKey(RedisTokenRevocationService service, string tenant, string subject) =>
         service.BuildKey(RedisTokenRevocationService.LegacyTenantScopedPrefix + tenant + "|" + TokenRevocationKeys.Normalize(subject));
 
@@ -122,7 +136,7 @@ public sealed class RedisRevocationConversionSecurityTests
             _db.KeyTimeToLiveAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
                 .Returns(ci => Task.FromResult<TimeSpan?>(_store.TryGetValue(ci.ArgAt<RedisKey>(0).ToString(), out var entry) ? entry.Ttl : null));
 
-            var server = Substitute.For<IServer>();
+            var server = Server = Substitute.For<IServer>();
             server.IsConnected.Returns(true);
             server.IsReplica.Returns(false);
             server.KeysAsync(Arg.Any<int>(), Arg.Any<RedisValue>(), Arg.Any<int>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CommandFlags>())
@@ -133,6 +147,8 @@ public sealed class RedisRevocationConversionSecurityTests
             Multiplexer.GetEndPoints(Arg.Any<bool>()).Returns(new EndPoint[] { new DnsEndPoint("redis", 6379) });
             Multiplexer.GetServer(Arg.Any<EndPoint>(), Arg.Any<object?>()).Returns(server);
         }
+
+        public IServer Server { get; }
 
         public IConnectionMultiplexer Multiplexer { get; }
 

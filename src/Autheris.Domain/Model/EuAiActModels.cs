@@ -17,7 +17,7 @@ public sealed record EuAiActArticle10Certificate(
 );
 
 public sealed record AuditLineageSummary(
-    int TotalAuditEvents,
-    int TotalPerturbations,
-    int SmallCohortSuppressionCount
+    int? TotalAuditEvents,
+    int? TotalPerturbations,
+    int? SmallCohortSuppressionCount
 );

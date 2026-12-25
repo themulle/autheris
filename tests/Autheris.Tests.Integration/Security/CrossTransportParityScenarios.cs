@@ -335,7 +335,8 @@ Guid tableId, CancellationToken ct = default)
     ];
 
     private static ConsentColumnRule SsnRule(ColumnAccessLevel level) => new() { ColumnName = "ssn", AccessLevel = level };
-    private static ConsentColumnRule SsnScopeRule(string scope, ColumnAccessLevel level) => new() { ColumnName = "ssn", AccessLevel = level, ApplicableScopes = [scope] };
+    private static ConsentColumnRule SsnScopeRule(string scope, ColumnAccessLevel level) =>
+        new() { ColumnName = "ssn", AccessLevel = level, ApplicableScopes = [scope], Origin = level == ColumnAccessLevel.Clear ? ColumnRuleOrigin.Release : null }; // a rule for one scope is a deliberate clearance
 
     private static AccessProfile StrictProfile(Sid sid, DateTimeOffset now) => new()
     {

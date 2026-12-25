@@ -26,11 +26,17 @@ public sealed partial class HttpApiSyncGovernanceTests
     {
         public Dictionary<TableIdentifier, TableMetadata> Items { get; } = new();
 
+        /// <summary>Once set, every read fails like a dropped database connection.</summary>
+        public bool FailReads { get; set; }
+
+        /// <summary>Turns <see cref="FailReads"/> on with the first write.</summary>
+        public bool FailReadsAfterUpsert { get; set; }
+
         public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(Items.TryGetValue(table, out var meta) ? meta : null);
+            FailReads ? throw new InvalidOperationException("connection lost") : Task.FromResult(Items.TryGetValue(table, out var meta) ? meta : null);
 
         public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TableMetadata>>(Items.Values.ToList());
+            FailReads ? throw new InvalidOperationException("connection lost") : Task.FromResult<IReadOnlyList<TableMetadata>>(Items.Values.ToList());
 
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
         {
@@ -39,6 +45,7 @@ public sealed partial class HttpApiSyncGovernanceTests
 
             var stored = metadata with { Table = metadata.Table with { Id = tableId } };
             Items[metadata.Identifier] = stored;
+            if (FailReadsAfterUpsert) FailReads = true;
             return Task.FromResult(stored);
         }
 
@@ -102,6 +109,9 @@ public sealed partial class HttpApiSyncGovernanceTests
 
         public bool CanWriteTableProtection => true;
 
+        /// <summary>Answers a table class write as kept by a Data Governance decision.</summary>
+        public bool SkipTableClass { get; set; }
+
         public Task<DomainServiceResult<ProtectionWriteOutcome>> SetTableProtectionAsync(
             string systemActor, string datasetId, ProtectionClass? requestedClass, string? requestedMaskCategory, bool dryRun, CancellationToken ct)
         {
@@ -109,7 +119,7 @@ public sealed partial class HttpApiSyncGovernanceTests
             var effective = new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, Guid.Empty), null, requestedClass ?? ProtectionClass.Confidential, requestedClass ?? ProtectionClass.Confidential,
                 null, new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest);
-            return Task.FromResult(new DomainServiceResult<ProtectionWriteOutcome>(DomainServiceStatus.Ok, new ProtectionWriteOutcome(datasetId, Guid.Empty, null, effective)));
+            return Task.FromResult(new DomainServiceResult<ProtectionWriteOutcome>(DomainServiceStatus.Ok, new ProtectionWriteOutcome(datasetId, Guid.Empty, null, effective, Outcome: SkipTableClass ? ColumnWriteOutcome.SkippedByPrecedence : ColumnWriteOutcome.Applied)));
         }
 
         public Task<IngestionColumnWriteResult> ApplyAsync(

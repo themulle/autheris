@@ -638,10 +638,7 @@ internal static partial class CatalogBatchUpsertHelper
     {
         var results = new CatalogTableUpsertResult[chunk.Count];
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        var tables = await SelectChunkTablesAsync(repo, conn, null, chunk, lockForUpdate: false, ct).ConfigureAwait(false);
-        var loadedIds = tables.Values.Select(e => e.Id).ToList();
-        var details = await LoadChunkDetailsAsync(repo, conn, null, loadedIds, ct).ConfigureAwait(false);
-
+        // Epochs first: a change committed between the two reads then leaves the cached metadata stale-marked, never fresh-marked.
         Dictionary<Guid, long>? epochs = null;
         try
         {
@@ -651,6 +648,10 @@ internal static partial class CatalogBatchUpsertHelper
         {
             repo.LogCatalogNotice("Table epochs could not be read after batch upsert; loaded metadata will not be cached.");
         }
+
+        var tables = await SelectChunkTablesAsync(repo, conn, null, chunk, lockForUpdate: false, ct).ConfigureAwait(false);
+        var loadedIds = tables.Values.Select(e => e.Id).ToList();
+        var details = await LoadChunkDetailsAsync(repo, conn, null, loadedIds, ct).ConfigureAwait(false);
 
         var overlays = await DatasetCatalogStore.ReadOverlayAsync(conn, null, repo.KeyDialect, null, repo.CatalogLogger, ct).ConfigureAwait(false);
 

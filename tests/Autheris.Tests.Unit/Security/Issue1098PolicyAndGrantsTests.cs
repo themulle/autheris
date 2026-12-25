@@ -296,6 +296,42 @@ public sealed class Issue1098PolicyAndGrantsTests
     }
 
     [Fact]
+    public async Task Row_scoped_grants_next_to_the_protection_baseline_do_not_narrow_the_rows()
+    {
+        var time = new AdjustableClassificationTimeProvider(FixedNow);
+        var resolver = new ClassificationAccessResolver(
+            new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), timeProvider: time), new TestInMemoryClassificationStore(), time);
+        var meta = OrdersMetadata(DomainBOrders, emailPii: true);
+        Consent RegionGrant(string region) => new()
+        {
+            Id = Guid.NewGuid(),
+            TableIdentifier = DomainBOrders,
+            GranteeType = GranteeType.User,
+            GranteeSid = UserSid,
+            Effect = ConsentEffect.Allow,
+            ValidFrom = FixedNow.AddDays(-1),
+            ValidTo = FixedNow.AddDays(5),
+            RowFilters =
+            [
+                new ConsentRowFilter { FilterGroup = 0, ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = "\"" + region + "\"", ValueSource = "LITERAL" }
+            ]
+        };
+
+        var consents = new FakeConsentRepository();
+        await consents.CreateConsentAsync(RegionGrant("EU"));
+        await consents.CreateConsentAsync(RegionGrant("US"));
+        var pdp = CreatePdp(
+            resolver, consents, time, protection: PublicProtection(),
+            rowScopeCompiler: new RowScopeCompiler(classificationResolver: resolver, timeProvider: time));
+        var subject = SecurityPrincipalContext.FromPrincipal(CreatePrincipal(UserSid), "Bearer");
+
+        var decision = await pdp.DecideAsync(new AccessRequest(subject, meta, AccessOperation.Read, AccessTransport.Rest));
+
+        decision.IsAllowed.ShouldBeTrue(string.Join("; ", decision.DeniedReasons));
+        decision.HasRowFilter.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task H2_DecideWriteAsync_EnforcesProtectionMasksAndPersistedClassifications_BlockingDmlSideChannelsUnlessUnmasked()
     {
         var time = new AdjustableClassificationTimeProvider(FixedNow);

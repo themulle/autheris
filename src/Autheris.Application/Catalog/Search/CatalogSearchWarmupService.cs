@@ -162,6 +162,11 @@ public sealed class CatalogSearchWarmupService : BackgroundService
 
             if (stoppingToken.IsCancellationRequested) break;
 
+            if (_searchEngine is ICatalogSearchVectorRetry vectorRetry)
+            {
+                await vectorRetry.RetryMissingVectorsAsync(stoppingToken).ConfigureAwait(false);
+            }
+
             await WaitForCooldownAsync(stoppingToken).ConfigureAwait(false);
             if (stoppingToken.IsCancellationRequested) break;
 
@@ -282,7 +287,8 @@ public sealed class CatalogSearchWarmupService : BackgroundService
                     {
                         var snapshot = await _snapshotProvider.GetSnapshotAsync(ct).ConfigureAwait(false);
                         tables = snapshot.Tables;
-                        targetVersion ??= snapshot.Version;
+                        // The index holds the tables of the snapshot: record the version of the snapshot, not a newer one read before it.
+                        targetVersion = snapshot.Version;
                     }
                     catch (Autheris.Domain.Exceptions.CatalogSnapshotNotReadyException)
                     {

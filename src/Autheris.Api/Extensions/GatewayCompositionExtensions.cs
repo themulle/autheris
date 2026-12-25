@@ -53,8 +53,10 @@ public static class GatewayCompositionExtensions
 
         services.AddGatewayTelemetry(configuration);
         services.AddDataSourceHierarchicalConfiguration(configuration);
-        var gatewayOptions = services.AddGatewayOptions(configuration, environment);
+        var gatewayOptions = services.AddGatewayOptions(configuration, environment, bootstrapLoggerFactory?.CreateLogger("Autheris.Startup"));
         services.AddGatewayInfrastructure(gatewayOptions, environment, configuration);
+        // registered after the infrastructure so that the reporter starts after the governance migration (it reads the catalog).
+        services.AddDataSourceTransportReporter();
         services.AddGatewayAuth(gatewayOptions, environment, configuration);
         // one switch for all sample content (demo catalog, finance/hr GraphQL types, demo MCP tools, golden queries)
         var demoDataEnabled = DemoDataSwitch.Resolve(gatewayOptions, environment.EnvironmentName);

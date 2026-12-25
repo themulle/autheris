@@ -230,6 +230,21 @@ public abstract class UsageContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Adding_a_tariff_version_keeps_an_earlier_end_date_of_the_previous_version()
+    {
+        if (!Store.IsAvailable) return;
+
+        var end = Day1.AddDays(2);
+        await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
+            "pg-gap", 0, Day1, end, 1m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "first"), null);
+        await Store.Usage.AddTariffVersionAsync(new UsageTariffVersion(
+            "pg-gap", 0, Day1.AddDays(10), null, 2m, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UtcNow, "second"), null);
+
+        var list = await Store.Usage.GetTariffsAsync(Day1, Day1.AddDays(20));
+        list.Single(t => t.DataSource == "pg-gap" && t.Version == 1).ValidUntil.Should().Be(end);
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Add_tariff_version_closes_previous_and_consumer_queries_read_usage_daily()
     {
         if (!Store.IsAvailable) return;

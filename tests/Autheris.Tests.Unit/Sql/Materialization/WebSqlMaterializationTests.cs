@@ -79,7 +79,8 @@ public sealed class WebSqlMaterializationTests
     private static (WebSqlMaterializationService Service, FakeAuditWriter Audit, FakeGovernanceEpochStore GovEpochs, FakeTableEpochService TableEpochs, FakeTimeProvider Time, WebSqlMaterializationStore Store)
         CreateHarness(
             GatewayOptions? options = null,
-            IReadOnlyList<IReadOnlyDictionary<string, object?>>? rows = null)
+            IReadOnlyList<IReadOnlyDictionary<string, object?>>? rows = null,
+            Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
         var opts = Options.Create(options ?? EnabledOptions());
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
@@ -93,7 +94,7 @@ public sealed class WebSqlMaterializationTests
         var duckDb = new DuckDbOlapEngine(new DuckDbOlapOptions { MaxMemory = "128MB", MaxThreads = 2, QueryTimeoutSeconds = 15 });
         var sqlService = new StubGovernedSqlExecutionService(rows ?? DefaultRows());
         var service = new WebSqlMaterializationService(
-            sqlService, duckDb, store, codec, audit, opts, govProvider, tableEpochs, time, nodeId: "node-01");
+            sqlService, duckDb, store, codec, audit, opts, scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance, govProvider, tableEpochs, time, nodeId: "node-01");
         return (service, audit, govStore, tableEpochs, time, store);
     }
 
@@ -142,6 +143,20 @@ public sealed class WebSqlMaterializationTests
             auditDoc.RootElement.GetProperty("materialization_id").GetString().ShouldBe(followUp.MaterializationId);
             auditDoc.RootElement.GetProperty("source_statement_digest").GetString().ShouldBe(followUp.SourceStatementDigest);
         }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task FollowUp_RunsUnderTheScopeLimits()
+    {
+        var (service, _, _, _, _, _) = CreateHarness(scopeGuard: new RefusingScopeGuard());
+        var user = Caller("S-1-5-21-1001");
+        var created = await service.MaterializeAsync(
+            new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"),
+            user);
+
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayThrottledException>(() =>
+            service.ExecuteFollowUpAsync("SELECT id FROM _mat_data", created.Handle, user));
     }
 
     [Fact]
@@ -474,5 +489,20 @@ public sealed class WebSqlMaterializationTests
 
         public ValueTask<long?> GetClusterInvalidationSequenceAsync(CancellationToken ct = default) =>
             ValueTask.FromResult<long?>(Unavailable ? null : _generation);
+    }
+
+    private sealed class RefusingScopeGuard : Autheris.Application.Common.Quota.IScopeQueryExecutionGuard
+    {
+        public Task RunAsync(ClaimsPrincipal? principal, string? apiKey, string? clientIp, Func<Autheris.Application.Common.Quota.ScopeExecutionLease, CancellationToken, Task> work, CancellationToken callerToken = default) =>
+            throw new Autheris.Domain.Exceptions.GatewayThrottledException("scope limit", retryAfterSeconds: 1);
+
+        public Task<T> RunAsync<T>(ClaimsPrincipal? principal, string? apiKey, string? clientIp, Func<Autheris.Application.Common.Quota.ScopeExecutionLease, CancellationToken, Task<T>> work, CancellationToken callerToken = default) =>
+            throw new Autheris.Domain.Exceptions.GatewayThrottledException("scope limit", retryAfterSeconds: 1);
+
+        public bool TryGetAmbient(out Autheris.Application.Common.Quota.ScopeExecutionLease lease)
+        {
+            lease = default;
+            return false;
+        }
     }
 }

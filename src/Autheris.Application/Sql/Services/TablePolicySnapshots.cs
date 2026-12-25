@@ -28,14 +28,18 @@ internal static class TablePolicySnapshots
     /// <summary>
     /// Reports the policy the statement just authorized was decided under; builds it only when a collector is listening. The reporter names
     /// the tables it resolved for the statement: a table without a snapshot marks the binding incomplete, so it is never served after a
-    /// policy change on the strength of the tables that were reported.
+    /// policy change on the strength of the tables that were reported. <paramref name="composedOf"/> names the objects the statement
+    /// references that are composed of the reported tables (a semantic model over its backing table); they are covered by those snapshots.
     /// </summary>
-    public static void Report(Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> snapshots, IEnumerable<TableIdentifier> resolvedTables)
+    public static void Report(
+        Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> snapshots,
+        IEnumerable<TableIdentifier> resolvedTables,
+        IEnumerable<TableIdentifier>? composedOf = null)
     {
         if (Sink.Value is { } binding)
         {
             var reported = snapshots();
-            binding.AddSnapshots(reported, resolvedTables.All(reported.ContainsKey));
+            binding.AddSnapshots(reported, resolvedTables.All(reported.ContainsKey), composedOf);
         }
     }
 

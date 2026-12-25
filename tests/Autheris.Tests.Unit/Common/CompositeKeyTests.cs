@@ -99,4 +99,17 @@ public class CompositeKeyTests
         Assert.Equal(2, compositeRel.JoinKeysParent.Count);
         Assert.Equal(2, compositeRel.JoinKeysChild.Count);
     }
+
+    [Fact]
+    public void CompositeKey_JsonValues_EqualTheClrValuesTheyDenote()
+    {
+        var fromJson = new CompositeKey(
+            System.Text.Json.JsonDocument.Parse("42").RootElement,
+            System.Text.Json.JsonDocument.Parse("\"A-1\"").RootElement,
+            System.Text.Json.JsonDocument.Parse("1.50").RootElement);
+        var fromProvider = new CompositeKey(42, "A-1", 1.5m);
+
+        Assert.Equal(fromProvider, fromJson);
+        Assert.Equal(fromProvider.GetHashCode(), fromJson.GetHashCode());
+    }
 }

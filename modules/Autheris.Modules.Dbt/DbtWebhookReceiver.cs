@@ -124,7 +124,7 @@ internal sealed class DbtWebhookReceiver : IDbtCloudWebhookHandler
 
         return new DbtWebhookProcessingResult(
             Success: true,
-            Message: $"Successfully processed dbt Cloud run {runId} status '{runStatus}'.",
+            Message: $"Acknowledged dbt Cloud run {runId} status '{runStatus}'; no action is taken.",
             EventType: eventType,
             RunId: runId
         );

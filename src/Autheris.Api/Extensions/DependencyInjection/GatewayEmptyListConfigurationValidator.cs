@@ -63,7 +63,7 @@ public sealed class GatewayEmptyListConfigurationValidator : IValidateOptions<Ga
             }
             else
             {
-                _logger?.LogWarning("{Key} is configured as an empty list and is treated as not configured. {Guidance}", key, rule.Guidance);
+                _logger?.LogWarning("{ConfigurationPath} is configured as an empty list and is treated as not configured. {Guidance}", key, rule.Guidance);
             }
         }
 

@@ -85,7 +85,8 @@ internal static class AccessGrantRecords
                     ConsentId = consentId,
                     TableColumnId = table.Columns.FirstOrDefault(col => string.Equals(col.ColumnName, c.Key, StringComparison.OrdinalIgnoreCase))?.Id ?? Guid.NewGuid(),
                     ColumnName = c.Key,
-                    AccessLevel = ParseAccessLevel(c.Value)
+                    AccessLevel = ParseAccessLevel(c.Value),
+                    Origin = ColumnRuleOrigin.Stated
                 }).ToList()
             });
         }

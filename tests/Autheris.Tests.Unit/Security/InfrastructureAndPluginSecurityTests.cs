@@ -33,6 +33,7 @@ using Autheris.Tests.Unit.TestSupport;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -76,6 +77,8 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     // H-01: L2 consent cache integrity, epoch rollback, Garnet/Redis authentication
     // =========================================================================
 
+    private const string ClusterKey = "cluster-master-key-cluster-master-key-0123";
+
     private static IKeyVaultSecretProvider SecretProvider(string secret)
     {
         var provider = Substitute.For<IKeyVaultSecretProvider>();
@@ -86,7 +89,8 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     private static ConsentCacheService CreateCache(
         IEpochValidationService epochService,
         IConnectionMultiplexer? multiplexer = null,
-        IKeyVaultSecretProvider? secretProvider = null)
+        IKeyVaultSecretProvider? secretProvider = null,
+        ILogger<ConsentCacheService>? logger = null)
     {
         return new ConsentCacheService(
             new MemoryCache(new MemoryCacheOptions()),
@@ -96,7 +100,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
             new MemoryPackCacheSerializer(),
             multiplexer,
             secretProvider,
-            NullLogger<ConsentCacheService>.Instance);
+            logger ?? NullLogger<ConsentCacheService>.Instance);
     }
 
     [Fact]
@@ -118,7 +122,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         multiplexer.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
 
-        using var cache = CreateCache(epochService, multiplexer, SecretProvider("cluster-master-key"));
+        using var cache = CreateCache(epochService, multiplexer, SecretProvider(ClusterKey));
 
         var decision = await cache.GetCachedDecisionAsync(new Sid("S-1-5-21-ATTACKER"), table);
 
@@ -127,12 +131,28 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     }
 
     [Fact]
+    public void H01_ShortL2IntegrityKey_IsReplacedByAPerProcessKeyWithAWarning()
+    {
+        var epochService = Substitute.For<IEpochValidationService>();
+        var logger = new CapturingLogger<ConsentCacheService>();
+        using var nodeA = CreateCache(epochService, secretProvider: SecretProvider("short-key"), logger: logger);
+        using var nodeB = CreateCache(epochService, secretProvider: SecretProvider("short-key"));
+
+        var framed = nodeA.ProtectL2Payload("Autheris:consent:l2:key-1", [1, 2, 3], DateTimeOffset.UtcNow.AddMinutes(5));
+
+        // The configured key is too short to be used: each process signs with its own key, so a frame is not accepted by another node.
+        nodeA.UnprotectL2Payload("Autheris:consent:l2:key-1", framed).ShouldBe(new byte[] { 1, 2, 3 });
+        nodeB.UnprotectL2Payload("Autheris:consent:l2:key-1", framed).ShouldBeNull();
+        logger.Warnings.ShouldContain(m => m.Contains("ephemeral", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void H01_L2Frame_TamperedPayloadOrForeignKeyOrOtherCacheKey_IsRejected()
     {
         var epochService = Substitute.For<IEpochValidationService>();
-        using var nodeA = CreateCache(epochService, secretProvider: SecretProvider("cluster-master-key"));
-        using var nodeB = CreateCache(epochService, secretProvider: SecretProvider("cluster-master-key"));
-        using var attacker = CreateCache(epochService, secretProvider: SecretProvider("attacker-guess"));
+        using var nodeA = CreateCache(epochService, secretProvider: SecretProvider(ClusterKey));
+        using var nodeB = CreateCache(epochService, secretProvider: SecretProvider(ClusterKey));
+        using var attacker = CreateCache(epochService, secretProvider: SecretProvider("attacker-guess-attacker-guess-attacker-guess"));
 
         var payload = Encoding.UTF8.GetBytes("payload-allow=false");
         var framed = nodeA.ProtectL2Payload("Autheris:consent:l2:key-1", payload, DateTimeOffset.UtcNow.AddMinutes(5));

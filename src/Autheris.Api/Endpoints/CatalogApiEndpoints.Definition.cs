@@ -235,8 +235,7 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The table key or index definition is invalid.", httpContext);
         }
 
-        await metadataRepository.UpsertTableMetadataAsync(metadata, ct).ConfigureAwait(false);
-
+        // The required audit row is written first: a definition change never exists without it.
         var actorSid = httpContext.User.GetUserSid()?.Value ?? httpContext.User.Identity?.Name ?? "system-admin";
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
@@ -255,6 +254,8 @@ public static partial class CatalogApiEndpoints
                 removedProtections
             })
         }, CancellationToken.None).ConfigureAwait(false);
+
+        await metadataRepository.UpsertTableMetadataAsync(metadata, ct).ConfigureAwait(false);
 
         return Results.Ok(new
         {

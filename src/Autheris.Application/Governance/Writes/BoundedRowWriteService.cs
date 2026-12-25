@@ -277,8 +277,8 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
 
         // Reject mutating PK, write-protected, server-stamped, or RLS-referenced columns on UpdateByPk.
         var primaryPredicate = ExtractPolicyPredicate(decision);
-        var rlsPolicyColumns = primaryPredicate?.ReferencedColumns
-            ?? ImmutableHashSet<string>.Empty;
+        var rlsPolicyColumns = (primaryPredicate?.ReferencedColumns ?? ImmutableHashSet<string>.Empty)
+            .Union(updateDecision is null ? ImmutableHashSet<string>.Empty : ExtractPolicyPredicate(updateDecision)?.ReferencedColumns ?? ImmutableHashSet<string>.Empty);
         var updateProtected = BuildUpdateProtectedColumns(metadata, policy, pkColumns, rlsPolicyColumns);
 
         if (operation == BoundedRowWriteOperation.UpdateByPk)

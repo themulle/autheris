@@ -613,7 +613,7 @@ public sealed class ParquetExportService : IParquetExportService
             return false;
         }
 
-        if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+        if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
         {
             utc = dto.UtcDateTime;
             return true;

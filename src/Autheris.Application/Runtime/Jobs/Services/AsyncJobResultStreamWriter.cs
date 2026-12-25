@@ -22,6 +22,25 @@ internal static class AsyncJobResultStreamWriter
     private const int JsonFlushByteThreshold = 64 * 1024;
     private const int StreamBufferSize = 64 * 1024;
 
+    /// <summary>A result file readable by the service account only (mode 0600 where the platform has file modes).</summary>
+    internal static FileStream CreateOwnerOnlyFile(string filePath)
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            BufferSize = StreamBufferSize,
+            Options = FileOptions.Asynchronous
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        return new FileStream(filePath, options);
+    }
+
     public static async Task<int> WriteCsvAsync(
         string filePath,
         DbDataReader reader,
@@ -34,7 +53,7 @@ internal static class AsyncJobResultStreamWriter
 
         ArgumentNullException.ThrowIfNull(allowance);
         await using var stream = new AllowanceStream(
-            new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true),
+            CreateOwnerOnlyFile(filePath),
             allowance);
         await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), StreamBufferSize);
 
@@ -90,7 +109,7 @@ internal static class AsyncJobResultStreamWriter
 
         ArgumentNullException.ThrowIfNull(allowance);
         await using var stream = new AllowanceStream(
-            new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true),
+            CreateOwnerOnlyFile(filePath),
             allowance);
         await using var writer = new Utf8JsonWriter(stream);
 

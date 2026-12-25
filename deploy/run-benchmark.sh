@@ -171,7 +171,7 @@ log "Waiting for services to become healthy..."
 MAX_RETRIES=60
 READY=false
 for ((i=1; i<=MAX_RETRIES; i++)); do
-    if curl -fsS http://localhost:8080/health/ready 2>/dev/null | grep -q '"Ready"'; then
+    if curl -fsS "http://localhost:${REVERSE_PROXY_PORT:-8082}/health/ready" 2>/dev/null | grep -q '"Ready"'; then
         READY=true
         break
     fi
@@ -185,11 +185,11 @@ if [[ "${READY}" != "true" ]]; then
     ${COMPOSE} logs gqlgateway-api
     exit 1
 fi
-log_success "All services healthy! (Reverse Proxy: :8080, Gateway: :5050)"
+log_success "All services healthy! (Reverse Proxy: :${REVERSE_PROXY_PORT:-8082}, Gateway: :5050)"
 
 # 4. Run Extensions Integration Tests (Lakehouse, OData, dbt)
 log "Executing GqlGateway Extensions integration tests (Scenario: ${SCENARIO})..."
-export TARGET_PROXY="http://localhost:8080"
+export TARGET_PROXY="http://localhost:${REVERSE_PROXY_PORT:-8082}"
 if command -v python3 &>/dev/null; then
     python3 scripts/test_extensions.py || true
 else

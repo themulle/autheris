@@ -205,6 +205,8 @@ public static partial class UsageEndpoints
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Usage");
 
+    internal const string NextCursorHeader = "X-Autheris-Next-Cursor";
+
     internal static async Task<IResult> HandleMeReportAsync(
         HttpContext httpContext,
         IUsageReportService reportService,
@@ -564,6 +566,12 @@ public static partial class UsageEndpoints
             if (isCsv)
             {
                 httpContext.Response.Headers.ContentDisposition = UsageCsvWriter.BuildContentDisposition(reportSlug, report.From, report.To);
+                if (report.NextCursor is { } nextPage)
+                {
+                    // A CSV export holds one page; the cursor of the next page is announced so the export is never mistaken for complete.
+                    httpContext.Response.Headers[NextCursorHeader] = nextPage;
+                }
+
                 return Results.Text(UsageCsvWriter.Write(report), "text/csv; charset=utf-8");
             }
 

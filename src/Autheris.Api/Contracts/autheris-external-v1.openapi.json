@@ -1067,6 +1067,7 @@
           "consentRequestId": { "type": "string", "format": "uuid", "description": "Owner, reviewer, auditor and administrator views." },
           "operations": { "type": "array", "items": { "type": "string", "enum": ["READ", "UNMASK", "INSERT", "UPDATE", "DELETE", "EXECUTE_WRITE"] }, "description": "Owner, reviewer, auditor and administrator views." },
           "rowFilterIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "description": "Ids only, never the filter values. Owner, reviewer, auditor and administrator views." },
+          "clearColumns": { "type": "array", "items": { "type": "object", "required": ["column", "origin"], "properties": { "column": { "type": "string" }, "origin": { "type": "string", "enum": ["RELEASE", "SNAPSHOT", "NOT_RECORDED"] } } }, "description": "Columns the grant names in clear. Only RELEASE stays in clear when the column is protected; NOT_RECORDED counts as SNAPSHOT. Owner, reviewer, auditor and administrator views." },
           "renewalCount": { "type": "integer", "description": "Owner, reviewer, auditor and administrator views." },
           "clamped": { "type": "boolean", "description": "Owner, reviewer, auditor and administrator views." },
           "message": { "type": "string", "description": "Set for a clamped grant. Owner, reviewer, auditor and administrator views." },

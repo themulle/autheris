@@ -444,6 +444,11 @@ public sealed partial class Query
                     .SetCode(read.ErrorCode ?? "DISCOVERY_NOT_PERMITTED")
                     .SetMessage(read.Message ?? "Catalog discovery is not permitted.")
                     .Build());
+            case DiscoveryArtifactOutcome.RateLimited:
+                throw new GraphQLException(ErrorBuilder.New()
+                    .SetCode(read.ErrorCode ?? "TOO_MANY_REQUESTS")
+                    .SetMessage(read.Message ?? "Rate limit exceeded.")
+                    .Build());
             case DiscoveryArtifactOutcome.Unavailable:
                 throw new GraphQLException(ErrorBuilder.New()
                     .SetCode(read.ErrorCode ?? "SERVICE_UNAVAILABLE")

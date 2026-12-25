@@ -113,7 +113,7 @@ public static class MaskSpecEvaluator
             DateTimeOffset dto => new DateTimeOffset(TruncateDateTime(dto.DateTime, unit), dto.Offset),
             string s when DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dOnly) =>
                 TruncateDateOnly(dOnly, unit).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dtoParsed) =>
+            string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dtoParsed) =>
                 new DateTimeOffset(TruncateDateTime(dtoParsed.UtcDateTime, unit), TimeSpan.Zero),
             _ => throw new InvalidOperationException($"TruncateDate mask cannot be applied to value of type '{value.GetType().Name}'.")
         };

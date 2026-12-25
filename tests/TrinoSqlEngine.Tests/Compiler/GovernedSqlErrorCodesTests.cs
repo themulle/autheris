@@ -142,6 +142,7 @@ public class GovernedSqlErrorCodesTests
             ["FunctionNotPermitted"] = "SQL_FUNCTION_NOT_PERMITTED",
             ["CommentNotPermitted"] = "SQL_COMMENT_NOT_PERMITTED",
             ["UnknownColumn"] = "UNKNOWN_COLUMN",
+            ["NumericNotRepresentable"] = "SQL_NUMERIC_NOT_REPRESENTABLE",
         };
         foreach (var (name, value) in expected)
         {

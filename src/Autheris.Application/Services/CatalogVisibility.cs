@@ -128,7 +128,10 @@ public static class CatalogVisibility
                             tableAllows.Any(a => ConsentResolutionService.ResolveConsentColumnLevel(a, c.ColumnName, callerScopes) != ColumnAccessLevel.Deny))
                 .ToList();
 
-            visible.Add(table with { Columns = visibleColumns, CatalogView = CatalogView.Granted });
+            var withheld = visibleColumns.Count == table.Columns.Count
+                ? table.WithheldColumns
+                : [.. table.WithheldColumns, .. table.Columns.Except(visibleColumns).Select(c => c.ColumnName)];
+            visible.Add(table with { Columns = visibleColumns, WithheldColumns = withheld, CatalogView = CatalogView.Granted });
         }
 
         return visible;

@@ -13,6 +13,7 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
+using Microsoft.Extensions.Logging;
 
 namespace Autheris.Application.Governance.Requests;
 
@@ -134,7 +135,7 @@ public sealed partial class PermissionRequestEngine
                 var notifyEvent = string.Equals(finalized.Status, "APPROVED", StringComparison.OrdinalIgnoreCase)
                     ? AuditEventTypes.PermissionApproved
                     : AuditEventTypes.PermissionRejected;
-                await _notificationDispatcher.DispatchAsync(
+                await DispatchBestEffortAsync(
                     new GovernanceNotificationMessage(
                         notifyEvent,
                         string.Empty,
@@ -428,6 +429,19 @@ public sealed partial class PermissionRequestEngine
         }
 
         return max;
+    }
+
+    /// <summary>A failing delivery never turns a committed submission or decision into an error: the failure is logged only.</summary>
+    private async Task DispatchBestEffortAsync(GovernanceNotificationMessage message, CancellationToken ct)
+    {
+        try
+        {
+            await _notificationDispatcher!.DispatchAsync(message, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex, "Governance notification {EventType} could not be delivered.", message.EventType);
+        }
     }
 
     private Task NotifyApprovalRecordedAsync(ConsentRequest request, SecurityPrincipalContext decider, string? reason, CancellationToken ct)

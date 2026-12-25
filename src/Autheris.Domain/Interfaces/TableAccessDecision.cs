@@ -533,8 +533,47 @@ public sealed record TableAccessDecision(
         return HasUnconstrainedColumnAllow ? ColumnAccessLevel.Clear : ColumnAccessLevel.Deny;
     }
 
+    /// <summary>
+    /// The columns whose <c>Clear</c> in <see cref="ColumnAccess"/> is not a release (see <see cref="ColumnRuleOrigin"/>): it gives way to a
+    /// classification or masking rule of the column. Compared ignoring case; <c>null</c> = none.
+    /// </summary>
+    public IReadOnlySet<string>? UnreleasedClearColumns { get; init; }
+
+    /// <summary>True when a grant releases the column in clear, also while it is protected.</summary>
     public bool HasExplicitClear(string columnName) =>
-        TryGetColumnAccess(columnName, out var lvl) && lvl == ColumnAccessLevel.Clear;
+        TryGetColumnAccess(columnName, out var lvl) && lvl == ColumnAccessLevel.Clear && UnreleasedClearColumns?.Contains(columnName) != true;
+
+    /// <summary>
+    /// The decision with every unreleased <c>Clear</c> of a protected column written as <c>Mask</c>, so that consumers of
+    /// <see cref="ColumnAccess"/> see the effective level. Each of these columns gets the reason <see cref="SnapshotClearMaskedCode"/>.
+    /// </summary>
+    public TableAccessDecision WithSettledColumns(TableMetadata metadata)
+    {
+        if (!IsAllowed || UnreleasedClearColumns is not { Count: > 0 } unreleased)
+        {
+            return this;
+        }
+
+        var masked = unreleased
+            .Where(c => GetColumnAccess(c) == ColumnAccessLevel.Clear && GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (masked.Count == 0)
+        {
+            return this;
+        }
+
+        var access = new Dictionary<string, ColumnAccessLevel>(ColumnAccess, StringComparer.OrdinalIgnoreCase);
+        masked.ForEach(c => access[c] = ColumnAccessLevel.Mask);
+        return this with
+        {
+            ColumnAccess = access,
+            Reasons = [.. Reasons, .. masked.Select(static c => new DecisionReason(DecisionStep.Narrowing, SnapshotClearMaskedCode, "Consent", null, c))]
+        };
+    }
+
+    /// <summary>Reason code of a column that a grant recorded as clear while it was unprotected and that is masked now.</summary>
+    public const string SnapshotClearMaskedCode = "SNAPSHOT_CLEAR_MASKED";
 
     private bool TryGetColumnAccess(string columnName, out ColumnAccessLevel level)
     {
@@ -602,7 +641,7 @@ public sealed record TableAccessDecision(
 
     /// <summary>
     /// SEC H-10/C-03: Single source of truth for the effective access level of a column, used for projection AND filtering.
-    /// Deny stays Deny; catalog-sensitive columns (classified or carrying a column mask rule) are masked unless an explicit Clear rule exists.
+    /// Deny stays Deny; catalog-sensitive columns (classified or carrying a column mask rule) are masked unless a grant releases them (<see cref="HasExplicitClear"/>).
     /// Filtering on a column is only permitted when this method returns <see cref="ColumnAccessLevel.Clear"/>.
     /// </summary>
     public ColumnAccessLevel GetEffectiveColumnAccess(string columnName, TableMetadata? metadata)

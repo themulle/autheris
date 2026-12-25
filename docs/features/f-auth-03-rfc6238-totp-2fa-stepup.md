@@ -26,7 +26,7 @@ The gateway generates the secret server-side and keeps it as a pending, user-bou
   "secretBase32": "JBSWY3DPEHPK3PXP",
   "qrCodeUri": "otpauth://totp/Autheris:admin%40company.com?secret=JBSWY3DPEHPK3PXP&issuer=Autheris&period=30&digits=6",
   "formattedKey": "JBSW Y3DP EHPK 3PXP",
-  "recoveryCodes": ["..."]
+  "recoveryCodes": []
 }
 ```
 

@@ -109,6 +109,12 @@ public sealed class Issue1924OutboundAndCostBoundTests
         var join = await FastSqlEngine.Default.AnalyzeAsync("SELECT a.id FROM jobs.api.lookup a JOIN src.md.crane c ON a.id = c.id".AsMemory());
         HttpTableRowBound.For(join, [HttpTable(25, null), HttpTable(25, null)]).ShouldBeNull();
 
+        var cteSelfJoin = await FastSqlEngine.Default.AnalyzeAsync("WITH a AS (SELECT id FROM jobs.api.lookup) SELECT x.id FROM a x CROSS JOIN a y".AsMemory());
+        HttpTableRowBound.For(cteSelfJoin, [HttpTable(25, null)]).ShouldBeNull();
+
+        var union = await FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup UNION ALL SELECT id FROM jobs.api.lookup".AsMemory());
+        HttpTableRowBound.For(union, [HttpTable(25, null)]).ShouldBeNull();
+
         var single = await FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory());
         var sqlTable = HttpTable(25, null);
         sqlTable = sqlTable with { Table = sqlTable.Table with { DataSourceType = DataSourceType.Sql } };

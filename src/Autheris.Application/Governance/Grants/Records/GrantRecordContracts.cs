@@ -20,7 +20,7 @@ string ScopeJson, string RequestedBy, string DecisionJson, DateTimeOffset Decide
     DateTimeOffset? ValidFrom = null, DateTimeOffset? ValidUntil = null, GrantRecordType? RecordType = null);
 
 public sealed record GrantSignatureResult(string Signature, string KeyId);
-public sealed record GrantChainVerificationResult(bool IsValid, int VerifiedCount, long LastSeq, string LastHash, long? BrokenAtSeq = null, string? FailureReason = null);
+public sealed record GrantChainVerificationResult(bool IsValid, int VerifiedCount, long LastSeq, string LastHash, long? BrokenAtSeq = null, string? FailureReason = null, int NotReverifiableCount = 0, string? Note = null);
 
 public sealed class GrantVerificationKeySetting
 {

@@ -65,6 +65,36 @@ public sealed class CatalogSearchWarmupServiceTests
     }
 
     [Fact]
+    public async Task Rebuild_FromAnOlderSnapshot_RecordsTheSnapshotVersionAndIndexesAgain()
+    {
+        _metadataRepo.StubAllTables(new List<TableMetadata>());
+        var snapshotProvider = Substitute.For<ICatalogSnapshotProvider>();
+        snapshotProvider.GetSnapshotAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<CatalogSnapshot>(CatalogSnapshot.Empty(new CatalogVersion(1, 1))));
+        _versionProvider.GetCatalogVersionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<CatalogVersion>(new CatalogVersion(2, 2)));
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 11, 14, 12, 0, 0, TimeSpan.Zero));
+
+        using var service = new CatalogSearchWarmupService(
+            _metadataRepo,
+            _searchEngine,
+            Options.Create(new CatalogSearchOptions { WarmupOnStartup = true, RefreshSeconds = 0 }),
+            NullLogger<CatalogSearchWarmupService>.Instance,
+            versionProvider: _versionProvider,
+            timeProvider: fakeTime,
+            snapshotProvider: snapshotProvider);
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitHelper.WaitUntil(() => service.GetStatus().LastSuccessUtc.HasValue, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        fakeTime.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
+        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ICatalogSearchEngine.RebuildIndexAsync)) >= 2, TimeSpan.FromSeconds(5));
+        await service.StopAsync(CancellationToken.None);
+
+        _searchEngine.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ICatalogSearchEngine.RebuildIndexAsync)).ShouldBeGreaterThanOrEqualTo(2);
+    }
+
+    [Fact]
     public async Task CatalogChangedEvent_RebuildsIndex()
     {
         var tables1 = new List<TableMetadata> { CreateTable("t1") };

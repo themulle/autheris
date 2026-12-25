@@ -1,5 +1,5 @@
 -- guard: SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'data_contract_state'
--- Governance schema step 0008 (postgresql), issue #1971: persistent data contracts. One row per governed table (qualified_name is the lower-case
+-- Governance schema step 0009 (postgresql), issue #1971: persistent data contracts. One row per governed table (qualified_name is the lower-case
 -- qualified name and is not a foreign key, so re-creating a catalog table keeps its contract). Assertions carry the latest result, the
 -- evaluation table keeps the history (one row per reported run), and data_contract_state holds the generation every write increments in
 -- the same transaction, so replicas detect changes by comparing one number.

@@ -680,7 +680,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     var reqCols = DbtManifestRatchet.MergeRequiredFilterColumns(
                         existingMeta.Identifier, existingMeta.Table.RequiredFilterColumns, parsedReqCols,
                         parsedReqCols.HasValue, suppressedRelaxations, _logger);
-                    var parsedReqGroups = ParseMetaRequiredFilterColumnGroups(model.Meta);
+                    var parsedReqGroups = ParseMetaRequiredFilterColumnGroups(model.Meta, existingMeta.Identifier, suppressedRelaxations);
                     var reqGroups = DbtManifestRatchet.MergeRequiredFilterColumnGroups(
                         existingMeta.Identifier, existingMeta.Table.RequiredFilterColumnGroups, parsedReqGroups,
                         parsedReqGroups.HasValue, suppressedRelaxations, _logger);

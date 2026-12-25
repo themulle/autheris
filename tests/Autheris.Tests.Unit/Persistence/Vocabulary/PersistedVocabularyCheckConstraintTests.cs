@@ -49,6 +49,7 @@ public sealed class PersistedVocabularyCheckConstraintTests
         ("CONSENTS", "grant_kind", false, [.. Mapped<PermissionGrantKind>(k => k.ToSqlString(), PermissionGrantKind.Unknown)]),
         ("CONSENTS", "approver_capacity", true, [.. Mapped<ApproverCapacity>(c => c.ToSqlString())]),
         ("CONSENT_COLUMN_RULES", "access_level", false, [.. Numbers<ColumnAccessLevel>()]),
+        ("CONSENT_COLUMN_RULES", "clear_origin", true, [.. Values(PersistedVocabularies.ClearOrigin)]),
         ("CONSENT_ROW_FILTERS", "filter_type", false, [.. Numbers<RowFilterType>()]),
         ("CONSENT_REQUESTS", "requested_grantee_type", false, [.. Values(PersistedVocabularies.GranteeType)]),
         ("CONSENT_REQUESTS", "status", false, RequestStatuses),

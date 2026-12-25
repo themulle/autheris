@@ -4,6 +4,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Tests.Unit.TestSupport;
 using Autheris.Application.Governance.Services;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using NSubstitute;
 using Shouldly;
@@ -389,6 +390,44 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     }
 
     // Declared last: the security test inventory scanner attributes the methods after a nested type to that type.
+    /// <summary>
+    /// Issue #2042: a manifest that is applied again, restored or changed elsewhere states nothing new about a column that is already clear, so
+    /// the origin of the rule stays. Only a column that becomes clear with this manifest is stated by it; the store decides then.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(ColumnRuleOrigin.Snapshot, ColumnRuleOrigin.Snapshot)]
+    [InlineData(null, ColumnRuleOrigin.Snapshot)]
+    [InlineData(ColumnRuleOrigin.Release, ColumnRuleOrigin.Release)]
+    public async Task AChangeElsewhere_KeepsTheOriginOfAClearColumn(ColumnRuleOrigin? stored, ColumnRuleOrigin expected)
+    {
+        var h = new Harness();
+        await h.ApplyAsync(Policy([Rule("email", "Clear")]));
+        var first = h.Repo.Active(DateTimeOffset.UtcNow).Single();
+        first.ColumnRules.Single().Origin.ShouldBe(ColumnRuleOrigin.Stated, "the column becomes clear with this manifest");
+        first.ColumnRules = [new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Clear, Origin = stored }];
+
+        (await h.ApplyAsync(Policy([Rule("email", "Clear")]))).Unchanged.ShouldBe(1);
+        h.Repo.Active(DateTimeOffset.UtcNow).Single().ColumnRules.Single().Origin.ShouldBe(stored);
+
+        (await h.ApplyAsync(Policy([Rule("email", "Clear"), Rule("id", "Clear")], [Filter("region", "EQ", "\"EU\"")]))).Applied.ShouldBe(1);
+        var changed = h.Repo.Active(DateTimeOffset.UtcNow).Single().ColumnRules;
+        changed.Single(r => r.ColumnName == "email").Origin.ShouldBe(expected);
+        changed.Single(r => r.ColumnName == "id").Origin.ShouldBe(ColumnRuleOrigin.Stated);
+
+        (await h.ApplyAsync(Policy([Rule("email", "Clear")]))).Applied.ShouldBe(1);
+        h.Repo.Active(DateTimeOffset.UtcNow).Single().ColumnRules.Single().Origin.ShouldBe(expected, "the older manifest is restored");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AColumnThatWasMaskedBefore_IsStatedWhenTheManifestSaysClear()
+    {
+        var (h, _) = await ApplyTwiceAsync(Policy([Rule("email", "Mask")]), Policy([Rule("email", "Clear")]));
+
+        h.Repo.Active(DateTimeOffset.UtcNow).Single().ColumnRules.Single().Origin.ShouldBe(ColumnRuleOrigin.Stated);
+    }
+
     private sealed class Harness
     {
         public FakeConsentRepository Repo { get; } = new();

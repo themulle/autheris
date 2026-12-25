@@ -21,6 +21,9 @@ internal sealed class BindByNameOracleConnection : DbConnection
     public BindByNameOracleConnection(OracleConnection inner)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        // A NUMBER with more than 28 digits (AVG, STDDEV, a division, a wide column) is returned rounded to the precision of decimal instead of
+        // failing the read. Every reader and scalar of this connection inherits the setting; a value outside the range of decimal still fails.
+        _inner.SuppressGetDecimalInvalidCastException = true;
         _inner.StateChange += (_, e) => OnStateChange(e);
     }
 

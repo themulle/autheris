@@ -318,7 +318,7 @@ public static class IngestionClassificationMapper
             if (!allowRelaxation)
             {
                 var rowRank = GetCodeRank(row.Code, codeRanks);
-                if (codes.Count == 0 || rowRank > maxIncomingRank || (unknown.Count > 0 && rowRank > publicRank))
+                if (codes.Count == 0 || rowRank > maxIncomingRank || rowRank > publicRank)
                 {
                     suppressedCodes?.Add(row.Code);
                     logger.LogWarning(

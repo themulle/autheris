@@ -370,6 +370,26 @@ public sealed partial class HttpApiSyncTests
         repo.Tables[customerId].Table.HttpEndpoint!.BaseUrl.ShouldBe("https://manual.example.com");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SEC_PaginationThatDisablesTheSameHostRule_IsRejected()
+    {
+        var (service, repo, _) = CreateHarness();
+        var yaml = ValidApiYaml.Replace("maxPages: 10", "maxPages: 10\n  enforceSameHost: false", StringComparison.Ordinal);
+
+        var request = new HttpApiSyncRequest(
+            DefaultCaller(),
+            ValidCommit,
+            [
+                new HttpApiSyncFile("apis/crm.api.yaml", yaml),
+                new HttpApiSyncFile("apis/crm.openapi.json", SampleOpenApiJson)
+            ]);
+
+        var ex = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.PlanAsync(request));
+        ex.Reason.ShouldBe(HttpApiSyncReasons.FieldInvalid);
+        repo.Tables.ShouldBeEmpty();
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("apiKey: sk-live-super-secret")]

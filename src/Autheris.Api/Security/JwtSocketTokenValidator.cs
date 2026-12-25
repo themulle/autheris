@@ -24,6 +24,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
     private readonly IIdentitySubjectResolver _subjectResolver;
     private readonly IIdentityPipeline _pipeline;
     private readonly Autheris.Domain.Security.IRestrictedScopePolicy _restrictedScopes;
+    private readonly GenericOidcSchemeMap _genericOidc;
     private readonly JsonWebTokenHandler _tokenHandler = new();
 
     /// <summary>
@@ -37,8 +38,10 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
         ILogger<JwtSocketTokenValidator> logger,
         IIdentitySubjectResolver subjectResolver,
         IIdentityPipeline pipeline,
-        Autheris.Domain.Security.IRestrictedScopePolicy restrictedScopes)
+        Autheris.Domain.Security.IRestrictedScopePolicy restrictedScopes,
+        GenericOidcSchemeMap genericOidc)
     {
+        _genericOidc = genericOidc ?? throw new ArgumentNullException(nameof(genericOidc));
         _jwtOptionsMonitor = jwtOptionsMonitor ?? throw new ArgumentNullException(nameof(jwtOptionsMonitor));
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
@@ -57,7 +60,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
 
         try
         {
-            var scheme = GatewayAuthSchemes.SelectJwtScheme(token, _gatewayOptions.Value);
+            var scheme = GatewayAuthSchemes.SelectJwtScheme(token, _gatewayOptions.Value, _genericOidc);
             var jwtOptions = _jwtOptionsMonitor.Get(scheme);
             var validationParameters = jwtOptions.TokenValidationParameters?.Clone();
             if (validationParameters == null)
@@ -66,7 +69,8 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
             }
 
             // SEC H-2 / Low-17: Resolve dynamic signing keys from OIDC metadata ConfigurationManager if not statically configured
-            if (validationParameters.IssuerSigningKey == null &&
+            // A realm with a static key file resolves its keys per token (IssuerSigningKeyResolver), as on the HTTP path.
+            if (validationParameters.IssuerSigningKeyResolver == null && validationParameters.IssuerSigningKey == null &&
                 (validationParameters.IssuerSigningKeys == null || !validationParameters.IssuerSigningKeys.Any()) &&
                 jwtOptions.ConfigurationManager != null)
             {
@@ -84,7 +88,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
                 }
             }
 
-            if (validationParameters.IssuerSigningKey == null && (validationParameters.IssuerSigningKeys == null || !validationParameters.IssuerSigningKeys.Any()))
+            if (validationParameters.IssuerSigningKeyResolver == null && validationParameters.IssuerSigningKey == null && (validationParameters.IssuerSigningKeys == null || !validationParameters.IssuerSigningKeys.Any()))
             {
                 _logger.LogWarning("WebSocket token rejected: No cryptographic IssuerSigningKey configured.");
                 return (false, null);
@@ -100,7 +104,18 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
             // The token policy is selected by the issuer exactly like on the HTTP path: Entra tokens meet the Entra policy, AD FS tokens the
             // AD FS client allowlist.
             var rawPrincipal = new ClaimsPrincipal(validationResult.ClaimsIdentity);
-            var failure = TokenPolicySelector.Apply(rawPrincipal, validationResult.SecurityToken?.Issuer, _gatewayOptions.Value.Authentication, _subjectResolver, _restrictedScopes);
+            string? failure;
+            if (_genericOidc.TryGetRealm(scheme, out var realm))
+            {
+                // A realm token meets the realm's own scope policy, exactly like the HTTP bearer event of its scheme.
+                RealmTokenScopePolicy.Apply(rawPrincipal, realm);
+                failure = null;
+            }
+            else
+            {
+                failure = TokenPolicySelector.Apply(rawPrincipal, validationResult.SecurityToken?.Issuer, _gatewayOptions.Value.Authentication, _subjectResolver, _restrictedScopes);
+            }
+
             if (failure != null)
             {
                 _logger.LogWarning("WebSocket connection rejected: token policy validation failed: {Reason}", failure);

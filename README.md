@@ -49,10 +49,10 @@ Optional capabilities outside the core enforcement pipeline are isolated into mo
 
 | Module | Purpose | Enablement |
 | :--- | :--- | :--- |
-| **Lakehouse** | Delta Lake and Apache Iceberg v2 table reads with partition and manifest pruning | `Gateway:Modules:Enabled = ["Lakehouse"]` / `autheris-full` |
-| **dbt** | Streaming `manifest.json` / `catalog.json` ingestion, contract gates, and health circuit breakers | `Gateway:Modules:Enabled = ["Dbt"]` / `autheris-full` |
-| **CDC & Event Webhooks** | SQL Server Change Tracking, custom query pollers (any source, PostgreSQL included), and outbound event webhooks (consent workflow webhooks stay in core) | `Gateway:Modules:Enabled = ["Cdc"]` / `autheris-full` |
-| **Lineage** | Downstream lineage impact analysis and OpenLineage export (GDPR Art. 15 report stays in core) | `Gateway:Modules:Enabled = ["Lineage"]` / `autheris-full` |
+| **Lakehouse** | Delta Lake and Apache Iceberg v2 table reads with partition and manifest pruning | `Gateway:Modules:Enabled = ["lakehouse"]` / `autheris-full` |
+| **dbt** | Streaming `manifest.json` / `catalog.json` ingestion, contract gates, and health circuit breakers | `Gateway:Modules:Enabled = ["dbt"]` / `autheris-full` |
+| **CDC & Event Webhooks** | SQL Server Change Tracking, custom query pollers (any source, PostgreSQL included), and outbound event webhooks (consent workflow webhooks stay in core) | `Gateway:Modules:Enabled = ["events"]` / `autheris-full` |
+| **Lineage** | Downstream lineage impact analysis and OpenLineage export (GDPR Art. 15 report stays in core) | `Gateway:Modules:Enabled = ["lineage"]` / `autheris-full` |
 
 See the [Simplification Migration Guide](docs/operations/migration-simplification.md) for removed integrations and configuration keys.
 
@@ -105,7 +105,7 @@ Full configuration details are in the [Configuration Guide](docs/configuration-g
 
 Autheris is under active development and is **not yet production-hardened**.
 
-- **Upgrade base**: Forward-only governance schema migrations start from the frozen base `governance_base_v2`; governance databases created by an earlier build are unsupported and must be recreated.
+- **Upgrade base**: Forward-only governance schema migrations start from the frozen base `governance_base_v3`; governance databases created by an earlier build are unsupported and must be recreated.
 - **Deprecation policy**: While the project has no declared production release, breaking simplifications and removals take effect immediately without compatibility shims and are documented in [CHANGELOG.md](CHANGELOG.md) and the [Simplification Migration Guide](docs/operations/migration-simplification.md). After the first declared production release, any capability or configuration key will be deprecated for at least two minor releases with a runtime startup warning and a `CHANGELOG.md` notice before removal.
 
 ## Benchmarks

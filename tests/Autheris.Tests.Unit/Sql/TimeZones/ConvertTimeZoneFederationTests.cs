@@ -94,6 +94,14 @@ public sealed class ConvertTimeZoneFederationTests
         planned.Compiled.Parameters.ShouldAllBe(p => !p.ZoneArgument);
     }
 
+    [Fact]
+    public void TheCurrentTimeConvertsThroughACast_BecauseTheDuckDbSessionRunsInUtc()
+    {
+        var (_, plan) = Setup("SELECT convert_timezone('UTC', 'Europe/Berlin', CAST(CURRENT_TIMESTAMP AS timestamp)) AS t");
+        plan(false, Available, null).GeneratedDuckDbSql.ShouldContain("CAST(CURRENT_TIMESTAMP AS TIMESTAMP)", Case.Insensitive);
+        Rejected("SELECT convert_timezone('Europe/Berlin', CURRENT_TIMESTAMP)", Available, supplied: false).ShouldBe(GovernedSqlErrorCodes.FunctionUnsupportedDialect);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

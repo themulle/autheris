@@ -217,6 +217,46 @@ public sealed partial class WebSqlStatementManagerTests
         await AssertNoRowsAsync(idB);
     }
 
+    private const string SemanticSql = "SELECT * FROM semantic.dbo.orders_model";
+    private static readonly TableIdentifier SemanticModel = new("semantic", "dbo", "orders_model");
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_WithBackingTablesUnchanged_ServesTheRowsAfterAnEpochChange()
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, composedOf: [SemanticModel]);
+        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_WithOneBackingTableRevoked_ServesNoRowsAfterAnEpochChange()
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, composedOf: [SemanticModel]);
+        ServeTables(meta => AllowOnly(meta, OtherTable));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        await AssertNoRowsAsync(id);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_WithAnUnreportedBackingTable_ServesNoRowsAfterAnEpochChange()
+    {
+        var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = SnapshotOf(BigTableMeta()) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, SemanticSql, [BigTable, OtherTable], [SemanticModel]);
+        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        await AssertNoRowsAsync(id);
+    }
+
     private async Task AssertNoRowsAsync(string id)
     {
         var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));

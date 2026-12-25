@@ -181,14 +181,14 @@ public sealed partial class AccessDecisionPoint
 
         var grantIdSet = grantDecision.GrantIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var (readAccess, readUnconstrained) = ResolveReadColumnAccessForWrite(principal, subject, metadata, roles, matchingConsents);
+        var (readAccess, readUnconstrained, unreleased) = ResolveReadColumnAccessForWrite(principal, subject, metadata, roles, matchingConsents);
         var hasReadSide = HasReadSideConsents(matchingConsents);
         var columnAccess = AddFilterableColumnsForWriteOnlyCaller(readAccess, metadata, hasReadSide, ClassifiedColumnsAreResolved ? request.ColumnPolicy : null);
         var decision = TableAccessDecision.Allowed(
             table,
             columnAccess,
             rowFilterSql: null,
-            hasUnconstrainedColumnAllow: readUnconstrained);
+            hasUnconstrainedColumnAllow: readUnconstrained) with { UnreleasedClearColumns = unreleased };
 
         decision = _policy is not null
             ? await _policy.ApplyWriteClassificationAsync(decision, query, hasReadSide, ct).ConfigureAwait(false)
@@ -389,14 +389,14 @@ public sealed partial class AccessDecisionPoint
         return result;
     }
 
-    private (IReadOnlyDictionary<string, ColumnAccessLevel> Access, bool Unconstrained) ResolveReadColumnAccessForWrite(
+    private (IReadOnlyDictionary<string, ColumnAccessLevel> Access, bool Unconstrained, IReadOnlySet<string>? Unreleased) ResolveReadColumnAccessForWrite(
         ClaimsPrincipal principal,
         SecurityPrincipalContext subject,
         TableMetadata metadata,
         HashSet<string> roles,
         LoadedWriteConsents matchingConsents)
     {
-        var none = (Access: (IReadOnlyDictionary<string, ColumnAccessLevel>)new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase), Unconstrained: false);
+        var none = (Access: (IReadOnlyDictionary<string, ColumnAccessLevel>)new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase), Unconstrained: false, Unreleased: (IReadOnlySet<string>?)null);
         if (_resolutionService == null || (matchingConsents.MatchingAllows.Count == 0 && matchingConsents.AllMatchingDenies.Count == 0))
         {
             return none;
@@ -438,7 +438,7 @@ public sealed partial class AccessDecisionPoint
                 callerScopes);
 
         return readDecision is { IsAllowed: true }
-            ? (readDecision.ColumnAccess, readDecision.HasUnconstrainedColumnAllow)
+            ? (readDecision.ColumnAccess, readDecision.HasUnconstrainedColumnAllow, readDecision.UnreleasedClearColumns)
             : none;
     }
 
@@ -546,7 +546,7 @@ public sealed partial class AccessDecisionPoint
                 return profiled;
             }
 
-            decision = profiled with { ColumnAccess = decision.ColumnAccess };
+            decision = profiled with { ColumnAccess = decision.ColumnAccess, UnreleasedClearColumns = decision.UnreleasedClearColumns };
             if (profiles.Any(p => p.RowScope.Count > 0))
             {
                 decision = await TableAccessPolicy.ApplyAccessProfileRowScopesAsync(

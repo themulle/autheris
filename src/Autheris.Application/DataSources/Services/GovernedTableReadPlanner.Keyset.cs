@@ -256,6 +256,12 @@ public sealed partial class GovernedTableReadPlanner
     {
         ArgumentNullException.ThrowIfNull(node);
 
+        var kinds = (string.IsNullOrWhiteSpace(node.Field) ? 0 : 1) + (node.And is { Count: > 0 } ? 1 : 0) + (node.Or is { Count: > 0 } ? 1 : 0) + (node.Not is null ? 0 : 1);
+        if (kinds > 1)
+        {
+            throw new ArgumentException("A filter node must specify exactly one of field, and, or, not.");
+        }
+
         if (!string.IsNullOrWhiteSpace(node.Field))
         {
             ValidateIdentifier(node.Field, "filter.field");
@@ -375,34 +381,12 @@ public sealed partial class GovernedTableReadPlanner
 
         if (node.And is { Count: > 0 })
         {
-            var childClauses = new List<string>();
-            foreach (var child in node.And)
-            {
-                var clause = TranslateTypedFilterNode(child, metadata, decision, parameters, ref paramCounter);
-                if (!string.IsNullOrWhiteSpace(clause))
-                {
-                    childClauses.Add(clause);
-                }
-            }
-
-            if (childClauses.Count == 0) return string.Empty;
-            return childClauses.Count == 1 ? childClauses[0] : $"({string.Join(" AND ", childClauses)})";
+            return TranslateChildren(node.And, " AND ", metadata, decision, parameters, ref paramCounter);
         }
 
         if (node.Or is { Count: > 0 })
         {
-            var childClauses = new List<string>();
-            foreach (var child in node.Or)
-            {
-                var clause = TranslateTypedFilterNode(child, metadata, decision, parameters, ref paramCounter);
-                if (!string.IsNullOrWhiteSpace(clause))
-                {
-                    childClauses.Add(clause);
-                }
-            }
-
-            if (childClauses.Count == 0) return string.Empty;
-            return childClauses.Count == 1 ? childClauses[0] : $"({string.Join(" OR ", childClauses)})";
+            return TranslateChildren(node.Or, " OR ", metadata, decision, parameters, ref paramCounter);
         }
 
         if (node.Not != null)
@@ -413,6 +397,28 @@ public sealed partial class GovernedTableReadPlanner
         }
 
         throw new ArgumentException("Filter node must specify a field or a logical combinator (and, or, not).");
+    }
+
+    private static string TranslateChildren(
+        IReadOnlyList<TypedFilterNode> children,
+        string separator,
+        TableMetadata metadata,
+        TableAccessDecision decision,
+        Dictionary<string, object?> parameters,
+        ref int paramCounter)
+    {
+        var childClauses = new List<string>();
+        foreach (var child in children)
+        {
+            var clause = TranslateTypedFilterNode(child, metadata, decision, parameters, ref paramCounter);
+            if (!string.IsNullOrWhiteSpace(clause))
+            {
+                childClauses.Add(clause);
+            }
+        }
+
+        if (childClauses.Count == 0) return string.Empty;
+        return childClauses.Count == 1 ? childClauses[0] : $"({string.Join(separator, childClauses)})";
     }
 
     private static void ValidateIdentifier(string identifier, string paramName)
@@ -479,6 +485,9 @@ public sealed partial class GovernedTableReadPlanner
     private static bool IsNonNullJsonScalar(JsonElement element) =>
         element.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False;
 
+    private static ArgumentException OutOfRangeValue(TableColumn column) =>
+        new($"The filter value for column '{column.ColumnName}' is not a valid {column.DataType} value.");
+
     private static object? ExtractJsonPrimitive(JsonElement? elementNullable, TableColumn column)
     {
         if (!elementNullable.HasValue) return null;
@@ -497,17 +506,18 @@ public sealed partial class GovernedTableReadPlanner
             {
                 if (dataType.Contains("bigint", StringComparison.Ordinal) || dataType.Contains("int8", StringComparison.Ordinal) || dataType.Contains("long", StringComparison.Ordinal))
                 {
-                    return element.GetInt64();
+                    return element.TryGetInt64(out var longValue) ? longValue : throw OutOfRangeValue(column);
                 }
-                return element.GetInt32();
+
+                return element.TryGetInt32(out var intValue) ? intValue : throw OutOfRangeValue(column);
             }
 
             if (dataType.Contains("decimal", StringComparison.Ordinal) || dataType.Contains("numeric", StringComparison.Ordinal) || dataType.Contains("money", StringComparison.Ordinal))
             {
-                return element.GetDecimal();
+                return element.TryGetDecimal(out var decimalValue) ? decimalValue : throw OutOfRangeValue(column);
             }
 
-            return element.GetDouble();
+            return element.TryGetDouble(out var doubleValue) ? doubleValue : throw OutOfRangeValue(column);
         }
 
         if (element.ValueKind is JsonValueKind.True or JsonValueKind.False)

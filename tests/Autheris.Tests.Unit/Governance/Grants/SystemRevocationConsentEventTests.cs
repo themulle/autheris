@@ -148,7 +148,7 @@ public sealed class SystemRevocationConsentEventTests
         payload.WorkflowMode.ShouldBe("EXTERNAL");
         payload.RequestId.ShouldBe(originRequest);
         appended.Parameters.Select(p => p.Value as string ?? string.Empty).ShouldNotContain(v => v.Contains("Access no longer needed", StringComparison.Ordinal));
-        AssertEventAppendedLast(conn, dialect, revocations: 1, expectEpochBump: false);
+        AssertEventAppendedLast(conn, dialect, revocations: 1, expectEpochBump: true);
     }
 
     [Theory]

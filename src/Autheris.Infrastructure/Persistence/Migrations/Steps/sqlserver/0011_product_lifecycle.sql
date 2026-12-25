@@ -1,5 +1,5 @@
 -- guard: SELECT COUNT(*) FROM sys.tables WHERE name = N'data_product_refresh_requests'
--- Governance schema step 0010 (sqlserver), issue #1971: product lifecycle and the records around it. The lifecycle is a column of its own, never
+-- Governance schema step 0011 (sqlserver), issue #1971: product lifecycle and the records around it. The lifecycle is a column of its own, never
 -- a status value, because a load writes the status and must not change the lifecycle. Every existing product reads as PUBLISHED. Intake
 -- decisions, load runs and refresh requests belong to a product and go with it.
 ALTER TABLE dbo.data_products ADD lifecycle NVARCHAR(16) NOT NULL CONSTRAINT df_data_products_lifecycle DEFAULT N'PUBLISHED' CONSTRAINT ck_data_products_lifecycle CHECK (lifecycle IN (N'PROPOSED', N'IN_REVIEW', N'DEFERRED', N'REJECTED', N'PUBLISHED', N'DEPRECATED'));
