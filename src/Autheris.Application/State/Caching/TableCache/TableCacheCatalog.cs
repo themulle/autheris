@@ -47,6 +47,15 @@ public sealed class TableCacheCatalog : ITableCacheCatalog
         }
     }
 
+    public bool RemoveGeneration(TableCacheEntryMetadata seen)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        lock (_syncLock)
+        {
+            return _entries.TryGetValue(seen.Table, out var current) && current.GenerationEpoch == seen.GenerationEpoch && Remove(seen.Table);
+        }
+    }
+
     public IReadOnlyList<TableCacheEntryMetadata> GetAll()
     {
         return _snapshot.Values as IReadOnlyList<TableCacheEntryMetadata> ?? [.. _snapshot.Values];

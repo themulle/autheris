@@ -326,7 +326,7 @@ public sealed class ProductDiscoveryTests
         var loader = new ProductLoadService(_h.Store, runner, new RecordingCacheStore(), new TableCacheCatalog(), cluster, _h.Audit, _time, null, catalogStore);
         _h.Audit.Entries.Clear();
 
-        // a failed first load turns the product invalid, which re-projects (deactivates) its catalog object
+        // a failed first load marks the product stale, which re-projects its catalog object
         await Should.ThrowAsync<ProductLoadException>(() => loader.LoadAsync(product));
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductReprojected);
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductLoadFailed);
@@ -336,6 +336,7 @@ public sealed class ProductDiscoveryTests
 
         // an idle drop of a loaded result is on record
         runner.Failure = _ => null;
+        _time.Advance(ProductLoadService.ReadRetryBackoff);
         var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await loader.GetResultAsync(current);
         _time.Advance(TimeSpan.FromMinutes(31));

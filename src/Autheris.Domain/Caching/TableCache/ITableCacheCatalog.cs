@@ -15,6 +15,9 @@ public interface ITableCacheCatalog
 
     bool Remove(TableIdentifier table);
 
+    /// <summary>Removes the entry of <paramref name="seen"/> only while it still is that generation.</summary>
+    bool RemoveGeneration(TableCacheEntryMetadata seen);
+
     IReadOnlyList<TableCacheEntryMetadata> GetAll();
 
     FrozenDictionary<TableIdentifier, TableCacheEntryMetadata> GetSnapshot();

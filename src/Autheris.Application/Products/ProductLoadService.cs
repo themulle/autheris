@@ -46,6 +46,7 @@ public sealed class ProductLoadService(
     private readonly ConcurrentDictionary<TableIdentifier, (string Schema, string Name)> _tracked = new();
     private readonly ConcurrentDictionary<TableIdentifier, (DateTimeOffset At, string Binding)> _lastAttempt = new();
     private readonly ConcurrentDictionary<TableIdentifier, bool> _deactivated = new();
+    private readonly ConcurrentDictionary<TableIdentifier, (DateTimeOffset At, string Binding, string Code)> _lastFailure = new();
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <summary>
@@ -108,6 +109,9 @@ public sealed class ProductLoadService(
     /// <summary>The global caps of a load: fixed limits of the gateway, not configuration (tests set them per instance).</summary>
     internal ProductLoadCaps Caps { get; init; } = ProductLoadCaps.Default;
 
+    /// <summary>After a failed load, reads of the same definition get its error (or the stale result) for this long before one of them loads again.</summary>
+    internal static readonly TimeSpan ReadRetryBackoff = TimeSpan.FromSeconds(10);
+
     /// <summary>Maximum time a read flight waits when another cluster node holds the load lease.</summary>
     internal TimeSpan LeaseWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -158,6 +162,7 @@ public sealed class ProductLoadService(
             _lastAttempt[key] = (started, ProductResultBinding.Of(current));
             await DropMismatchedAsync(current, key, ct: timeout.Token).ConfigureAwait(false);
             var result = await StageAsync(current, key, limits, started, timeout.Token).ConfigureAwait(false);
+            _lastFailure.TryRemove(key, out _);
             await SetStatusAsync(current, DataProductStatus.Active, ct).ConfigureAwait(false);
             var rowsLoaded = catalog.TryGet(key, out var m) ? m?.RowCount : null;
             await audit.RecordRequiredAsync(Entry(AuditEventTypes.ProductLoaded, current, new { rows = rowsLoaded }, started), ct).ConfigureAwait(false);
@@ -173,9 +178,11 @@ public sealed class ProductLoadService(
                 _ => ProductErrorCodes.LoadFailed
             };
             logger?.LogWarning("Data product load failed with {Code} ({ExceptionType}).", code, ex.GetType().Name);
-            // the previous result stays; a product without one is invalid until a load succeeds
-            await SetStatusAsync(
-                current, code != ProductErrorCodes.BaseObjectInactive && LoadedAt(current) is not null ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
+            _lastFailure[key] = (_time.GetUtcNow(), ProductResultBinding.Of(current), code);
+            // The previous result stays. Only a read loads a live or onDemand product, so it stays readable (stale) without one; a scheduled
+            // product without a result is invalid until the schedule loads it, and every product is while a base object is inactive.
+            var readable = code != ProductErrorCodes.BaseObjectInactive && (current.Load.Mode != LoadMode.Schedule || LoadedAt(current) is not null);
+            await SetStatusAsync(current, readable ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
             usage?.RecordLoad(current.Id, false, 0, 0);
             await audit.RecordBestEffortAsync(Entry(AuditEventTypes.ProductLoadFailed, current, new { code }, started), ct).ConfigureAwait(false);
             throw ex as ProductLoadException ?? new ProductLoadException(code);
@@ -227,13 +234,8 @@ public sealed class ProductLoadService(
             throw;
         }
 
-        var expires = product.Load.Mode switch
-        {
-            LoadMode.OnDemand => started.AddMinutes(product.Load.TtlMinutes),
-            LoadMode.Live => started.Add(ProductFreshness.LiveMinFreshnessWindow),
-            _ => (DateTimeOffset?)null
-        };
-        var meta = await store.SwapActiveGenerationAsync(key, epoch, shadow, counter.Rows, counter.Bytes, expires, ct).ConfigureAwait(false);
+        var expires = ProductFreshness.RetainUntil(product.Load, started);
+        var meta = await store.SwapActiveGenerationAsync(key, epoch, shadow, counter.Rows, counter.Bytes, expires, replaceWithEmpty: true, ct).ConfigureAwait(false);
         catalog.Upsert(meta with
         {
             CachedColumns = query.Columns, IsHealthy = true, LastError = null, LastRefreshedAt = started, ExpiresAt = expires,
@@ -268,6 +270,7 @@ public sealed class ProductLoadService(
     /// The result a read of <paramref name="product"/> is served from. <c>live</c> refreshes after <see cref="ProductFreshness.LiveMinFreshnessWindow"/>,
     /// one load at a time (concurrent callers share it); <c>onDemand</c> loads on the first access and after ttl expiry, one load at a time
     /// (concurrent callers share it); <c>schedule</c> serves the last scheduled load. A result older than <c>MaxStaleness</c> is never served (<c>PRODUCT_STALE</c>).
+    /// After a failed load of <c>live</c> or <c>onDemand</c> the next read after <see cref="ReadRetryBackoff"/> loads again.
     /// </summary>
     public async Task<ProductResult> GetResultAsync(DataProduct product, CancellationToken ct = default)
     {
@@ -287,19 +290,17 @@ public sealed class ProductLoadService(
             return new ProductResult(key, loadedAt!.Value, false);
         }
 
-        if (state == ProductFreshnessState.TooStale)
-        {
-            throw new ProductLoadException(ProductErrorCodes.Stale);
-        }
-
         if (product.Load.Mode == LoadMode.Schedule)
         {
-            return state == ProductFreshnessState.NotLoaded
-                ? throw new ProductLoadException(ProductErrorCodes.Unavailable)
-                : new ProductResult(key, loadedAt!.Value, true);
+            return state switch
+            {
+                ProductFreshnessState.NotLoaded => throw new ProductLoadException(ProductErrorCodes.Unavailable),
+                ProductFreshnessState.TooStale => throw new ProductLoadException(ProductErrorCodes.Stale),
+                _ => await StaleResultAsync(product, key, loadedAt!.Value, ct).ConfigureAwait(false)
+            };
         }
 
-        return await SingleFlightAsync(product, key, state, loadedAt, ct).ConfigureAwait(false);
+        return await SingleFlightAsync(product, key, loadedAt, ct).ConfigureAwait(false);
     }
 
     /// <summary>A cached result is never served once a base object was deactivated: the product turns invalid and the read fails like any unavailable product.</summary>
@@ -319,23 +320,42 @@ public sealed class ProductLoadService(
         throw new ProductLoadException(ProductErrorCodes.BaseObjectInactive);
     }
 
-    private async Task<ProductResult> SingleFlightAsync(DataProduct product, TableIdentifier key, ProductFreshnessState before, DateTimeOffset? loadedAt, CancellationToken ct)
+    private async Task<ProductResult> SingleFlightAsync(DataProduct product, TableIdentifier key, DateTimeOffset? loadedAt, CancellationToken ct)
     {
-        // the load itself must not die with the first waiter that cancels: it runs on its own token, waiters only stop waiting
-        var flight = _inFlight.GetOrAdd(key, _ => new Lazy<Task<ProductResult>>(() => RunFlightAsync(product, key)));
         try
         {
+            if (RecentFailure(product, key) is { } code)
+            {
+                throw new ProductLoadException(code);
+            }
+
+            // the load itself must not die with the first waiter that cancels: it runs on its own token, waiters only stop waiting
+            var flight = _inFlight.GetOrAdd(key, _ => new Lazy<Task<ProductResult>>(() => RunFlightAsync(product, key)));
             return await flight.Value.WaitAsync(ct).ConfigureAwait(false);
         }
-        catch (ProductLoadException ex) when (before == ProductFreshnessState.Stale &&
-                                              ex.Code is not (ProductErrorCodes.Unavailable or ProductErrorCodes.DefinitionChanged or ProductErrorCodes.BaseObjectInactive) &&
-                                              loadedAt is { } at &&
-                                              ProductFreshness.Evaluate(product, at, _time.GetUtcNow()) != ProductFreshnessState.TooStale)
+        catch (ProductLoadException ex) when (loadedAt is not null &&
+                                              ex.Code is not (ProductErrorCodes.Unavailable or ProductErrorCodes.DefinitionChanged or ProductErrorCodes.BaseObjectInactive))
         {
             // a failed reload serves the last result, marked stale, while MaxStaleness allows it
-            return new ProductResult(key, at, true);
+            return ProductFreshness.Evaluate(product, loadedAt, _time.GetUtcNow()) != ProductFreshnessState.TooStale
+                ? await StaleResultAsync(product, key, loadedAt.Value, ct).ConfigureAwait(false)
+                : throw new ProductLoadException(ProductErrorCodes.Stale);
         }
     }
+
+    private async Task<ProductResult> StaleResultAsync(DataProduct product, TableIdentifier key, DateTimeOffset loadedAt, CancellationToken ct)
+    {
+        await EnsureBaseObjectsActiveAsync(product, ct).ConfigureAwait(false);
+        return new ProductResult(key, loadedAt, true);
+    }
+
+    /// <summary>The code of a load of this definition that failed within <see cref="ReadRetryBackoff"/>, so reads do not hammer a broken source.</summary>
+    private string? RecentFailure(DataProduct product, TableIdentifier key) =>
+        _lastFailure.TryGetValue(key, out var failure)
+        && ProductResultBinding.Matches(product, failure.Binding)
+        && _time.GetUtcNow() - failure.At < ReadRetryBackoff
+            ? failure.Code
+            : null;
 
     private async Task<ProductResult> RunFlightAsync(DataProduct product, TableIdentifier key)
     {
@@ -501,6 +521,20 @@ public sealed class ProductLoadService(
         audit.RecordAsync(
             Entry(AuditEventTypes.ProductReprojected, product, new { exposed = ProductFreshness.IsExposable(product, LoadedAt(product), _time.GetUtcNow()), status = product.Status.ToString() }, _time.GetUtcNow()),
             ct);
+
+    /// <summary>
+    /// Makes an invalid <c>live</c> or <c>onDemand</c> product readable again once all its base objects are active. Only a read loads such a
+    /// product, and reads of an invalid one are denied. Nothing is loaded here: the product is stale until its next read.
+    /// </summary>
+    public async Task ReopenAsync(DataProduct product, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        if (product is { Kind: DataProductKind.View, Status: DataProductStatus.Invalid, Load.Mode: not LoadMode.Schedule }
+            && (baseObjects is null || await baseObjects.AllActiveAsync(product.BaseObjects, ct).ConfigureAwait(false)))
+        {
+            await SetStatusAsync(product, DataProductStatus.Stale, ct).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Deactivates the catalog object of stale products whose last result aged past <c>MaxStaleness</c> without any load attempt (no status

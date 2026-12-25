@@ -175,7 +175,7 @@ public sealed class DataProductContainerTests
         var cacheStore = Substitute.For<ITableCacheStore>();
         cacheStore.StageShadowGenerationAsync(Arg.Any<TableIdentifier>(), Arg.Any<long>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<IAsyncEnumerable<IReadOnlyList<object?>>>(), Arg.Any<CancellationToken>())
             .Returns("shadow-1");
-        cacheStore.SwapActiveGenerationAsync(Arg.Any<TableIdentifier>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        cacheStore.SwapActiveGenerationAsync(Arg.Any<TableIdentifier>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(call => new TableCacheEntryMetadata(
                 call.ArgAt<TableIdentifier>(0), TableCacheStorageTier.Memory, "mem", call.ArgAt<string>(2), call.ArgAt<long>(1),
                 T0, null, 1, 8, null, true, null, [], null, TableCacheOfflinePolicy.FailClosed));

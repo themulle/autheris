@@ -30,7 +30,10 @@ public class ProductScheduleService(
         MaxJitter: TimeSpan.FromSeconds(5));
 }
 
-/// <summary>One tick: pages through all scheduled views and loads the due ones. A failing product never blocks the others.</summary>
+/// <summary>
+/// One tick: pages through all scheduled views and loads the due ones, and makes invalid views of the other load modes readable again when
+/// their base objects are active. A failing product never blocks the others.
+/// </summary>
 public sealed class ProductScheduleJob(
     IDataProductRepository products,
     ProductLoadService loader,
@@ -53,13 +56,14 @@ public sealed class ProductScheduleJob(
             foreach (var product in page)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!IsDue(product))
-                {
-                    continue;
-                }
-
                 try
                 {
+                    await loader.ReopenAsync(product, ct).ConfigureAwait(false);
+                    if (!IsDue(product))
+                    {
+                        continue;
+                    }
+
                     await loader.LoadAsync(product, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
