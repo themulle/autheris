@@ -52,7 +52,8 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
 
     internal const string DeleteAssertionSql = "DELETE FROM data_contract_assertions WHERE contract_id = @id AND assertion_id = @assertionId";
 
-    internal const string AssertionExistsSql = "SELECT 1 FROM data_contract_assertions WHERE contract_id = @id AND assertion_id = @assertionId";
+    // PostgreSQL compares exactly and SQL Server without case, so a lookup by an id that comes from outside folds both sides.
+    internal const string StoredAssertionIdSql = "SELECT assertion_id FROM data_contract_assertions WHERE contract_id = @id AND LOWER(assertion_id) = LOWER(@assertionId)";
 
     internal const string InsertEvaluationSql =
         "INSERT INTO data_contract_evaluations (id, contract_id, assertion_id, passed, reason_code, source, run_id, reported_by, evaluated_at) " +
@@ -66,7 +67,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
 
     private const string EvaluationColumns = "id, contract_id, assertion_id, passed, reason_code, source, run_id, reported_by, evaluated_at";
     private const string EvaluationsFrom = " FROM data_contract_evaluations WHERE contract_id = @id";
-    private const string AssertionFilter = " AND assertion_id = @assertionId";
+    private const string AssertionFilter = " AND LOWER(assertion_id) = LOWER(@assertionId)";
     private const string EvaluationsOrder = " ORDER BY evaluated_at DESC, id";
     private const string ListEvaluationsPgSql = "SELECT " + EvaluationColumns + EvaluationsFrom + EvaluationsOrder + " LIMIT @limit";
     private const string ListEvaluationsSqlServerSql = "SELECT TOP (@limit) " + EvaluationColumns + EvaluationsFrom + EvaluationsOrder;
@@ -148,12 +149,6 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
             await tx.CommitAsync(ct).ConfigureAwait(false);
             return result;
         }
-        catch (DbException ex) when (_dialect.IsUniqueViolation(ex))
-        {
-            // A concurrent writer created a contract for the same table or id first.
-            await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
-            return new ContractWriteResult(ContractWriteStatus.Conflict, 0, 0);
-        }
         catch
         {
             await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
@@ -168,11 +163,16 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            await using (var exists = conn.CreateGovernanceCommand(tx, AssertionExistsSql))
+            string assertionId;
+            await using (var find = conn.CreateGovernanceCommand(tx, StoredAssertionIdSql))
             {
-                exists.AddBound("@id", result.ContractId);
-                exists.AddBound("@assertionId", result.AssertionId);
-                if (await exists.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
+                find.AddBound("@id", result.ContractId);
+                find.AddBound("@assertionId", result.AssertionId);
+                if (await find.ExecuteScalarAsync(ct).ConfigureAwait(false) is string stored)
+                {
+                    assertionId = stored;
+                }
+                else
                 {
                     await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
                     return new ContractResultOutcome(ContractResultStatus.NotFound, await GenerationAfterAsync(ct).ConfigureAwait(false));
@@ -184,7 +184,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
                 await using var insert = conn.CreateGovernanceCommand(tx, InsertEvaluationSql);
                 insert.AddBound("@evalId", Guid.NewGuid().ToString("D"));
                 insert.AddBound("@id", result.ContractId);
-                insert.AddBound("@assertionId", result.AssertionId);
+                insert.AddBound("@assertionId", assertionId);
                 insert.AddBound("@passed", result.Passed, DbType.Boolean);
                 insert.AddBound("@reason", result.ReasonCode, DbType.String);
                 insert.AddBound("@source", result.Source);
@@ -207,7 +207,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
                 apply.AddBoundTimestamp("@evaluatedAt", result.EvaluatedAt);
                 apply.AddBoundTimestamp("@expiresAt", result.ExpiresAt);
                 apply.AddBound("@id", result.ContractId);
-                apply.AddBound("@assertionId", result.AssertionId);
+                apply.AddBound("@assertionId", assertionId);
                 updated = await apply.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -269,13 +269,18 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
 
     private async Task<ContractWriteResult> UpsertCoreAsync(DbConnection conn, DbTransaction tx, StoredContract contract, long? expectedRowVersion, CancellationToken ct)
     {
-        // A contract of the same table under another id is replaced (the table has one contract).
+        // The table has one contract. One under another id is replaced only by a write that names no expected version.
         string? otherId;
         await using (var other = conn.CreateGovernanceCommand(tx, OtherIdSql))
         {
             other.AddBound("@key", contract.TableKey);
             other.AddBound("@id", contract.Id);
             otherId = await other.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        }
+
+        if (otherId is not null && expectedRowVersion is not null)
+        {
+            return new ContractWriteResult(ContractWriteStatus.Conflict, 0, 0);
         }
 
         if (otherId is not null)
@@ -302,7 +307,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
             await using var update = conn.CreateGovernanceCommand(tx, UpdateContractSql);
             BindContract(update, contract);
             update.AddBound("@rowVersion", existing, DbType.Int64);
-            if (await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+            if (!await TryWriteContractAsync(update, ct).ConfigureAwait(false))
             {
                 return new ContractWriteResult(ContractWriteStatus.Conflict, 0, existing);
             }
@@ -318,7 +323,10 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
             BindContract(insert, contract);
             insert.AddBound("@rowVersion", 1L, DbType.Int64);
             insert.AddBoundTimestamp("@createdAt", contract.CreatedAt);
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (!await TryWriteContractAsync(insert, ct).ConfigureAwait(false))
+            {
+                return new ContractWriteResult(ContractWriteStatus.Conflict, 0, 0);
+            }
         }
 
         await MergeAssertionsAsync(conn, tx, contract, ct).ConfigureAwait(false);
@@ -326,9 +334,25 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
         return new ContractWriteResult(current is null ? ContractWriteStatus.Created : ContractWriteStatus.Updated, generation, (current ?? 0) + 1);
     }
 
+    /// <summary>
+    /// False when the row changed meanwhile or a concurrent writer stored a contract for the same table or id first. Only the contract row can conflict like that; a
+    /// violation of another key is an error.
+    /// </summary>
+    private async Task<bool> TryWriteContractAsync(DbCommand command, CancellationToken ct)
+    {
+        try
+        {
+            return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+        }
+        catch (DbException ex) when (_dialect.IsUniqueViolation(ex))
+        {
+            return false;
+        }
+    }
+
     private static async Task MergeAssertionsAsync(DbConnection conn, DbTransaction tx, StoredContract contract, CancellationToken ct)
     {
-        var stored = new Dictionary<string, StoredAssertion>(StringComparer.Ordinal);
+        var stored = new Dictionary<string, StoredAssertion>(StringComparer.OrdinalIgnoreCase);
         await using (var read = conn.CreateGovernanceCommand(tx, AssertionsOfSql))
         {
             read.AddBound("@id", contract.Id);
@@ -358,7 +382,7 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
             var merged = carriesResult || !assertion.SameDefinition(existing)
                 ? assertion
                 : assertion with { State = existing.State, ReasonCode = existing.ReasonCode, EvaluatedAt = existing.EvaluatedAt, ExpiresAt = existing.ExpiresAt };
-            await WriteAssertionAsync(conn, tx, UpdateAssertionSql, contract.Id, merged, ct).ConfigureAwait(false);
+            await WriteAssertionAsync(conn, tx, UpdateAssertionSql, contract.Id, merged with { AssertionId = existing.AssertionId }, ct).ConfigureAwait(false);
         }
 
         foreach (var removed in stored.Keys)

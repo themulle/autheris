@@ -365,6 +365,21 @@ public sealed class OdcsReaderTests
     }
 
     [Theory]
+    [InlineData("true", "")]
+    [InlineData("false", "")]
+    [InlineData("true", "description: \"  \"")]
+    [InlineData("true", "description: \"\\u200B\\u202E\"")]
+    [Trait("Category", "Security")]
+    public void Non_personal_without_a_reason_rejects_the_document(string value, string description)
+    {
+        var yaml = Contract(extra: $"schema:\n  - name: t\n    customProperties:\n      - property: autheris_nonPersonal\n        value: {value}\n        {description}");
+
+        var ex = Should.Throw<DocumentRejectedException>(() => OdcsReader.Read(yaml, Default));
+
+        (ex.Code, ex.Path).ShouldBe((DocumentRejection.MissingField, "$.schema[0].customProperties[0].description"));
+    }
+
+    [Theory]
     [InlineData("autheris_unknown")]
     [InlineData("autheris_protectionclass")]
     [InlineData("Autheris_enforcement")]

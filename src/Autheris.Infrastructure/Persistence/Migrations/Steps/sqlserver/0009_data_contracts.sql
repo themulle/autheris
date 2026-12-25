@@ -8,7 +8,7 @@ CREATE TABLE dbo.data_contracts (
     source_contract_id NVARCHAR(256) NULL,
     source_object NVARCHAR(256) NULL,
     qualified_name NVARCHAR(512) NOT NULL,
-    data_source NVARCHAR(128) NOT NULL,
+    data_source NVARCHAR(256) NOT NULL,
     schema_name NVARCHAR(256) NOT NULL,
     table_name NVARCHAR(256) NOT NULL,
     contract_version NVARCHAR(64) NOT NULL,

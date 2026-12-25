@@ -21,28 +21,28 @@ internal static class MetadataProposalSetSql
     internal const int CommandTimeoutSeconds = 60;
 
     private const string Columns =
-        "id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, decided_by, decided_at, reason";
+        "id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, decided_by, decided_at, reason, justification";
 
     private const string InsertHead =
-        "INSERT INTO metadata_proposals (id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at) " +
-        "SELECT r.id, r.run_id, r.qualified_name, r.column_name, r.change_kind, r.current_value, r.proposed_value, r.state_hash, 'PENDING', r.submitted_by, r.submitted_at, r.expires_at ";
+        "INSERT INTO metadata_proposals (id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, justification) " +
+        "SELECT r.id, r.run_id, r.qualified_name, r.column_name, r.change_kind, r.current_value, r.proposed_value, r.state_hash, 'PENDING', r.submitted_by, r.submitted_at, r.expires_at, r.justification ";
 
     private const string NotPending =
         " WHERE NOT EXISTS (SELECT 1 FROM metadata_proposals p WHERE p.qualified_name = r.qualified_name AND p.status = 'PENDING' AND p.expires_at > r.submitted_at AND p.state_hash = r.state_hash AND ";
 
     // The proposed value is compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
     internal const string InsertMissingPg = InsertHead +
-        "FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS r(id text, run_id text, qualified_name text, column_name text, change_kind text, current_value text, proposed_value text, state_hash text, submitted_by text, submitted_at timestamptz, expires_at timestamptz)" +
+        "FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS r(id text, run_id text, qualified_name text, column_name text, change_kind text, current_value text, proposed_value text, state_hash text, submitted_by text, submitted_at timestamptz, expires_at timestamptz, justification text)" +
         NotPending + "p.proposed_value IS NOT DISTINCT FROM r.proposed_value)";
 
     internal const string InsertMissingSs = InsertHead +
-        "FROM OPENJSON(@rows) WITH (id NVARCHAR(36), run_id NVARCHAR(36), qualified_name NVARCHAR(512), column_name NVARCHAR(256), change_kind NVARCHAR(64), current_value NVARCHAR(MAX), proposed_value NVARCHAR(MAX), state_hash NVARCHAR(64), submitted_by NVARCHAR(256), submitted_at DATETIMEOFFSET, expires_at DATETIMEOFFSET) AS r" +
+        "FROM OPENJSON(@rows) WITH (id NVARCHAR(36), run_id NVARCHAR(36), qualified_name NVARCHAR(512), column_name NVARCHAR(256), change_kind NVARCHAR(64), current_value NVARCHAR(MAX), proposed_value NVARCHAR(MAX), state_hash NVARCHAR(64), submitted_by NVARCHAR(256), submitted_at DATETIMEOFFSET, expires_at DATETIMEOFFSET, justification NVARCHAR(1024)) AS r" +
         NotPending + "(CAST(p.proposed_value AS VARBINARY(MAX)) = CAST(r.proposed_value AS VARBINARY(MAX)) OR (p.proposed_value IS NULL AND r.proposed_value IS NULL)))";
 
     private const string FromIdsPg = " FROM metadata_proposals p JOIN jsonb_array_elements_text(CAST(@ids AS jsonb)) AS s(id) ON p.id = s.id";
     private const string FromIdsSs = " FROM metadata_proposals p JOIN OPENJSON(@ids) WITH (id NVARCHAR(36) '$') AS s ON p.id = s.id";
     private const string SelectP =
-        "SELECT p.id, p.run_id, p.qualified_name, p.column_name, p.change_kind, p.current_value, p.proposed_value, p.state_hash, p.status, p.submitted_by, p.submitted_at, p.expires_at, p.decided_by, p.decided_at, p.reason";
+        "SELECT p.id, p.run_id, p.qualified_name, p.column_name, p.change_kind, p.current_value, p.proposed_value, p.state_hash, p.status, p.submitted_by, p.submitted_at, p.expires_at, p.decided_by, p.decided_at, p.reason, p.justification";
 
     internal const string FindManyPg = SelectP + FromIdsPg;
     internal const string FindManySs = SelectP + FromIdsSs;
@@ -92,6 +92,7 @@ internal static class MetadataProposalSetSql
         submitted_by = p.SubmittedBy,
         submitted_at = UtcTimestamp.ToText(p.SubmittedAt),
         expires_at = UtcTimestamp.ToText(p.ExpiresAt),
+        justification = p.Justification,
     }));
 
     internal static void BindDecision(DbCommand cmd, MetadataProposalStatus status, string decidedBy, DateTimeOffset decidedAt, string? reason)
@@ -118,5 +119,8 @@ internal static class MetadataProposalSetSql
         ExpiresAt: UtcTimestamp.Read(r, 11),
         DecidedBy: r.IsDBNull(12) ? null : r.GetString(12),
         DecidedAt: UtcTimestamp.ReadNullable(r, 13),
-        Reason: r.IsDBNull(14) ? null : r.GetString(14));
+        Reason: r.IsDBNull(14) ? null : r.GetString(14))
+    {
+        Justification = r.IsDBNull(15) ? null : r.GetString(15),
+    };
 }

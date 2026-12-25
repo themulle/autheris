@@ -1,8 +1,10 @@
 namespace Autheris.Modules.DataProducts.Endpoints;
 
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Discovery;
 using Autheris.Domain.Audit;
 using Autheris.Modules.Abstractions;
 using Autheris.Modules.DataProducts.Export;
@@ -27,9 +29,17 @@ internal static class ContractExportEndpoints
 
     internal static async Task<IResult> ExportAsync(HttpContext context, string datasetId, [FromServices] OdcsExporter exporter, [FromServices] IModuleRequestContext requestContext, CancellationToken ct)
     {
-        var yaml = await exporter.ExportAsync(datasetId, context.User, ct).ConfigureAwait(false);
+        try
+        {
+            var yaml = await exporter.ExportAsync(datasetId, context.User, ct).ConfigureAwait(false);
 
-        // A table that does not exist, is hidden from the caller or has no contract gives one and the same answer.
-        return yaml is null ? requestContext.NotFound("The contract was not found.", context) : Results.Content(yaml, "application/yaml; charset=utf-8");
+            // A table that does not exist, is hidden from the caller or has no contract gives one and the same answer.
+            return yaml is null ? requestContext.NotFound("The contract was not found.", context) : Results.Content(yaml, "application/yaml; charset=utf-8");
+        }
+        catch (DiscoveryStatusException ex)
+        {
+            context.Response.Headers.RetryAfter = (ex.RetryAfterSeconds ?? 1).ToString(CultureInfo.InvariantCulture);
+            return requestContext.Problem(StatusCodes.Status429TooManyRequests, ModuleErrorCodes.RateLimitExceeded, "Catalog discovery rate limit exceeded. Retry later.", context);
+        }
     }
 }

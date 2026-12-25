@@ -85,16 +85,27 @@ public sealed class InMemoryDataContractStore : IDataContractStore
                 return Task.FromResult(new ContractWriteResult(ContractWriteStatus.Conflict, 0, 0));
             }
 
+            if (other is not null && expectedRowVersion is not null)
+            {
+                return Task.FromResult(new ContractWriteResult(ContractWriteStatus.Conflict, 0, 0));
+            }
+
             if (other is not null)
             {
                 _byId.Remove(other.Id);
                 _evaluations.RemoveAll(e => e.ContractId == other.Id);
             }
 
-            var stored = existing?.Assertions.ToDictionary(a => a.AssertionId, StringComparer.Ordinal) ?? [];
+            var stored = existing?.Assertions.ToDictionary(a => a.AssertionId, StringComparer.OrdinalIgnoreCase) ?? [];
             var merged = contract.Assertions.Select(a =>
             {
-                if (a.State != AssertionState.Unknown || !stored.TryGetValue(a.AssertionId, out var old) || !a.SameDefinition(old))
+                if (!stored.TryGetValue(a.AssertionId, out var old))
+                {
+                    return a;
+                }
+
+                a = a with { AssertionId = old.AssertionId };
+                if (a.State != AssertionState.Unknown || !a.SameDefinition(old))
                 {
                     return a;
                 }
@@ -113,10 +124,13 @@ public sealed class InMemoryDataContractStore : IDataContractStore
         DataContractKeys.Validate(result);
         lock (_gate)
         {
-            if (!_byId.TryGetValue(result.ContractId, out var contract) || contract.Assertions.All(a => a.AssertionId != result.AssertionId))
+            var known = _byId.TryGetValue(result.ContractId, out var contract) ? contract.Assertions.FirstOrDefault(a => a.AssertionId.Equals(result.AssertionId, StringComparison.OrdinalIgnoreCase)) : null;
+            if (contract is null || known is null)
             {
                 return Task.FromResult(new ContractResultOutcome(ContractResultStatus.NotFound, _generation));
             }
+
+            result = result with { AssertionId = known.AssertionId };
 
             if (_evaluations.Any(e => e.ContractId == result.ContractId && e.AssertionId == result.AssertionId && e.Source == result.Source && e.RunId == result.RunId))
             {
@@ -150,7 +164,7 @@ public sealed class InMemoryDataContractStore : IDataContractStore
         {
             ThrowIfFailing();
             return Task.FromResult<IReadOnlyList<ContractEvaluation>>([.. _evaluations
-                .Where(e => e.ContractId == contractId && (assertionId is null || e.AssertionId == assertionId))
+                .Where(e => e.ContractId == contractId && (assertionId is null || e.AssertionId.Equals(assertionId, StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(e => e.EvaluatedAt)
                 .Take(limit)]);
         }

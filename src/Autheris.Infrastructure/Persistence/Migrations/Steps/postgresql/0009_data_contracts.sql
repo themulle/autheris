@@ -8,7 +8,7 @@ CREATE TABLE data_contracts (
     source_contract_id VARCHAR(256) NULL,
     source_object VARCHAR(256) NULL,
     qualified_name VARCHAR(512) NOT NULL,
-    data_source VARCHAR(128) NOT NULL,
+    data_source VARCHAR(256) NOT NULL,
     schema_name VARCHAR(256) NOT NULL,
     table_name VARCHAR(256) NOT NULL,
     contract_version VARCHAR(64) NOT NULL,

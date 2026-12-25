@@ -139,6 +139,75 @@ public abstract class DataContractStoreContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_write_with_an_expected_version_never_replaces_the_contract_of_another_id()
+    {
+        if (!Store.IsAvailable) return;
+
+        var first = Contract(enforcement: ContractEnforcement.Block);
+        await Store.DataContracts.UpsertAsync(first, 0);
+        await Store.DataContracts.RecordResultAsync(Result(first, "fresh", true, "r1", T0));
+
+        (await Store.DataContracts.UpsertAsync(Contract(table: first.TableName), 0)).Status.ShouldBe(ContractWriteStatus.Conflict);
+        var elsewhere = Contract();
+        await Store.DataContracts.UpsertAsync(elsewhere, 0);
+        (await Store.DataContracts.UpsertAsync(elsewhere with { TableKey = first.TableKey, TableName = first.TableName }, 1)).Status.ShouldBe(ContractWriteStatus.Conflict);
+
+        var stored = (await Store.DataContracts.FindByTableKeyAsync(first.TableKey))!;
+        (stored.Id, stored.Enforcement, stored.Assertions.Single().State).ShouldBe((first.Id, ContractEnforcement.Block, AssertionState.Pass));
+        (await Store.DataContracts.ListEvaluationsAsync(first.Id, null, 10)).Count.ShouldBe(1);
+        (await Store.DataContracts.FindByIdAsync(elsewhere.Id))!.TableKey.ShouldBe(elsewhere.TableKey);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task Of_two_first_contracts_of_a_table_one_is_stored_and_the_other_is_a_conflict()
+    {
+        if (!Store.IsAvailable) return;
+
+        for (var round = 0; round < 5; round++)
+        {
+            var table = "t" + Guid.NewGuid().ToString("N");
+            var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() => Store.DataContracts.UpsertAsync(Contract(table: table), 0))));
+
+            results.Select(r => r.Status).ShouldBe([ContractWriteStatus.Created, ContractWriteStatus.Conflict], ignoreOrder: true);
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Assertion_ids_are_compared_without_letter_case()
+    {
+        if (!Store.IsAvailable) return;
+
+        await Should.ThrowAsync<ArgumentException>(() => Store.DataContracts.UpsertAsync(Contract(assertions: [Assertion("Not_Null"), Assertion("not_null")]), 0));
+
+        var contract = Contract(assertions: [Assertion("Not_Null"), Assertion("other")]);
+        await Store.DataContracts.UpsertAsync(contract, 0);
+        (await Store.DataContracts.RecordResultAsync(Result(contract, "NOT_NULL", true, "r1", T0))).Status.ShouldBe(ContractResultStatus.Applied);
+        (await Store.DataContracts.RecordResultAsync(Result(contract, "not_null", true, "r1", T0))).Status.ShouldBe(ContractResultStatus.Duplicate);
+
+        (await Store.DataContracts.UpsertAsync(contract with { Assertions = [Assertion("not_null"), Assertion("OTHER", AssertionSeverity.Info)] }, 1)).Status.ShouldBe(ContractWriteStatus.Updated);
+
+        var stored = (await Store.DataContracts.FindByIdAsync(contract.Id))!.Assertions;
+        stored.Select(a => (a.AssertionId, a.Severity, a.State)).ShouldBe([("Not_Null", AssertionSeverity.Critical, AssertionState.Pass), ("other", AssertionSeverity.Info, AssertionState.Unknown)], ignoreOrder: true);
+        (await Store.DataContracts.ListEvaluationsAsync(contract.Id, "nOT_nULL", 10)).Single().AssertionId.ShouldBe("Not_Null");
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task A_data_source_name_may_have_256_characters()
+    {
+        if (!Store.IsAvailable) return;
+
+        var name = new string('d', 256);
+        var contract = Contract();
+        contract = contract with { DataSource = name, TableKey = $"{name}.sales.{contract.TableName}" };
+
+        (await Store.DataContracts.UpsertAsync(contract, 0)).Status.ShouldBe(ContractWriteStatus.Created);
+
+        (await Store.DataContracts.FindByIdAsync(contract.Id))!.DataSource.ShouldBe(name);
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Results_apply_once_per_run_and_never_go_back_in_time()
     {
         if (!Store.IsAvailable) return;
