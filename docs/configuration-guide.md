@@ -870,6 +870,8 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `ArrowExport:BatchSize` | `int` | `100 .. 100000` | `10000` | Row count per streamed Arrow RecordBatch. |
 | `ArrowExport:MaxRowsPerExport` | `int` | `1000 .. 10000000` | `1000000` | Maximum row count per export operation. |
 
+Every DuckDB session of the gateway (cross-source statements, OLAP requests, the table cache) runs in the time zone UTC, independent of the zone of the host or container (`TZ`). In these sessions `current_date`, `LOCALTIMESTAMP`, and casts, `date_trunc` and `EXTRACT` of values with time zone therefore give UTC results.
+
 ```json
 "DuckDbOlap": {
   "Enabled": true,

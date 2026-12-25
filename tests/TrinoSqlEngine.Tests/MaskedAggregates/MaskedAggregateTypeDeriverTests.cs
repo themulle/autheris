@@ -22,10 +22,10 @@ public class MaskedAggregateTypeDeriverTests
     {
         var catalog = Catalog(dialect);
         var statement = (SelectStatement)new IntegralOperandClassifier(catalog, dialect == TargetSqlDialect.SqlServer).Visit(CompilerTestHelpers.Build(sql));
-        MaskedAggregateCteScope? ctes = null;
+        CteScope? ctes = null;
         foreach (var cte in statement.With?.Ctes ?? [])
         {
-            ctes = new MaskedAggregateCteScope(SqlIdentifierHelper.FoldIdentifierForScope(cte.Name), cte, statement.With!.IsRecursive, ctes);
+            ctes = new CteScope(SqlIdentifierHelper.FoldIdentifierForScope(cte.Name), cte, statement.With!.IsRecursive, ctes);
         }
 
         var deriver = new MaskedAggregateTypeDeriver(catalog, dialect);

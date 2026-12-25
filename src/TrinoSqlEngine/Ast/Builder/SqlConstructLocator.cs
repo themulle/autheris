@@ -58,6 +58,30 @@ public static class SqlConstructLocator
         return TryLocateTokens(sql, [name ?? string.Empty], out line, out column);
     }
 
+    /// <summary>Locates the call number <paramref name="number"/> (from 1, in text order) of the function <paramref name="name"/>. 1-based line and column.</summary>
+    public static bool TryLocateCall(string sql, string name, int number, out int line, out int column)
+    {
+        line = 0;
+        column = 0;
+        try
+        {
+            var tokens = Lex(sql);
+            for (int i = 0; i + 1 < tokens.Count; i++)
+            {
+                if (!Matches(tokens[i], name) || !Matches(tokens[i + 1], "(") || --number > 0) continue;
+                line = tokens[i].Line;
+                column = tokens[i].Column + 1;
+                return true;
+            }
+        }
+        catch (Exception)
+        {
+            // fail closed: no position, the rejection itself is unchanged
+        }
+
+        return false;
+    }
+
     private static bool Matches(IToken token, string text) =>
         IsPlain(token) && string.Equals(token.Text, text, StringComparison.OrdinalIgnoreCase);
 

@@ -80,6 +80,13 @@ internal sealed class GovernedSqlCompiler
         string label;
         switch (ex)
         {
+            case SqlTimeZoneException { CallNumber: { } call }:
+                if (SqlConstructLocator.TryLocateCall(sql.ToString(), TimeZoneCallValidator.FunctionName, call, out int callLine, out int callColumn))
+                {
+                    ((SqlTimeZoneException)ex).LocateAt(callLine, callColumn);
+                }
+
+                return;
             case AstBuildException { PublicConstruct: { } built, Line: null }:
                 label = built;
                 break;

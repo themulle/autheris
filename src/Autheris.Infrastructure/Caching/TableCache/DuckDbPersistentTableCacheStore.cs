@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Olap;
 using Autheris.Domain.Caching.TableCache;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -267,7 +268,7 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
             cmd.CommandText = GetAttachSql(table, dbPath, epoch);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
-            cmd.CommandText = $"PRAGMA max_memory='{_options.DefaultMemoryLimitMb}MB';";
+            cmd.CommandText = $"PRAGMA max_memory='{_options.DefaultMemoryLimitMb}MB'; {DuckDbOlapEngine.SessionZoneSql}";
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
             var insertBase = $"INSERT INTO \"{shadowTable}\" ({string.Join(", ", sanitizedCols.Select(c => $"\"{c}\""))}) VALUES ";
@@ -372,7 +373,7 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
             {
                 await conn.OpenAsync(ct).ConfigureAwait(false);
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = attachSql;
+                cmd.CommandText = DuckDbOlapEngine.SessionZoneSql + " " + attachSql;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
                 cmd.CommandText = $"CREATE OR REPLACE VIEW \"{activeView}\" AS SELECT * FROM \"{shadow}\";";
