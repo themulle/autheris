@@ -45,7 +45,7 @@ public sealed partial class GovernedTableReadPlanner : IGovernedTableReadPlanner
     /// <summary>MISC-08: prefix of the hidden <c>COUNT(col)</c> emitted next to every AVG so merged averages can be weighted by non-null counts.</summary>
     public const string AvgCountAliasPrefix = "__cnt_";
 
-    public string BuildFullTableSelect(TableIdentifier table) => $"SELECT * FROM {table.ToQualifiedName()}";
+    public string BuildFullTableSelect(TableIdentifier table) => $"SELECT * FROM {table}";
 
     [Autheris.Application.Policy.Explain.TracesMechanism(Autheris.Domain.Model.DecisionTraceMechanism.RequiredFilterColumns)]
     public PlannedTableRead Plan(TableReadIntent intent, TableMetadata metadata, TableAccessDecision decision)
