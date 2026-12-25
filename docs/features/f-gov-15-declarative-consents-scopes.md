@@ -21,7 +21,7 @@ flowchart TD
         Manifest["consent-policies.json (Manifest)"] --> ApplyApi["POST /api/v1/governance/consent-manifests/apply?dryRun=true/false"]
         ApplyApi --> ApplySvc["DeclarativeConsentApplyService"]
         ApplySvc --> GovRepo["PostgreSql / SqlServer Governance Repositories"]
-        ApplySvc --> WormAudit["Immutable WORM Audit Trail (GITOPS_CONSENT_APPLY)"]
+        ApplySvc --> WormAudit["Append-Only Audit Trail (GITOPS_CONSENT_APPLY)"]
     end
 
     subgraph Introspection["Self-Service Access Introspection"]
@@ -308,6 +308,6 @@ query CheckGovernanceStatus {
 2. **Monotonic Hardening (Non-Escalation Guarantee):**
    - Scope-specific rules (`ApplicableScopes`) can only restrict access (e.g. `Clear` -> `Mask` or `Mask` -> `Deny`). A scope rule cannot elevate a base `Deny` to `Clear`, preventing malicious or compromised clients from escalating privileges via arbitrary delegated scopes.
 3. **Immutable Audit Verification:**
-   - Applying declarative policies via `/api/v1/governance/consent-manifests/apply` records a WORM audit event sealed into the SHA-256 HMAC chain, attributing the action to the calling actor's SID and timestamp.
+   - Applying declarative policies via `/api/v1/governance/consent-manifests/apply` records an audit event in the HMAC-SHA256 chain, attributing the action to the calling actor's SID and timestamp.
 4. **All-or-Nothing Apply:**
    - A manifest is applied in one transaction with one epoch bump; a failure or a refused individual grant leaves the consent store unchanged.

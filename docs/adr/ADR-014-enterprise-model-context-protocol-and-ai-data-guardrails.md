@@ -20,7 +20,7 @@ Tools, resources and all guardrails (ABAC, four-eyes, PII scrubbing, token budge
 
 ## Consequences
 ### Positive
-- GDPR violations are prevented when generative AI is used on enterprise data.
+- Known patterns of personal data are masked before a result reaches an AI model. Pattern masking is no guarantee that no personal data is sent.
 - Standardized connection through the open MCP specification, without proprietary SDKs.
 
 ### Negative / Risks

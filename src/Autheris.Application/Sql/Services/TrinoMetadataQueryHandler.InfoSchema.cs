@@ -2,375 +2,429 @@ namespace Autheris.Application.Sql.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
+using System.Security.Claims;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Antlr4.Runtime.Tree;
+using Autheris.Application.Catalog;
+using Autheris.Application.Catalog.Discovery;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Services;
+using Autheris.Application.Sql.Interfaces;
+using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Model;
+using Autheris.Domain.Options;
+using Autheris.Domain.Security;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Builder;
+using TrinoSqlEngine.Ast.Nodes;
 
+/// <summary>Plans a metadata statement from the engine's syntax tree and reads the rows of <c>information_schema</c>.</summary>
 public static partial class TrinoMetadataQueryHandler
 {
-    private static readonly Regex InfoSchemaTokenRegex = new(
-        @"\G\s*(?:(?<str>'(?:[^']|'')*')|(?<qid>""[^""]+"")|(?<num>\d+)|(?<id>[A-Za-z_][A-Za-z0-9_]*)|(?<op><>|!=|<=|>=|=|<|>|,|\(|\)|\*))",
-        RegexOptions.CultureInvariant, RegexTimeout);
+    private static readonly string[] DescribeColumns = ["Column", "Type", "Extra", "Comment"];
 
-    private readonly record struct InfoToken(char Kind, string Text);
+    private static readonly TrinoMetadataRelation SessionProperties = new(
+        string.Empty, "session", TrinoMetadataSource.Fixed, [.. new[] { "Name", "Value", "Default", "Type", "Description" }.Select(static n => new TrinoMetadataColumn(n, "varchar"))]);
+
+    private abstract record MetadataPlan;
+
+    /// <summary>A query over one relation, or over no relation when <paramref name="Relation"/> is null.</summary>
+    private sealed record SelectPlan(TrinoMetadataSelect Query, TrinoMetadataRelation? Relation, string? Catalog) : MetadataPlan;
+
+    /// <summary>The columns of one table: <c>SHOW COLUMNS</c>, <c>DESCRIBE</c> and <c>SHOW CREATE TABLE</c>.</summary>
+    private sealed record TablePlan(string? Catalog, string Schema, string Table, TrinoLikePattern? Like, bool AsStatement) : MetadataPlan
+    {
+        public string FullName => Catalog is null ? $"{Schema}.{Table}" : $"{Catalog}.{Schema}.{Table}";
+    }
+
+    private sealed record UsePlan(string Catalog, string Schema) : MetadataPlan;
+
+    /// <summary>What the readers of one statement share.</summary>
+    private sealed record ReadContext(
+        ClaimsPrincipal User,
+        ITableMetadataRepository MetadataRepository,
+        GatewayOptions? GatewayOptions,
+        TrinoMetadataVisibility Visibility,
+        Func<CatalogTableQuery, Task<IReadOnlyList<TableMetadata>>> ReadCatalog,
+        CancellationToken Ct)
+    {
+        public required IConsentRepository? ConsentRepository { get; init; }
+
+        public required IConsentResolutionService? ConsentResolver { get; init; }
+    }
+
+    /// <summary>The plan of a metadata statement, or null when the statement is none. A malformed or too long statement is none either.</summary>
+    private static MetadataPlan? Plan(string rawSql, TrinoSession session, IReadOnlyDictionary<string, object?>? parameters)
+    {
+        if (!MayBeMetadata(rawSql, session) || rawSql.Length > TrinoJdbcMetadataShapes.MaxClauseLength)
+        {
+            return null;
+        }
+
+        var sql = GovernedSqlExecutionService.NormalizeClientParameters(rawSql, parameters, out _);
+        if (TrinoStatementResolver.TryParse(sql) is not { } tree)
+        {
+            return null;
+        }
+
+        switch (tree.statement())
+        {
+            case SqlBaseParser.ShowCatalogsContext catalogs:
+                return Listing(TrinoJdbcMetadataShapes.Catalogs, 0, "Catalog", Like(catalogs.pattern, catalogs.escape), null);
+            case SqlBaseParser.ShowSchemasContext schemas:
+                var inCatalog = schemas.identifier() is { } name ? Unquote(name) : session.Catalog;
+                return Listing(TrinoJdbcMetadataShapes.Schemata, 1, "Schema", Like(schemas.pattern, schemas.escape), inCatalog);
+            case SqlBaseParser.ShowTablesContext tables:
+                var from = tables.qualifiedName() is { } q ? Parts(q) : [];
+                RequireParts(from, 2);
+                return Listing(
+                    TrinoJdbcMetadataShapes.Tables, 2, "Table", Like(tables.pattern, tables.escape), from.Count == 2 ? from[0] : session.Catalog,
+                    (1, from.Count > 0 ? from[^1] : session.Schema));
+            case SqlBaseParser.ShowColumnsContext columns:
+                return Table(Parts(columns.qualifiedName()), session, Like(columns.pattern, columns.escape), asStatement: false);
+            case SqlBaseParser.ShowCreateTableContext create:
+                return Table(Parts(create.qualifiedName()), session, null, asStatement: true);
+            case SqlBaseParser.ShowSessionContext:
+                return new SelectPlan(TrinoMetadataSelect.All(SessionProperties), SessionProperties, null);
+            case SqlBaseParser.UseContext use:
+                return new UsePlan(use.catalog is null ? session.Catalog ?? string.Empty : Unquote(use.catalog), Unquote(use.schema));
+            case SqlBaseParser.StatementDefaultContext:
+                return PlanSelect(sql, tree, session, parameters ?? new Dictionary<string, object?>());
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>False only for a query that reads a table and names no metadata schema: it is left to the pipeline without parsing it here.</summary>
+    private static bool MayBeMetadata(string sql, TrinoSession session)
+    {
+        var start = sql.AsSpan().TrimStart();
+        var isQuery = start.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) || start.StartsWith("WITH", StringComparison.OrdinalIgnoreCase);
+        return !isQuery ||
+            !sql.Contains("FROM", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(session.Catalog, TrinoJdbcMetadataShapes.SystemCatalog, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(session.Schema, TrinoJdbcMetadataShapes.InformationSchema, StringComparison.OrdinalIgnoreCase) ||
+            TrinoJdbcMetadataShapes.ReferencesMetadataRelation(sql);
+    }
+
+    private static SelectPlan? PlanSelect(
+        string sql, SqlBaseParser.SingleStatementContext tree, TrinoSession session, IReadOnlyDictionary<string, object?> parameters)
+    {
+        SelectStatement statement;
+        try
+        {
+            var rewritten = TrinoStatementResolver.SessionFunctionsAsCalls(sql, tree);
+            var options = new AstBuilderOptions { EnforceFunctionPolicy = false };
+            statement = (SelectStatement)new SqlAstBuilder(options).BuildStatement(ReferenceEquals(rewritten, sql) ? tree : TrinoStatementResolver.Parse(rewritten));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException { InnerException: TimeoutException })
+        {
+            // outside the engine's syntax tree: the caller refuses it when it names a metadata relation, else the pipeline answers
+            return null;
+        }
+
+        if (statement.Body is not QuerySpecification body)
+        {
+            return null;
+        }
+
+        if (body.From is null)
+        {
+            try
+            {
+                RequireNestingLimit(tree);
+                return new SelectPlan(TrinoMetadataSelect.Compile(statement, null, parameters, session), null, null);
+            }
+            catch (NotSupportedException)
+            {
+                // the pipeline explains why a statement without a table is refused
+                return null;
+            }
+        }
+
+        if (body.From is not NamedTableSource source ||
+            TrinoJdbcMetadataShapes.Resolve([.. source.Name.Parts.Select(static p => p.Value)], session) is not { } target)
+        {
+            return null;
+        }
+
+        RequireNestingLimit(tree);
+        return new SelectPlan(TrinoMetadataSelect.Compile(statement, target.Relation, parameters, session), target.Relation, target.Catalog);
+    }
+
+    /// <summary>Levels of parentheses and NOT in a filter. The evaluation uses one stack frame per level.</summary>
+    private const int MaxNestingDepth = 32;
+
+    /// <summary>Limits the open levels of parentheses and NOT. They are counted in the parse tree, because the syntax tree drops redundant parentheses.</summary>
+    private static void RequireNestingLimit(IParseTree tree)
+    {
+        var pending = new Stack<(IParseTree Node, int Level)>([(tree, 0)]);
+        while (pending.TryPop(out var item))
+        {
+            var level = item.Node is SqlBaseParser.ParenthesizedExpressionContext or SqlBaseParser.LogicalNotContext ? item.Level + 1 : item.Level;
+            if (level > MaxNestingDepth)
+            {
+                throw TrinoJdbcMetadataShapes.NotSupported();
+            }
+
+            for (var i = 0; i < item.Node.ChildCount; i++)
+            {
+                pending.Push((item.Node.GetChild(i), level));
+            }
+        }
+    }
+
+    private static SelectPlan Listing(
+        TrinoMetadataRelation relation, int column, string output, TrinoLikePattern? like, string? catalog, params (int, string?)[] filters) =>
+        new(TrinoMetadataSelect.Listing(relation, column, output, like, filters), relation, catalog);
+
+    private static TablePlan Table(List<string> parts, TrinoSession session, TrinoLikePattern? like, bool asStatement)
+    {
+        RequireParts(parts, 3);
+        var schema = parts.Count >= 2 ? parts[^2] : session.Schema;
+        return new TablePlan(
+            parts.Count == 3 ? parts[0] : session.Catalog,
+            schema ?? throw new TrinoStatementException("MISSING_SCHEMA_NAME", "Schema must be specified when session schema is not set."),
+            parts[^1],
+            like,
+            asStatement);
+    }
+
+    private static void RequireParts(List<string> parts, int max)
+    {
+        if (parts.Count > max)
+        {
+            throw new TrinoStatementException("SYNTAX_ERROR", "The name has too many parts.");
+        }
+    }
+
+    private static List<string> Parts(SqlBaseParser.QualifiedNameContext name) => [.. name.identifier().Select(Unquote)];
+
+    private static string Unquote(IParseTree identifier) => SqlIdentifierHelper.NormalizeIdentifier(identifier.GetText());
+
+    private static TrinoLikePattern? Like(SqlBaseParser.StringContext? pattern, SqlBaseParser.StringContext? escape)
+    {
+        if (pattern is null)
+        {
+            return null;
+        }
+
+        var escapeText = escape is null ? null : SqlIdentifierHelper.UnquoteStringLiteral(escape.GetText());
+        return escapeText is null or { Length: 1 }
+            ? TrinoLikePattern.Compile(SqlIdentifierHelper.UnquoteStringLiteral(pattern.GetText()), escapeText?[0])
+            : throw TrinoJdbcMetadataShapes.NotSupported();
+    }
+
+    /// <summary>The rows of a relation before the filter of the statement; its equality filters already narrow what is read.</summary>
+    private static async Task<IEnumerable<object?[]>> RowsAsync(SelectPlan plan, ReadContext context)
+    {
+        if (plan.Relation is not { } relation)
+        {
+            return [[]];
+        }
+
+        switch (relation.Source)
+        {
+            case TrinoMetadataSource.Fixed:
+                return relation.FixedRows;
+            case TrinoMetadataSource.JdbcCatalogs or TrinoMetadataSource.JdbcSchemas or TrinoMetadataSource.JdbcTables or TrinoMetadataSource.JdbcColumns:
+                return await JdbcRowsAsync(plan, context).ConfigureAwait(false);
+        }
+
+        if (string.Equals(plan.Catalog, TrinoJdbcMetadataShapes.SystemCatalog, StringComparison.OrdinalIgnoreCase))
+        {
+            return relation.Source == TrinoMetadataSource.Schemata
+                ? TrinoJdbcMetadataShapes.SystemSchemas.Select(static s => new object?[] { TrinoJdbcMetadataShapes.SystemCatalog, s })
+                : [];
+        }
+
+        // a schema filter is no limit for the schema listing: every visible catalog also lists information_schema
+        var schemas = relation.Source == TrinoMetadataSource.Schemata ? null : plan.Query.KeysOf(relation.SchemaColumn);
+        var (tables, discovered) = await LoadTablesAsync(
+            context, plan.Catalog, plan.Query.KeysOf(relation.CatalogColumn), schemas, plan.Query.KeysOf(relation.TableColumn)).ConfigureAwait(false);
+        return relation.Source switch
+        {
+            TrinoMetadataSource.Catalogs => tables.Select(static t => t.Identifier.Domain).Append(TrinoJdbcMetadataShapes.SystemCatalog)
+                .Where(static c => !string.IsNullOrWhiteSpace(c)).Select(static c => new object?[] { c }),
+            TrinoMetadataSource.Schemata => SchemaRows(tables),
+            TrinoMetadataSource.Columns => await ColumnRowsAsync(tables, discovered, context).ConfigureAwait(false),
+            _ => TableRows(relation.Source, tables, discovered)
+        };
+    }
+
+    private static async Task<(List<TableMetadata> Tables, Dictionary<string, DiscoveryObject> Discovered)> LoadTablesAsync(
+        ReadContext context, string? catalog, IReadOnlySet<string>? catalogs, IReadOnlySet<string>? schemas, IReadOnlySet<string>? names)
+    {
+        var dataSource = catalog ?? (catalogs is { Count: 1 } ? catalogs.First() : null);
+        var query = new CatalogTableQuery(
+            DataSource: SanitizeQueryFilter(dataSource), Schema: SanitizeQueryFilter(schemas is { Count: 1 } ? schemas.First() : null), IncludeInactive: false);
+        var active = await context.ReadCatalog(query).ConfigureAwait(false);
+        var (visible, discovered) = await LoadVisibleTablesAsync(
+            active, context.User, context.ConsentRepository, context.GatewayOptions, context.Visibility, context.Ct).ConfigureAwait(false);
+        var tables = visible
+            .Where(t => (catalog is null || string.Equals(t.Identifier.Domain, catalog, StringComparison.OrdinalIgnoreCase)) &&
+                        catalogs?.Contains(t.Identifier.Domain) != false &&
+                        schemas?.Contains(t.Identifier.Schema) != false &&
+                        names?.Contains(t.Identifier.TableName) != false)
+            .OrderBy(static t => t.Identifier.Domain, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static t => t.Identifier.Schema, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static t => t.Identifier.TableName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return (tables, discovered);
+    }
+
+    private static IEnumerable<object?[]> SchemaRows(List<TableMetadata> tables) =>
+        tables.Select(static t => (Catalog: t.Identifier.Domain, t.Identifier.Schema))
+            .Concat(tables.Select(static t => (Catalog: t.Identifier.Domain, Schema: TrinoJdbcMetadataShapes.InformationSchema)))
+            .Distinct()
+            .Where(static p => !string.IsNullOrWhiteSpace(p.Schema))
+            .OrderBy(static p => p.Catalog, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static p => p.Schema, StringComparer.OrdinalIgnoreCase)
+            .Select(static p => new object?[] { p.Catalog, p.Schema });
+
+    /// <summary>The rows of <c>tables</c>, <c>views</c> (without the definition, which is not published) and <c>table_comments</c>.</summary>
+    private static IEnumerable<object?[]> TableRows(
+        TrinoMetadataSource source, List<TableMetadata> tables, Dictionary<string, DiscoveryObject> discovered)
+    {
+        foreach (var table in tables)
+        {
+            var id = table.Identifier;
+            var item = discovered[VisibleKey(id.Domain, id.Schema, id.TableName)];
+            var isView = IsView(table, item);
+            switch (source)
+            {
+                case TrinoMetadataSource.Tables:
+                    yield return [id.Domain, id.Schema, id.TableName, isView ? "VIEW" : "BASE TABLE", item.Description];
+                    break;
+                case TrinoMetadataSource.TableComments:
+                    yield return [id.Domain, id.Schema, id.TableName, item.Description];
+                    break;
+                case TrinoMetadataSource.Views when isView:
+                    yield return [id.Domain, id.Schema, id.TableName, null];
+                    break;
+            }
+        }
+    }
+
+    // the same helper as the visibility engine; never a schema string alone.
+    private static bool IsView(TableMetadata table, DiscoveryObject item) =>
+        item.Kind is DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView or DiscoveryObjectKind.SemanticModel ||
+        table.Table.ObjectKind == DiscoveryObjectKind.MetricView ||
+        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsVirtualTable(table);
 
     /// <summary>
-    /// The accepted shape of an <c>information_schema</c> query: a select list of output columns (aliases allowed) or <c>*</c>, a WHERE of
-    /// comparisons, IN, LIKE (with ESCAPE) and IS [NOT] NULL joined by AND, OR and NOT, ORDER BY on output columns and LIMIT. The rows are
-    /// the caller's visible rows, so the expression is evaluated here on them; aggregates, functions, joins and subqueries are refused.
+    /// The readable columns of the tables. Deny columns are hidden for every subject the data path evaluates (user SID, group SIDs and
+    /// roles), not only for consents issued directly to the user. The subject set is gathered exactly like CatalogVisibility does and
+    /// loaded in one batch call for all tables (no per-table query).
     /// </summary>
-    private sealed class InfoSchemaShape
+    private static async Task<List<object?[]>> ColumnRowsAsync(
+        List<TableMetadata> tables, Dictionary<string, DiscoveryObject> discovered, ReadContext context)
     {
-        private readonly string[] _outputs;
-        private readonly List<(string Source, string Alias)>? _items;
-        private readonly Func<IReadOnlyDictionary<string, object?>, bool?>? _where;
-        private readonly List<(string Source, bool Descending)> _order = [];
-        private readonly int? _limit;
-
-        private InfoSchemaShape(string[] outputs, string selectList, string trailing, Dictionary<string, string> filters)
+        var rows = new List<object?[]>();
+        if (tables.Count == 0)
         {
-            _outputs = outputs;
-            Filters = filters;
-            var select = selectList.Trim();
-            if (select != "*")
-            {
-                _items = [];
-                var tokens = Tokenize(select);
-                int i = 0;
-                while (true)
-                {
-                    var source = Column(tokens, ref i);
-                    var alias = source;
-                    if (i < tokens.Count && tokens[i].Kind == 'i' && tokens[i].Text.Equals("AS", StringComparison.OrdinalIgnoreCase))
-                    {
-                        i++;
-                        alias = Ident(tokens, ref i);
-                    }
-                    else if (i < tokens.Count && tokens[i].Kind is 'i' or 'q')
-                    {
-                        alias = Ident(tokens, ref i);
-                    }
-
-                    _items.Add((source, alias));
-                    if (i == tokens.Count) break;
-                    Expect(tokens, ref i, ",");
-                }
-            }
-
-            var rest = Tokenize(trailing);
-            int p = 0;
-            if (p < rest.Count && IsWord(rest[p], "WHERE"))
-            {
-                p++;
-                _where = ParseOr(rest, ref p);
-            }
-
-            if (p < rest.Count && IsWord(rest[p], "ORDER"))
-            {
-                p++;
-                if (p >= rest.Count || !IsWord(rest[p], "BY")) throw TrinoJdbcMetadataShapes.NotSupported();
-                p++;
-                while (true)
-                {
-                    string source;
-                    if (p < rest.Count && rest[p].Kind == 'n')
-                    {
-                        var ordinal = int.Parse(rest[p++].Text, CultureInfo.InvariantCulture);
-                        var names = _items is null ? _outputs : _items.Select(static x => x.Alias).ToArray();
-                        if (ordinal < 1 || ordinal > names.Length) throw TrinoJdbcMetadataShapes.NotSupported();
-                        source = names[ordinal - 1];
-                    }
-                    else
-                    {
-                        source = Ident(rest, ref p);
-                    }
-
-                    bool desc = false;
-                    if (p < rest.Count && IsWord(rest[p], "DESC")) { desc = true; p++; }
-                    else if (p < rest.Count && IsWord(rest[p], "ASC")) { p++; }
-                    _order.Add((source, desc));
-                    if (p < rest.Count && rest[p].Text == ",") { p++; continue; }
-                    break;
-                }
-            }
-
-            if (p < rest.Count && IsWord(rest[p], "LIMIT"))
-            {
-                p++;
-                if (p >= rest.Count || rest[p].Kind != 'n' || !int.TryParse(rest[p].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)) throw TrinoJdbcMetadataShapes.NotSupported();
-                _limit = limit;
-                p++;
-            }
-
-            if (p != rest.Count) throw TrinoJdbcMetadataShapes.NotSupported();
+            return rows;
         }
 
-        /// <summary>Equalities of the top-level AND chain on the catalog columns; they narrow the tables read before the full expression runs.</summary>
-        public Dictionary<string, string> Filters { get; }
-
-        public static InfoSchemaShape Parse(Match match, string normalizedSql)
+        var visibility = context.Visibility;
+        var subjects = await LoadColumnSubjectsAsync(context.User, context.ConsentRepository, visibility.GrantLimits, context.Ct).ConfigureAwait(false);
+        var decisions = await TryDecideManyAsync(visibility.DecisionPoint, context.User, tables, context.Ct).ConfigureAwait(false);
+        var resolver = context.ConsentResolver ?? new ConsentResolutionService(individualGrantLimits: visibility.GrantLimits);
+        var callerScopes = CatalogColumnAccessResolver.ForResolver(TokenAccessScope.GetScopeSet(context.User.Claims));
+        for (var i = 0; decisions is not null && i < tables.Count; i++)
         {
-            TrinoJdbcMetadataShapes.EnsureNotMixed(normalizedSql[6..]);
-            var view = match.Groups[2].Value.ToLowerInvariant();
-            var selectList = match.Groups[1].Value;
-            var trailing = match.Groups[3].Success ? match.Groups[3].Value : string.Empty;
-            var outputs = view switch
+            var table = tables[i];
+            var id = table.Identifier;
+            if (decisions[i] is not { IsAllowed: true } decision ||
+                !discovered.TryGetValue(VisibleKey(id.Domain, id.Schema, id.TableName), out var item))
             {
-                "schemata" => new[] { "catalog_name", "schema_name" },
-                "tables" => ["table_catalog", "table_schema", "table_name", "table_type"],
-                _ => ["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"]
-            };
-            var filters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var part in Regex.Split(trailing, @"\s+AND\s+", RegexOptions.IgnoreCase, RegexTimeout))
-            {
-                var m = Regex.Match(part.Trim(), @"^(?:WHERE\s+)?(table_catalog|table_schema|table_name|catalog_name|schema_name|column_name)\s*=\s*'([^']*)'(?:\s+(?:ORDER|LIMIT)\b.*)?$",
-                    RegexOptions.IgnoreCase | RegexOptions.Singleline, RegexTimeout);
-                if (m.Success && trailing.IndexOf(" OR ", StringComparison.OrdinalIgnoreCase) < 0 && trailing.IndexOf("NOT", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    filters[m.Groups[1].Value] = m.Groups[2].Value;
-                }
+                continue;
             }
 
-            var shape = new InfoSchemaShape(outputs, selectList, trailing, filters);
-            // Filters are only a narrowing hint when two equalities on one column agree.
-            return shape;
-        }
-
-        public IReadOnlyList<string> Columns(IReadOnlyList<string> all) => _items is null ? all : _items.Select(static x => x.Alias).ToList();
-
-        public IReadOnlyList<IReadOnlyDictionary<string, object?>> Apply(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
-        {
-            IEnumerable<IReadOnlyDictionary<string, object?>> result = _where is null ? rows : rows.Where(r => _where(r) == true);
-            if (_order.Count > 0)
+            var visible = DiscoveryColumnVisibility.VisibleColumns(item)
+                .GroupBy(static c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(static g => g.Key, static g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var denied = subjects is null ? null : ResolveDeniedColumns(table, subjects, resolver, callerScopes);
+            var position = 1L;
+            foreach (var column in table.Columns)
             {
-                IOrderedEnumerable<IReadOnlyDictionary<string, object?>>? ordered = null;
-                foreach (var (source, desc) in _order)
+                var hidden = denied is not null
+                    ? denied.Contains(column.ColumnName)
+                    : table.Table.ObjectKind == DiscoveryObjectKind.MetricView && (column.DiscoveryHidden || column.Role != MetricViewColumnRole.Dimension);
+                if (hidden || !visible.TryGetValue(column.ColumnName, out var shown) ||
+                    decision.GetEffectiveColumnAccess(column.ColumnName, table) == ColumnAccessLevel.Deny)
                 {
-                    var key = _items?.FirstOrDefault(x => string.Equals(x.Alias, source, StringComparison.OrdinalIgnoreCase)).Source ?? source;
-                    Func<IReadOnlyDictionary<string, object?>, object?> by = r => r.TryGetValue(key, out var v) ? v : null;
-                    ordered = ordered is null
-                        ? (desc ? result.OrderByDescending(by, ValueComparer.Instance) : result.OrderBy(by, ValueComparer.Instance))
-                        : (desc ? ordered.ThenByDescending(by, ValueComparer.Instance) : ordered.ThenBy(by, ValueComparer.Instance));
+                    continue;
                 }
 
-                result = ordered!;
-            }
-
-            if (_limit is { } limit) result = result.Take(limit);
-            var list = result.ToList();
-            if (_items is null) return list;
-            return list.Select(row => (IReadOnlyDictionary<string, object?>)_items.DistinctBy(static x => x.Alias, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(x => x.Alias, x => row.TryGetValue(x.Source, out var v) ? v : null, StringComparer.OrdinalIgnoreCase)).ToList();
-        }
-
-        private sealed class ValueComparer : IComparer<object?>
-        {
-            public static readonly ValueComparer Instance = new();
-
-            public int Compare(object? x, object? y) => Compare(x, y, out _);
-
-            public static int Compare(object? x, object? y, out bool numeric)
-            {
-                numeric = false;
-                if (x is null || y is null) return x is null ? (y is null ? 0 : -1) : 1;
-                if (TryNumber(x, out var a) && TryNumber(y, out var b)) { numeric = true; return a.CompareTo(b); }
-                return string.Compare(Convert.ToString(x, CultureInfo.InvariantCulture), Convert.ToString(y, CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
-            }
-
-            private static bool TryNumber(object v, out decimal n)
-            {
-                switch (v)
-                {
-                    case int i: n = i; return true;
-                    case long l: n = l; return true;
-                    default: n = 0; return false;
-                }
+                var type = TrinoJdbcMetadataShapes.TrinoType(string.IsNullOrWhiteSpace(column.DataType) ? "varchar" : column.DataType).Name;
+                rows.Add([id.Domain, id.Schema, id.TableName, column.ColumnName, position++, null, "YES", type, shown.Description, null, shown.Description]);
             }
         }
 
-        private List<InfoToken> Tokenize(string text)
-        {
-            var tokens = new List<InfoToken>();
-            int pos = 0;
-            while (pos < text.Length)
-            {
-                if (text.AsSpan(pos).IsWhiteSpace()) break;
-                var m = InfoSchemaTokenRegex.Match(text, pos);
-                if (!m.Success) throw TrinoJdbcMetadataShapes.NotSupported();
-                if (m.Groups["str"].Success) tokens.Add(new('s', m.Groups["str"].Value[1..^1].Replace("''", "'", StringComparison.Ordinal)));
-                else if (m.Groups["qid"].Success) tokens.Add(new('q', m.Groups["qid"].Value[1..^1]));
-                else if (m.Groups["num"].Success) tokens.Add(new('n', m.Groups["num"].Value));
-                else if (m.Groups["id"].Success) tokens.Add(new('i', m.Groups["id"].Value));
-                else tokens.Add(new('o', m.Groups["op"].Value));
-                pos = m.Index + m.Length;
-            }
+        return rows;
+    }
 
-            return tokens;
+    /// <summary>
+    /// The readable columns of one table as (name, type, comment). A missing table, a hidden table and a table without a readable column
+    /// give the same error, so the answer does not tell them apart.
+    /// </summary>
+    private static async Task<List<(string Name, string Type, string Comment)>> DescribeAsync(TablePlan plan, ReadContext context)
+    {
+        if (TrinoJdbcMetadataShapes.Resolve([plan.Schema, plan.Table], new TrinoSession(plan.Catalog)) is { } metadata)
+        {
+            return [.. metadata.Relation.Columns.Where(static c => !c.Hidden).Select(static c => (c.Name, c.Type, string.Empty))];
         }
 
-        private static bool IsWord(InfoToken t, string word) => t.Kind == 'i' && t.Text.Equals(word, StringComparison.OrdinalIgnoreCase);
-
-        private static void Expect(List<InfoToken> t, ref int i, string op)
+        var (tables, discovered) = await LoadTablesAsync(context, plan.Catalog, null, Only(plan.Schema), Only(plan.Table)).ConfigureAwait(false);
+        var rows = await ColumnRowsAsync(tables, discovered, context).ConfigureAwait(false);
+        var catalogs = rows.Select(static r => (string)r[0]!).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        if (catalogs == 0)
         {
-            if (i >= t.Count || t[i].Kind != 'o' || t[i].Text != op) throw TrinoJdbcMetadataShapes.NotSupported();
-            i++;
+            throw TrinoStatementException.TableNotFound(plan.FullName);
         }
 
-        private static string Ident(List<InfoToken> t, ref int i)
+        if (catalogs > 1)
         {
-            if (i >= t.Count || t[i].Kind is not ('i' or 'q')) throw TrinoJdbcMetadataShapes.NotSupported();
-            return t[i++].Text;
+            throw new TrinoStatementException("MISSING_CATALOG_NAME", "Catalog must be specified when session catalog is not set.");
         }
 
-        /// <summary>A source column of the relation; a name outside the relation is refused.</summary>
-        private string Column(List<InfoToken> t, ref int i)
+        if (plan.AsStatement && IsView(tables[0], discovered[VisibleKey(tables[0].Identifier.Domain, tables[0].Identifier.Schema, tables[0].Identifier.TableName)]))
         {
-            var name = Ident(t, ref i);
-            var column = _outputs.FirstOrDefault(o => string.Equals(o, name, StringComparison.OrdinalIgnoreCase));
-            if (column is null || (i < t.Count && t[i].Text == "(")) throw TrinoJdbcMetadataShapes.NotSupported();
-            return column;
+            throw new TrinoStatementException("NOT_SUPPORTED", $"Relation '{plan.FullName}' is a view, not a table.");
         }
 
-        private Func<IReadOnlyDictionary<string, object?>, bool?> ParseOr(List<InfoToken> t, ref int i)
+        return [.. rows.Select(static r => ((string)r[3]!, (string)r[7]!, (string?)r[8] ?? string.Empty))];
+
+        static HashSet<string> Only(string value) => new([value], StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The <c>CREATE TABLE</c> text of the columns the caller may read; it says nothing about keys, storage or left out columns.</summary>
+    private static string CreateTableText(TablePlan plan, List<(string Name, string Type, string Comment)> columns)
+    {
+        var text = new StringBuilder("CREATE TABLE ")
+            .AppendJoin('.', new[] { plan.Catalog, plan.Schema, plan.Table }.OfType<string>().Select(Identifier))
+            .Append(" (\n")
+            .AppendJoin(",\n", columns.Select(static c => $"   {Identifier(c.Name)} {c.Type}"));
+        return text.Append("\n)").ToString();
+
+        static string Identifier(string name) =>
+            name.Length > 0 && !char.IsAsciiDigit(name[0]) && name.All(static c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+                ? name
+                : "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+    }
+
+    /// <summary>Refuses a schema that does not exist or that the caller cannot see, with the same error.</summary>
+    private static async Task EnsureSchemaVisibleAsync(UsePlan plan, ReadContext context)
+    {
+        var listing = Listing(TrinoJdbcMetadataShapes.Schemata, 1, "Schema", null, plan.Catalog, (1, plan.Schema));
+        if (listing.Query.Apply(await RowsAsync(listing, context).ConfigureAwait(false), null).Count == 0)
         {
-            var left = ParseAnd(t, ref i);
-            while (i < t.Count && IsWord(t[i], "OR"))
-            {
-                i++;
-                var l = left;
-                var r = ParseAnd(t, ref i);
-                left = row => { var a = l(row); var b = r(row); return a == true || b == true ? true : (a is null || b is null ? null : false); };
-            }
-
-            return left;
-        }
-
-        private Func<IReadOnlyDictionary<string, object?>, bool?> ParseAnd(List<InfoToken> t, ref int i)
-        {
-            var left = ParseNot(t, ref i);
-            while (i < t.Count && IsWord(t[i], "AND"))
-            {
-                i++;
-                var l = left;
-                var r = ParseNot(t, ref i);
-                left = row => { var a = l(row); var b = r(row); return a == false || b == false ? false : (a is null || b is null ? null : true); };
-            }
-
-            return left;
-        }
-
-        private Func<IReadOnlyDictionary<string, object?>, bool?> ParseNot(List<InfoToken> t, ref int i)
-        {
-            if (i < t.Count && IsWord(t[i], "NOT"))
-            {
-                i++;
-                var inner = ParseNot(t, ref i);
-                return row => !inner(row);
-            }
-
-            if (i < t.Count && t[i].Text == "(" && t[i].Kind == 'o')
-            {
-                i++;
-                var inner = ParseOr(t, ref i);
-                Expect(t, ref i, ")");
-                return inner;
-            }
-
-            return ParsePredicate(t, ref i);
-        }
-
-        private Func<IReadOnlyDictionary<string, object?>, bool?> ParsePredicate(List<InfoToken> t, ref int i)
-        {
-            var column = Column(t, ref i);
-            object? Get(IReadOnlyDictionary<string, object?> row) => row.TryGetValue(column, out var v) ? v : null;
-            if (i >= t.Count) throw TrinoJdbcMetadataShapes.NotSupported();
-
-            if (IsWord(t[i], "IS"))
-            {
-                i++;
-                bool negate = i < t.Count && IsWord(t[i], "NOT");
-                if (negate) i++;
-                if (i >= t.Count || !IsWord(t[i], "NULL")) throw TrinoJdbcMetadataShapes.NotSupported();
-                i++;
-                return row => (Get(row) is null) != negate;
-            }
-
-            bool not = false;
-            if (IsWord(t[i], "NOT")) { not = true; i++; }
-            if (i < t.Count && IsWord(t[i], "IN"))
-            {
-                i++;
-                Expect(t, ref i, "(");
-                var values = new List<object>();
-                while (true)
-                {
-                    values.Add(Literal(t, ref i));
-                    if (i < t.Count && t[i].Text == ",") { i++; continue; }
-                    break;
-                }
-
-                Expect(t, ref i, ")");
-                return row => Get(row) is { } v ? values.Any(x => ValueComparer.Compare(v, x, out _) == 0) != not : null;
-            }
-
-            if (i < t.Count && IsWord(t[i], "LIKE"))
-            {
-                i++;
-                var pattern = Literal(t, ref i) as string ?? throw TrinoJdbcMetadataShapes.NotSupported();
-                char? escape = null;
-                if (i < t.Count && IsWord(t[i], "ESCAPE"))
-                {
-                    i++;
-                    var e = Literal(t, ref i) as string;
-                    if (e is not { Length: 1 }) throw TrinoJdbcMetadataShapes.NotSupported();
-                    escape = e[0];
-                }
-
-                var regex = new Regex(LikeToRegex(pattern, escape), RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, RegexTimeout);
-                return row => Get(row) is { } v ? regex.IsMatch(Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty) != not : null;
-            }
-
-            if (not || i >= t.Count || t[i].Kind != 'o') throw TrinoJdbcMetadataShapes.NotSupported();
-            var op = t[i++].Text;
-            var literal = Literal(t, ref i);
-            return op switch
-            {
-                "=" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) == 0 : null,
-                "<>" or "!=" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) != 0 : null,
-                "<" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) < 0 : null,
-                "<=" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) <= 0 : null,
-                ">" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) > 0 : null,
-                ">=" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) >= 0 : null,
-                _ => throw TrinoJdbcMetadataShapes.NotSupported()
-            };
-        }
-
-        private static object Literal(List<InfoToken> t, ref int i)
-        {
-            if (i >= t.Count) throw TrinoJdbcMetadataShapes.NotSupported();
-            var token = t[i++];
-            return token.Kind switch
-            {
-                's' => token.Text,
-                'n' when long.TryParse(token.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) => n,
-                _ => throw TrinoJdbcMetadataShapes.NotSupported()
-            };
-        }
-
-        private static string LikeToRegex(string pattern, char? escape)
-        {
-            var sb = new StringBuilder("^");
-            for (int k = 0; k < pattern.Length; k++)
-            {
-                var c = pattern[k];
-                if (escape is { } e && c == e && k + 1 < pattern.Length) sb.Append(Regex.Escape(pattern[++k].ToString()));
-                else if (c == '%') sb.Append(".*");
-                else if (c == '_') sb.Append('.');
-                else sb.Append(Regex.Escape(c.ToString()));
-            }
-
-            return sb.Append('$').ToString();
+            throw TrinoStatementException.SchemaNotFound($"{plan.Catalog}.{plan.Schema}");
         }
     }
 }

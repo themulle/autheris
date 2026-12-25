@@ -374,7 +374,11 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 ConfigureAnsiString(parameter, adapted);
             }
 
-            if (adapted.ServerInferredType || (value is null or DBNull && bound.Origin == ParameterOrigin.ClientNamed && ColumnBindAdapter.NullFollowsColumn(bound.ColumnType)))
+            // A null, and a UUID whose column is not known (then it is bound as text), take the type that the server infers: PostgreSQL has no comparison
+            // of a uuid, date or number column with a text value.
+            bool inferClientType = bound.Origin == ParameterOrigin.ClientNamed && ColumnStyle == ColumnBindStyle.PostgreSql
+                && (value is null or DBNull ? ColumnBindAdapter.NullFollowsColumn(bound.ColumnType) : value is Guid && type != SqlParameterType.Uuid);
+            if (adapted.ServerInferredType || inferClientType)
             {
                 ConfigureServerInferredType(parameter);
             }
@@ -517,7 +521,8 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 break;
             case SqlParameterType.TimestampTz:
                 parameter.DbType = DbType.DateTimeOffset;
-                parameter.Value = value is DateTimeOffset dto ? dto : new DateTimeOffset(Convert.ToDateTime(value, CultureInfo.InvariantCulture));
+                parameter.Value = ProviderInstant.ForBinding(
+                    value is DateTimeOffset dto ? dto : new DateTimeOffset(Convert.ToDateTime(value, CultureInfo.InvariantCulture)), Dialect);
                 break;
             case SqlParameterType.Time:
                 parameter.DbType = DbType.Time;

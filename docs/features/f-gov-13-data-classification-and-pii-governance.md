@@ -17,7 +17,7 @@
 Modern enterprise data platforms integrate dozens of data sources (ERP, CRM, relational SQL databases, S3/Parquet Lakehouses). In practice, severe governance gaps emerge:
 1. **Undocumented PII Fields**: Developers and data engineers often lack clear visibility into which tables and columns contain Personally Identifiable Information (PII), payment card data (PCI-DSS), or special category data under GDPR Article 9.
 2. **Reactive Instead of Proactive Masking**: Masking rules are frequently configured manually per column (`F-MASK-02`). If an administrator forgets to configure a column rule, plaintext personal data leaks silently to API consumers and AI agents.
-3. **Lack of Auditability for Classification Changes**: Who marked a table as `CONFIDENTIAL`? Who downgraded a column's sensitivity? Platforms lack a tamper-proof audit trail enforced by Four-Eyes Segregation of Duties (SoD).
+3. **Lack of Auditability for Classification Changes**: Who marked a table as `CONFIDENTIAL`? Who downgraded a column's sensitivity? Platforms lack a tamper-evident audit trail enforced by Four-Eyes Segregation of Duties (SoD).
 4. **Missing Guidance for AI Agents**: LLMs connected via Model Context Protocol (MCP) perceive columns merely as raw data types (`email: String`, `iban: String`) without understanding legal obligations or sensitivity boundaries.
 
 ### 1.2 The Solution: F-GOV-13 Enterprise Data Classification Engine
@@ -38,7 +38,7 @@ flowchart TD
         INT["INTERNAL<br/>Internal corporate data, basic auth"]
         CONF["CONFIDENTIAL<br/>Confidential, requires role / consent"]
         REST["RESTRICTED<br/>Highly sensitive, 4-Eyes approval (SoD)"]
-        SCONF["STRICTLY_CONFIDENTIAL<br/>Maximum secrecy, WORM audit, short TTL"]
+        SCONF["STRICTLY_CONFIDENTIAL<br/>Maximum secrecy, full audit, short TTL"]
     end
 
     subgraph ColumnLevel ["Column Level: PII & Regulatory Categories"]
@@ -228,7 +228,7 @@ To classify existing databases containing hundreds of untagged legacy columns, A
 - **Validated Detection Algorithms**:
   - **IBAN**: Regex + ISO 7064 Modulo 97 checksum validation.
   - **Credit Cards (PAN)**: Regex + Luhn algorithm (Mod 10).
-  - **Email Addresses**: RFC 5322 compliance checking.
+  - **Email Addresses**: syntax check after RFC 5322.
   - **IP Addresses**: Strict IPv4 and IPv6 parsing.
   - **Geodata**: Latitude range `[-90, +90]` and Longitude range `[-180, +180]`.
 - **Table Pre-Classification Endpoint (`POST /api/v1/governance/classification/classify-table`)** (`GovernanceAdmin`):

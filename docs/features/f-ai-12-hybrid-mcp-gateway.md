@@ -18,7 +18,7 @@ Autheris exposes an **Enterprise Model Context Protocol (MCP)** server built dir
 - **`autheris://catalog/tables`:** Direct JSON resource of all accessible tables.
 - **`autheris://catalog/schema/{domain}/{table}`:** Detailed column definitions, data types, and sensitivity tags.
 - **`autheris://governance/effective-permissions`:** Live permission snapshot of the authenticated session.
-- **Prompts:** Pre-engineered, security-compliant agent prompts:
+- **Prompts:** Prepared agent prompts:
   - `explore_dataset`: Guided data discovery template with schema grounding and query safety guardrails.
   - `audit_access_compliance`: Compliance inspection template examining effective consents, delegations, and access logs.
 

@@ -20,6 +20,9 @@ using Microsoft.Extensions.Options;
 
 public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
 {
+    internal const string ScopeNotice =
+        "Lists the callers that queried the table through this gateway. It does not cover other access paths and is not a complete answer to a GDPR Art. 15 request.";
+
     private readonly IContainerOwnership _ownershipRepo;
     private readonly IAuditLogRepository _auditRepo;
     private readonly ITableMetadataRepository? _tableMetadataRepo;
@@ -88,7 +91,7 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
         {
             if (!subjectSid.HasValue || !subjectSid.Value.Equals(callerContext.UserSid))
             {
-                throw new UnauthorizedAccessException($"Caller '{callerContext.UserSid}' is not authorized to view audit disclosure reports for table '{table.Value}'.");
+                throw new UnauthorizedAccessException($"Caller '{callerContext.UserSid}' is not authorized to view access reports for table '{table.Value}'.");
             }
         }
 
@@ -145,7 +148,7 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
         // 2. Determine Data Sensitivity Categories (table metadata: a caller without authority over the table is not told them)
         var (sensitivityCategories, maskingRules) = isAuthorized ? ClassifyTable(meta) : (new HashSet<string>(), null);
 
-        // 3. Aggregate Disclosed Recipients (Art. 15 Abs. 1 Bst. c DSGVO)
+        // 3. Aggregate the callers that queried the table
         var recipients = allowedLogs
             .GroupBy(l => l.ActorSid.Value)
             .Select(g =>
@@ -214,7 +217,7 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
             allowedLogs.Count,
             recipients,
             sensitivityCategories.ToList(),
-            "Art. 15(1)(c) GDPR (DSGVO): Information about the recipients or categories of recipients to whom the personal data have been or will be disclosed.",
+            ScopeNotice,
             IsComplete: incompletenessReasons.Count == 0,
             EvidenceLevel: "TableLevel",
             IncompletenessReasons: incompletenessReasons);

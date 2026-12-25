@@ -213,7 +213,6 @@ Autheris.Application.Governance.Services.ClassificationWorkflowStateMachine|9
 Autheris.Application.Governance.Services.DatasetCatalogAdminService|4
 Autheris.Application.Governance.Services.DeclarativeConsentApplyService|8
 Autheris.Application.Governance.Services.EffectiveAccessExplanationService|7
-Autheris.Application.Governance.Services.EuAiActAuditExporter|1
 Autheris.Application.Governance.Services.SchemaSunsettingService|1
 Autheris.Application.Governance.Services.WormConfigurationAuditService|2
 Autheris.Application.Governance.TrustedDocuments.TrustedDocumentAppRegistry|1
@@ -383,7 +382,6 @@ Autheris.Application.Sql.Services.GovernedSqlExecutor|14
 Autheris.Application.Sql.Services.GovernedSqlRewriteDependencies|18
 Autheris.Application.Sql.Services.GovernedSqlRewriter|19
 Autheris.Application.Sql.Services.SqlDataSourceResolver|2
-Autheris.Application.Sql.Services.TrinoJdbcPushdownKeys|3
 Autheris.Application.Sql.Services.WebSqlStatementManager|3
 Autheris.Application.Sql.TimeZones.TimeZoneConversionState|1
 Autheris.Application.Sql.Tree.CompiledTreeQuery|1

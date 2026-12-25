@@ -146,7 +146,7 @@ public static partial class TrinoMetadataQueryHandler
         var names = new List<string>(Math.Min(sources.Count, MaxFunctionSources));
         foreach (var token in sources.Take(MaxFunctionSources))
         {
-            var name = Unquote(token);
+            var name = token.Trim().Trim('"');
             if (!IsWellFormedSourceName(name))
             {
                 denied = true;
@@ -248,7 +248,7 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         string[] columns = ["Function", "Return Type", "Argument Types", "Function Type", "Deterministic", "Description", "Scope", "Example"];
-        return BuildResult(rawSql, columns, rows, 0, rowLimit);
+        return BuildResult(rawSql, [.. columns.Select(static c => new SqlResultColumn(c, null, DataTypeName: c == "Deterministic" ? "boolean" : "varchar"))], rows, 0, rowLimit);
     }
 
     private static Dictionary<string, object?> FunctionRow(ResolvedSqlFunction f, string returns, string args, string kind, string scope) =>

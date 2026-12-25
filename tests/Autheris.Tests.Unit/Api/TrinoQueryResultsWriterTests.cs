@@ -194,8 +194,8 @@ public sealed class TrinoQueryResultsWriterTests
     [InlineData(SqlFailureKind.TransportDenied, "USER_ERROR", 4, "TRANSPORT_NOT_ALLOWED")]
     [InlineData(SqlFailureKind.NotSupported, "USER_ERROR", 13, "NOT_SUPPORTED")]
     [InlineData(SqlFailureKind.Canceled, "USER_ERROR", 3, "USER_CANCELED")]
-    [InlineData(SqlFailureKind.Timeout, "INSUFFICIENT_RESOURCES", 131074, "EXCEEDED_TIME_LIMIT")]
-    [InlineData(SqlFailureKind.Throttled, "INSUFFICIENT_RESOURCES", 131073, "QUERY_QUEUE_FULL")]
+    [InlineData(SqlFailureKind.Timeout, "INSUFFICIENT_RESOURCES", 131075, "EXCEEDED_TIME_LIMIT")]
+    [InlineData(SqlFailureKind.Throttled, "INSUFFICIENT_RESOURCES", 131074, "QUERY_QUEUE_FULL")]
     [InlineData(SqlFailureKind.Internal, "INTERNAL_ERROR", 65536, "GENERIC_INTERNAL_ERROR")]
     public async Task ErrorTable_MapsEveryKind_ToStandardTrinoCode(
         SqlFailureKind kind, string expectedType, int expectedCode, string expectedName)

@@ -33,7 +33,7 @@ public sealed class GdprAuditReportPdfExporterTests
             .Select(i => new GdprRecipientAccessRecord($"S-1-5-21-reader-{i:D3}", "InteractiveUser", "AUDIT", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1, ["salary"], null))
             .ToList(),
         ["PII (Personally Identifiable Information)"],
-        "Art. 15(1)(c) GDPR (DSGVO)",
+        "Scope",
         complete,
         "TableLevel",
         reasons ?? []);

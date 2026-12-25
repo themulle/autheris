@@ -325,9 +325,6 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
     Task IGovernanceDbSession.FlushAuditChannelAsync(CancellationToken ct) =>
         FlushAuditChannelAsync(ct);
 
-    AuditChainAnchor? IGovernanceDbSession.TryLoadVerifiedAnchor() =>
-        TryLoadVerifiedAnchor(out _);
-
     Autheris.Application.Governance.Grants.Records.IGrantWriter IGovernanceDbSession.RequireGrantWriter() =>
         RequireGrantWriter();
 
