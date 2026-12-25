@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.DataSources.Relations;
 using Autheris.Application.Policy;
+using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Application.Streaming.Services;
 using Autheris.Domain.Common;
@@ -44,7 +45,7 @@ public sealed partial class GovernedChangeDetectionService
         var payloadB64 = Base64UrlEncode(jsonBytes);
         var sigB64 = ComputeHmacBase64Url(CursorPrefix + payloadB64);
 
-        return $"{CursorPrefix}{payloadB64}.{sigB64}";
+        return GatewayMintedValues.Mark($"{CursorPrefix}{payloadB64}.{sigB64}");
     }
 
     public ChangesSinceCursorPayload ValidateCursor(
@@ -198,11 +199,11 @@ public sealed partial class GovernedChangeDetectionService
         return (accepted, lastVersion);
     }
 
-    private string ComputeChangeToken(TableIdentifier table, long version)
+    internal string ComputeChangeToken(TableIdentifier table, long version)
     {
         var raw = $"{table}|{version}";
         var sig = ComputeHmacBase64Url(raw);
-        return $"\"v{version}-{sig}\"";
+        return "\"" + GatewayMintedValues.Mark($"v{version}-{sig}") + "\"";
     }
 
     private string ComputeHmacBase64Url(string input)

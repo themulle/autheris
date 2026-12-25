@@ -342,7 +342,7 @@ public static partial class WebSqlEndpoints
                 errorCode = 403,
                 errorName = HitLStepUpRequiredException.Code,
                 errorType = "USER_ERROR",
-                ticketId = stepUpTicketId
+                ticketId = Autheris.Application.Security.GatewayMintedValues.Mark(stepUpTicketId)
             };
         }
 

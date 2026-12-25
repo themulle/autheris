@@ -61,6 +61,49 @@ public sealed class CompiledSqlAuditDigesterTests
         return Convert.ToHexString(HMACSHA256.HashData(sub, Encoding.UTF8.GetBytes(redacted)));
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("fails")]
+    [InlineData("changes")]
+    public void Purpose_key_is_read_once_so_a_token_stays_valid_when_the_key_source(string behaviour)
+    {
+        var source = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider(_ => new InvalidOperationException("The key source is unavailable."));
+        var key = (byte[])AuditKey.Clone();
+        source.Add("AUDIT", key);
+        var digester = new CompiledSqlAuditDigester(Options(), source, Env("Production"));
+        var codec = new Autheris.Application.Sql.Materialization.WebSqlMaterializationHandleCodec(digester);
+        var token = codec.Encode("0123456789abcdef", DateTimeOffset.UnixEpoch, "user-1");
+
+        if (behaviour == "fails")
+        {
+            // The source clears the array it handed out and has no key any more.
+            CryptographicOperations.ZeroMemory(key);
+            source.Add("AUDIT", []);
+        }
+        else
+        {
+            source.Add("AUDIT", Master);
+        }
+
+        codec.TryDecode(token, "user-1", out _, out _).ShouldBeTrue();
+        codec.Encode("0123456789abcdef", DateTimeOffset.UnixEpoch, "user-1").ShouldBe(token);
+        digester.Anonymize("SELECT 1");
+        source.RequestedRefs.ShouldBe(["AUDIT"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Purpose_key_that_could_not_be_read_is_asked_for_again()
+    {
+        var source = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider(_ => new InvalidOperationException("The key source is unavailable."));
+        var digester = new CompiledSqlAuditDigester(Options(), source, Env("Production"));
+        Should.Throw<InvalidOperationException>(() => digester.DerivePurposeKey("purpose"));
+
+        source.Add("AUDIT", AuditKey);
+
+        digester.DerivePurposeKey("purpose").ShouldBe(HKDF.DeriveKey(HashAlgorithmName.SHA256, AuditKey, 32, info: "purpose"u8.ToArray()));
+    }
+
     // ---- M-A3 -----------------------------------------------------------------------------------------------------------------
 
     [Fact]

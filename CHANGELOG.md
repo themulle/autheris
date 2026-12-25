@@ -163,6 +163,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Sizing and latency figures in the documentation that no measurement backs (#2065).
 
 ### Fixed
+- Continuation tokens, cursors, materialization handles, change tokens and step-up tickets arrive unchanged in MCP answers and in answers to
+  agent tokens. Rarely, the output filter took a part of such a token for an IBAN and replaced it, and the next page failed with
+  `SQL_PAGING_TOKEN_INVALID`. A cursor behind a result above the inspection budget is kept as well. Values from data are filtered as before.
+- WebSQL paging tokens and materialization handles use the audit key that was read first, like every other digest: they stay valid while the
+  key source is unavailable. A rotated audit key applies to them after a restart.
 - PostgreSQL: a timestamp value with an offset other than UTC no longer fails when it is bound (SQL parameters, GraphQL filters, row writes,
   relations across data sources), and a UUID parameter can be compared with a `uuid` column (#2065).
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
