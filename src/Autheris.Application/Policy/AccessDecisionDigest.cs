@@ -70,12 +70,13 @@ internal static class AccessDecisionDigest
         return Convert.ToHexString(salt) + ":" + Convert.ToHexString(HMACSHA256.HashData(salt, buffer.ToArray()));
     }
 
-    /// <summary>A row filter that exists as text only; the text of a typed policy is a projection of the policy and adds nothing.</summary>
+    /// <summary>The row filter text, unless it is the projection of the typed policy: then it adds nothing. A filter can be added as text to a typed policy.</summary>
     private static void WriteText(BinaryWriter writer, TableAccessDecision decision)
     {
-        var textOnly = decision.RowPolicy is null && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql);
-        writer.Write(textOnly);
-        if (textOnly)
+        var hasOwnText = !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
+            && !string.Equals(decision.CombinedRowFilterSql, decision.RowPolicy?.Project().Sql, StringComparison.Ordinal);
+        writer.Write(hasOwnText);
+        if (hasOwnText)
         {
             writer.Write(decision.CombinedRowFilterSql!);
             Write(writer, decision.RowFilterParameters);

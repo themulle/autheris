@@ -140,6 +140,20 @@ public sealed class SeparateRowPolicyMergeTests
     }
 
     [Fact]
+    public async Task Stored_result_is_not_compatible_after_a_filter_was_added_as_text_to_a_typed_policy()
+    {
+        var before = await Pdp([Grant(Orders, scope: Scope("client_scope", "EU"))], []).DecideAsync(Request(Table(Orders)));
+        before.RowPolicy.ShouldNotBeNull();
+        var after = before.WithAdditionalRowFilter("region = 'NORTH'");
+        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), before);
+
+        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, before, Table(Orders)).ShouldBeTrue();
+        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, after, Table(Orders)).ShouldBeFalse();
+        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(
+            Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), after), before, Table(Orders)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Write_with_a_second_grant_that_does_not_cover_the_table_changes_nothing()
     {
         var covering = Updating(Grant(Orders, ["id", "region", "amount"], Scope("client_scope", "EU")), "amount");
