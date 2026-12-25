@@ -169,7 +169,7 @@ public sealed partial class McpToolExecutionHandler
         errorCode = job.State == AsyncJobState.Failed ? job.ErrorCode : null,
 
         // The job is resolved for its owner only, so the step-up challenge never reaches another caller.
-        ticketId = job.State == AsyncJobState.Failed ? job.StepUpTicketId : null,
+        ticketId = job is { State: AsyncJobState.Failed, StepUpTicketId: { } ticket } ? Autheris.Application.Security.GatewayMintedValues.Mark(ticket) : null,
         resultDownloadUrl = job.State == AsyncJobState.Completed ? $"{JobsRoute}/{job.JobId}/result" : null,
     };
 

@@ -663,6 +663,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return stepUpOutcome.BlockedResult;
         }
 
+        // Tokens minted by this call survive the output filters below.
+        using var mintedValues = Autheris.Application.Security.GatewayMintedValues.Begin();
         string rawDataJson;
         bool? policyOutcome = null;
         Func<int, string?>? resumeAfter = null;

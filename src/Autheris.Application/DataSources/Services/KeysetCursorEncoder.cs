@@ -112,7 +112,7 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
         var issuedAtSeconds = _clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var envelope = $"{CursorVersion}|{_keyId}|{issuedAtSeconds}|{payload}";
         var sig = ComputeSignature(envelope, context);
-        return $"{envelope}.{sig}";
+        return GatewayMintedValues.Mark($"{envelope}.{sig}");
     }
 
     public IReadOnlyDictionary<string, object?> DecodeCursor(string cursorBase64, TableMetadata metadata, KeysetCursorContext context)

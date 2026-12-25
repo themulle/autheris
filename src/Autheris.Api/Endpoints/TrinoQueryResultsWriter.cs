@@ -256,7 +256,7 @@ public static class TrinoQueryResultsWriter
         };
         if (ticketId is not null)
         {
-            trinoError["ticketId"] = ticketId;
+            trinoError["ticketId"] = Autheris.Application.Security.GatewayMintedValues.Mark(ticketId);
         }
 
         if (ResolveErrorLocation(status, failure, exception) is { } location)

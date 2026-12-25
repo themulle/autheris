@@ -208,7 +208,7 @@ public static class AsyncJobEndpoints
             ErrorMessage: job.ErrorMessage,
             ErrorCode: job.State == AsyncJobState.Failed ? job.ErrorCode : null,
             // The job is resolved for its owner only: the step-up ticket never reaches another caller.
-            TicketId: job.State == AsyncJobState.Failed ? job.StepUpTicketId : null,
+            TicketId: job is { State: AsyncJobState.Failed, StepUpTicketId: { } ticket } ? Autheris.Application.Security.GatewayMintedValues.Mark(ticket) : null,
             Truncated: job.Truncated) { StaleAsOf = job.StaleAsOf };
     }
 

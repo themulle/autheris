@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Autheris.Application.Security;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using TrinoSqlEngine.Ast.Emit;
@@ -187,7 +188,7 @@ public sealed class WebSqlPageTokenCodec : IWebSqlPageTokenCodec
     {
         byte[] payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         byte[] mac = ComputeMac(payloadBytes, sql, parameters, userSid, resolvedDataSource, transport);
-        return $"{Base64Url.EncodeToString(payloadBytes)}.{Base64Url.EncodeToString(mac)}";
+        return GatewayMintedValues.Mark($"{Base64Url.EncodeToString(payloadBytes)}.{Base64Url.EncodeToString(mac)}");
     }
 
     private static bool IsShapeHash(string value)

@@ -1,6 +1,7 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -121,6 +122,11 @@ internal static class IdempotentResponses
         }
 
         context.Response.Headers[ReplayedHeaderName] = "true";
+        foreach (var token in existing.MintedTokens ?? [])
+        {
+            Autheris.Application.Security.GatewayMintedValues.Mark(token);
+        }
+
         if (!string.IsNullOrWhiteSpace(existing.ETag))
         {
             context.Response.Headers.ETag = existing.ETag;
@@ -193,4 +199,8 @@ internal sealed record StoredIdempotentApiResponse(
     string ContentType,
     string JsonBody,
     string? ETag,
-    string? Location = null);
+    string? Location = null)
+{
+    /// <summary>The tokens the gateway minted for the stored body: a replay marks them again, so the output filters leave them unchanged.</summary>
+    public IReadOnlyList<string>? MintedTokens { get; init; }
+}

@@ -377,7 +377,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     private static string EncodeOffsetToken(long offset, int size)
     {
         var raw = $"sem_v1:{offset}:{size}";
-        return Convert.ToBase64String(Encoding.UTF8.GetBytes(raw));
+        return Autheris.Application.Security.GatewayMintedValues.Mark(Convert.ToBase64String(Encoding.UTF8.GetBytes(raw)));
     }
 
     private static bool TryDecodeOffsetToken(string token, out long offset, out int size)
