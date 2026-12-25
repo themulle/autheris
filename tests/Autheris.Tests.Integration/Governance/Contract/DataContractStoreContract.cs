@@ -314,6 +314,28 @@ public abstract class DataContractStoreContract : GovernanceContractBase
         (await Store.DataContracts.FindByIdAsync(contract.Id))!.Assertions.Single().State.ShouldBe(AssertionState.Pass);
     }
 
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_write_of_a_contract_that_was_read_before_a_newer_result_keeps_that_result()
+    {
+        if (!Store.IsAvailable) return;
+
+        var contract = Contract(assertions: [Assertion("reported"), Assertion("changed")]);
+        await Store.DataContracts.UpsertAsync(contract, 0);
+        await Store.DataContracts.RecordResultAsync(Result(contract, "reported", true, "r1", T0));
+        var read = (await Store.DataContracts.FindByIdAsync(contract.Id))!;
+        var failed = Result(contract, "reported", false, "r2", T0.AddHours(1));
+        (await Store.DataContracts.RecordResultAsync(failed)).Status.ShouldBe(ContractResultStatus.Applied);
+
+        (await Store.DataContracts.UpsertAsync(read with { Version = "2.0.0", Assertions = [.. read.Assertions.Select(a => a.AssertionId == "changed" ? a with { RuleJson = "{}" } : a)] }, read.RowVersion)).Status.ShouldBe(ContractWriteStatus.Updated);
+
+        var stored = (await Store.DataContracts.FindByIdAsync(contract.Id))!;
+        var reported = stored.Assertions.Single(a => a.AssertionId == "reported");
+        (stored.Version, reported.State, reported.ReasonCode, reported.EvaluatedAt, reported.ExpiresAt).ShouldBe(("2.0.0", AssertionState.Fail, failed.ReasonCode, failed.EvaluatedAt, failed.ExpiresAt));
+        stored.Assertions.Single(a => a.AssertionId == "changed").RuleJson.ShouldBe("{}");
+        (await Store.DataContracts.RecordResultAsync(failed)).Status.ShouldBe(ContractResultStatus.Duplicate);
+    }
+
     // The store lists evaluations with a fixed upper bound and has no paging or soft deletion, so these contract cases hold trivially.
     [RequiresContainerRuntimeFact]
     public override Task Paging_is_stable_and_ordered() => Task.CompletedTask;

@@ -372,17 +372,13 @@ public sealed class DataContractStore(IGovernanceSqlDialect dialect) : IDataCont
                 continue;
             }
 
-            // A definition that did not change keeps its latest result unless the write carries one; a changed definition starts unknown.
-            var carriesResult = assertion.State != AssertionState.Unknown;
-            if (!carriesResult && assertion.SameDefinition(existing))
+            // A definition that did not change keeps its latest result, unless the write carries one that is not older. A changed definition starts unknown.
+            if (assertion.SameDefinition(existing) && (assertion.State == AssertionState.Unknown || existing.EvaluatedAt > assertion.EvaluatedAt))
             {
                 continue;
             }
 
-            var merged = carriesResult || !assertion.SameDefinition(existing)
-                ? assertion
-                : assertion with { State = existing.State, ReasonCode = existing.ReasonCode, EvaluatedAt = existing.EvaluatedAt, ExpiresAt = existing.ExpiresAt };
-            await WriteAssertionAsync(conn, tx, UpdateAssertionSql, contract.Id, merged with { AssertionId = existing.AssertionId }, ct).ConfigureAwait(false);
+            await WriteAssertionAsync(conn, tx, UpdateAssertionSql, contract.Id, assertion with { AssertionId = existing.AssertionId }, ct).ConfigureAwait(false);
         }
 
         foreach (var removed in stored.Keys)

@@ -23,7 +23,7 @@ public interface IDataContractStore
     Task<StoredContract?> FindByTableKeyAsync(string tableKey, CancellationToken ct = default);
 
     /// <summary>
-    /// Creates or replaces the contract with the id. An assertion whose definition is unchanged keeps its latest result unless the write carries one; a
+    /// Creates or replaces the contract with the id. An assertion whose definition is unchanged keeps its latest result unless the write carries one that is not older; a
     /// changed or new assertion starts unknown. With an <paramref name="expectedRowVersion"/> (0 for a new contract) the write is a conflict when the stored
     /// version differs or the table already has a contract with another id. Null skips the version check and replaces a contract of the same table.
     /// </summary>

@@ -173,6 +173,23 @@ public sealed class ContractPlanApplierTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task A_result_that_arrives_between_plan_and_apply_is_kept()
+    {
+        var rule = new StoredAssertion("old", AssertionType.RowCount, null, "{}", AssertionSeverity.Critical, AssertionState.Pass, null, T0, T0.AddDays(1));
+        var store = new FakeContractStore().With(Existing(ContractEnforcement.Block, rule));
+        var plan = await PlanAsync(store, Document());
+        var failed = rule with { State = AssertionState.Fail, ReasonCode = "LATE", EvaluatedAt = T0.AddHours(1), ExpiresAt = T0.AddDays(2) };
+        store.With(Existing(ContractEnforcement.Block, failed));
+        var (applier, _) = Create(store);
+
+        (await applier.ApplyAsync(plan, plan.PlanHash, "S-1", TimeSpan.FromDays(14))).Contracts.ShouldBe(1);
+
+        var stored = (await store.FindByTableKeyAsync("acme.sales.orders"))!;
+        (stored.Version, stored.Assertions.Single()).ShouldBe(("2.0.0", failed));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task The_reason_of_non_personal_reaches_the_reviewer()
     {
         var store = new FakeContractStore();
