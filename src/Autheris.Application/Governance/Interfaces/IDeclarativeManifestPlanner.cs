@@ -39,8 +39,9 @@ public interface IDeclarativeManifestPlanner
         CancellationToken ct = default);
 
     /// <summary>
-    /// Revokes the consents an earlier <see cref="ApplyAsync"/> created (<see cref="DeclarativeApplyResult.CreatedConsentIds"/>) when the
-    /// operation they belong to is undone. Returns the number of consents that could not be revoked.
+    /// Reverts an earlier <see cref="ApplyAsync"/> when the operation it belongs to is undone: each created consent is revoked and, in the same
+    /// transaction, the consents it had replaced are granted again with their content. Returns the number of created consents that could not
+    /// be reverted; for these the applied state stands.
     /// </summary>
-    Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, ClaimsPrincipal caller, CancellationToken ct = default);
+    Task<int> UndoAsync(DeclarativeApplyResult applied, ClaimsPrincipal caller, CancellationToken ct = default);
 }

@@ -151,31 +151,7 @@ public sealed partial class DeclarativeConsentApplyService(
         }
 
         await CommitAsync(build, caller, ct).ConfigureAwait(false);
-        return build.Result with { CreatedConsentIds = build.CreateList.Select(static c => c.Id).ToList() };
-    }
-
-    /// <inheritdoc />
-    public async Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, ClaimsPrincipal caller, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(consentIds);
-        ArgumentNullException.ThrowIfNull(caller);
-
-        AuthorizeCaller(caller, out var actorSid);
-        var authority = ConsentRevocationAuthority.FromPrincipal(caller);
-        var failed = 0;
-        foreach (var id in consentIds)
-        {
-            try
-            {
-                await consentRepository.RevokeConsentAsync(id, actorSid, "Undone: the declaring commit was not applied completely.", authority, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                failed++;
-            }
-        }
-
-        return failed;
+        return build.Result with { CreatedConsentIds = build.CreateList.Select(static c => c.Id).ToList(), ReplacedConsentIds = build.Replaced };
     }
 
     private static string[] LockKeys(DeclarativeConsentManifest manifest) =>
@@ -194,6 +170,7 @@ public sealed partial class DeclarativeConsentApplyService(
         string StateHash,
         string ManifestVersion,
         List<Guid> RevokeIds,
+        Dictionary<Guid, IReadOnlyList<Guid>> Replaced,
         List<Consent> CreateList,
         List<ConsentDescriptionUpdate> DescriptionUpdates,
         List<AuditLogEntry> AuditEntries,
@@ -270,7 +247,7 @@ public sealed partial class DeclarativeConsentApplyService(
                 actorSid,
                 ComputeStateHash(stateParts),
                 manifest.Version,
-                [], [], [], [], [], [], 0, 0, diff);
+                [], new(), [], [], [], [], [], 0, 0, diff);
         }
 
         var policies = manifest.Policies ?? [];
@@ -336,6 +313,7 @@ public sealed partial class DeclarativeConsentApplyService(
         }
 
         var revokeIds = new List<Guid>();
+        var replaced = new Dictionary<Guid, IReadOnlyList<Guid>>();
         var descriptionUpdates = new List<ConsentDescriptionUpdate>();
         var createList = new List<Consent>();
         var auditEntries = new List<AuditLogEntry>();
@@ -537,6 +515,7 @@ public sealed partial class DeclarativeConsentApplyService(
 
             // Construct new Consent
             var consentId = Guid.NewGuid();
+            replaced[consentId] = [.. activeExisting.Select(static c => c.Id)];
             var newConsent = new Consent
             {
                 Id = consentId,
@@ -769,6 +748,7 @@ public sealed partial class DeclarativeConsentApplyService(
             ComputeStateHash(stateParts),
             manifest.Version,
             revokeIds,
+            replaced,
             createList,
             descriptionUpdates,
             auditEntries,
