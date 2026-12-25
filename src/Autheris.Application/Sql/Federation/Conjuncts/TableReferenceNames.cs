@@ -51,6 +51,15 @@ internal static class TableReferenceNames
 
     public static bool Selects(IReadOnlyList<string> qualifier, ResolvedSourceTable table) => Selects(qualifier, table.Target, table.ResolvedIdentifier);
 
+    /// <summary>
+    /// The rule of the checks that refuse a column and of the staged columns: true for every qualifier that <see cref="Selects(IReadOnlyList{string}, TableAccessTarget, TableIdentifier)"/>
+    /// accepts (one, two or three parts) and also for the bare name of a table with an alias. It may name one table too many, never one too few.
+    /// </summary>
+    public static bool MayName(string qualifier, TableAccessTarget target, TableIdentifier identifier) =>
+        (!string.IsNullOrEmpty(target.Alias) && Same(qualifier, target.Alias)) ||
+        IsEndOf(qualifier, target.FullName) ||
+        IsEndOf(qualifier, $"{identifier.Domain}.{identifier.Schema}.{identifier.TableName}");
+
     /// <summary>The qualifier parts of a column reference.</summary>
     public static IReadOnlyList<string> QualifierOf(ColumnReference column) =>
         column.Name.Parts.Take(column.Name.Parts.Count - 1).Select(static p => p.Value).ToList();
@@ -96,6 +105,8 @@ internal static class TableReferenceNames
 
         return true;
     }
+
+    private static bool IsEndOf(string qualifier, string name) => Same(qualifier, name) || name.EndsWith("." + qualifier, StringComparison.OrdinalIgnoreCase);
 
     private static bool Same(string? left, string? right) =>
         string.Equals(left ?? string.Empty, right ?? string.Empty, StringComparison.OrdinalIgnoreCase);

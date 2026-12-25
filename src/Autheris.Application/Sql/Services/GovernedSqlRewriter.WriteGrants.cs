@@ -513,7 +513,7 @@ public sealed partial class GovernedSqlRewriter
             if (lvl != ColumnAccessLevel.Clear && !isEffectiveHmac)
             {
                 bool isUsedInJoin = metadata.JoinColumnReferences is { Count: > 0 } joinRefs &&
-                    joinRefs.Any(jc => SqlDataSourceResolver.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target));
+                    joinRefs.Any(jc => SqlDataSourceResolver.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
 
                 if (isUsedInJoin)
                 {
@@ -529,14 +529,14 @@ public sealed partial class GovernedSqlRewriter
 
                 // window PARTITION BY / ORDER BY over a masked column answers with the window code; a denied column stays a filter-style denial.
                 bool isUsedInWindow = metadata.WindowColumnReferences is { Count: > 0 } windowRefs &&
-                    windowRefs.Any(wc => SqlDataSourceResolver.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target));
+                    windowRefs.Any(wc => SqlDataSourceResolver.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
                 if (isUsedInWindow && lvl == ColumnAccessLevel.Mask)
                 {
                     throw new MaskedAggregationException();
                 }
 
                 bool isUsedInFilter = metadata.FilterColumnReferences is { Count: > 0 } filterRefs &&
-                    filterRefs.Any(fc => SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target));
+                    filterRefs.Any(fc => SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
 
                 isUsedInFilter |= isUsedInWindow;
                 if (isUsedInFilter)
@@ -555,9 +555,9 @@ public sealed partial class GovernedSqlRewriter
                 if (lvl == ColumnAccessLevel.Deny)
                 {
                     bool isExplicitlyProjected = metadata.ProjectionColumnReferences is { Count: > 0 } projRefs &&
-                        projRefs.Any(pc => SqlDataSourceResolver.ReferencesColumn(pc.TableOrAlias, pc.ColumnName, col.ColumnName, target));
+                        projRefs.Any(pc => SqlDataSourceResolver.ReferencesColumn(pc.TableOrAlias, pc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
                     bool isUsedInGroupBy = metadata.GroupByColumnReferences is { Count: > 0 } groupRefs &&
-                        groupRefs.Any(gc => SqlDataSourceResolver.ReferencesColumn(gc.TableOrAlias, gc.ColumnName, col.ColumnName, target));
+                        groupRefs.Any(gc => SqlDataSourceResolver.ReferencesColumn(gc.TableOrAlias, gc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
                     if (isExplicitlyProjected || isUsedInGroupBy)
                     {
                         throw new WebSqlTableDeniedException(

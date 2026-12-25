@@ -165,7 +165,7 @@ public static class SqlStatementCostEstimator
                 {
                     foreach (var fc in metadata.FilterColumnReferences)
                     {
-                        if (SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, fc.ColumnName, target))
+                        if (SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, fc.ColumnName, target, tableMeta.Identifier))
                         {
                             if (tableMeta.Columns.Any(c => string.Equals(c.ColumnName, fc.ColumnName, StringComparison.OrdinalIgnoreCase)) &&
                                 !filterCols.Contains(fc.ColumnName, StringComparer.OrdinalIgnoreCase))
@@ -181,7 +181,7 @@ public static class SqlStatementCostEstimator
                 {
                     foreach (var gc in metadata.GroupByColumnReferences)
                     {
-                        if (SqlDataSourceResolver.ReferencesColumn(gc.TableOrAlias, gc.ColumnName, gc.ColumnName, target))
+                        if (SqlDataSourceResolver.ReferencesColumn(gc.TableOrAlias, gc.ColumnName, gc.ColumnName, target, tableMeta.Identifier))
                         {
                             if (tableMeta.Columns.Any(c => string.Equals(c.ColumnName, gc.ColumnName, StringComparison.OrdinalIgnoreCase)) &&
                                 !groupByCols.Contains(gc.ColumnName, StringComparer.OrdinalIgnoreCase))

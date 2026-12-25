@@ -478,14 +478,14 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         IReadOnlyList<ResolvedSourceTable> tables,
         TableAccessDecision[] decisions)
     {
-        bool qualifierBelongsToATable = qualifier is not null && tables.Any(t => GovernedSqlExecutionService.ReferencesColumn(qualifier, column, column, t.Target));
+        bool qualifierBelongsToATable = qualifier is not null && tables.Any(t => SqlDataSourceResolver.ReferencesColumn(qualifier, column, column, t.Target, t.Metadata.Identifier));
         for (int i = 0; i < tables.Count; i++)
         {
             foreach (var col in tables[i].Metadata.Columns)
             {
                 if (!string.Equals(col.ColumnName, column, StringComparison.OrdinalIgnoreCase)) continue;
                 if (decisions[i].GetEffectiveColumnAccess(col.ColumnName, tables[i].Metadata) == ColumnAccessLevel.Clear) continue;
-                if (qualifier is null || !qualifierBelongsToATable || GovernedSqlExecutionService.ReferencesColumn(qualifier, column, col.ColumnName, tables[i].Target))
+                if (qualifier is null || !qualifierBelongsToATable || SqlDataSourceResolver.ReferencesColumn(qualifier, column, col.ColumnName, tables[i].Target, tables[i].Metadata.Identifier))
                 {
                     return true;
                 }
@@ -513,10 +513,10 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                 continue;
 
             if (targets.Any(target =>
-                    IsReferenced(statementColumns, col.ColumnName, target) ||
-                    (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Any(jc => GovernedSqlExecutionService.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target))) ||
-                    (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Any(fc => GovernedSqlExecutionService.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target))) ||
-                    (metadata.WindowColumnReferences != null && metadata.WindowColumnReferences.Any(wc => GovernedSqlExecutionService.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target)))))
+                    IsReferenced(statementColumns, col.ColumnName, target, t.Metadata.Identifier) ||
+                    (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Any(jc => SqlDataSourceResolver.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target, t.Metadata.Identifier))) ||
+                    (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Any(fc => SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target, t.Metadata.Identifier))) ||
+                    (metadata.WindowColumnReferences != null && metadata.WindowColumnReferences.Any(wc => SqlDataSourceResolver.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target, t.Metadata.Identifier)))))
             {
                 projected.Add(col.ColumnName);
             }
@@ -577,7 +577,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
     /// column (an ambiguous one still fails in the final query). A wildcard stages every allowed column; an unclassifiable
     /// node stages every allowed column of every table.
     /// </summary>
-    private static bool IsReferenced(StatementColumnReferences references, string colName, TableAccessTarget target)
+    private static bool IsReferenced(StatementColumnReferences references, string colName, TableAccessTarget target, TableIdentifier table)
     {
         if (references.Unclassifiable)
         {
@@ -586,11 +586,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         foreach (var wildcard in references.Wildcards)
         {
-            if (wildcard is null ||
-                string.Equals(wildcard, target.Alias, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(wildcard, target.TableName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(wildcard, target.FullName, StringComparison.OrdinalIgnoreCase) ||
-                NamesTable(wildcard, target))
+            if (wildcard is null || TableReferenceNames.MayName(wildcard, target, table))
             {
                 return true;
             }
@@ -598,8 +594,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         foreach (var (qualifier, column) in references.Columns)
         {
-            if (GovernedSqlExecutionService.ReferencesColumn(qualifier, column, colName, target) ||
-                (string.Equals(column, colName, StringComparison.OrdinalIgnoreCase) && NamesTable(qualifier, target)))
+            if (SqlDataSourceResolver.ReferencesColumn(qualifier, column, colName, target, table))
             {
                 return true;
             }
@@ -607,8 +602,4 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         return false;
     }
-
-    /// <summary>A shorter form of the full name of the table (<c>schema.table</c> of <c>source.schema.table</c>).</summary>
-    private static bool NamesTable(string? qualifier, TableAccessTarget target) =>
-        qualifier is not null && target.FullName.EndsWith("." + qualifier, StringComparison.OrdinalIgnoreCase);
 }
