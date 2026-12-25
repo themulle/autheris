@@ -102,7 +102,7 @@ schema:
 | `autheris_tableRole` | table | `main`, `variant` (the same table for another unit), `copy`, `technical` (backup, staging) or `standard` (no copies) |
 | `autheris_mainTable` | table | The main copy, as `schema.table` or a table of the same schema. It groups copies that have no logical table. |
 
-The import turns every binding into a [proposal](data-contract-import.md#review-of-the-proposals) (`table.terms`, `column.terms`, `table.logicalTable`, `table.tableRole`, `table.mainTable`). A second person approves it, because a binding decides which tables people and agents are led to. Bulk approval covers bindings. An approved binding stays whatever a synchronization brings, like an [approved text](data-contract-import.md#approved-texts-and-other-sources), until a proposal of a later import is approved. The same keys in other metadata have no effect; a table that a source creates or changes does not keep them.
+The import turns every binding into a [proposal](data-contract-import.md#review-of-the-proposals) (`table.terms`, `column.terms`, `table.logicalTable`, `table.tableRole`, `table.mainTable`). A second person approves it, because a binding decides which tables people and agents are led to. Bulk approval covers bindings. An approved binding stays whatever a synchronization brings, like an [approved text](data-contract-import.md#approved-texts-and-other-sources), until a proposal of a later import is approved. The same keys in other metadata have no effect, also for a table that a source creates.
 
 A term id that no glossary holds is the finding `UNKNOWN_TERM` of the contract import, not a rejection. The binding is proposed all the same and counts as soon as a glossary holds the term.
 
