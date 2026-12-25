@@ -287,7 +287,7 @@ public sealed class MetadataProposalReviewTests
     [InlineData("old", "older")]
     [InlineData("newer", "older")]
     [InlineData("old", "newer")]
-    public async Task Only_the_latest_proposal_of_a_text_reaches_the_catalog_wherever_the_older_one_stands_in_the_set(string olderExpects, string olderProposes)
+    public async Task The_latest_proposal_of_a_text_is_decided_first_wherever_the_older_one_stands_in_the_set(string olderExpects, string olderProposes)
     {
         // The older proposal is the first of the set and the newer one the last, more than a part apart.
         await AddAsync("p0000", "erp.s.t", column: "x", value: olderProposes);
