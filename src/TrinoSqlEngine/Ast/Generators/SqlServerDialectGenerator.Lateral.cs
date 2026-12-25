@@ -81,7 +81,7 @@ public sealed partial class SqlServerDialectGenerator
             if (statement.OrderBy != null)
             {
                 builder.Append(' ');
-                GenerateOrderBy(statement.OrderBy, ref builder, context);
+                GenerateOrderBy(statement.OrderBy, spec.Projections, ref builder, context);
             }
 
             return;

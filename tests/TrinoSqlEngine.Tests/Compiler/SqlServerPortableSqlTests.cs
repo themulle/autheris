@@ -291,4 +291,22 @@ public class SqlServerPortableSqlTests
 
         Assert.Contains(expected, compiled.Sql);
     }
+
+    /// <summary>A window sorts by source columns, a subquery by its own select list; only the ORDER BY of a statement may name its output columns.</summary>
+    [Theory]
+    [InlineData("SELECT COALESCE(a, 0) AS a, RANK() OVER (ORDER BY a DESC NULLS FIRST) AS r FROM t", "OVER (ORDER BY CASE WHEN [a] IS NULL THEN 0 ELSE 1 END, [a] DESC)")]
+    [InlineData("SELECT ROW_NUMBER() OVER (ORDER BY a NULLS LAST) AS a FROM t", "OVER (ORDER BY CASE WHEN [a] IS NULL THEN 1 ELSE 0 END, [a] ASC) AS [a]")]
+    [InlineData("SELECT x.a AS b FROM t x CROSS JOIN LATERAL (SELECT y.c FROM t y ORDER BY b NULLS LAST LIMIT 1) l", "ORDER BY CASE WHEN [b] IS NULL THEN 1 ELSE 0 END, [b] ASC")]
+    [InlineData("SELECT x.a FROM t x CROSS JOIN LATERAL (SELECT y.c AS k FROM t y ORDER BY k NULLS LAST LIMIT 1) l", "ORDER BY CASE WHEN [y].[c] IS NULL THEN 1 ELSE 0 END, [k] ASC")]
+    [InlineData("SELECT b AS c, (SELECT MAX(q.a) FROM (SELECT a, ROW_NUMBER() OVER (ORDER BY c NULLS LAST) AS n FROM t) q) AS m FROM t ORDER BY c NULLS LAST", "ORDER BY CASE WHEN [b] IS NULL THEN 1 ELSE 0 END, [c] ASC")]
+    public void NullPlacement_NamesOutputColumnsOnlyInTheOrderOfTheStatementItself(string sql, string expected)
+    {
+        Assert.Contains(expected, Sql(sql).Sql);
+    }
+
+    [Fact]
+    public void NullPlacement_OfAWindowPosition_IsRefused()
+    {
+        Assert.Throws<TrinoSqlEngine.Ast.Builder.AstBuildException>(() => Sql("SELECT b, RANK() OVER (ORDER BY 1 NULLS LAST) AS r FROM t"));
+    }
 }
