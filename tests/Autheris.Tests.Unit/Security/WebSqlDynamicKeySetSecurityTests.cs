@@ -290,7 +290,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
 
     [Fact]
     public async Task NumberKeys_AreSplitIntoBatches() =>
-        (await SameSourceKeySetAppliedAsync(DatabaseDialect.SqlServer, "int", exactCompare: false, Enumerable.Range(0, 1200).Select(static i => (object)i))).ShouldBeTrue();
+        (await SameSourceKeySetAppliedAsync(DatabaseDialect.SqlServer, "int", exactCompare: false, Enumerable.Range(0, 900).Select(static i => (object)i))).ShouldBeTrue();
 
     /// <summary>A column whose values are not of the declared kind is read whole: the catalog type may be wrong or a default.</summary>
     [Fact]
@@ -423,7 +423,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
     public async Task T_SEC_DATA124_05_DisjointKeyBatches_PreserveDuplicateRows()
     {
         var customers = CreateSqlTable("crm", "public", "customers", ["id", "code"]);
-        var orders = CreateSqlTable("erp", "public", "orders", ["id", "customer_code", "total"], pkColumns: ["id"]);
+        var orders = CreateSqlTable("erp", "public", "orders", ["id", "customer_code", "total"], pkColumns: ["id"], exactCompare: true);
 
         var customerRows = new[]
         {

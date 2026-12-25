@@ -247,32 +247,55 @@ public sealed class TrinoMetadataJdbcTests
     }
 
     [Theory]
-    [InlineData("table_name = 'orders' AND ")]
-    [InlineData("table_name = 'nothing' OR ")]
-    [InlineData("table_name NOT LIKE '%x%x%x%x%' AND ")]
+    [InlineData("table_name = 'orders' AND ", "table_name = 'orders'")]
+    [InlineData("table_name = 'nothing' OR ", "table_name = 'orders'")]
+    [InlineData("table_name NOT LIKE '%x%x%x%x%' AND ", "table_name = 'orders'")]
+    [InlineData("table_name NOT IN ('nothing', 'none') AND ", "table_name = 'orders'")]
     [Trait("Category", "Security")]
-    public async Task InformationSchema_LongChain_WorkGrowsWithTheLength(string term)
+    public async Task InformationSchema_LongChain_WorkGrowsWithTheLength(string term, string last)
     {
         var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
-        async Task<TimeSpan> Measure(int length)
+
+        // The engine takes at most 1,000 terms in one chain, so each term is padded to use the whole length.
+        string Chain(int terms) => "SELECT table_name FROM information_schema.tables WHERE " + string.Concat(Enumerable.Repeat(term.PadRight(72), terms)) + last;
+        Chain(880).Length.ShouldBeInRange(60_000, 65_536);
+
+        await AssertLinear(rig, Chain(110), Chain(880));
+        (await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync(Chain(1_100).Replace("  ", " ", StringComparison.Ordinal)))).Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
+    }
+
+    [Theory]
+    [InlineData("information_schema.tables", "table_name")]
+    [InlineData("system.jdbc.tables", "TABLE_NAME")]
+    [Trait("Category", "Security")]
+    public async Task Metadata_LongListOfNames_WorkGrowsWithTheLength(string view, string column)
+    {
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+        string In(int names) => $"SELECT {column} FROM {view} WHERE {column} IN ({string.Concat(Enumerable.Range(0, names).Select(static i => $"'t{i:D5}',"))}'orders')";
+        In(6_500).Length.ShouldBeInRange(58_000, 65_536);
+
+        await AssertLinear(rig, In(812), In(6_500));
+    }
+
+    /// <summary>Eight times the text: linear work takes about 8 times as long, quadratic work 64 times.</summary>
+    private static async Task AssertLinear(Rig rig, string shortSql, string longSql)
+    {
+        async Task<TimeSpan> Measure(string sql)
         {
-            var sql = "SELECT table_name FROM information_schema.tables WHERE " + string.Concat(Enumerable.Repeat(term, (length - 100) / term.Length)) + "table_name = 'orders'";
             var best = TimeSpan.MaxValue;
             for (var i = 0; i < 5; i++)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                Column((await rig.RunAsync(sql))!, "table_name").ShouldBe(["orders"]);
+                Column((await rig.RunAsync(sql))!, sql.Contains("TABLE_NAME", StringComparison.Ordinal) ? "TABLE_NAME" : "table_name").ShouldBe(["orders"]);
                 best = watch.Elapsed < best ? watch.Elapsed : best;
             }
 
             return best;
         }
 
-        await Measure(8_000);
-        var small = await Measure(8_000);
-        var large = await Measure(64_000);
-
-        // Eight times the text: linear work takes about 8 times as long, quadratic work 64 times.
+        await Measure(shortSql);
+        var small = await Measure(shortSql);
+        var large = await Measure(longSql);
         large.ShouldBeLessThan((small * 32) + TimeSpan.FromMilliseconds(20));
     }
 

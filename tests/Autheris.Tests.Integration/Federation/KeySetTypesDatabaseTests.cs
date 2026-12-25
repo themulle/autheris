@@ -132,7 +132,8 @@ public sealed class KeySetTypesFixture : IAsyncLifetime
     /// <summary>Orders 1, 2 and 4 belong to the customers named <c>x</c>, order 3 to another one, order 5 to none; one customer has no key.</summary>
     private static string Script(string source)
     {
-        var script = new StringBuilder(CultureInfo.InvariantCulture, $"CREATE TABLE {Schema(source)}.notes (no int, note varchar(20));\n");
+        var script = new StringBuilder();
+        script.Append(CultureInfo.InvariantCulture, $"CREATE TABLE {Schema(source)}.notes (no int, note varchar(20));\n");
         script.Append(CultureInfo.InvariantCulture, $"INSERT INTO {Schema(source)}.notes VALUES (1, 'n1'), (2, 'n2'), (3, 'n3'), (4, 'n4'), (5, 'n5');\n");
         foreach (var (_, name, _, type, keys, _) in Types.Where(t => t.Source == source))
         {
@@ -163,15 +164,21 @@ public sealed class KeySetTypesFixture : IAsyncLifetime
         {
             b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "10000");
+            b.UseSetting("Gateway:WebSql:Cost:MaxStatementCost", "10000");
+            b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxCostPerQuery", "10000");
+            b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxTokensCapacity", "1000000");
             b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
             b.UseSetting("Gateway:GovernanceDb:ConnectionString", governance);
             b.UseSetting("Gateway:DataSources:Connections:pgs:Provider", "PostgreSql");
+            b.UseSetting("Gateway:DataSources:Connections:pgs:DefaultSchema", "public");
             b.UseSetting("Gateway:DataSources:Connections:pgs:ConnectionString", _postgreSql);
             b.UseSetting("Gateway:DataSources:Connections:mss:Provider", "SqlServer");
             b.UseSetting("Gateway:DataSources:Connections:mss:ConnectionString", _sqlServer!.ConnectionString);
             b.UseSetting("Gateway:WebSql:Enabled", "true");
             b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "pgs");
             b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
+            b.UseSetting("Gateway:DataSources:Allowlist:0", "pgs");
+            b.UseSetting("Gateway:DataSources:Allowlist:1", "mss");
             b.UseSetting("Gateway:WebSql:CrossSource:DynamicKeySet:MaxKeySetKeys", maxKeys.ToString(CultureInfo.InvariantCulture));
             b.UseSetting("Gateway:DuckDbOlap:Enabled", "true");
         });
