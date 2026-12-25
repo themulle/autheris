@@ -188,6 +188,7 @@ public static partial class GatewayServiceCollectionExtensions
             .AddGraphQLServer()
             .UseInstrumentation()
             .UseExceptions()
+            .UseRequest<IncrementalDeliveryLimitMiddleware>()
             // R-GQL-6: wraps validation and execution so unknown and denied fields yield the same result.
             .UseRequest<GraphQlEnumerationShieldMiddleware>()
             .UseTimeout()
