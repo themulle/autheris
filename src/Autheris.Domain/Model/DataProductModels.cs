@@ -37,7 +37,14 @@ public sealed record DataProductColumn(
     ProductColumnClass Class,
     IReadOnlyList<ColumnLineage> Lineage,
     string? DeclassifiedBy,
-    string? DeclassificationReason);
+    string? DeclassificationReason)
+{
+    /// <summary>
+    /// The masks of the source columns this column is derived from, as one hash; null when none is protected. A stored result was made under
+    /// these masks, so a change of them makes it unusable, whatever the class of the column.
+    /// </summary>
+    public string? SourceProtection { get; init; }
+}
 
 /// <summary>
 /// Load settings of a view. <see cref="Interval"/> is the fixed refresh interval of <c>Schedule</c> (at least one minute; cron expressions are

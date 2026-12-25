@@ -47,20 +47,25 @@ public sealed class ProductEffectiveClassificationTests
 
     private sealed class FakeClassificationRepository(IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>? rows = null, Exception? failure = null) : IClassificationRepository
     {
+        public List<ColumnMaskOverride> Overrides { get; } = [];
+
         public Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>> GetColumnClassificationsBatchAsync(
             IReadOnlyCollection<string> tableColumnIds, string? tenantScope = null, CancellationToken ct = default) =>
             failure is not null
                 ? Task.FromException<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>>(failure)
                 : Task.FromResult(rows ?? new Dictionary<string, IReadOnlyList<ColumnClassification>>());
 
-        public Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(string? tenantScope, bool includeInactive = false, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(string? tenantScope, bool includeInactive = false, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DataClassification>>([.. ClassificationAccessResolver.BuiltInCatalog().Definitions.Values]);
         public Task<DataClassification?> GetClassificationAsync(string scope, string code, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<DataClassification> UpsertClassificationAsync(DataClassification classification, int? expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ClassificationMaskRule>>([.. ClassificationAccessResolver.BuiltInCatalog().MaskRules.Values]);
         public Task<ClassificationMaskRule?> GetClassificationMaskRuleAsync(string scope, string code, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ClassificationMaskRule> UpsertClassificationMaskRuleAsync(ClassificationMaskRule rule, int? expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(string tableColumnId, string? tenantScope = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ColumnMaskOverride>>([.. Overrides.Where(o => o.TableColumnId == tableColumnId)]);
         public Task<ColumnMaskOverride> UpsertColumnMaskOverrideAsync(ColumnMaskOverride maskOverride, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> DeleteColumnMaskOverrideAsync(string scope, string tableColumnId, string? code, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> IsClassificationReferencedAsync(string scope, string code, CancellationToken ct = default) => throw new NotSupportedException();
@@ -103,6 +108,54 @@ public sealed class ProductEffectiveClassificationTests
 
         columns!.Single(c => c.Name == "salary").IsPii.ShouldBeTrue();
     }
+
+    private static ColumnMaskOverride Local(TableMetadata table, MaskFunction function, string? parameters = null) => new()
+    {
+        Scope = ClassificationScopes.Local, TableColumnId = table.Columns.Single(c => c.ColumnName == "salary").Id.ToString(), MaskFunction = function, ParamsJson = parameters
+    };
+
+    [Fact]
+    public async Task Column_with_a_local_mask_override_is_pii()
+    {
+        var table = StaffTable();
+        var repository = new FakeClassificationRepository { Overrides = { Local(table, MaskFunction.Nullify) } };
+
+        var columns = await new ProductCatalogColumns(Metadata(table), new EffectiveColumnClassificationReader(repository)).GetColumnsAsync(Staff);
+
+        columns!.Single(c => c.Name == "salary").IsPii.ShouldBeTrue();
+        columns!.Single(c => c.Name == "id").Protection.ShouldBeNull();
+    }
+
+    /// <summary>The state a stored result belongs to follows the masks of the source columns, for a declassified column too: it holds masked values.</summary>
+    [Fact]
+    public async Task Another_mask_of_a_source_column_changes_the_binding_of_the_product()
+    {
+        var table = StaffTable() with { ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["salary"] = new MaskingRule { RuleType = "PARTIAL_MASK", KeepSuffix = 2 } } };
+        var repository = new FakeClassificationRepository();
+        var escalator = new ProductColumnClassEscalator(new ProductCatalogColumns(Metadata(table), new EffectiveColumnClassificationReader(repository)));
+        DataProductColumn[] columns =
+        [
+            new("id", "bigint", ProductColumnClass.NonPii, [new ColumnLineage(Staff, "id")], null, null),
+            new("pay", "decimal", ProductColumnClass.NonPii, [new ColumnLineage(Staff, "salary")], "S-1", "approved")
+        ];
+        DataProduct With(IReadOnlyList<DataProductColumn> state) => ProductHarnessProduct() with { Columns = state };
+
+        var loaded = await escalator.EscalateAsync(columns, default);
+        (await escalator.EscalateAsync(loaded, default)).ShouldBeSameAs(loaded);
+        loaded[0].ShouldBeSameAs(columns[0]);
+        loaded[1].SourceProtection.ShouldNotBeNull();
+
+        repository.Overrides.Add(Local(table, MaskFunction.Nullify));
+        var changed = await escalator.EscalateAsync(loaded, default);
+        changed[1].Class.ShouldBe(ProductColumnClass.NonPii);
+        ProductResultBinding.Matches(With(changed), ProductResultBinding.Of(With(loaded))).ShouldBeFalse();
+        ProductResultBinding.Matches(With(loaded), ProductResultBinding.Of(With(loaded))).ShouldBeTrue();
+    }
+
+    private static DataProduct ProductHarnessProduct() => new(
+        Guid.NewGuid(), "sales", "staff_view", DataProductKind.View, "SELECT 1", ProductDefinitions.Hash("SELECT 1"), [Staff], [],
+        new Sid("S-1-5-21-1"), ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active, null,
+        new LoadSettings(LoadMode.OnDemand, TtlMinutes: 5), ProductLimits.Default, null, new Sid("S-1-5-21-2"));
 
     [Fact]
     public async Task Hidden_base_column_is_pii()

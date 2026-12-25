@@ -14,4 +14,14 @@ public sealed class EffectiveColumnClassificationReader(IClassificationRepositor
 {
     public ValueTask<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>> ReadAsync(TableMetadata metadata, CancellationToken ct = default) =>
         EffectiveColumnClassifications.ReadAsync(repository, metadata, ct);
+
+    /// <summary>The one column policy that the decision point uses: classifications, mask overrides and masking rules of the global and the local scope.</summary>
+    public ValueTask<EffectiveColumnPolicy> ReadPolicyAsync(TableMetadata metadata, CancellationToken ct = default) =>
+        EffectiveColumnClassifications.ResolvePolicyAsync(repository, metadata, null, System.TimeProvider.System, ct);
+
+    /// <summary>The classifications with their mask rules.</summary>
+    public async ValueTask<ClassificationPolicyCatalog> ReadCatalogAsync(CancellationToken ct = default) =>
+        ClassificationAccessResolver.BuildCatalog(
+            await repository.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false),
+            await repository.GetClassificationMaskRulesAsync(ClassificationScopes.Local, ct).ConfigureAwait(false));
 }

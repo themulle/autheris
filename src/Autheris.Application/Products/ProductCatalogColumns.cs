@@ -29,15 +29,16 @@ public sealed class ProductCatalogColumns(ITableMetadataRepository metadata, Eff
             return null;
         }
 
-        // The global and the local classifications decide: a column carrying any classification other than PUBLIC, a hidden column and a
-        // column whose classifications cannot be read count as PII. Unclassified columns fall back to the name heuristic.
-        var effective = classifications is null
-            ? EffectiveColumnClassifications.Merge(meta, null)
-            : await classifications.ReadAsync(meta, ct).ConfigureAwait(false);
+        // The column policy of the decision point decides: a column carrying any classification other than PUBLIC, a masking rule (also one of a
+        // local override) and a hidden column count as PII. Unclassified columns fall back to the name heuristic.
+        var policy = classifications is null ? EffectiveColumnPolicy.Of(meta) : await classifications.ReadPolicyAsync(meta, ct).ConfigureAwait(false);
+        var catalog = classifications is not null && policy.Classifications.Count > 0
+            ? await classifications.ReadCatalogAsync(ct).ConfigureAwait(false)
+            : ClassificationAccessResolver.BuiltInCatalog();
         var protectedColumns = EffectiveColumnClassifications.ProtectedColumns(
-            meta, effective, static c => CatalogPiiDetector.IsPii(c.ColumnName, false));
+            policy.ApplyTo(meta), policy.Classifications, static c => CatalogPiiDetector.IsPii(c.ColumnName, false));
         return meta.Columns
-            .Select(c => new CatalogColumnInfo(c.ColumnName, c.DataType, protectedColumns.Contains(c.ColumnName)))
+            .Select(c => new CatalogColumnInfo(c.ColumnName, c.DataType, protectedColumns.Contains(c.ColumnName)) { Protection = ColumnProtectionFingerprint.Of(policy, catalog, c.ColumnName) })
             .ToList();
     }
 }

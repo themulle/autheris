@@ -12,7 +12,11 @@ using TrinoSqlEngine.Ast.Visitors;
 public sealed record ProductOutputColumn(string Name, IReadOnlyList<ColumnLineage> Lineage, bool Unresolved, string? DataType = null);
 
 /// <summary>A column of a catalog object as stored in the catalog (never read from the source).</summary>
-public sealed record CatalogColumnInfo(string Name, string DataType, bool IsPii);
+public sealed record CatalogColumnInfo(string Name, string DataType, bool IsPii)
+{
+    /// <summary>The mask of the column (see <c>ColumnProtectionFingerprint</c>); null without protection.</summary>
+    public string? Protection { get; init; }
+}
 
 /// <summary>
 /// Derives the base objects and the output columns with their lineage of a product SELECT from the AST and stored catalog metadata only.

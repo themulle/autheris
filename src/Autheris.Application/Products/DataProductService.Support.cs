@@ -344,7 +344,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
     private sealed record ProductAnalysis(
         IReadOnlyList<TableIdentifier> BaseObjects,
         IReadOnlyList<ProductOutputColumn> Columns,
-        Func<ColumnLineage, bool> IsPii);
+        Func<ColumnLineage, CatalogColumnInfo?> SourceOf);
 
     internal static string Normalize(string value) => (value ?? string.Empty).Trim().ToLowerInvariant();
 
@@ -423,7 +423,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
             }
 
             // The columns of a procedure result cannot be derived from the catalog: the result is classified when it is exposed.
-            return new ProductAnalysis(ProcedureBaseObjects(procedure, declaration), [], static _ => true);
+            return new ProductAnalysis(ProcedureBaseObjects(procedure, declaration), [], static _ => null);
         }
 
         SqlStatement statement;
@@ -455,10 +455,8 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
         }
 
         var columns = ProductLineageExtractor.Extract(statement, catalog) ?? throw Invalid();
-        bool IsPii(ColumnLineage lineage) =>
-            !catalog.TryGetValue(lineage.Table, out var infos) ||
-            infos.FirstOrDefault(i => string.Equals(i.Name, lineage.Column, StringComparison.OrdinalIgnoreCase)) is not { IsPii: false };
-        return new ProductAnalysis(baseObjects, columns, IsPii);
+        return new ProductAnalysis(baseObjects, columns, lineage =>
+            catalog.GetValueOrDefault(lineage.Table)?.FirstOrDefault(i => string.Equals(i.Name, lineage.Column, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>

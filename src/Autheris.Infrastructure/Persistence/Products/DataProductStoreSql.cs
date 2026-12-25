@@ -47,7 +47,7 @@ internal static class DataProductStoreSql
 
     private sealed record LineageDto(string Table, string Column);
 
-    private sealed record ColumnDto(string Name, string DataType, ProductColumnClass Class, List<LineageDto> Lineage, string? DeclassifiedBy, string? DeclassificationReason);
+    private sealed record ColumnDto(string Name, string DataType, ProductColumnClass Class, List<LineageDto> Lineage, string? DeclassifiedBy, string? DeclassificationReason, string? SourceProtection = null);
 
     public static string Normalize(string value) => value.Trim().ToLowerInvariant();
 
@@ -156,8 +156,8 @@ internal static class DataProductStoreSql
     }
 
     private static ColumnDto ToDto(DataProductColumn c) =>
-        new(c.Name, c.DataType, c.Class, c.Lineage.Select(static l => new LineageDto(l.Table.ToString(), l.Column)).ToList(), c.DeclassifiedBy, c.DeclassificationReason);
+        new(c.Name, c.DataType, c.Class, c.Lineage.Select(static l => new LineageDto(l.Table.ToString(), l.Column)).ToList(), c.DeclassifiedBy, c.DeclassificationReason, c.SourceProtection);
 
     private static DataProductColumn FromDto(ColumnDto c) =>
-        new(c.Name, c.DataType, c.Class, c.Lineage.Select(static l => new ColumnLineage(ParseTable(l.Table), l.Column)).ToList(), c.DeclassifiedBy, c.DeclassificationReason);
+        new(c.Name, c.DataType, c.Class, c.Lineage.Select(static l => new ColumnLineage(ParseTable(l.Table), l.Column)).ToList(), c.DeclassifiedBy, c.DeclassificationReason) { SourceProtection = c.SourceProtection };
 }

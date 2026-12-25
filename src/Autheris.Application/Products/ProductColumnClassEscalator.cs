@@ -10,7 +10,8 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// Re-evaluates the lineage of a product against the current classifications of its base columns: a column that now derives from a protected
-/// (or unresolvable) base column becomes <c>PiiMasked</c>; see <see cref="ProductColumnClassifier.Escalate"/>.
+/// (or unresolvable) base column becomes <c>PiiMasked</c>, and a column whose source got another mask carries it; see
+/// <see cref="ProductColumnClassifier.Escalate"/> and <see cref="ProductColumnClassifier.WithSourceProtection"/>.
 /// </summary>
 public sealed class ProductColumnClassEscalator(IProductCatalogColumns catalog)
 {
@@ -28,9 +29,8 @@ public sealed class ProductColumnClassEscalator(IProductCatalogColumns catalog)
             infos[table] = await catalog.GetColumnsAsync(table, ct).ConfigureAwait(false);
         }
 
-        return ProductColumnClassifier.Escalate(
-            columns,
-            lineage => !infos.TryGetValue(lineage.Table, out var list) || list is null ||
-                       list.FirstOrDefault(i => string.Equals(i.Name, lineage.Column, StringComparison.OrdinalIgnoreCase)) is not { IsPii: false });
+        CatalogColumnInfo? InfoOf(ColumnLineage lineage) =>
+            infos.GetValueOrDefault(lineage.Table)?.FirstOrDefault(i => string.Equals(i.Name, lineage.Column, StringComparison.OrdinalIgnoreCase));
+        return ProductColumnClassifier.WithSourceProtection(ProductColumnClassifier.Escalate(columns, lineage => InfoOf(lineage) is not { IsPii: false }), InfoOf);
     }
 }
