@@ -1,7 +1,6 @@
 namespace Autheris.Modules.DataProducts.Export;
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -12,10 +11,12 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Contracts;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
+using Autheris.Domain.Model;
 
 /// <summary>
 /// Exports the contract of a table for the caller. The table must be discoverable by the caller; a table that does not exist, is hidden from the
-/// caller or has no contract gives the same answer (null). Columns are the ones discovery shows the caller.
+/// caller or has no contract gives the same answer (null). Columns and their texts are the ones discovery shows the caller: for a column whose texts it
+/// withholds, the description and the rules are left out.
 /// </summary>
 public sealed class OdcsExporter(ITableMetadataRepository tables, IDiscoveryService discovery, IDataContractStore contracts)
 {
@@ -33,22 +34,23 @@ public sealed class OdcsExporter(ITableMetadataRepository tables, IDiscoveryServ
         }
 
         var caller = new CatalogCaller(user, CatalogChannel.Rest);
-        var visibleColumns = await _discovery.ResolveVisibleColumnsAsync([table], caller, ct).ConfigureAwait(false);
-        if (!visibleColumns.TryGetValue(table, out var visible))
+        DiscoveryObject? seen;
+        try
+        {
+            seen = await _discovery.GetAsync(table, caller, ct).ConfigureAwait(false);
+        }
+        catch (DiscoveryStatusException ex) when (ex.Kind != DiscoveryFailureKind.RateLimited)
         {
             return null;
         }
 
-        var contract = await _contracts.FindByTableKeyAsync(DataContractKeys.TableKey(table), ct).ConfigureAwait(false);
-        var metadata = await _tables.GetStructuralTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (contract is null || metadata is null)
+        if (seen is null || await _contracts.FindByTableKeyAsync(DataContractKeys.TableKey(table), ct).ConfigureAwait(false) is not { } contract)
         {
             return null;
         }
 
-        var columns = metadata.Columns
-            .Where(c => visible.Contains(c.ColumnName))
-            .Select(c => new ExportColumn(c.ColumnName, c.DataType, c.Description))
+        var columns = DiscoveryColumnVisibility.VisibleColumns(seen)
+            .Select(c => new ExportColumn(c.Name, c.DataType, c.Description) { WithholdsTexts = seen.HiddenTextColumns.Contains(c.Name) })
             .ToList();
         return OdcsExportWriter.Write(contract, table.TableName, columns, ControlPlanePrivileges.HoldsGovernanceAdminRole(user));
     }

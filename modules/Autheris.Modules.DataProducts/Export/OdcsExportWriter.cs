@@ -9,12 +9,16 @@ using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Model;
 
 /// <summary>A column of the exported table as the caller sees it.</summary>
-public sealed record ExportColumn(string Name, string? PhysicalType, string? Description);
+public sealed record ExportColumn(string Name, string? PhysicalType, string? Description)
+{
+    /// <summary>The caller sees the column, but not its texts: it is written without a description and without its rules, which describe it too.</summary>
+    public bool WithholdsTexts { get; init; }
+}
 
 /// <summary>
 /// Writes the ODCS v3.2.0 document of a table contract for one caller. The writer only sees what it is given: the columns the caller may
 /// see and whether the caller administers products. It writes no server, no base object, no definition, no lineage, no classification, no mask
-/// and no grant; the text of a SQL rule only for a caller who administers products; and a column bound rule only when the column is visible.
+/// and no grant; the text of a SQL rule only for a caller who administers products; and a column bound rule only when the column and its texts are visible.
 /// Every document carries the fixed marker <see cref="MarkerKey"/>, which the importer does not know, so an exported document is refused on import.
 /// </summary>
 public static class OdcsExportWriter
@@ -27,7 +31,6 @@ public static class OdcsExportWriter
     public static string Write(StoredContract contract, string tableName, IReadOnlyList<ExportColumn> visibleColumns, bool includeRuleSql)
     {
         ArgumentNullException.ThrowIfNull(contract);
-        var visible = new HashSet<string>(visibleColumns.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
         var sb = new StringBuilder();
         sb.Append("apiVersion: v3.2.0\n");
         sb.Append("kind: DataContract\n");
@@ -60,13 +63,13 @@ public static class OdcsExportWriter
                     sb.Append("        physicalType: ").Append(Q(type)).Append('\n');
                 }
 
-                if (column.Description is { Length: > 0 } description)
+                if (column is { WithholdsTexts: false, Description: { Length: > 0 } description })
                 {
                     sb.Append("        description: ").Append(Q(description)).Append('\n');
                 }
 
                 var rules = contract.Assertions
-                    .Where(a => a.Column is not null && string.Equals(a.Column, column.Name, StringComparison.OrdinalIgnoreCase) && visible.Contains(a.Column))
+                    .Where(a => !column.WithholdsTexts && string.Equals(a.Column, column.Name, StringComparison.OrdinalIgnoreCase))
                     .OrderBy(a => a.AssertionId, StringComparer.Ordinal)
                     .ToList();
                 if (rules.Count > 0)
