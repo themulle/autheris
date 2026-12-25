@@ -177,6 +177,9 @@ public sealed partial class GovernedProcedureExecutionService
 
     private const int MaxWriteStringLength = 4096;
 
+    private Task AuditOutcomeAfterCallAsync(string decision, ProcedureDefinition definition, Sid userSid, object details, string traceId) =>
+        ProcedureOutcomeAudit.RecordAsync(bound => AuditAsync("PROCEDURE_WRITE_OUTCOME", decision, definition, userSid, details, traceId, bound), _logger, definition.ProcedureName, traceId);
+
     /// <summary>
     /// Runs the write procedure of a product after the execute-write decision. The intent is on record before the call and the outcome after
     /// it (parameter names and counts only, never a value); an audit failure before the call aborts it. A write procedure returns no rows.
@@ -251,17 +254,23 @@ public sealed partial class GovernedProcedureExecutionService
                 new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "rejected", mappedCode = mapped?.Code }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureBusinessException(bex.ErrorNumber, bex.SqlState, traceId, mapped?.Code, mapped?.Message);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            _logger?.LogError("Write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
-            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
-            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, userSid,
-                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "failed", reason = ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
+            // a cancellation may arrive after the call committed: the outcome is then recorded as unknown, under its own bound
+            bool cancelled = ex is OperationCanceledException;
+            if (!cancelled)
+            {
+                _logger?.LogError("Write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
+                RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
+            }
+
+            await AuditOutcomeAfterCallAsync("DENY", definition, userSid,
+                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = cancelled ? "unknown" : "failed", reason = cancelled ? null : ex.GetType().Name }, traceId).ConfigureAwait(false);
             throw;
         }
 
         var affected = (int)Math.Clamp(outcome.RowsAffected ?? 0, 0, int.MaxValue);
-        await AuditAsync("PROCEDURE_WRITE_OUTCOME", "ALLOW", definition, userSid,
+        await AuditOutcomeAfterCallAsync("ALLOW", definition, userSid,
             new
             {
                 productId = product.Id,
@@ -270,7 +279,7 @@ public sealed partial class GovernedProcedureExecutionService
                 rowsAffected = outcome.RowsAffected,
                 durationMs = sw.ElapsedMilliseconds,
                 parameterCount = names.Length
-            }, traceId, ct).ConfigureAwait(false);
+            }, traceId).ConfigureAwait(false);
         RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Allow, affected, true,
             ExtractDecisionGrants(visibility.Decisions.Values.Select(d => d.Decision)));
         return new GovernedProcedureResult(

@@ -348,7 +348,7 @@ public sealed partial class GovernedTreeQueryService
             : policyFiltered.Where(r => EvaluateTreeFilter(r, root.Where, metadata)).ToList();
 
         var ordered = ApplyHttpOrdering(whereFiltered, root.OrderBy, metadata);
-        var paged = ordered.Skip(Math.Max(0, root.Offset)).Take(Math.Max(0, root.Limit)).ToList();
+        var paged = ordered.Skip(Math.Max(0, root.Offset)).Take(Math.Max(0, root.ExecutionLimit ?? root.Limit)).ToList();
 
         var rootArray = new JsonArray();
         foreach (var row in paged)
@@ -757,7 +757,7 @@ public sealed partial class GovernedTreeQueryService
             case DateTimeOffset dto: result = dto; return true;
             case DateTime dt: result = new DateTimeOffset(dt); return true;
             case DateOnly d: result = new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero); return true;
-            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result):
+            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out result):
                 return true;
             default:
                 result = default;

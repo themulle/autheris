@@ -29,6 +29,9 @@ public sealed class GoldenQueryCallerView
     private readonly Dictionary<(string, string), IReadOnlySet<string>> _hidden;
     private readonly IReadOnlyDictionary<string, DocumentNode>? _parsedDocuments;
 
+    /// <summary>SQL examples whose tables are all visible, with the hidden columns of those tables.</summary>
+    private IReadOnlyDictionary<string, IReadOnlySet<string>> _sqlHidden = new Dictionary<string, IReadOnlySet<string>>();
+
     private GoldenQueryCallerView(
         HashSet<(string, string)> visible,
         Dictionary<(string, string), GraphQlTableMapping> mappings,
@@ -58,27 +61,41 @@ public sealed class GoldenQueryCallerView
         Func<IReadOnlyList<TableIdentifier>, CancellationToken, Task<IReadOnlySet<TableIdentifier>>> filterVisible,
         Func<TableIdentifier?, string, string, GraphQlTableMapping?, CancellationToken, Task<IReadOnlySet<string>?>> hiddenColumnsOf,
         CancellationToken ct) =>
-        BuildAsync(seeds, map, filterVisible, hiddenColumnsOf, candidateQueries: null, ct);
+        BuildAsync(seeds, map, filterVisible, hiddenColumnsOf, candidateQueries: null, defaultDataSource: null, ct);
 
     /// <summary>
     /// Builds a caller view scoped to relation paths referenced by <paramref name="candidateQueries"/> when non-null, avoiding
     /// blind graph walks over unrelated relations in densely connected schemas while keeping full closure verification fail-closed.
     /// </summary>
-    public static Task<GoldenQueryCallerView> BuildAsync(
+    public static async Task<GoldenQueryCallerView> BuildAsync(
         IEnumerable<Seed> seeds,
         IGraphQlCatalogMap? map,
         Func<IReadOnlyList<TableIdentifier>, CancellationToken, Task<IReadOnlySet<TableIdentifier>>> filterVisible,
         Func<TableIdentifier?, string, string, GraphQlTableMapping?, CancellationToken, Task<IReadOnlySet<string>?>> hiddenColumnsOf,
         IReadOnlyCollection<GoldenQuery>? candidateQueries,
+        string? defaultDataSource,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(seeds);
         ArgumentNullException.ThrowIfNull(filterVisible);
         ArgumentNullException.ThrowIfNull(hiddenColumnsOf);
 
-        return candidateQueries is null
-            ? BuildUnscopedAsync(seeds, map, filterVisible, hiddenColumnsOf, ct)
-            : BuildForCandidatesAsync(seeds, map, filterVisible, hiddenColumnsOf, candidateQueries, ct);
+        if (candidateQueries is null)
+        {
+            return await BuildUnscopedAsync(seeds, map, filterVisible, hiddenColumnsOf, ct).ConfigureAwait(false);
+        }
+
+        var seedList = seeds.ToList();
+        var seedIds = seedList.Where(s => s.Id is not null).Select(s => s.Id!.Value).ToHashSet();
+        var view = await BuildForCandidatesAsync(seedList, map, filterVisible, hiddenColumnsOf, candidateQueries, ct).ConfigureAwait(false);
+        view._sqlHidden = await SqlExampleTables.HiddenColumnsAsync(
+            candidateQueries.Where(q => !q.FromStore && view._visible.Contains(Key(q.Domain, q.TableName)) && view._parsedDocuments?.ContainsKey(q.QueryText) != true),
+            defaultDataSource,
+            seedIds,
+            filterVisible,
+            (id, token) => hiddenColumnsOf(id, id.Domain, id.TableName, null, token),
+            ct).ConfigureAwait(false);
+        return view;
     }
 
     private static async Task<GoldenQueryCallerView> BuildUnscopedAsync(
@@ -158,16 +175,10 @@ public sealed class GoldenQueryCallerView
             }
 
             list.Add(q);
-            if (!string.IsNullOrWhiteSpace(q.QueryText) && !parsedDocuments.ContainsKey(q.QueryText))
+            if (!parsedDocuments.ContainsKey(q.QueryText) && ParseDocument(q) is { } parsed)
             {
-                try
-                {
-                    parsedDocuments[q.QueryText] = Utf8GraphQLParser.Parse(q.QueryText);
-                }
-                catch (Exception ex) when (ex is SyntaxException or ArgumentException or InvalidOperationException)
-                {
-                    // Non-parseable queries are handled identically by Referenced(GoldenQuery).
-                }
+                // Non-parseable queries are handled identically by Referenced(GoldenQuery).
+                parsedDocuments[q.QueryText] = parsed;
             }
         }
 
@@ -411,14 +422,13 @@ public sealed class GoldenQueryCallerView
         }
         else
         {
-            try
+            document = ParseDocument(query);
+            if (document is null)
             {
-                document = Utf8GraphQLParser.Parse(query.QueryText);
-            }
-            catch (Exception ex) when (ex is SyntaxException or ArgumentException or InvalidOperationException)
-            {
-                // Configured entries may be administrator-authored SQL or non-GraphQL text; stored entries fail closed.
-                return query.FromStore ? null : [];
+                // Configured entries may be administrator-authored SQL: every table must be known and no hidden column named. Stored entries fail closed.
+                return !query.FromStore && _sqlHidden.TryGetValue(query.QueryText, out var hiddenOfTables) && !GoldenQueryService.MentionsHiddenIdentifier(query, hiddenOfTables)
+                    ? []
+                    : null;
             }
         }
 
@@ -445,7 +455,12 @@ public sealed class GoldenQueryCallerView
                     return query.FromStore ? null : [];
                 }
 
-                var outcome = Walk(ownerKey, root.SelectionSet, 1, reached);
+                var outcome = WalkArguments(ownerKey, root.Arguments, 1, reached);
+                if (outcome == WalkOutcome.Ok)
+                {
+                    outcome = Walk(ownerKey, root.SelectionSet, 1, reached);
+                }
+
                 if (outcome == WalkOutcome.PolicyDenied)
                 {
                     return null;
@@ -459,6 +474,27 @@ public sealed class GoldenQueryCallerView
         }
 
         return reached.Values.ToList();
+    }
+
+    /// <summary>
+    /// The entry as a GraphQL document, or null. A configured text with control or invisible characters is read in the cleaned form in which it
+    /// is served; a stored entry is never repaired.
+    /// </summary>
+    private static DocumentNode? ParseDocument(GoldenQuery query)
+    {
+        return TryParse(query.QueryText) ?? (query.FromStore ? null : TryParse(GoldenQueryService.CleanedText(query.QueryText)));
+
+        static DocumentNode? TryParse(string? text)
+        {
+            try
+            {
+                return string.IsNullOrWhiteSpace(text) ? null : Utf8GraphQLParser.Parse(text);
+            }
+            catch (Exception ex) when (ex is SyntaxException or ArgumentException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
     }
 
     private static bool IsFlatQuery(DocumentNode document)
@@ -551,10 +587,108 @@ public sealed class GoldenQueryCallerView
             }
 
             reached[targetKey] = (relation.Target.Domain, relation.Target.TableName);
-            var childOutcome = Walk(targetKey, field.SelectionSet, depth + 1, reached);
+            var childOutcome = WalkArguments(targetKey, field.Arguments, depth + 1, reached);
+            if (childOutcome == WalkOutcome.Ok)
+            {
+                childOutcome = Walk(targetKey, field.SelectionSet, depth + 1, reached);
+            }
+
             if (childOutcome != WalkOutcome.Ok)
             {
                 return childOutcome;
+            }
+        }
+
+        return WalkOutcome.Ok;
+    }
+
+    private WalkOutcome WalkArguments(
+        (string, string) datasetKey,
+        IReadOnlyList<ArgumentNode> arguments,
+        int depth,
+        Dictionary<(string, string), (string Domain, string Table)> reached)
+    {
+        foreach (var argument in arguments)
+        {
+            var outcome = WalkValue(datasetKey, argument.Value, depth, reached);
+            if (outcome != WalkOutcome.Ok)
+            {
+                return outcome;
+            }
+        }
+
+        return WalkOutcome.Ok;
+    }
+
+    /// <summary>
+    /// Walks an inline argument value (filter, order) over the relation mapping: a name that is a column is checked against the hidden identifiers,
+    /// a relation name reaches its target dataset, any other name (and, or, not, operators) is followed in the same dataset.
+    /// </summary>
+    private WalkOutcome WalkValue(
+        (string, string) datasetKey,
+        IValueNode value,
+        int depth,
+        Dictionary<(string, string), (string Domain, string Table)> reached)
+    {
+        if (value is ListValueNode list)
+        {
+            foreach (var item in list.Items)
+            {
+                var itemOutcome = WalkValue(datasetKey, item, depth, reached);
+                if (itemOutcome != WalkOutcome.Ok)
+                {
+                    return itemOutcome;
+                }
+            }
+
+            return WalkOutcome.Ok;
+        }
+
+        if (value is not ObjectValueNode obj)
+        {
+            return WalkOutcome.Ok;
+        }
+
+        if (depth > MaxDepth || !_mappings.TryGetValue(datasetKey, out var mapping))
+        {
+            return WalkOutcome.Unresolved;
+        }
+
+        _hidden.TryGetValue(datasetKey, out var hiddenIds);
+        foreach (var member in obj.Fields)
+        {
+            var name = member.Name.Value;
+            var targetKey = datasetKey;
+            var column = mapping.Columns.FirstOrDefault(c =>
+                string.Equals(c.Field, name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
+            if (column is not null)
+            {
+                if (hiddenIds is not null && (hiddenIds.Contains(name) || hiddenIds.Contains(column.ColumnName) || hiddenIds.Contains(column.Field)))
+                {
+                    return WalkOutcome.PolicyDenied;
+                }
+            }
+            else if (mapping.Relations.FirstOrDefault(r => string.Equals(r.Field, name, StringComparison.OrdinalIgnoreCase)) is { } relation)
+            {
+                targetKey = Key(relation.Target.Domain, relation.Target.TableName);
+                if (!_visible.Contains(targetKey))
+                {
+                    return WalkOutcome.PolicyDenied;
+                }
+
+                if (!_mappings.ContainsKey(targetKey))
+                {
+                    return WalkOutcome.Unresolved;
+                }
+
+                reached[targetKey] = (relation.Target.Domain, relation.Target.TableName);
+            }
+
+            var memberOutcome = WalkValue(targetKey, member.Value, depth + 1, reached);
+            if (memberOutcome != WalkOutcome.Ok)
+            {
+                return memberOutcome;
             }
         }
 

@@ -161,6 +161,14 @@ public static class ODataFilterParser
                 continue;
             }
 
+            // OData v4 writes a GUID bare; it is tried before the number and identifier branches
+            if (ODataGuidLiterals.TryReadBare(input, i, out var bareGuid))
+            {
+                tokens.Add(new Token(TokenType.GuidLiteral, input.Substring(i, 36), bareGuid, i));
+                i += 36;
+                continue;
+            }
+
             // Number: -?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?(m|M|f|F|d|D|l|L)?
             if (char.IsDigit(c) || (c == '-' && i + 1 < len && (char.IsDigit(input[i + 1]) || input[i + 1] == '.')))
             {
@@ -173,7 +181,7 @@ public static class ODataFilterParser
                         i++;
                     }
                     var dateStr = input[start..i];
-                    if (DateTimeOffset.TryParse(dateStr, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+                    if (DateTimeOffset.TryParse(dateStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
                     {
                         tokens.Add(new Token(TokenType.DateTimeLiteral, dateStr, dto.UtcDateTime, start));
                         continue;
@@ -252,21 +260,12 @@ public static class ODataFilterParser
 
                 var word = input[start..i];
 
-                // Check for Guid: guid'...' or prefix
+                // Check for Guid: guid'...' (v3)
                 if (string.Equals(word, "guid", StringComparison.OrdinalIgnoreCase) && i < len && input[i] == '\'')
                 {
-                    i++; // skip '
-                    int guidStart = i;
-                    while (i < len && input[i] != '\'') i++;
-                    if (i >= len) throw new GatewayInvalidQueryException("Unterminated guid literal in $filter expression.");
-                    var guidText = input[guidStart..i];
-                    i++; // skip closing '
-                    if (Guid.TryParse(guidText, out var parsedGuid))
-                    {
-                        tokens.Add(new Token(TokenType.GuidLiteral, guidText, parsedGuid, start));
-                        continue;
-                    }
-                    throw new GatewayInvalidQueryException($"Invalid guid literal '{guidText}' in $filter expression.");
+                    var (parsedGuid, guidText) = ODataGuidLiterals.ReadQuoted(input, ref i);
+                    tokens.Add(new Token(TokenType.GuidLiteral, guidText, parsedGuid, start));
+                    continue;
                 }
 
                 // Check for datetime'...'
@@ -278,7 +277,7 @@ public static class ODataFilterParser
                     if (i >= len) throw new GatewayInvalidQueryException("Unterminated datetime literal in $filter expression.");
                     var dtText = input[dtStart..i];
                     i++;
-                    if (DateTimeOffset.TryParse(dtText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+                    if (DateTimeOffset.TryParse(dtText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
                     {
                         tokens.Add(new Token(TokenType.DateTimeLiteral, dtText, dto.UtcDateTime, start));
                         continue;

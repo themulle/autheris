@@ -126,7 +126,7 @@ internal static class GatewayStartupChecks
                     throw new System.ComponentModel.DataAnnotations.ValidationException(Autheris.Api.Security.DataProtectionKeyRing.UnencryptedKeyRingFailure);
                 }
 
-                context.Logger?.LogWarning("{Message}", Autheris.Api.Security.DataProtectionKeyRing.UnencryptedKeyRingWarning);
+                context.Logger?.LogWarning("{Detail}", Autheris.Api.Security.DataProtectionKeyRing.UnencryptedKeyRingWarning);
             }
 
             Autheris.Api.Security.DataProtectionKeyRing.EnsureWritable(directory);
@@ -140,7 +140,7 @@ internal static class GatewayStartupChecks
 
         if (!context.IsDevelopment)
         {
-            context.Logger?.LogWarning("{Message}", Autheris.Api.Security.DataProtectionKeyRing.PerProcessWarning);
+            context.Logger?.LogWarning("{Detail}", Autheris.Api.Security.DataProtectionKeyRing.PerProcessWarning);
         }
     }
 }

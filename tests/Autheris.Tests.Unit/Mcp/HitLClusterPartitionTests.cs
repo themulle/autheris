@@ -287,6 +287,25 @@ public sealed class HitLClusterPartitionTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Ticket_rejected_on_another_node_cannot_be_approved_on_the_creating_node()
+    {
+        var cluster = new InMemoryClusterStateProvider();
+        var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var nodeA = CreateNodeService(cluster, secret);
+        var nodeB = CreateNodeService(cluster, secret);
+        var table = new TableIdentifier("hr", "dbo", "salaries");
+        var challenge = await nodeA.CreateChallengeAsync("query_sql", "S-1-5-21-REQ", table, "stepup:v1:reject-race");
+
+        var rejection = await nodeB.RejectStepUpRequestAsync(challenge.ApprovalId, new HitLApproverContext("S-1-5-21-APP1", ["S-1-5-21-APP1"]));
+        var approval = await nodeA.ApproveStepUpRequestAsync(challenge.ApprovalId, new HitLApproverContext("S-1-5-21-APP2", ["S-1-5-21-APP2"]));
+
+        rejection.IsApproved.ShouldBeFalse();
+        approval.IsApproved.ShouldBeFalse();
+        (await nodeA.TryConsumeApprovedTicketAsync(challenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, "stepup:v1:reject-race")).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task TryConsumeApprovedTicketAsync_WhenClusterPartitioned_RespectsFailClosedOnClusterPartition()
     {
         var partitionDown = true;

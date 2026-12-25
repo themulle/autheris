@@ -59,6 +59,22 @@ public abstract class DocumentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task Content_writes_keep_the_discovery_flag()
+    {
+        if (!Store.IsAvailable) return;
+        var doc = NewOfficialDoc("app-hidden", "d1");
+        await Docs.CreateAsync(doc, DefaultQuota);
+        await Docs.SetDiscoveryHiddenAsync(doc.Key, true, T0);
+
+        (await Docs.ReplaceAsync(doc, 1, DefaultQuota)).Status.Should().Be(DocWriteStatus.Replaced);
+        (await Docs.GetAsync(doc.Key))!.DiscoveryHidden.Should().BeTrue();
+
+        (await Docs.UpsertOfficialManyAsync([doc])).Succeeded.Should().BeTrue();
+        (await Docs.GetAsync(doc.Key))!.DiscoveryHidden.Should().BeTrue();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public override async Task Missing_or_invalid_input_is_refused()
     {
         // Single governance domain: there is no tenant key any more; a missing record and a user document in the official bulk path are refused.

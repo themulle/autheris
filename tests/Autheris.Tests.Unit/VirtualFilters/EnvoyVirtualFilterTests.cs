@@ -25,7 +25,7 @@ public sealed class EnvoyVirtualFilterTests
     {
         var policy = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll();
         var snapshot = new MandatoryRowFilterResolverTests.FixedSnapshot(new VirtualFilterSnapshot(1, [], profiles));
-        return new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, snapshot);
+        return new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), snapshot);
     }
 
     private static ClaimsPrincipal Caller(string sid) => new(new ClaimsIdentity(

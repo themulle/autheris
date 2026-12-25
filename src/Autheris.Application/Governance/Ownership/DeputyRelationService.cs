@@ -201,9 +201,17 @@ public sealed partial class DeputyRelationService
             return DeputyRelationResult.Failed(DeputyRelationOutcome.Invalid, DeputyRelationErrorCodes.SourceInvalid, "The source name is invalid.");
         }
 
-        var existing = (await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
-            .Where(e => e.Source == source && string.Equals(e.ExternalId, entry.ExternalId?.Trim(), StringComparison.Ordinal))
+        var stored = (await _repository.ListAsync(new DeputyRelationFilter(Source: source), MaxEntriesPerSource + 1, ct).ConfigureAwait(false) ?? [])
+            .Where(e => e.Source == source)
             .ToList();
+        var existing = stored
+            .Where(e => string.Equals(e.ExternalId, entry.ExternalId?.Trim(), StringComparison.Ordinal))
+            .ToList();
+        if (existing.Count == 0 && stored.Count >= MaxEntriesPerSource)
+        {
+            return DeputyRelationResult.Failed(
+                DeputyRelationOutcome.Invalid, DeputyRelationErrorCodes.TooManyEntries, $"A source holds at most {MaxEntriesPerSource} relations.");
+        }
 
         // Judged on the rows the apply below compares; a concurrent change between both is refused there as a conflict.
         if (!EntityTagMatch.Matches(ifMatch, existing.Count == 0 ? null : EntityTag(existing[0])))

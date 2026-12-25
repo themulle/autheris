@@ -94,6 +94,14 @@ public sealed class HttpKeyBindingCostTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void FilterOnADrivingTableColumnWithTheArgumentName_DoesNotRemoveTheRequestTerm()
+    {
+        HttpKeyBindingCost.RequestBound(Analyze(JoinSql + " WHERE c.devices > 0"), [Crane(expectedRows: 40), Lookup(false, true)], new DynamicKeySetOptions())
+            .ShouldBe(40);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void RequestTerm_OnlyAddsCost_AndSaturates()
     {
         HttpKeyBindingCost.Apply(100, 0, new QueryCostOptions()).ShouldBe(100);

@@ -55,7 +55,8 @@ public sealed record GrantRecordExportBundle(
     GrantChainVerificationResult Verification,
     IReadOnlyList<string> KeyIds,
     IReadOnlyList<GrantRecord> Records,
-    IReadOnlyList<GrantRecordAuditEntry> CorrelatedAuditEntries);
+    IReadOnlyList<GrantRecordAuditEntry> CorrelatedAuditEntries,
+    bool CorrelatedAuditEntriesTruncated = false);
 
 /// <summary>Verification request. An unknown member is rejected.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
@@ -74,6 +75,7 @@ public sealed class GrantRecordExportService(
     private readonly IGrantRecordStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IGrantRecordSigner _signer = signer ?? throw new ArgumentNullException(nameof(signer));
     private readonly IGrantChainVerifier _chainVerifier = chainVerifier ?? throw new ArgumentNullException(nameof(chainVerifier));
+    private const int AuditWindow = 1000;
     private readonly IAuditLogRepository _auditRepository = auditRepository ?? throw new ArgumentNullException(nameof(auditRepository));
 
     public async Task<GrantRecordExportBundle?> ExportForGrantAsync(Guid grantId, CancellationToken ct = default)
@@ -89,16 +91,19 @@ public sealed class GrantRecordExportService(
             return null;
         }
 
-        var verification = VerifySubsetRecords(records, grantId);
+        var legacyHead = await _store.ReadLegacyChainHeadAsync(ct).ConfigureAwait(false);
+        var verification = VerifySubsetRecords(records, grantId, legacyHead);
         var keyIds = records
             .Select(r => r.KeyId)
             .Where(k => !string.IsNullOrWhiteSpace(k))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+        // Only the entries since the first record of the grant can mention it; a full window means older matches may be missing.
         var auditEntries = await _auditRepository
-            .QueryAuditLogsAsync(limit: 1000, ct: ct)
+            .QueryAuditLogsAsync(since: records.Min(static r => r.RecordedAt), limit: AuditWindow + 1, ct: ct)
             .ConfigureAwait(false);
+        var auditTruncated = auditEntries.Count > AuditWindow;
 
         var correlated = auditEntries
             .Where(e => ContainsGrantReference(e.EffectiveDetailsJson, grantId))
@@ -120,7 +125,8 @@ public sealed class GrantRecordExportService(
             verification,
             keyIds,
             records,
-            correlated);
+            correlated,
+            auditTruncated);
     }
 
     public async Task<GrantChainVerificationResult?> VerifyAsync(GrantRecordVerifyRequest request, CancellationToken ct = default)
@@ -147,7 +153,7 @@ public sealed class GrantRecordExportService(
                 return null;
             }
 
-            return VerifySubsetRecords(stored, storedGrantId);
+            return VerifySubsetRecords(stored, storedGrantId, await _store.ReadLegacyChainHeadAsync(ct).ConfigureAwait(false));
         }
 
         if (request.FromSeq.HasValue || request.ToSeq.HasValue)
@@ -176,7 +182,7 @@ public sealed class GrantRecordExportService(
                 anchorPrevHash = predecessor.RecordHash;
             }
 
-            return VerifyContiguousRange(slice, fromSeq, anchorPrevHash);
+            return VerifyContiguousRange(slice, fromSeq, anchorPrevHash, await _store.ReadLegacyChainHeadAsync(ct).ConfigureAwait(false));
         }
 
         return await _chainVerifier.VerifyChainAsync(ct).ConfigureAwait(false);
@@ -265,17 +271,18 @@ public sealed class GrantRecordExportService(
             activeMatches);
     }
 
-    private GrantChainVerificationResult VerifyContiguousRange(IReadOnlyList<GrantRecord> records, long expectedStartSeq, string expectedPrevHash)
+    private GrantChainVerificationResult VerifyContiguousRange(IReadOnlyList<GrantRecord> records, long expectedStartSeq, string expectedPrevHash, Autheris.Domain.Audit.LegacyChainHead? legacyHead = null)
     {
         var expectedSeq = expectedStartSeq;
         var expectedPrev = expectedPrevHash;
         var verifiedCount = 0;
+        var notReverifiable = 0;
 
         foreach (var r in records)
         {
             var reason = r.Seq != expectedSeq ? "Sequence gap or out-of-order grant record."
                 : !string.Equals(r.PrevHash, expectedPrev, StringComparison.Ordinal) ? "Previous hash link mismatch."
-                : !string.Equals(r.RecordHash, GrantRecordChain.ComputeRecordHash(r), StringComparison.Ordinal) ? "Record hash mismatch."
+                : !HashHolds(r, legacyHead) ? "Record hash mismatch."
                 : string.IsNullOrWhiteSpace(r.KeyId) || string.IsNullOrWhiteSpace(r.Signature) || !_signer.Verify(Encoding.UTF8.GetBytes(r.RecordHash), r.Signature, r.KeyId) ? "Invalid grant record signature."
                 : null;
             if (reason is not null)
@@ -283,22 +290,51 @@ public sealed class GrantRecordExportService(
                 return new GrantChainVerificationResult(false, verifiedCount, expectedSeq - 1, expectedPrev, r.Seq, reason);
             }
 
-            verifiedCount++;
+            if (IsBeforeLegacyHead(r, legacyHead))
+            {
+                notReverifiable++;
+            }
+            else
+            {
+                verifiedCount++;
+            }
+
             expectedPrev = r.RecordHash;
             expectedSeq++;
         }
 
-        return new GrantChainVerificationResult(true, verifiedCount, expectedSeq - 1, expectedPrev);
+        return new GrantChainVerificationResult(true, verifiedCount, expectedSeq - 1, expectedPrev, NotReverifiableCount: notReverifiable, Note: NotReverifiableNote(notReverifiable));
+    }
+
+    /// <summary>
+    /// A stored record up to the legacy head was written with the previous canonical layout and verified by the single-domain conversion: its
+    /// hash is not recomputed (the head itself must equal the verified head), as in the full-chain check.
+    /// </summary>
+    private static bool IsBeforeLegacyHead(GrantRecord record, Autheris.Domain.Audit.LegacyChainHead? legacyHead) =>
+        legacyHead is { } head && record.Seq <= head.LastSeq;
+
+    private static string? NotReverifiableNote(int count) =>
+        count == 0 ? null : $"{count} record(s) before the legacy head are not verifiable here: they were verified by the migration.";
+
+    private static bool HashHolds(GrantRecord record, Autheris.Domain.Audit.LegacyChainHead? legacyHead)
+    {
+        if (legacyHead is { } head && record.Seq <= head.LastSeq)
+        {
+            return record.Seq != head.LastSeq || string.Equals(record.RecordHash, head.LastHash, StringComparison.Ordinal);
+        }
+
+        return string.Equals(record.RecordHash, GrantRecordChain.ComputeRecordHash(record), StringComparison.Ordinal);
     }
 
     private GrantChainVerificationResult VerifyFullBundle(IReadOnlyList<GrantRecord> records) =>
         GrantRecordChain.VerifyOrderedRecords(records, _signer);
 
-    private GrantChainVerificationResult VerifySubsetRecords(IReadOnlyList<GrantRecord> records, Guid expectedGrantId)
+    private GrantChainVerificationResult VerifySubsetRecords(IReadOnlyList<GrantRecord> records, Guid expectedGrantId, Autheris.Domain.Audit.LegacyChainHead? legacyHead = null)
     {
         long? prevSeq = null;
         string? prevHash = null;
         var verifiedCount = 0;
+        var notReverifiable = 0;
 
         foreach (var r in records)
         {
@@ -319,7 +355,7 @@ public sealed class GrantRecordExportService(
             {
                 reason = "Previous hash link mismatch.";
             }
-            else if (!string.Equals(r.RecordHash, GrantRecordChain.ComputeRecordHash(r), StringComparison.Ordinal))
+            else if (!HashHolds(r, legacyHead))
             {
                 reason = "Record hash mismatch.";
             }
@@ -341,7 +377,15 @@ public sealed class GrantRecordExportService(
                     reason);
             }
 
-            verifiedCount++;
+            if (IsBeforeLegacyHead(r, legacyHead))
+            {
+                notReverifiable++;
+            }
+            else
+            {
+                verifiedCount++;
+            }
+
             prevSeq = r.Seq;
             prevHash = r.RecordHash;
         }
@@ -350,7 +394,9 @@ public sealed class GrantRecordExportService(
             true,
             verifiedCount,
             prevSeq ?? 0,
-            prevHash ?? GrantRecordChain.GenesisHash);
+            prevHash ?? GrantRecordChain.GenesisHash,
+            NotReverifiableCount: notReverifiable,
+            Note: NotReverifiableNote(notReverifiable));
     }
 
     internal static bool ContainsGrantReference(string? detailsJson, Guid grantId)

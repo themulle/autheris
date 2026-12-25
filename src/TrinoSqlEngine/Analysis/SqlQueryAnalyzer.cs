@@ -664,7 +664,55 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
     public override void EnterOrderBy(SqlBaseParser.OrderByContext context)
     {
         // #322: the ORDER BY of a window is a window reference (the window guard answers it), not a plain filter reference.
-        ExtractFilterColumnReferences(context, context.Parent is SqlBaseParser.WindowSpecificationContext ? _windowColumnReferences : _filterColumnReferences);
+        if (context.Parent is SqlBaseParser.WindowSpecificationContext)
+        {
+            ExtractFilterColumnReferences(context, _windowColumnReferences);
+            return;
+        }
+
+        // An unqualified ORDER BY name that is the alias of a select item sorts by that item: the references of the item's own
+        // expression are the ones that count (a plain column of the same name resolves to itself).
+        var aliases = context.Parent is SqlBaseParser.QueryNoWithContext query ? SelectItemsByAlias(query) : null;
+        var references = new List<FilterColumnReference>();
+        ExtractFilterColumnReferences(context, references);
+        foreach (var reference in references)
+        {
+            if (reference.TableOrAlias is null && aliases is not null && aliases.TryGetValue(reference.ColumnName, out var item))
+            {
+                ExtractFilterColumnReferences(item, _filterColumnReferences);
+            }
+            else
+            {
+                _filterColumnReferences.Add(reference);
+            }
+        }
+    }
+
+    private static Dictionary<string, SqlBaseParser.ExpressionContext>? SelectItemsByAlias(SqlBaseParser.QueryNoWithContext query)
+    {
+        var term = query.queryTerm();
+        while (term is SqlBaseParser.SetOperationContext setOperation)
+        {
+            term = setOperation.left;
+        }
+
+        if (term is not SqlBaseParser.QueryTermDefaultContext { } termDefault ||
+            termDefault.queryPrimary() is not SqlBaseParser.QueryPrimaryDefaultContext primary ||
+            primary.querySpecification() is not { } specification)
+        {
+            return null;
+        }
+
+        var items = new Dictionary<string, SqlBaseParser.ExpressionContext>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in specification.selectItem())
+        {
+            if (item is SqlBaseParser.SelectSingleContext { } single && single.identifier() is { } alias && single.expression() is { } expression)
+            {
+                items[SqlIdentifierHelper.NormalizeIdentifier(alias.GetText())] = expression;
+            }
+        }
+
+        return items;
     }
 
     /// <summary>#322: PARTITION BY expressions of a window (the ORDER BY is taken by<see cref="EnterOrderBy"/>).</summary>

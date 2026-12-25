@@ -250,6 +250,34 @@ public sealed class DatasourceTestingServiceTests
         captured.Headers.Contains("X-Custom-Safe").ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TestDatasource_IgnoresIdentityAndTenantHeadersLikeTheExecutor()
+    {
+        _metadataRepo.StubAllTables([CreateHttpTable("crm", "customers", "https://api.crm-sample.com")]);
+        HttpRequestMessage? captured = null;
+        _httpClientFactory.CreateClient("DeclarativeHttp").Returns(new HttpClient(new FakeHttpMessageHandler(req =>
+        {
+            captured = req;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        })));
+        var service = new DatasourceTestingService(
+            _metadataRepo, _httpClientFactory, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_auditRepo), _secretProvider, _environment, NullLogger<DatasourceTestingService>.Instance);
+
+        await service.TestDatasourceAsync("crm.dbo.customers", new DatasourceTestRequest(
+            AdditionalHeaders: new Dictionary<string, string>
+            {
+                ["X-User-Sid"] = "S-1-5-21-1", ["X-Tenant-Id"] = "t1", ["X-Real-IP"] = "10.0.0.1", ["X-Original-URL"] = "/admin", ["X-Custom-Safe"] = "ok"
+            }), CreateAdminUser());
+
+        captured.ShouldNotBeNull();
+        captured.Headers.Contains("X-User-Sid").ShouldBeFalse();
+        captured.Headers.Contains("X-Tenant-Id").ShouldBeFalse();
+        captured.Headers.Contains("X-Real-IP").ShouldBeFalse();
+        captured.Headers.Contains("X-Original-URL").ShouldBeFalse();
+        captured.Headers.Contains("X-Custom-Safe").ShouldBeTrue();
+    }
+
     private sealed class FakeHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;

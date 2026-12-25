@@ -46,6 +46,9 @@ public sealed class SqlEmitterContext
     /// <summary>SQL Server: the SELECT being emitted is DISTINCT or a set operation without ORDER BY, so a row cap must order by an output position.</summary>
     internal bool PaginationOrdersByOutputPosition { get; set; }
 
+    /// <summary>The select list of the query specification whose ORDER BY is being emitted (null for a set operation).</summary>
+    internal IReadOnlyList<SelectItem>? OrderByProjections { get; set; }
+
     /// <summary>
     /// 130 (BC-130-12): set by the compiler or the federated planner after the time zone call validator ran over the statement. The default is
     /// false: a generator refuses to emit <c>convert_timezone</c> for an unvalidated statement, so a future emit site that skips the validator fails closed.

@@ -17,8 +17,6 @@ using Autheris.Domain.Model;
 /// </summary>
 public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
 {
-    private const string GenesisAnchorHash = "GENESIS_0000000000000000000000000000000000000000000000000000000000000000";
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -44,18 +42,20 @@ public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
         var now = DateTimeOffset.UtcNow;
 
         // 1. Fetch current audit chain tail hash via verified anchor
-        string effectiveTailHash = GenesisAnchorHash;
         var anchor = _auditSource?.GetVerifiedChainAnchor();
-        if (anchor != null && !string.IsNullOrWhiteSpace(anchor.EntryHash))
+        if (anchor is null || string.IsNullOrWhiteSpace(anchor.EntryHash))
         {
-            effectiveTailHash = anchor.EntryHash;
+            // Without a verified chain anchor the certificate would bind to nothing: none is issued.
+            throw new AuditUnavailableException("No verified audit chain anchor is available.");
         }
 
-        // 2. Lineage summary
+        var effectiveTailHash = anchor.EntryHash;
+
+        // 2. Lineage summary: the counts are not collected here, so none is stated.
         var lineageSummary = new AuditLineageSummary(
-            TotalAuditEvents: 0,
-            TotalPerturbations: 0,
-            SmallCohortSuppressionCount: 0
+            TotalAuditEvents: null,
+            TotalPerturbations: null,
+            SmallCohortSuppressionCount: null
         );
 
         // 3. Compute cryptographic integrity seal over certificate payload bound to tail hash

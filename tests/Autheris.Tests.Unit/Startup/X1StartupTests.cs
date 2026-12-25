@@ -85,6 +85,19 @@ public sealed class X1StartupTests
     }
 
     [Fact]
+    public void StartupWarnings_AreWrittenToTheStartupLogger_ThroughTheRealRegistration()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:WebSql:AllowRecursiveCte"] = "true" }).Build();
+        var logger = new CapturingLogger();
+
+        Autheris.Api.Extensions.GatewayServiceCollectionExtensions.AddGatewayOptions(
+            new Microsoft.Extensions.DependencyInjection.ServiceCollection(), configuration, Env(), logger);
+
+        logger.Warnings.ShouldContain(m => m.Contains("WITH RECURSIVE", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Startup_WithoutPlanCacheSection_PassesThatCheck() =>
         Should.NotThrow(() => GatewayStartupValidator.ValidateRemovedWebSqlSettings(ConfigWith(null)));
 

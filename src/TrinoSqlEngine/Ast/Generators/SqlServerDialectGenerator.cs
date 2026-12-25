@@ -840,13 +840,13 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
             if (el.NullOrder == NullOrdering.First && el.Direction == SortDirection.Descending)
             {
                 builder.Append("CASE WHEN ");
-                GenerateExpression(el.Expression, ref builder, context);
+                GenerateExpression(NullTestKey(el.Expression, context), ref builder, context);
                 AppendStructural(ref builder, context, " IS NULL THEN 0 ELSE 1 END, ");
             }
             else if (el.NullOrder == NullOrdering.Last && el.Direction == SortDirection.Ascending)
             {
                 builder.Append("CASE WHEN ");
-                GenerateExpression(el.Expression, ref builder, context);
+                GenerateExpression(NullTestKey(el.Expression, context), ref builder, context);
                 AppendStructural(ref builder, context, " IS NULL THEN 1 ELSE 0 END, ");
             }
 
@@ -855,7 +855,61 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
+    /// <summary>
+    /// The expression the NULL placement of an ORDER BY key tests. T-SQL accepts an output position or a select alias in the sort key but not
+    /// inside the CASE test (a position there would be a constant), so both are resolved to the projected expression.
+    /// </summary>
+    private static Expression NullTestKey(Expression key, SqlEmitterContext context)
+    {
+        var projections = context.OrderByProjections;
+        if (key is LiteralExpression { Type: LiteralType.Integer, Value: not null } position)
+        {
+            long ordinal = Convert.ToInt64(position.Value, CultureInfo.InvariantCulture);
+            if (projections is null || ordinal < 1 || ordinal > projections.Count)
+            {
+                throw new TrinoSqlEngine.Ast.Builder.AstBuildException("ORDER BY with NULLS FIRST or NULLS LAST needs an expression or a position of a select item.");
+            }
+
+            for (int i = 0; i < ordinal; i++)
+            {
+                if (projections[i] is not ColumnSelectItem)
+                {
+                    throw new TrinoSqlEngine.Ast.Builder.AstBuildException("ORDER BY with NULLS FIRST or NULLS LAST cannot use a position after a wildcard.");
+                }
+            }
+
+            return ((ColumnSelectItem)projections[(int)ordinal - 1]).Expression;
+        }
+
+        if (projections is not null && key is ColumnReference { Name.Parts.Count: 1 } alias)
+        {
+            foreach (var projection in projections)
+            {
+                if (projection is ColumnSelectItem { Alias: { } name } item && string.Equals(name.Value, alias.Name.SimpleName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return item.Expression;
+                }
+            }
+        }
+
+        return key;
+    }
+
     protected override void GenerateSelect(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        var previousProjections = context.OrderByProjections;
+        context.OrderByProjections = (statement.Body as QuerySpecification)?.Projections;
+        try
+        {
+            GenerateSelectCore(statement, ref builder, context);
+        }
+        finally
+        {
+            context.OrderByProjections = previousProjections;
+        }
+    }
+
+    private void GenerateSelectCore(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         // Without ORDER BY, T-SQL accepts the constant order of a row cap only when the rows are not made distinct or combined.
         bool previous = context.PaginationOrdersByOutputPosition;

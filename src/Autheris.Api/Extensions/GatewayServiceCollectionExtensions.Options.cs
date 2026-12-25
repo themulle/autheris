@@ -153,7 +153,8 @@ public static partial class GatewayServiceCollectionExtensions
     public static GatewayOptions AddGatewayOptions(
         this IServiceCollection services,
         IConfiguration configuration,
-        IHostEnvironment environment)
+        IHostEnvironment environment,
+        Microsoft.Extensions.Logging.ILogger? startupLogger = null)
     {
         Autheris.Api.Extensions.DependencyInjection.CdcWebhookStoreFeature.Capture(services, configuration);
         Autheris.Api.Extensions.DependencyInjection.GatewayStartupWarmupServiceExtensions.CaptureColdPathTiming(services, configuration);
@@ -215,7 +216,8 @@ public static partial class GatewayServiceCollectionExtensions
         ValidateGatewayOptions(
             gatewayOptions,
             environment,
-            configuration.GetSection(Autheris.Domain.Options.Observability.TelemetryOptions.SectionName).Get<Autheris.Domain.Options.Observability.TelemetryOptions>());
+            configuration.GetSection(Autheris.Domain.Options.Observability.TelemetryOptions.SectionName).Get<Autheris.Domain.Options.Observability.TelemetryOptions>(),
+            startupLogger);
 
         services.Configure<HostOptions>(o =>
         {

@@ -298,7 +298,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         if (steps.Length > 0
             && GovernanceBaseStep.DetectLegacyBase(applied.Select(a => (a.Version, a.Name, a.Checksum)).ToArray(), steps[0].Checksum, steps[0].Name) is { } legacy)
         {
-            _logger?.LogError("{Code}: {Message}", legacy.Code, legacy.Message);
+            _logger?.LogError("{Code}: {Detail}", legacy.Code, legacy.Message);
             throw legacy;
         }
 
@@ -381,7 +381,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
             var error = new GovernanceSchemaDriftException(
                 GovernanceMigrationCodes.DataIntegrity,
                 $"The governance data violates the catalog integrity rules (fail closed): {string.Join("; ", findings)}.");
-            _logger?.LogError("{Code}: {Message}", error.Code, error.Message);
+            _logger?.LogError("{Code}: {Detail}", error.Code, error.Message);
             throw error;
         }
     }
@@ -520,7 +520,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         var exception = new GovernanceSchemaDriftException(
             GovernanceMigrationCodes.UnsupportedBase,
             $"The {EngineDisplayName} governance database has no migration history but already contains governance tables ({string.Join(", ", present.Take(20))}{(present.Length > 20 ? ", ..." : string.Empty)}); this build requires an empty database for base '{GovernanceBaseStep.Name}'. Recreate the governance database with this build; nothing was executed.");
-        _logger?.LogError("{Code}: {Message}", exception.Code, exception.Message);
+        _logger?.LogError("{Code}: {Detail}", exception.Code, exception.Message);
         _logger?.LogWarning("Governance tables found in the database without migration history: {Tables}.", string.Join(", ", present.Take(20)));
         throw exception;
     }

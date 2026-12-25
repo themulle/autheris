@@ -315,6 +315,29 @@ public sealed class DocStoreCutoverTests
     }
 
     [Fact]
+    public async Task DocIndexRefreshService_ReloadsEverythingNowAndThen_ForAChangeStampedBeforeTheWatermark()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero));
+        var repo = new InMemoryDocumentRepository(clock);
+        var search = new InMemoryDocSearchService();
+        var options = Options.Create(new DocsOptions { IndexRefreshSeconds = 30 });
+        var refresh = new DocIndexRefreshService(repo, search, new MarkdownDocIngestor(), NullLogger<DocIndexRefreshService>.Instance, options, clock);
+        (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
+
+        // Written by a replica whose clock runs far behind: the stamp lies before the watermark.
+        await repo.CreateAsync(new DocRecord(
+            "payments", DocCategory.Runbook, "skewed", "Skewed", "# SkewedMarker", "sha", 14, [], null, "S-1", 1, clock.GetUtcNow() - TimeSpan.FromMinutes(5)) { IsUserContent = false },
+            new DocQuota(100, 1024 * 1024));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
+        (await search.SearchAsync("SkewedMarker")).ShouldBeEmpty();
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        (await refresh.RunRefreshTickAsync()).ShouldBeTrue();
+        (await search.SearchAsync("SkewedMarker")).Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task McpDocTools_TruncatesAt64KiBRuneBoundary_ExcludesDeleteTool_AndAuditsDepositFailClosed()
     {
         McpDocTools.Definitions().ShouldNotContain(d => d.Name.Contains("delete", StringComparison.OrdinalIgnoreCase));

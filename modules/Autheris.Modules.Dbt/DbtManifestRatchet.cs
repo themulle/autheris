@@ -348,10 +348,14 @@ internal static class DbtManifestRatchet
             return;
         }
 
+        // Every stored category above Public must survive: a category the manifest no longer names is a removal, whatever the highest rank.
+        var publicRank = IngestionClassificationMapper.GetCodeRank(ClassificationScopes.PublicCode, ranks);
         var axis2Downgrade = storedCodes.Count > 0 &&
             (incomingCodes.Count == 0 ||
              incomingCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)) <
-             storedCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)));
+             storedCodes.Max(c => IngestionClassificationMapper.GetCodeRank(c, ranks)) ||
+             storedCodes.Any(c => IngestionClassificationMapper.GetCodeRank(c, ranks) > publicRank &&
+                                  !incomingCodes.Contains(c, StringComparer.OrdinalIgnoreCase)));
         var axis1Downgrade = storedProt == ProtectionClass.Secret && (incomingProt is null || incomingProt.Value < ProtectionClass.Secret);
         if (axis2Downgrade || axis1Downgrade)
         {

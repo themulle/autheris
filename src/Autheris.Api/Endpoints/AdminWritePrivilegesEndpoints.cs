@@ -170,6 +170,8 @@ public static class AdminWritePrivilegesEndpoints
                     ValidTo = consent.ValidTo,
                     IsRevoked = consent.IsRevoked,
                     GrantKind = consent.GrantKind,
+                    RowFilters = consent.RowFilters,
+                    RowScope = consent.RowScope,
                     WriteRules = allowedRules
                 });
         }

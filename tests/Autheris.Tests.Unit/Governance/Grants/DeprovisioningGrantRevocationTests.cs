@@ -174,6 +174,20 @@ public sealed class DeprovisioningGrantRevocationTests
         result.Truncated.ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_run_that_ends_on_a_full_page_is_reported_incomplete()
+    {
+        var f = new Fixture();
+        for (var i = 0; i < 400; i++) f.AddGrant();
+
+        var result = await f.Build(maxItemsPerRun: 200).RevokeAllForSubjectAsync(Subject, Reason);
+
+        result.GrantsRevoked.ShouldBe(200);
+        result.Truncated.ShouldBeTrue();
+        result.Complete.ShouldBeFalse();
+    }
+
     private sealed class Fixture
     {
         public List<Consent> Active { get; } = [];

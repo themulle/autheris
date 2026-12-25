@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Olap;
+namespace Autheris.Tests.Integration.Olap;
 
 using System;
 using System.Collections.Generic;

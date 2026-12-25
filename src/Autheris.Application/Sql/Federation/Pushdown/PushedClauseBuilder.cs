@@ -187,7 +187,9 @@ public static class PushedClauseBuilder
             .Select(c => c.Expression)
             .ToList();
 
-        var candidates = ExtractCandidates(whereConjuncts, target, metadata, allTables, leaves.Any(static l => l is not NamedTableSource));
+        var candidates = ExtractCandidates(whereConjuncts, target, metadata, allTables, leaves.Any(static l => l is not NamedTableSource))
+            .Where(candidate => IsSafeToPushToSource(candidate, metadata))
+            .ToList();
         return candidates.Count == 0
             ? null
             : BuildClause(metadata, decision, candidates, contract, DialectCapabilityTable.Default.Get(TargetSqlDialect.DuckDb), out parameterAudit);
@@ -322,6 +324,17 @@ public static class PushedClauseBuilder
         string.Equals(source.Name.Parts[^1].Value, target.TableName, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(source.Alias?.Value ?? string.Empty, target.Alias ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// What may narrow a source read without the collation and type checks of the conjunct classifier: an equality or IN list (the source can
+    /// only return a superset of the rows that match, and the engine filters again), and a range on a column that is not text. A negation or a
+    /// text range could drop rows the engine would keep.
+    /// </summary>
+    private static bool IsSafeToPushToSource(PushedConjunctCandidate candidate, TableMetadata metadata) =>
+        candidate.Operator is "=" or "IN" ||
+        (candidate.Operator is "<" or "<=" or ">" or ">=" &&
+         metadata.GetColumn(candidate.ColumnName) is { } column &&
+         InferColumnTypeClass(column.DataType) is ColumnTypeClass.Integer or ColumnTypeClass.Decimal);
+
     private static List<PushedConjunctCandidate> ExtractCandidates(
         IReadOnlyList<Expression> conjuncts, TableAccessTarget target, TableMetadata metadata,
         IReadOnlyList<ResolvedSourceTable> allTables, bool hasDerivedSources)
@@ -336,7 +349,7 @@ public static class PushedClauseBuilder
                 {
                     candidates.Add(new PushedConjunctCandidate(colName, opStr, paramRef.Name, IsList: false));
                 }
-                else if (binary.Right is ColumnReference colRef2 && binary.Left is ParameterReference paramRef2 &&
+                else if (opStr == "=" && binary.Right is ColumnReference colRef2 && binary.Left is ParameterReference paramRef2 &&
                          BelongsToTable(colRef2.Name, target, metadata, allTables, hasDerivedSources, out var colName2))
                 {
                     candidates.Add(new PushedConjunctCandidate(colName2, opStr, paramRef2.Name, IsList: false));

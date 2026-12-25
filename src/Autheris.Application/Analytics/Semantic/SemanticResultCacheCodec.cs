@@ -177,7 +177,7 @@ internal static partial class SemanticResultCacheCodec
         var primaryDataSource = DataSourceAllowlistGuard.LogicalDataSource(anchorTable);
         var plan = new SemanticCachePlan(participation, TimeSpan.FromSeconds(minTtlSeconds), primaryDataSource);
 
-        if (EvaluateEligibility(resolvedSources, selectedMetricViews, principal, evalPlan, preparedGroups) is { } ineligibleReason)
+        if (EvaluateEligibility(resolvedSources, selectedMetricViews, principal, evalPlan, preparedGroups, tableDecisions) is { } ineligibleReason)
         {
             plan.IneligibleReason = ineligibleReason;
             return plan;
@@ -212,7 +212,8 @@ internal static partial class SemanticResultCacheCodec
         IReadOnlyList<(MetricViewCandidate Candidate, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> selectedMetricViews,
         ClaimsPrincipal principal,
         SemanticMetricEvaluationPlan evalPlan,
-        IReadOnlyList<SemanticMetricQueryService.PreparedFilterGroup> preparedGroups)
+        IReadOnlyList<SemanticMetricQueryService.PreparedFilterGroup> preparedGroups,
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions)
     {
         foreach (var group in preparedGroups)
         {
@@ -304,6 +305,23 @@ internal static partial class SemanticResultCacheCodec
         {
             if (!string.IsNullOrWhiteSpace(metric.Filter) &&
                 SqlFunctionVolatility.ContainsVolatileToken(metric.Filter))
+            {
+                return WebSqlResultCacheReasons.VolatileFunction;
+            }
+        }
+
+        // the measure expressions and the row filter of each decision are part of the computed number like the filters are
+        foreach (var measure in evalPlan.AllRequiredMeasures.Values)
+        {
+            if (!string.IsNullOrWhiteSpace(measure.Measure.Expr) && SqlFunctionVolatility.ContainsVolatileToken(measure.Measure.Expr))
+            {
+                return WebSqlResultCacheReasons.VolatileFunction;
+            }
+        }
+
+        foreach (var decision in tableDecisions.Values)
+        {
+            if (!string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) && SqlFunctionVolatility.ContainsVolatileToken(decision.CombinedRowFilterSql))
             {
                 return WebSqlResultCacheReasons.VolatileFunction;
             }

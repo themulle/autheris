@@ -15,6 +15,8 @@ using Autheris.Application.Security.Totp.Services;
 using Autheris.Application.State;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -39,8 +41,8 @@ public sealed class AccessPlanStoreTests
 
     private static IKeyVaultSecretProvider SigningProvider()
     {
-        var provider = Substitute.For<IKeyVaultSecretProvider>();
-        provider.GetSecretBytes("accessplan-signing").Returns(Encoding.UTF8.GetBytes("shared-signing-secret-of-the-cluster"));
+        var provider = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider();
+        provider.SetSecret("accessplan-signing", Encoding.UTF8.GetBytes("shared-signing-secret-of-the-cluster"));
         return provider;
     }
 
@@ -112,8 +114,8 @@ public sealed class AccessPlanStoreTests
     public async Task NodesWithDifferentSigningKeys_RejectEachOthersTokens()
     {
         var state = new InMemoryClusterStateProvider();
-        var otherProvider = Substitute.For<IKeyVaultSecretProvider>();
-        otherProvider.GetSecretBytes("accessplan-signing").Returns(Encoding.UTF8.GetBytes("a-different-secret"));
+        var otherProvider = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider();
+        otherProvider.SetSecret("accessplan-signing", Encoding.UTF8.GetBytes("a-different-secret"));
         var nodeA = Node(new ClusterAccessPlanStore(state));
         var nodeB = Node(new ClusterAccessPlanStore(state), otherProvider);
 
@@ -206,6 +208,31 @@ public sealed class AccessPlanStoreTests
             clusterTopology: topology));
     }
 
+    [Theory]
+    [InlineData("Production", true)]
+    [InlineData("Development", false)]
+    public void ShortSigningKey_IsRefusedOutsideDevelopment(string environment, bool refused)
+    {
+        var provider = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider();
+        provider.SetSecret("accessplan-signing", Encoding.UTF8.GetBytes("short-key"));
+
+        Func<AccessPlanningService> create = () => new AccessPlanningService(
+            global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_audit),
+            options: null,
+            secretProvider: provider,
+            planOptions: Options.Create(new AccessPlanOptions { SigningKeyRef = "accessplan-signing" }),
+            hostEnvironment: new NamedHostEnvironment(environment));
+
+        if (refused)
+        {
+            Should.Throw<InvalidOperationException>(create);
+        }
+        else
+        {
+            create().ShouldNotBeNull();
+        }
+    }
+
     [Fact]
     public async Task RegisterDatasource_WhenVaultReadOnly_Rejects()
     {
@@ -239,5 +266,13 @@ public sealed class AccessPlanStoreTests
         public override DateTimeOffset GetUtcNow() => _now;
 
         public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private sealed class NamedHostEnvironment(string name) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = name;
+        public string ApplicationName { get; set; } = "Autheris.Tests";
+        public string ContentRootPath { get; set; } = string.Empty;
+        public IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 }

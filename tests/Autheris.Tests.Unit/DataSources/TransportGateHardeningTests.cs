@@ -82,7 +82,7 @@ public sealed class TransportGateHardeningTests
     private static ClaimsPrincipal User() =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1"), new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-1")], "test"));
 
-    private static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, IDataSourceTransportGate Gate) ChangeService(bool allowed)
+    private static (GovernedChangeDetectionService Service, IChangeVersionProvider Provider, IDataSourceTransportGate Gate) ChangeService(bool allowed, Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
     {
         var metadata = new TableMetadata
         {
@@ -105,7 +105,7 @@ public sealed class TransportGateHardeningTests
             .Returns(_ => allowed ? Task.CompletedTask : Task.FromException(new TransportNotAllowedException(SecretSource, DataSourceTransportFlags.Rest)));
         var service = new GovernedChangeDetectionService(
             repo, pdp, provider, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
-            Options.Create(new ChangeDetectionOptions()), gate);
+            Options.Create(new ChangeDetectionOptions()), gate, scopeGuard: scopeGuard);
         return (service, provider, gate);
     }
 
@@ -131,6 +131,17 @@ public sealed class TransportGateHardeningTests
             () => service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User())));
 
         provider.ReceivedCalls().ShouldBeEmpty("a denied transport must not read changes or current rows");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ChangeToken_RunsUnderTheScopeLimits_AndAnExhaustedScopeReadsNothing()
+    {
+        var (service, provider, _) = ChangeService(allowed: true, new RefusingScopeGuard());
+
+        await Should.ThrowAsync<GatewayThrottledException>(() => service.CheckTableModifiedAsync(Table, User()));
+
+        provider.ReceivedCalls().ShouldBeEmpty("a refused scope must not reach the version provider");
     }
 
     [Fact]
@@ -230,5 +241,20 @@ public sealed class TransportGateHardeningTests
         await Should.ThrowAsync<TransportNotAllowedException>(() => gate.EnsureAsync(SecretSource));
         await Should.ThrowAsync<TransportNotAllowedException>(() => gate.EnsureCatalogSourceAsync(SecretSource));
         gate.IsAllowed(SecretSource).ShouldBeFalse();
+    }
+
+    private sealed class RefusingScopeGuard : Autheris.Application.Common.Quota.IScopeQueryExecutionGuard
+    {
+        public Task RunAsync(ClaimsPrincipal? principal, string? apiKey, string? clientIp, Func<Autheris.Application.Common.Quota.ScopeExecutionLease, CancellationToken, Task> work, CancellationToken callerToken = default) =>
+            throw new GatewayThrottledException("scope limit", retryAfterSeconds: 1);
+
+        public Task<T> RunAsync<T>(ClaimsPrincipal? principal, string? apiKey, string? clientIp, Func<Autheris.Application.Common.Quota.ScopeExecutionLease, CancellationToken, Task<T>> work, CancellationToken callerToken = default) =>
+            throw new GatewayThrottledException("scope limit", retryAfterSeconds: 1);
+
+        public bool TryGetAmbient(out Autheris.Application.Common.Quota.ScopeExecutionLease lease)
+        {
+            lease = default;
+            return false;
+        }
     }
 }

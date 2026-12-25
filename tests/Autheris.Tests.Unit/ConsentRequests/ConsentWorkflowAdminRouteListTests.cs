@@ -65,10 +65,23 @@ public sealed class ConsentWorkflowAdminRouteListTests
         json.RootElement.GetProperty("truncated").GetBoolean().ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Delete_passes_the_acting_caller_to_the_repository()
+    {
+        var repo = new EmptyRouteStore();
+        var ctx = Http();
+
+        await RunAsync(await ConsentWorkflowAdminEndpoints.DeleteRouteAsync("domain", "finance", ctx, repo, CancellationToken.None), ctx);
+
+        repo.LastDeleteActor.ShouldBe("S-1-5-21-ADMIN");
+    }
+
     /// <summary>Route store with the repository's guard: a blank scopeRef throws, every route is unknown.</summary>
     private sealed class EmptyRouteStore : IConsentWorkflowAdminRepository
     {
         public int Calls { get; private set; }
+        public string? LastDeleteActor { get; private set; }
 
         public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
         {
@@ -77,17 +90,18 @@ public sealed class ConsentWorkflowAdminRouteListTests
             return Task.FromResult<ConsentWorkflowRoute?>(null);
         }
 
-        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default)
+        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, string? actorSid = null, CancellationToken ct = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(scopeRef);
             Calls++;
+            LastDeleteActor = actorSid;
             return Task.FromResult(false);
         }
 
         public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, string? actorSid = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
             Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(

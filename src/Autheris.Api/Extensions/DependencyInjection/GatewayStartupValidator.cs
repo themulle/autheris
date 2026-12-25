@@ -92,7 +92,7 @@ public static class GatewayStartupValidator
     {
         if (logger is not null)
         {
-            logger.Log(level, "{Message}", message);
+            logger.Log(level, "{Detail}", message);
         }
         else
         {

@@ -191,6 +191,10 @@ WHERE scope = @scope AND table_column_id = @table_column_id AND code IS NULL";
 
         public const string CountClassificationReferencesScopedSql = "SELECT COUNT(*) FROM COLUMN_CLASSIFICATIONS WHERE code = @code AND (scope = '*' OR scope = @scope)";
 
+        public const string LockTableByColumnIdSqlPg = @"SELECT t.id FROM TABLES t WHERE t.id = (SELECT c.table_id FROM TABLE_COLUMNS c WHERE c.id = @table_column_id) FOR UPDATE";
+
+        public const string LockTableByColumnIdSqlSs = @"SELECT t.id FROM TABLES t WITH (UPDLOCK, ROWLOCK) WHERE t.id = (SELECT c.table_id FROM TABLE_COLUMNS c WHERE c.id = @table_column_id)";
+
         public const string SelectTableIdentifierByColumnIdSql = @"SELECT t.source_name, t.schema_name, t.table_name
 FROM TABLE_COLUMNS c
 JOIN TABLES t ON c.table_id = t.id

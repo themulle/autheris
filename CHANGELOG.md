@@ -103,6 +103,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The external catalog change feed also announces changes of container, protection class, role and masking. After the upgrade it announces
   every object once.
 - CDC activation answers `CDC_UNSUPPORTED_TYPE` for geography, geometry and hierarchyid columns.
+- Outside Development, the access plan signing key needs at least 32 bytes; otherwise the gateway does not start. A shorter integrity key
+  of the consent cache is replaced by a key per process with a warning, and a shorter shared marker key of Basic authentication is not
+  used.
+- A start while Redis is unreachable fails when stored token revocations of older versions still have to be read.
+- Envoy `ext_authz` denies tables that need step-up approval.
+- Required filter columns are satisfied only by conditions that restrict the table: an `ON` condition counts for inner joins and for the
+  optional side of an outer join.
+- Grants can be renewed only after they have started, and applications can neither renew grants nor create self-grants.
+- A dbt sync without administrator rights keeps stored categories that it no longer names. Git sync rejects `enforceSameHost: false`.
+- TOTP enrollment returns no recovery codes, because no sign-in accepts them.
+- The EU AI Act certificate answers 503 when no verified audit anchor exists.
+- Dates without an offset are read as UTC in SQL and OData parameters.
+- Arrow exports write decimals beyond the Arrow precision of the gateway as exact text.
+- OData `$skip` is limited to 10,000, the limit of the executor. Follow `@odata.nextLink` for larger results.
+- `invoke_api` reads rows only with `GET` on the documented paths.
+- A second, different time bucket on the same column of an aggregation is refused.
+- The metadata of the Iceberg REST catalog uses the names of the specification.
+- Startup warnings appear in the log, also for settings without effect.
 
 ### Fixed
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
@@ -217,6 +235,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Replaced generations of the table cache are removed from disk and memory.
 - Embedding calls to Ollama time out after 10 seconds and stop after three failures in a row.
 - Helm: a revocation lookup grace of 0 is rendered.
+- Examples in `describe_dataset`, `get_golden_queries` and the examples resource never name a column that the caller does not see, with or
+  without a GraphQL mapping, and are checked against every table they read (#2053). Join columns of a relation are left out when the
+  target column is hidden.
+- An upsert cannot move a row out of the update scope of the caller.
+- Row-scoped grants next to the protection baseline no longer narrow the rows that the baseline allows.
+- A decision on a step-up ticket reads the ticket again, so a ticket rejected on one replica cannot be approved on another.
+- The revocation of a grant by an external system takes effect on all replicas at once.
+- Erasing the usage data of a user covers raw and pseudonymized keys. The export of grant records states when its audit window may miss
+  entries, and marks records before the legacy head as not verifiable.
+- Failed notifications no longer fail a submitted request or decision, and a failed owner request for a new object of a pattern grant is
+  repeated.
+- A failed HTTP API sync keeps undoing the remaining tables when one of them cannot be read.
+- Pattern grants get expiry reminders. A tariff version keeps the end date of its predecessor.
+- `analyze_query` accepts sorting by the alias of an aggregate. Finished statements over semantic metrics are served again after an
+  unrelated governance change.
+- OData filters accept GUID literals. GraphQL Parquet output reports truncation. CSV usage exports announce the next page in
+  `X-Autheris-Next-Cursor`.
+- The outcome of a write procedure is recorded under its own time limit, and a refused write releases its idempotency key.
+- Saved SQL endpoints reload from subdirectories and refuse duplicate names.
+- Result files of asynchronous jobs are readable only by the user of the service.
+- The change stream over all tables continues past a table the subscriber cannot read. The `accessStatus` filter includes tables that are
+  readable without a grant.
+- Catalog search repeats embeddings that failed while the index was built.
+- WebSocket connections accept tokens of OIDC realms with their own scheme.
+- REST row writes keep all digits of a decimal value. Extreme Trino wait times no longer fail.
+- A failed signature of an audit anchor is repeated after one interval, not two.
 
 ## [3.4.0] - 2026-12-20
 

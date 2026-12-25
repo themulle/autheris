@@ -118,13 +118,16 @@ public sealed class TableConsumersDualTierSecurityTests
 
         var summaries = new List<ConsumerAppDailySummary>
         {
-            new("powerbi", "2026-10-18", 100, 5000, 100, new RejectionBreakdown(), ["1.0"], ["SelectAllOrders"], DistinctActors: 5)
+            new("powerbi", "2026-10-18", 100, 5000, 100, new RejectionBreakdown(), ["1.0"], ["SelectAllOrders"], DistinctActors: 5, ActorSids: ["S-1-5-21-ALICE"]),
+            new("excel", "2026-10-18", 10, 50, 10, new RejectionBreakdown(), ["1.0"], ["Q"], DistinctActors: 1, ActorSids: ["S-1-5-21-BOB"])
         };
         _usageRepo.QueryConsumerAppDailyAsync(table, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(summaries);
 
         var service = CreateService();
         var report = await service.GetTableConsumersAsync(table, 30, caller);
+
+        report.ApplicationUsages!.First(a => a.Application == "excel").ActorSids.ShouldBe(["S-1-5-21-BOB"]);
 
         // Data Owner sees runtime consumers personal breakdown
         report.RuntimeConsumers.ShouldNotBeEmpty();
