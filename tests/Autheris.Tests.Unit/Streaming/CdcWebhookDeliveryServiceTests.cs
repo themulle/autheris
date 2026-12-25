@@ -647,8 +647,6 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         consentRepo.GetActiveConsentsForSubjectsAsync(
                 Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
-        var policy = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll();
-
         var epoch = new Autheris.Infrastructure.Cache.EpochValidationService();
         var cache = new Autheris.Infrastructure.Cache.ConsentCacheService(
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
@@ -657,8 +655,8 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         {
             DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "Test-Vault-Key" }
         }));
-        return Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
-            policy, metadataRepo, masking, epoch, consentRepo,
+        return Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.FromGrants(
+            metadataRepo, masking, consentRepo,
             new Autheris.Application.Services.ConsentResolutionService(timeProvider: time), cache, time: time);
     }
 

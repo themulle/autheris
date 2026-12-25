@@ -69,11 +69,6 @@ public sealed class EventsModuleParityTests
         consentRepo.GetActiveConsentsForSubjectsAsync(
                 Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
-        var pdp = Substitute.For<IAccessDecisionPoint>();
-        pdp.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())
-            .Returns(ci => ValueTask.FromResult(TableAccessDecision.Allowed(
-                ci.Arg<AccessRequest>().Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
-
         var epoch = new Autheris.Infrastructure.Cache.EpochValidationService();
         var cache = new Autheris.Infrastructure.Cache.ConsentCacheService(
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
@@ -83,15 +78,15 @@ public sealed class EventsModuleParityTests
             DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "Test-Vault-Key" }
         }));
         return new StreamRlsPolicyEnforcer(
-            pdp, metadataRepo, masking, epoch, NullLogger<StreamRlsPolicyEnforcer>.Instance, consentRepo,
-            new Autheris.Application.Services.ConsentResolutionService(), cache,
+            new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                Options.Create(new GatewayOptions()), new Autheris.Application.Services.ConsentResolutionService(), consentRepo, cache),
+            metadataRepo,
+            masking,
+            NullLogger<StreamRlsPolicyEnforcer>.Instance,
             Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance,
             Options.Create(new GatewayOptions()),
-            Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
-            Autheris.Tests.Common.Fakes.DisabledCallerAttributeResolver.Instance,
             TimeProvider.System,
-            Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>(),
-            Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
+            Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>());
     }
 
     private static CdcEvent Event() =>

@@ -172,15 +172,9 @@ public sealed class RequiredConstructorContainerTests
         [typeof(IAccessDecisionPoint)],
         [typeof(ITableMetadataRepository)],
         [typeof(IColumnMaskingProvider)],
-        [typeof(IEpochValidationService)],
         [typeof(ILogger<StreamRlsPolicyEnforcer>)],
-        [typeof(IConsentRepository)],
-        [typeof(IConsentResolutionService)],
-        [typeof(IConsentCacheService)],
         [typeof(IClientIpResolver)],
         [typeof(IOptions<GatewayOptions>)],
-        [typeof(IMandatoryRowFilterResolver)],
-        [typeof(ICallerAttributeResolver)],
         [typeof(TimeProvider)],
         [typeof(IDataSourceTransportGate)]
     ];
