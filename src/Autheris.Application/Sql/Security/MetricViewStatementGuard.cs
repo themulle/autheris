@@ -69,8 +69,7 @@ public static class MetricViewStatementGuard
         IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions,
         DatabaseDialect dialect,
         int minGroupSize,
-        bool restrictNegatedFilters,
-        int callerEnforcedGroupSize = 0)
+        bool restrictNegatedFilters, int callerEnforcedGroupSize = 0)
     {
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(decisions);

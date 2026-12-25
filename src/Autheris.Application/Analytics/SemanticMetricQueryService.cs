@@ -441,12 +441,11 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
         }
 
-        // Last step, after the ordering: the answer carries the requested metrics only, never the measures they are computed from.
+        // After the ordering: the answer carries the requested metrics only, never the measures they are computed from.
         enrichedGroups = enrichedGroups.Select(row => WithRequestedMetricsOnly(row, resolvedMetrics.Keys)).ToList();
         enrichedTotals = enrichedTotals is not null ? WithRequestedMetricsOnly(enrichedTotals, resolvedMetrics.Keys) : null;
 
-        string manifestVersion = resolvedMetrics.Values
-            .Select(m => m.Version)
+        string manifestVersion = resolvedMetrics.Values.Select(m => m.Version)
             .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
             ?? catalogVersion
             ?? "1.0";

@@ -366,9 +366,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         }
         if (activeReadersCount > 0)
         {
-            var readers = fewReaders
-                ? $"fewer than {ConsumerFolding.DefaultMinActors} distinct active consumers"
-                : $"{activeReadersCount} distinct active consumer(s) ({totalAuditReads} queries)";
+            var readers = fewReaders ? $"fewer than {ConsumerFolding.DefaultMinActors} distinct active consumers" : $"{activeReadersCount} distinct active consumer(s) ({totalAuditReads} queries)";
             mitigations.Add($"Table was accessed by {readers} in the last {timeWindowDays} days. Introduce a formal deprecation period of at least 14 days.");
             mitigations.Add("Provide schema backward-compatibility views or GraphQL field aliases during migration.");
         }

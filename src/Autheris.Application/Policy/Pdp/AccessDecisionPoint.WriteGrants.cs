@@ -210,25 +210,10 @@ public sealed partial class AccessDecisionPoint
             authorizationHooksActive: false,
             ct).ConfigureAwait(false);
 
-        IReadOnlyList<AccessProfile> profiles = [];
-        if (grantDecision.RowScope == WriteRowScope.OwnRows || decision.UnreleasedClearColumns?.Any(c => decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask) == true)
+        (decision, var profiles) = await ApplyProfileReleaseAsync(decision, query, profilesRequired: grantDecision.RowScope == WriteRowScope.OwnRows, ct).ConfigureAwait(false);
+        if (!decision.IsAllowed)
         {
-            try
-            {
-                profiles = await TableAccessPolicy.ResolveActiveAccessProfilesCoreAsync(
-                    query, _accessProfileCache, _accessProfileRepository, _memoryCache, _options.Value, _grantLimits, ct, _timeProvider).ConfigureAwait(false);
-            }
-            catch (AccessProfileSourceUnavailableException ex)
-            {
-                return TableAccessDecision.Denied(metadata.Identifier, $"Access profile source unavailable (fail-closed): {ex.Message}") with { EvaluatedByPdp = true };
-            }
-        }
-
-        if (profiles.Count > 0 && !metadata.IsDelegatedSource)
-        {
-            // The column levels stay those of the write decision; an unmasked profile releases the recorded columns as it does for a read.
-            var profiled = TableAccessPolicy.ApplyAccessProfilesCore(decision, profiles, metadata, _typedPolicies?.RowPolicies, writeProtection);
-            decision = decision with { UnreleasedClearColumns = profiled.UnreleasedClearColumns };
+            return decision with { EvaluatedByPdp = true };
         }
 
         if (grantDecision.RowScope == WriteRowScope.OwnRows)
@@ -461,6 +446,40 @@ public sealed partial class AccessDecisionPoint
         return readDecision is { IsAllowed: true }
             ? (readDecision.ColumnAccess, readDecision.HasUnconstrainedColumnAllow, readDecision.UnreleasedClearColumns)
             : none;
+    }
+
+    /// <summary>
+    /// The active access profiles of the caller for the table, and the decision with the recorded columns an unmasked profile releases, as it does
+    /// for a read; the column levels stay those of the write decision. Without <paramref name="profilesRequired"/> the profiles are read only
+    /// when such a column is masked.
+    /// </summary>
+    private async Task<(TableAccessDecision Decision, IReadOnlyList<AccessProfile> Profiles)> ApplyProfileReleaseAsync(
+        TableAccessDecision decision, TableAccessQuery query, bool profilesRequired, CancellationToken ct)
+    {
+        var metadata = query.Metadata;
+        if (!profilesRequired && decision.UnreleasedClearColumns?.Any(c => decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask) != true)
+        {
+            return (decision, []);
+        }
+
+        IReadOnlyList<AccessProfile> profiles;
+        try
+        {
+            profiles = await TableAccessPolicy.ResolveActiveAccessProfilesCoreAsync(
+                query, _accessProfileCache, _accessProfileRepository, _memoryCache, _options.Value, _grantLimits, ct, _timeProvider).ConfigureAwait(false);
+        }
+        catch (AccessProfileSourceUnavailableException ex)
+        {
+            return (TableAccessDecision.Denied(metadata.Identifier, $"Access profile source unavailable (fail-closed): {ex.Message}"), []);
+        }
+
+        if (profiles.Count == 0 || metadata.IsDelegatedSource)
+        {
+            return (decision, profiles);
+        }
+
+        var profiled = TableAccessPolicy.ApplyAccessProfilesCore(decision, profiles, metadata, _typedPolicies?.RowPolicies, query.Protection);
+        return (profiled.IsAllowed ? decision with { UnreleasedClearColumns = profiled.UnreleasedClearColumns } : profiled, profiles);
     }
 
     private async Task<TableAccessDecision> ApplyOwnRowsScopeAsync(

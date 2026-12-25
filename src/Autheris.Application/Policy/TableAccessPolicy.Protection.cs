@@ -92,8 +92,7 @@ public sealed partial class TableAccessPolicy
 
         if (query.Unmask is null && (!query.AllowOnly || AuthorizationHooksActive))
         {
-            // Set before the consent stage: a grant with a row scope is compiled there, with the unmask coverage of the caller. An allow-only
-            // decision carries no column levels, so it does not look the coverage up.
+            // Before the consent stage, which compiles grants with a row scope; an allow-only decision carries no column levels.
             var unmaskQuery = query;
             query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
         }

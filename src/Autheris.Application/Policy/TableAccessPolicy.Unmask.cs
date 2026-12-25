@@ -141,8 +141,8 @@ public sealed partial class TableAccessPolicy
 
         try
         {
-            return await unmaskResolver.ResolveAsync(
-                query.AllUserSids is { Count: > 0 } all ? all : new HashSet<Sid> { query.UserSid }, query.GroupSids, groupsComplete, query.Metadata.Identifier, ct).ConfigureAwait(false);
+            var users = query.AllUserSids is { Count: > 0 } all ? all : new HashSet<Sid> { query.UserSid };
+            return await unmaskResolver.ResolveAsync(users, query.GroupSids, groupsComplete, query.Metadata.Identifier, ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
