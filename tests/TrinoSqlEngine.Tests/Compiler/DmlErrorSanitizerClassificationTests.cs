@@ -84,7 +84,8 @@ public class DmlErrorSanitizerClassificationTests
         yield return Row(SqlServer, new NumEx(205), Syntax);
         yield return Row(SqlServer, new ErrorsEx(1, 205), Syntax);
         foreach (int n in new[] { 2628, 8152, 245, 8114, 8115, 242, 241, 220, 232, 295, 9803 }) yield return Row(SqlServer, new NumEx(n), Data);
-        foreach (int n in new[] { 1, 2, 244, 246, 2629, 8151, 9802, 9804, 531, 206, 208, 516 }) yield return Row(SqlServer, new NumEx(n), Provider);
+        foreach (int n in new[] { 206, 402, 529 }) yield return Row(SqlServer, new NumEx(n), GovernedSqlErrorCodes.TypeMismatch);
+        foreach (int n in new[] { 1, 2, 244, 246, 2629, 8151, 9802, 9804, 531, 208, 516 }) yield return Row(SqlServer, new NumEx(n), Provider);
         yield return Row(SqlServer, new ErrorsEx(1, 2), Provider);
         yield return Row(SqlServer, new ErrorsEx(), Provider);
 

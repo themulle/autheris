@@ -728,7 +728,7 @@ public static partial class WebSqlViewComposer
     private static string CheckLength(string text) =>
         text.Length > MaxStringValueLength
             ? throw new WebSqlViewException($"A filter value is longer than {MaxStringValueLength} characters.")
-            : text;
+            : text.Contains('\0', StringComparison.Ordinal) ? throw new WebSqlViewException("A filter value contains a zero character.") : text;
 
     private readonly record struct OutputColumn(string Name, bool Quoted);
 
@@ -786,7 +786,7 @@ public static partial class WebSqlViewComposer
                 : found.Name);
         }
 
-        public string AddParameter(object? value)
+        public string AddParameter(string column, object? value)
         {
             if (parameters.Count >= TreeSqlCompiler.MaxParameters)
             {

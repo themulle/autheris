@@ -76,6 +76,9 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
     /// <summary>The provider has no boolean parameter type (Oracle before 23ai): booleans are bound as 0/1.</summary>
     protected virtual bool BooleanAsInteger => false;
 
+    /// <summary>The database has a uuid type; without one a uuid is bound as text.</summary>
+    protected virtual bool HasUuidType => true;
+
     /// <summary>Provider enum name (for example Oracle <c>OracleDbType.TimeStamp</c>) that keeps sub-second precision of timestamps.</summary>
     protected virtual string? ProviderTimestampTypeName => null;
 
@@ -313,6 +316,11 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 throw new SecurityException("A KeysetSeek slot requires a server-issued bound value.");
             }
 
+            if (bound.Origin == ParameterOrigin.ClientNamed)
+            {
+                (value, type) = ColumnBindAdapter.ClientValue(value, type, Dialect, bound.ColumnType);
+            }
+
             if (bound.Origin == ParameterOrigin.PageOffset && InlinesPageOffset)
             {
                 InlinePageOffset(command, bound, value);
@@ -351,8 +359,14 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
             parameter.ParameterName = ParameterNameFor(bound);
 
             // CR-ADG-09: policy values follow the catalog type of the column they are compared with.
-            // The PostgreSQL style (server-inferred type) is for user literals only.
-            var style = ColumnStyle == ColumnBindStyle.PostgreSql && bound.Origin is not (ParameterOrigin.QueryLiteral or ParameterOrigin.KeysetSeek) ? ColumnBindStyle.None : ColumnStyle;
+            // The PostgreSQL style (server-inferred type) is for user literals and client values only, and client values follow the column only there:
+            // the other databases convert a text or a null by themselves.
+            var style = bound.Origin switch
+            {
+                ParameterOrigin.QueryLiteral or ParameterOrigin.KeysetSeek => ColumnStyle,
+                ParameterOrigin.ClientNamed => ColumnStyle == ColumnBindStyle.PostgreSql ? ColumnStyle : ColumnBindStyle.None,
+                _ => ColumnStyle == ColumnBindStyle.PostgreSql ? ColumnBindStyle.None : ColumnStyle,
+            };
             var adapted = ColumnBindAdapter.Adapt(style, type, value, bound.ColumnType);
             Configure(parameter, adapted.Type, adapted.Value);
             if (adapted.AnsiString)
@@ -360,7 +374,7 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 ConfigureAnsiString(parameter, adapted);
             }
 
-            if (adapted.ServerInferredType)
+            if (adapted.ServerInferredType || (value is null or DBNull && bound.Origin == ParameterOrigin.ClientNamed && ColumnBindAdapter.NullFollowsColumn(bound.ColumnType)))
             {
                 ConfigureServerInferredType(parameter);
             }
@@ -509,6 +523,11 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 parameter.DbType = DbType.Time;
                 parameter.Value = value is TimeOnly timeOnly ? timeOnly.ToTimeSpan() : (TimeSpan)value;
                 break;
+            case SqlParameterType.Uuid:
+                var uuid = value is Guid guid ? guid : Guid.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!);
+                parameter.DbType = HasUuidType ? DbType.Guid : DbType.String;
+                parameter.Value = HasUuidType ? uuid : uuid.ToString("D");
+                break;
             case SqlParameterType.Binary:
                 var bytes = (byte[])value;
                 parameter.DbType = DbType.Binary;
@@ -565,6 +584,7 @@ public sealed class OracleCompiledSqlBinder : DbCommandCompiledSqlBinder
     protected override DbType TimestampDbType => DbType.DateTime;
     protected override string? ProviderTimestampTypeName => "TimeStamp";
     protected override bool BooleanAsInteger => true;
+    protected override bool HasUuidType => false;
     protected override ColumnBindStyle ColumnStyle => ColumnBindStyle.Oracle;
 
     protected override void PrepareCommand(DbCommand command)
@@ -611,4 +631,5 @@ public sealed class DatabricksCompiledSqlBinder : DbCommandCompiledSqlBinder
     protected override bool InlinesPageOffset => true;
 
     protected override TargetSqlDialect Dialect => TargetSqlDialect.Databricks;
+    protected override bool HasUuidType => false;
 }

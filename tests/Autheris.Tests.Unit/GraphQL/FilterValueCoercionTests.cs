@@ -36,6 +36,20 @@ public sealed class FilterValueCoercionTests
     }
 
     [Fact]
+    public void Value_for_a_uuid_column_is_typed_and_a_zero_character_is_refused()
+    {
+        const string uuid = "6f9619ff-8b86-d011-b42d-00cf4fc964ff";
+
+        FilterValueCoercion.ForColumnType(uuid, "uuid").ShouldBe(Guid.Parse(uuid));
+        FilterValueCoercion.ForColumnType(uuid, "varchar(36)").ShouldBe(uuid);
+        FilterValueCoercion.ForColumnType(null, "uuid").ShouldBeNull();
+        Should.Throw<GatewayInvalidQueryException>(() => FilterValueCoercion.ForColumnType("6f9619ff", "uuid"));
+        Should.Throw<GatewayInvalidQueryException>(() => FilterValueCoercion.ForColumnType("a\0b", "text"));
+        Should.Throw<GatewayInvalidQueryException>(() =>
+            TreeFilterClauseBuilder.Build(new TreeComparison("name", TreeFilterOperator.Contains, "a\0b"), _ => new ColumnRef("name", ColumnValueKind.String)));
+    }
+
+    [Fact]
     public void TimestampColumn_KeepsUtcInstant()
     {
         var value = FilterValueCoercion.Coerce("2026-10-07T12:00:00", ColumnValueKind.DateTime, TreeFilterOperator.Eq);

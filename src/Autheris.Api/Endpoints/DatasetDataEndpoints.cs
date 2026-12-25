@@ -307,9 +307,9 @@ public static class DatasetDataEndpoints
             logger.LogWarning("Access forbidden to {Table}: {Message}", tableId, ex.Message);
             await WriteDeniedAsync(httpContext).ConfigureAwait(false);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or Autheris.Domain.Exceptions.GatewayInvalidQueryException)
         {
-            // ArgumentException messages name internal parameters; they stay in the log.
+            // These messages name internal parameters or limits; they stay in the log.
             logger.LogWarning("Invalid query parameters for {Table}: {Message}", tableId, ex.Message);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.InvalidQuery, InvalidQueryMessage, httpContext.RequestAborted).ConfigureAwait(false);
         }

@@ -10,8 +10,8 @@ internal interface ITreeFilterTarget
     /// <summary>The SQL text that references <paramref name="column"/> (already quoted).</summary>
     string Column(string column);
 
-    /// <summary>Binds <paramref name="value"/> and returns the parameter name to put into the text.</summary>
-    string AddParameter(object? value);
+    /// <summary>Binds <paramref name="value"/>, compared with <paramref name="column"/>, and returns the parameter name to put into the text.</summary>
+    string AddParameter(string column, object? value);
 
     /// <summary>The character that escapes LIKE wildcards; it travels as an explicit ESCAPE clause.</summary>
     char LikeEscape { get; }
@@ -70,7 +70,7 @@ internal static class TreeFilterRenderer
         var column = target.Column(comparison.Column);
         var value = comparison.Value;
 
-        if (comparison.BindNullOperand && value is null && TryRenderNullOperand(comparison.Operator, column, target) is { } nullComparison)
+        if (comparison.BindNullOperand && value is null && TryRenderNullOperand(comparison, column, target) is { } nullComparison)
         {
             return nullComparison;
         }
@@ -80,17 +80,17 @@ internal static class TreeFilterRenderer
             case TreeFilterOperator.IsNull:
                 return value is true ? $"{column} IS NULL" : $"{column} IS NOT NULL";
             case TreeFilterOperator.Eq:
-                return value == null ? $"{column} IS NULL" : $"{column} = {target.AddParameter(value)}";
+                return value == null ? $"{column} IS NULL" : $"{column} = {target.AddParameter(comparison.Column, value)}";
             case TreeFilterOperator.Neq:
-                return value == null ? $"{column} IS NOT NULL" : $"{column} <> {target.AddParameter(value)}";
+                return value == null ? $"{column} IS NOT NULL" : $"{column} <> {target.AddParameter(comparison.Column, value)}";
             case TreeFilterOperator.Gt:
-                return $"{column} > {target.AddParameter(RequireValue(comparison))}";
+                return $"{column} > {target.AddParameter(comparison.Column, RequireValue(comparison))}";
             case TreeFilterOperator.Gte:
-                return $"{column} >= {target.AddParameter(RequireValue(comparison))}";
+                return $"{column} >= {target.AddParameter(comparison.Column, RequireValue(comparison))}";
             case TreeFilterOperator.Lt:
-                return $"{column} < {target.AddParameter(RequireValue(comparison))}";
+                return $"{column} < {target.AddParameter(comparison.Column, RequireValue(comparison))}";
             case TreeFilterOperator.Lte:
-                return $"{column} <= {target.AddParameter(RequireValue(comparison))}";
+                return $"{column} <= {target.AddParameter(comparison.Column, RequireValue(comparison))}";
             case TreeFilterOperator.In:
             case TreeFilterOperator.NotIn:
             {
@@ -109,7 +109,7 @@ internal static class TreeFilterRenderer
 
                         return items.Count == 0
                             ? "1 = 1"
-                            : $"NOT ({column} IN ({string.Join(", ", items.Select(target.AddParameter))}))";
+                            : $"NOT ({column} IN ({string.Join(", ", items.Select(item => target.AddParameter(comparison.Column, item)))}))";
                     }
 
                     if (negated)
@@ -122,24 +122,24 @@ internal static class TreeFilterRenderer
                 {
                     return comparison.Operator == TreeFilterOperator.In ? "1 = 0" : "1 = 1";
                 }
-                var names = string.Join(", ", items.Select(target.AddParameter));
+                var names = string.Join(", ", items.Select(item => target.AddParameter(comparison.Column, item)));
                 return comparison.Operator == TreeFilterOperator.In ? $"{column} IN ({names})" : $"{column} NOT IN ({names})";
             }
             case TreeFilterOperator.Contains:
-                return Like(column, RequireText(comparison), "%", "%", target, comparison.CaseInsensitive);
+                return Like(comparison, column, "%", "%", target);
             case TreeFilterOperator.StartsWith:
-                return Like(column, RequireText(comparison), string.Empty, "%", target, comparison.CaseInsensitive);
+                return Like(comparison, column, string.Empty, "%", target);
             case TreeFilterOperator.EndsWith:
-                return Like(column, RequireText(comparison), "%", string.Empty, target, comparison.CaseInsensitive);
+                return Like(comparison, column, "%", string.Empty, target);
             default:
                 throw new GatewayInvalidQueryException("Unsupported filter operator.");
         }
     }
 
     // the NULL operand is a bound parameter (never `= NULL` text, never a FALSE constant), so NOT/OR keep three-valued logic.
-    private static string? TryRenderNullOperand(TreeFilterOperator op, string column, ITreeFilterTarget target)
+    private static string? TryRenderNullOperand(TreeComparison comparison, string column, ITreeFilterTarget target)
     {
-        var symbol = op switch
+        var symbol = comparison.Operator switch
         {
             TreeFilterOperator.Eq => "=",
             TreeFilterOperator.Neq => "<>",
@@ -156,17 +156,18 @@ internal static class TreeFilterRenderer
         }
 
         // The NULL parameter is intentionally untyped: the column it is compared with types it.
-        var clause = $"{column} {symbol} {target.AddParameter(null)}";
+        var clause = $"{column} {symbol} {target.AddParameter(comparison.Column, null)}";
         return symbol == "LIKE" && target.AlwaysEmitLikeEscape ? clause + $" ESCAPE {target.LikeEscapeLiteral}" : clause;
     }
 
-    private static string Like(string column, string text, string prefix, string suffix, ITreeFilterTarget target, bool caseInsensitive = false)
+    private static string Like(TreeComparison comparison, string column, string prefix, string suffix, ITreeFilterTarget target)
     {
+        var (text, caseInsensitive) = (RequireText(comparison), comparison.CaseInsensitive);
         var normalizedText = caseInsensitive ? text.ToLowerInvariant() : text;
         var escaped = EscapeLike(normalizedText, target);
         var pattern = prefix + escaped + suffix;
         var lhs = caseInsensitive ? $"LOWER({column})" : column;
-        var clause = $"{lhs} LIKE {target.AddParameter(pattern)}";
+        var clause = $"{lhs} LIKE {target.AddParameter(comparison.Column, pattern)}";
         return target.AlwaysEmitLikeEscape || !string.Equals(escaped, normalizedText, StringComparison.Ordinal)
             ? clause + $" ESCAPE {target.LikeEscapeLiteral}"
             : clause;

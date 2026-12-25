@@ -13,7 +13,7 @@ public sealed class TreeFilterRendererTests
 
         public string Column(string column) => "\"" + column + "\"";
 
-        public string AddParameter(object? value)
+        public string AddParameter(string column, object? value)
         {
             Parameters.Add(value);
             return "@p" + (Parameters.Count - 1);

@@ -158,10 +158,10 @@ public static class TreeFilterClauseBuilder
 
         public string Column(string column) => DataApiFilterTranslator.QuoteIdentifier(resolveSpelling(column));
 
-        public string AddParameter(object? value)
+        public string AddParameter(string column, object? value)
         {
             var name = ParameterPrefix + (_counter++).ToString(CultureInfo.InvariantCulture);
-            Parameters[name] = value;
+            Parameters[name] = FilterValueCoercion.RejectUnstorable(value);
             return name;
         }
 

@@ -207,6 +207,43 @@ public class ColumnBindTypeTests
     public void PostgreSql_NonStringValues_KeepTheirType() =>
         Assert.False(ColumnBindAdapter.Adapt(ColumnBindStyle.PostgreSql, SqlParameterType.Int32, 2, "integer").ServerInferredType);
 
+    [Theory]
+    [InlineData("date", true)]
+    [InlineData("numeric(18,2)", true)]
+    [InlineData("uuid", true)]
+    [InlineData("text", false)]
+    [InlineData(null, false)]
+    public void PostgreSql_Null_takes_the_type_of_the_column(string? columnType, bool inferred) =>
+        Assert.Equal(inferred, ColumnBindAdapter.NullFollowsColumn(columnType));
+
+    [Theory]
+    [InlineData("5", true)]
+    [InlineData(null, true)]
+    [InlineData(5L, false)]
+    public void PostgreSql_ClientValue_follows_the_column_it_is_compared_with(object? value, bool inferred)
+    {
+        var compiled = Compile("SELECT id FROM orders WHERE id = __param_p", Catalog("text"), TargetSqlDialect.PostgreSql);
+        using var command = new BinderMutationTests.RecCommand(static () => new BinderMutationTests.NpgsqlParameter());
+
+        new PostgreSqlCompiledSqlBinder().Bind(command, compiled, new Dictionary<string, object?> { ["p"] = value });
+
+        var parameter = command.Parameters.Cast<BinderMutationTests.NpgsqlParameter>().Single();
+        Assert.Equal(inferred, parameter.NpgsqlDbType == BinderMutationTests.FakeNpgsqlDbType.Unknown);
+    }
+
+    [Fact]
+    public void ClientValue_of_a_typed_channel_takes_the_form_of_the_column()
+    {
+        var instant = new DateTime(2025, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+        var uuid = Guid.NewGuid();
+
+        Assert.Equal(((object?)new DateTimeOffset(instant), SqlParameterType.TimestampTz), ColumnBindAdapter.ClientValue(instant, SqlParameterType.Timestamp, TargetSqlDialect.PostgreSql, "timestamptz"));
+        var (wall, type) = ColumnBindAdapter.ClientValue(instant, SqlParameterType.Timestamp, TargetSqlDialect.PostgreSql, "timestamp");
+        Assert.Equal((DateTimeKind.Unspecified, SqlParameterType.Timestamp), (((DateTime)wall!).Kind, type));
+        Assert.Equal(((object?)uuid, SqlParameterType.Uuid), ColumnBindAdapter.ClientValue(uuid, SqlParameterType.String, TargetSqlDialect.PostgreSql, "uuid"));
+        Assert.Equal(((object?)uuid, SqlParameterType.String), ColumnBindAdapter.ClientValue(uuid, SqlParameterType.String, TargetSqlDialect.PostgreSql, "varchar"));
+    }
+
     [Fact]
     public void PostgreSql_PolicyBindAgainstACitextColumn_IsNeverServerInferred()
     {
