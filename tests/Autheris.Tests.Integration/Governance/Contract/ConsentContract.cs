@@ -21,7 +21,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 /// <c>IConsentDescriptionRepository</c>, and <c>IProfileAssignmentStore</c>
 /// (including grants, revocations, decisions, profile assignment items, and keyset paging).
 /// </summary>
-public abstract class ConsentContract : GovernanceContractBase
+public abstract partial class ConsentContract : GovernanceContractBase
 {
     private static readonly Sid Owner1Sid = new("S-1-5-21-900-1");
     private static readonly Sid RequesterSid = new("S-1-5-21-900-3");

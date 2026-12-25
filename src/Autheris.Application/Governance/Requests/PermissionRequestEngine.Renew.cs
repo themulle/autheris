@@ -147,7 +147,7 @@ public sealed partial class PermissionRequestEngine
                 ColumnRules = consent.ColumnRules.Select(r => new ConsentColumnRule
                 {
                     Id = Guid.NewGuid(), ConsentId = renewedConsentId, TableColumnId = r.TableColumnId,
-                    ColumnName = r.ColumnName, AccessLevel = r.AccessLevel, ApplicableScopes = r.ApplicableScopes
+                    ColumnName = r.ColumnName, AccessLevel = r.AccessLevel, Origin = r.Origin, ApplicableScopes = r.ApplicableScopes
                 }).ToList(),
                 RowFilters = consent.RowFilters.Select(f => new ConsentRowFilter
                 {

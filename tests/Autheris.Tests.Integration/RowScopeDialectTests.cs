@@ -141,6 +141,26 @@ public sealed class RowScopeDialectTests
         compiled.Sql.ShouldNotContain("UNION ALL", Case.Insensitive);
     }
 
+    /// <summary>Issue #2042: a clear rule that only recorded the unprotected column masks it in the rows of both grants; the other columns stay per cell.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(TargetSqlDialect.PostgreSql)]
+    [InlineData(TargetSqlDialect.SqlServer)]
+    public async Task Per_cell_case_keeps_a_recorded_clear_column_masked_in_every_row(TargetSqlDialect dialect)
+    {
+        var decision = await DecideAsync(
+            [
+                Consent("acl_clear", "EU", ColumnAccessLevel.Clear, ColumnAccessLevel.Mask, ColumnRuleOrigin.Snapshot),
+                Consent("acl_mask", "US", ColumnAccessLevel.Mask, ColumnAccessLevel.Deny)
+            ],
+            PerCellMetadata(dialect), AclSnapshot());
+
+        decision.IsAllowed.ShouldBeTrue();
+        decision.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
+        decision.GetColumnAccess("ssn").ShouldBe(ColumnAccessLevel.RowDependent);
+        (await CompileSqlAsync(decision, dialect, "SELECT id, email, ssn FROM dbo.orders")).Sql.ShouldContain("CASE WHEN", Case.Insensitive);
+    }
+
     private static string RenderSql(PolicyPredicate predicate, TargetSqlDialect dialect) =>
         new PolicyPredicateRenderer().Render(predicate, dialect, RowFilterAliases.Target).Sql;
 
@@ -244,7 +264,7 @@ public sealed class RowScopeDialectTests
         }
     };
 
-    private static Consent Consent(string policyName, string tag, ColumnAccessLevel email, ColumnAccessLevel ssn) => new()
+    private static Consent Consent(string policyName, string tag, ColumnAccessLevel email, ColumnAccessLevel ssn, ColumnRuleOrigin origin = ColumnRuleOrigin.Release) => new()
     {
         TableIdentifier = OrdersId,
         GranteeType = GranteeType.User,
@@ -258,7 +278,7 @@ public sealed class RowScopeDialectTests
             new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
             new ConsentColumnRule { ColumnName = "region", AccessLevel = ColumnAccessLevel.Clear },
             new ConsentColumnRule { ColumnName = "tier", AccessLevel = ColumnAccessLevel.Clear },
-            new ConsentColumnRule { ColumnName = "email", AccessLevel = email },
+            new ConsentColumnRule { ColumnName = "email", AccessLevel = email, Origin = origin },
             new ConsentColumnRule { ColumnName = "ssn", AccessLevel = ssn }
         ]
     };

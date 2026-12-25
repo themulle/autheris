@@ -70,8 +70,8 @@ public sealed class MaskingRuleOverrideMapperTests
         ClassificationMetadata.IsColumnSensitive(meta, "ssn").ShouldBeTrue();
         ClassificationMetadata.IsColumnSensitive(meta, "id").ShouldBeFalse();
         ClassificationMetadata.IsTableSensitive(meta).ShouldBeTrue();
-        ConsentColumnSnapshot.FromMetadata(meta).Single(r => r.ColumnName == "ssn").AccessLevel.ShouldBe(Autheris.Domain.Interfaces.ColumnAccessLevel.Mask);
-        ConsentColumnSnapshot.FromMetadata(meta).Single(r => r.ColumnName == "id").AccessLevel.ShouldBe(Autheris.Domain.Interfaces.ColumnAccessLevel.Clear);
+        ConsentColumnSnapshot.ForRequest(Guid.NewGuid(), meta, null, grantReadColumns: true).Single(r => r.ColumnName == "ssn").AccessLevel.ShouldBe(Autheris.Domain.Interfaces.ColumnAccessLevel.Mask);
+        ConsentColumnSnapshot.ForRequest(Guid.NewGuid(), meta, null, grantReadColumns: true).Single(r => r.ColumnName == "id").AccessLevel.ShouldBe(Autheris.Domain.Interfaces.ColumnAccessLevel.Clear);
     }
 
     [Fact]

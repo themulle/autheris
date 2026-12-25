@@ -1,0 +1,6 @@
+{
+  "ops": [
+    {"op": "addColumn", "table": "consent_column_rules", "column": {"name": "clear_origin", "type": "CHARACTER VARYING(16)", "family": "string", "nullable": true}},
+    {"op": "addCheck", "table": "consent_column_rules", "check": {"name": "ck_consent_column_rules_clear_origin", "definition": "CHECK (((clear_origin IS NULL) OR ((clear_origin)::text = ANY ((ARRAY['SNAPSHOT'::character varying, 'RELEASE'::character varying])::text[]))))"}}
+  ]
+}

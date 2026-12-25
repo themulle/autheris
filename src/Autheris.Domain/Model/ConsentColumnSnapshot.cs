@@ -6,9 +6,9 @@ using System.Linq;
 using Autheris.Domain.Interfaces;
 
 /// <summary>
-/// POL-3 / R-POL-11: the column snapshot frozen into a consent when a request is approved (GraphQL approve, ITSM
+/// POL-3 / R-POL-11: the column snapshot frozen into a consent when a request is approved (ITSM
 /// activation in both governance repositories, the data grant applier). A column that is classified or has a masking rule is masked,
-/// every other column is clear; with requested target columns every other column is denied. Columns added later are not part of the
+/// every other column is clear with the origin <see cref="ColumnRuleOrigin.Snapshot"/>; with requested target columns every other column is denied. Columns added later are not part of the
 /// consent, so they stay denied.
 /// </summary>
 public static class ConsentColumnSnapshot
@@ -21,15 +21,6 @@ public static class ConsentColumnSnapshot
         targetColumns is { Count: > 0 } && !targetColumns.Contains(columnName, StringComparer.OrdinalIgnoreCase)
             ? ColumnAccessLevel.Deny
             : AccessLevelFor(classified, hasMaskingRule);
-
-    public static IReadOnlyList<ConsentColumnRule> FromMetadata(TableMetadata metadata) =>
-        metadata.Columns
-            .Select(col => new ConsentColumnRule
-            {
-                ColumnName = col.ColumnName,
-                AccessLevel = AccessLevelFor(ClassificationMetadata.IsColumnSensitive(metadata, col), hasMaskingRule: false)
-            })
-            .ToList();
 
     /// <summary>
     /// The column rules of a data consent for an approved request, one rule per column of the table: the requested target columns (all
@@ -51,6 +42,7 @@ public static class ConsentColumnSnapshot
                 ConsentId = consentId,
                 TableColumnId = col.Id,
                 ColumnName = col.ColumnName,
+                Origin = ColumnRuleOrigin.Snapshot,
                 AccessLevel = AccessLevelFor(
                     col.ColumnName, ClassificationMetadata.IsColumnSensitive(metadata, col), hasMaskingRule: false, targetColumns)
             })

@@ -25,7 +25,7 @@ public sealed class GrantProjectionTests
         ["id", "objectId", "grantKind", "effect", "granteeRef", "validFrom", "validTo", "effectiveValidTo", "isActive", "targetColumns", "description"];
 
     private static readonly string[] OwnerKeys =
-        ["approvedBy", "grantSource", "consentRequestId", "operations", "rowFilterIds", "renewalCount", "clamped", "message"];
+        ["approvedBy", "grantSource", "consentRequestId", "operations", "rowFilterIds", "clearColumns", "renewalCount", "clamped", "message"];
 
     private static readonly string[] AuditKeys = ["revokedAt", "revokeReason", "grantRecordSeq", "profileAssignmentId"];
 

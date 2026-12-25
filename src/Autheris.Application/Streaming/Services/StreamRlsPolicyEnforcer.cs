@@ -243,6 +243,12 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             decision = pdpDecision;
         }
 
+        if (pdpDecision.EvaluatedByPdp)
+        {
+            // The decision point settled which recorded clear columns are masked or released; its level is applied to every column below.
+            decision = decision with { UnreleasedClearColumns = pdpDecision.UnreleasedClearColumns };
+        }
+
         if (!string.IsNullOrWhiteSpace(pdpDecision.MandatoryRowPredicateSql))
         {
             return StreamSecurityDecision.Denied("Virtual filters cannot be enforced on change events");

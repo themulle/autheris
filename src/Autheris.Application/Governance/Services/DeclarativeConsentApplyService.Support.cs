@@ -111,6 +111,33 @@ public sealed partial class DeclarativeConsentApplyService
     private static bool HasClearColumnRule(DeclarativeConsentPolicy policy) =>
         policy.ColumnRules?.Any(r => ParseAccessLevel(r.AccessLevel) == ColumnAccessLevel.Clear) == true;
 
+    private static List<ConsentColumnRule> BuildColumnRules(DeclarativeConsentPolicy policy, TableMetadata metadata, Guid consentId, IReadOnlyList<Consent> replaced) =>
+        (policy.ColumnRules ?? []).Select(cr => new ConsentColumnRule
+        {
+            Id = Guid.NewGuid(),
+            ConsentId = consentId,
+            TableColumnId = metadata.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, cr.ColumnName, StringComparison.OrdinalIgnoreCase))?.Id ?? Guid.NewGuid(),
+            ColumnName = cr.ColumnName,
+            AccessLevel = ParseAccessLevel(cr.AccessLevel),
+            Origin = OriginOf(cr.ColumnName, replaced),
+            ApplicableScopes = cr.ApplicableScopes ?? Array.Empty<string>()
+        }).ToList();
+
+    /// <summary>
+    /// A column that a replaced grant already has in clear keeps its origin: a manifest that is applied again, restored or changed elsewhere
+    /// states nothing new about this column. Only a column that becomes clear with this manifest is stated by it.
+    /// </summary>
+    private static ColumnRuleOrigin OriginOf(string column, IReadOnlyList<Consent> replaced)
+    {
+        var previous = replaced
+            .SelectMany(static c => c.ColumnRules)
+            .Where(r => r.AccessLevel == ColumnAccessLevel.Clear && string.Equals(r.ColumnName, column, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return previous.Count == 0
+            ? ColumnRuleOrigin.Stated
+            : previous.TrueForAll(static r => r.IsRelease) ? ColumnRuleOrigin.Release : ColumnRuleOrigin.Snapshot;
+    }
+
     private static bool MatchesGrantee(Consent consent, GranteeType type, Sid? sid)
     {
         if (consent.GranteeType != type) return false;

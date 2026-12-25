@@ -1,5 +1,24 @@
 namespace Autheris.Domain.Model;
 
+/// <summary>
+/// Why a column rule of a grant says <see cref="ColumnAccessLevel.Clear"/>. Only <see cref="Release"/> keeps a protected column in clear;
+/// every other origin gives way to a classification or masking rule of the column, whenever that was added.
+/// </summary>
+public enum ColumnRuleOrigin
+{
+    /// <summary>
+    /// The author stated the level. Never stored: the store records <see cref="Release"/> when the column is protected at that moment,
+    /// otherwise <see cref="Snapshot"/>. Until then the rule releases nothing.
+    /// </summary>
+    Stated = -1,
+
+    /// <summary>The column was not protected when the rule was written.</summary>
+    Snapshot = 0,
+
+    /// <summary>The author stated the column in clear while it was protected.</summary>
+    Release = 1
+}
+
 public sealed class ConsentColumnRule
 {
     private readonly ColumnAccessLevel _accessLevel = ColumnAccessLevel.Deny;
@@ -16,6 +35,12 @@ public sealed class ConsentColumnRule
             : ColumnAccessLevel.Deny;
     }
     public IReadOnlyList<string> ApplicableScopes { get; init; } = Array.Empty<string>();
+
+    /// <summary>Why the rule says Clear; <c>null</c> = stored without an origin, which counts as a snapshot. Only read through <see cref="IsRelease"/>.</summary>
+    public ColumnRuleOrigin? Origin { get; init; }
+
+    /// <summary>True when the rule deliberately releases a protected column in clear.</summary>
+    public bool IsRelease => AccessLevel == ColumnAccessLevel.Clear && Origin == ColumnRuleOrigin.Release;
 }
 
 public enum RowFilterType

@@ -23,7 +23,7 @@ internal static class ConsentSqlCore
 {
     public const int ConsentHydrateBatchSize = 500;
 
-    public const string SelectColumnRulesPrefix = "SELECT id, consent_id, table_column_id, column_name, access_level, applicable_scopes FROM CONSENT_COLUMN_RULES WHERE consent_id IN (";
+    public const string SelectColumnRulesPrefix = "SELECT id, consent_id, table_column_id, column_name, access_level, applicable_scopes, clear_origin FROM CONSENT_COLUMN_RULES WHERE consent_id IN (";
 
     public const string SelectRowFiltersPrefix = @"SELECT id, consent_id, filter_group, table_column_id, column_name,
                                    operator, value_type, value_json, value_source, user_attribute,
@@ -32,7 +32,20 @@ internal static class ConsentSqlCore
 
     public const string SelectRowScopesPrefix = "SELECT consent_id, policy_name, parameters_json, column_map_json, uncovered FROM CONSENT_ROW_SCOPES WHERE consent_id IN (";
 
-    public const string InsertColumnRuleSql = "INSERT INTO CONSENT_COLUMN_RULES (id, consent_id, table_column_id, column_name, access_level, applicable_scopes) VALUES (@id, @consentId, @colId, @colName, @level, @scopes)";
+    /// <summary>
+    /// Fixes the origin of a clear rule in the statement that stores it: a stated level is a release when the column is protected now, unless the
+    /// latest earlier manifest grant for the grantee and table already had the column in clear without a release (nothing new is stated then).
+    /// </summary>
+    public const string InsertColumnRuleSql = @"INSERT INTO CONSENT_COLUMN_RULES (id, consent_id, table_column_id, column_name, access_level, applicable_scopes, clear_origin)
+        SELECT @id, @consentId, @colId, @colName, @level, @scopes, CASE WHEN @level <> 2 THEN NULL WHEN @origin <> 'STATED' THEN @origin
+          WHEN EXISTS (SELECT 1 FROM CONSENTS n JOIN CONSENTS p ON p.table_id = n.table_id AND p.grantee_type = n.grantee_type AND p.grantee_sid = n.grantee_sid AND p.id <> n.id
+                       JOIN CONSENT_COLUMN_RULES r ON r.consent_id = p.id
+                       WHERE n.id = @consentId AND n.grant_source = 'DECLARATIVE' AND p.grant_source = 'DECLARATIVE' AND LOWER(r.column_name) = LOWER(@colName)
+                         AND r.access_level = 2 AND (r.clear_origin IS NULL OR r.clear_origin <> 'RELEASE')
+                         AND NOT EXISTS (SELECT 1 FROM CONSENTS q WHERE q.table_id = p.table_id AND q.grantee_type = p.grantee_type AND q.grantee_sid = p.grantee_sid
+                                         AND q.grant_source = 'DECLARATIVE' AND q.id <> n.id AND q.valid_from > p.valid_from)) THEN 'SNAPSHOT'
+          WHEN EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = @colId AND cc.code <> 'PUBLIC')
+            OR EXISTS (SELECT 1 FROM COLUMN_MASK_OVERRIDES m WHERE m.table_column_id = @colId AND m.code IS NULL) THEN 'RELEASE' ELSE 'SNAPSHOT' END";
 
     public const string InsertRowFilterSql = @"INSERT INTO CONSENT_ROW_FILTERS (
                                         id, consent_id, filter_group, table_column_id, column_name, operator, value_type, value_json, value_source, user_attribute,
@@ -381,7 +394,8 @@ internal static class ConsentSqlCore
             AccessLevel = parsedLevel is ColumnAccessLevel.Deny or ColumnAccessLevel.Mask or ColumnAccessLevel.Clear
                 ? parsedLevel
                 : ColumnAccessLevel.Deny,
-            ApplicableScopes = scopes
+            ApplicableScopes = scopes,
+            Origin = PersistedVocabularies.ClearOrigin.TryFromStored(reader.FieldCount <= 6 || reader.IsDBNull(6) ? null : reader.GetString(6), out var origin) ? origin : null
         };
     }
 
@@ -421,6 +435,21 @@ internal static class ConsentSqlCore
         return new GrantRowScopeEntry(policyName, parameters, columnMap, uncovered);
     }
 
+    private static async Task InsertColumnRuleAsync(DbConnection conn, DbTransaction tx, Guid consentId, ConsentColumnRule rule, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = InsertColumnRuleSql;
+        cmd.AddBound("@id", (rule.Id == Guid.Empty ? Guid.NewGuid() : rule.Id).ToString());
+        cmd.AddBound("@consentId", consentId.ToString());
+        cmd.AddBound("@colId", rule.TableColumnId.ToString());
+        cmd.AddBound("@colName", rule.ColumnName);
+        cmd.AddBound("@level", (int)rule.AccessLevel);
+        cmd.AddBound("@scopes", rule.ApplicableScopes is { Count: > 0 } ? string.Join(",", rule.ApplicableScopes) : string.Empty);
+        cmd.AddBound("@origin", rule.Origin == ColumnRuleOrigin.Stated ? "STATED" : PersistedVocabularies.ClearOrigin.ToStored(rule.IsRelease ? ColumnRuleOrigin.Release : ColumnRuleOrigin.Snapshot));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Inserts all rule rows for a newly created <see cref="Consent"/> (column rules, row filters,
     /// row scopes, and write rules in <c>CONSENT_WRITE_RULES</c>) once inside the active transaction.
@@ -429,17 +458,7 @@ internal static class ConsentSqlCore
     {
         foreach (var rule in consent.ColumnRules)
         {
-            var ruleId = rule.Id == Guid.Empty ? Guid.NewGuid() : rule.Id;
-            await using var ruleCmd = conn.CreateCommand();
-            ruleCmd.Transaction = tx;
-            ruleCmd.CommandText = InsertColumnRuleSql;
-            ruleCmd.AddBound("@id", ruleId.ToString());
-            ruleCmd.AddBound("@consentId", consent.Id.ToString());
-            ruleCmd.AddBound("@colId", rule.TableColumnId.ToString());
-            ruleCmd.AddBound("@colName", rule.ColumnName);
-            ruleCmd.AddBound("@level", (int)rule.AccessLevel);
-            ruleCmd.AddBound("@scopes", rule.ApplicableScopes != null && rule.ApplicableScopes.Count > 0 ? string.Join(",", rule.ApplicableScopes) : string.Empty);
-            await ruleCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await InsertColumnRuleAsync(conn, tx, consent.Id, rule, ct).ConfigureAwait(false);
         }
 
         foreach (var filter in consent.RowFilters)
@@ -870,7 +889,7 @@ internal static class ConsentSqlCore
     {
         if (req.ShouldGrantReadColumns)
         {
-            var columnRules = new List<(Guid Id, Guid ColId, string ColName, int AccessLevel)>();
+            var columnRules = new List<ConsentColumnRule>();
             await using (var colCmd = conn.CreateCommand())
             {
                 colCmd.Transaction = tx;
@@ -879,27 +898,22 @@ internal static class ConsentSqlCore
                 await using var reader = await colCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    var colId = Guid.Parse(reader.GetString(0));
                     var colName = reader.GetString(1);
                     var classified = Convert.ToInt32(reader.GetValue(2)) == 1;
                     var hasMask = Convert.ToInt32(reader.GetValue(3)) == 1;
-                    int accessLevel = (int)ConsentColumnSnapshot.AccessLevelFor(colName, classified, hasMask, req.TargetColumns);
-                    columnRules.Add((Guid.NewGuid(), colId, colName, accessLevel));
+                    columnRules.Add(new ConsentColumnRule
+                    {
+                        TableColumnId = Guid.Parse(reader.GetString(0)),
+                        ColumnName = colName,
+                        AccessLevel = ConsentColumnSnapshot.AccessLevelFor(colName, classified, hasMask, req.TargetColumns),
+                        Origin = ColumnRuleOrigin.Snapshot
+                    });
                 }
             }
 
-            foreach (var (ruleId, colId, colName, accessLevel) in columnRules)
+            foreach (var rule in columnRules)
             {
-                await using var ruleCmd = conn.CreateCommand();
-                ruleCmd.Transaction = tx;
-                ruleCmd.CommandText = InsertColumnRuleSql;
-                ruleCmd.AddBound("@id", ruleId.ToString());
-                ruleCmd.AddBound("@consentId", consentId.ToString());
-                ruleCmd.AddBound("@colId", colId.ToString());
-                ruleCmd.AddBound("@colName", colName);
-                ruleCmd.AddBound("@level", accessLevel);
-                ruleCmd.AddBound("@scopes", string.Empty);
-                await ruleCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await InsertColumnRuleAsync(conn, tx, consentId, rule, ct).ConfigureAwait(false);
             }
         }
 

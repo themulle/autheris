@@ -15,6 +15,12 @@ public static class PersistedVocabularies
         (Domain.Model.ConsentEffect.Allow, "ALLOW"),
         (Domain.Model.ConsentEffect.Deny, "DENY"));
 
+    /// <summary>Why a stored column rule says clear; NULL (a row without an origin) counts as a snapshot.</summary>
+    public static readonly StoredVocabulary<ColumnRuleOrigin> ClearOrigin = new(
+        "CONSENT_COLUMN_RULES.clear_origin",
+        (ColumnRuleOrigin.Snapshot, "SNAPSHOT"),
+        (ColumnRuleOrigin.Release, "RELEASE"));
+
     /// <summary><c>CONSENTS.grantee_type</c>, <c>CONSENT_REQUESTS.requested_grantee_type</c>, <c>catalog_visibility_grants.grantee_type</c>.</summary>
     public static readonly StoredVocabulary<GranteeType> GranteeType = new(
         "grantee_type",
