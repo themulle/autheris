@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Search;
 using Autheris.Application.Catalog.Services;
@@ -330,6 +331,85 @@ public abstract partial class MetadataProposalStoreContract
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task A_bulk_approval_writes_only_the_latest_proposal_of_a_text_also_across_parts()
+    {
+        if (!Store.IsAvailable) return;
+
+        // More proposals than one part takes, on one wide table.
+        var id = new TableIdentifier("erp", "Dbo", "W_" + Guid.NewGuid().ToString("N"));
+        await Store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table { SourceType = "SqlServer", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = "X", IsActive = true },
+            Columns = [.. Enumerable.Range(0, 510).Select(i => new TableColumn { ColumnName = $"c{i}", DataType = "int" })]
+        });
+        var (key, now) = (DataContractKeys.TableKey(id), DateTimeOffset.UtcNow);
+        MetadataProposal Make(string kind, string? column, string? current, string proposed, int minutes) => new(
+            Guid.NewGuid().ToString("D"), null, key, column, kind, current, proposed, MetadataStateHash.Compute(key, column, kind, current), MetadataProposalStatus.Pending, "S-1-5-21-1000", now.AddMinutes(minutes), now.AddDays(14));
+        await Store.MetadataProposals.AddMissingAsync([.. Enumerable.Range(0, 510).SelectMany(i => new[] { MetadataProposalKinds.ColumnDescription, MetadataProposalKinds.ColumnDisplayName }.Select(k => Make(k, $"c{i}", null, "text", -10)))]);
+
+        // The older proposal expects exactly the text the newer one writes. Stored one by one, so that neither replaces the other.
+        var older = Make(MetadataProposalKinds.TableDisplayName, null, "B", "C", -5);
+        var newer = Make(MetadataProposalKinds.TableDisplayName, null, "X", "B", -4);
+        await Store.MetadataProposals.AddAsync(older);
+        await Store.MetadataProposals.AddAsync(newer);
+        var filter = new MetadataProposalFilter(id.ToString());
+        var preview = await Review.PreviewAsync(Principal(), filter, true);
+
+        var result = await Review.DecideManyAsync(Principal(), filter, true, preview.SelectionHash!, null);
+
+        (result.Failure, result.Selected, result.Decided).ShouldBe((null, 1022, 1021));
+        result.Conflicts.Single().ShouldBe(new MetadataProposalConflict(older.Id, MetadataDecisionStatus.StateChanged));
+        (await ReadAsync(id)).Table.DisplayName.ShouldBe("B");
+        (await StatusOfAsync(older.Id)).ShouldBe(MetadataProposalStatus.Pending);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_bulk_approval_after_several_imports_writes_the_text_of_the_last_one()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync();
+        var (key, now) = (DataContractKeys.TableKey(table), DateTimeOffset.UtcNow);
+        var minutes = -10;
+        foreach (var text in new[] { "First", "Second", "First" })
+        {
+            var at = now.AddMinutes(minutes++);
+            (await Store.MetadataProposals.AddMissingAsync([new MetadataProposal(Guid.NewGuid().ToString("D"), null, key, null, MetadataProposalKinds.TableDisplayName, "Old title", text, MetadataStateHash.Compute(key, "Old title"), MetadataProposalStatus.Pending, "S-1-5-21-1000", at, at.AddDays(14))])).ShouldBe(1);
+        }
+
+        var filter = new MetadataProposalFilter(table.ToString());
+        var preview = await Review.PreviewAsync(Principal(), filter, true);
+        (await Review.DecideManyAsync(Principal(), filter, true, preview.SelectionHash!, null)).Decided.ShouldBe(1);
+
+        preview.Selected.ShouldBe(1);
+        (await ReadAsync(table)).Table.DisplayName.ShouldBe("First");
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task An_approval_keeps_a_result_that_arrives_while_it_writes_the_contract()
+    {
+        if (!Store.IsAvailable) return;
+
+        var table = await SeedTableAsync();
+        var (key, now) = (DataContractKeys.TableKey(table), DateTimeOffset.UtcNow);
+        var id = "odcs-" + Guid.NewGuid().ToString("N");
+        await Store.DataContracts.UpsertAsync(new StoredContract(id, key, "erp", "Dbo", table.TableName, "1.0.0", DataContractStatus.Active, ContractEnforcement.Block, [new StoredAssertion("not-empty", AssertionType.RowCount, null, null, AssertionSeverity.Critical)], "S-1", now, now, "orders"), 0);
+        Task<ContractResultOutcome> ReportAsync(bool passed, string run, int minutes) => Store.DataContracts.RecordResultAsync(new ContractAssertionResult(id, "not-empty", passed, passed ? null : "EMPTY", "ci", run, "S-1", now.AddMinutes(minutes), now.AddDays(1)));
+        await ReportAsync(true, "r1", 0);
+        var applier = ActivatorUtilities.CreateInstance<MetadataProposalApplier>(Store.Services, new ReportingStore(Store.DataContracts, () => ReportAsync(false, "r2", 5)));
+        var proposal = new MetadataProposal("p", null, key, null, MetadataProposalKinds.ContractEnforcement, "BLOCK", "WARN", Hash, MetadataProposalStatus.Pending, "S-1-5-21-1000", now, now.AddDays(1));
+
+        (await applier.ApplyAsync(proposal, new MetadataDecider(Principal(), SecurityPrincipalContext.FromPrincipal(Principal()), now))).ShouldBe(MetadataDecisionStatus.Decided);
+
+        var stored = (await Store.DataContracts.FindByTableKeyAsync(key))!;
+        (stored.Enforcement, stored.Assertions.Single().State, stored.Assertions.Single().ReasonCode).ShouldBe((ContractEnforcement.Warn, AssertionState.Fail, "EMPTY"));
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public async Task A_new_table_is_stored_without_a_record_of_approvals()
     {
         if (!Store.IsAvailable) return;
@@ -413,5 +493,30 @@ public abstract partial class MetadataProposalStoreContract
             manifest, new Autheris.Modules.Dbt.DbtGovernanceImportCaller(new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-9000"), IsSync: false)));
         result.Success.ShouldBeTrue(string.Join("; ", result.Warnings));
         return result;
+    }
+
+    /// <summary>The contract store of the test; <paramref name="report"/> runs after each read of a contract, before its caller writes it.</summary>
+    private sealed class ReportingStore(IDataContractStore inner, Func<Task> report) : IDataContractStore
+    {
+        public async Task<StoredContract?> FindByTableKeyAsync(string tableKey, CancellationToken ct = default)
+        {
+            var contract = await inner.FindByTableKeyAsync(tableKey, ct);
+            await report();
+            return contract;
+        }
+
+        public Task<ContractWriteResult> UpsertAsync(StoredContract contract, long? expectedRowVersion, CancellationToken ct = default) => inner.UpsertAsync(contract, expectedRowVersion, ct);
+
+        public Task<long> GetGenerationAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ContractStoreSnapshot> LoadAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<StoredContract?> FindByIdAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ContractResultOutcome> RecordResultAsync(ContractAssertionResult result, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<ContractEvaluation>> ListEvaluationsAsync(string contractId, string? assertionId, int limit, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<int> PurgeEvaluationsAsync(DateTimeOffset olderThan, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

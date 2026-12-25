@@ -58,7 +58,7 @@ The apply sends the same body with the `planHash` of the plan. The gateway plans
 | 422 | `CONTRACT_IMPORT_REJECTED` | Nothing was written. `reason` is `REJECTED`, `PLAN_HASH_REQUIRED` or `PLAN_HASH_MISMATCH`. |
 | 429 | `CONTRACT_IMPORT_BUSY` | Other imports are running |
 
-A proposal that is already pending with the same value is not stored again.
+The last import counts: a proposal replaces the pending one of the same field, which expires, when its value or its reason differs. A proposal that is already pending with the same value and reason is not stored again. Proposals for relationships never replace each other.
 
 ## Review of the proposals
 
@@ -94,7 +94,8 @@ An entry holds the value the proposal was based on, the proposed value, the `jus
 | `reason` | Meaning |
 |---|---|
 | `STATE_CHANGED` | The catalog holds neither the value the proposal was based on nor the proposed one. Import the document again. |
-| `ALREADY_DECIDED`, `EXPIRED` | The proposal is no longer pending |
+| `ALREADY_DECIDED` | The proposal is no longer pending |
+| `EXPIRED` | The proposal expired, or a later import replaced it with another value or reason |
 | `SELF_DECISION` | The caller submitted the proposal |
 | `TARGET_NOT_AVAILABLE` | The table, column or contract is not available |
 | `NOT_APPLICABLE` | A rule of the direct edit refuses the value |
@@ -161,9 +162,9 @@ Texts are untrusted: control and invisible characters are removed and longer tex
 
 ### Quality rules
 
-The id of a rule is its `id`, or else its `name`. For a rule of a column it starts with the column: `amount.not_null`. A rule with neither is named by its definition: `amount.rule-<digest>`. Rules of one column with the same name are told apart by a digest of their definition. The position of a rule does not matter, so other rules can be added or removed without moving results. Letter case does not distinguish ids, here and in reported results. Characters other than ASCII letters, digits, `-`, `_` and `.` become `_`.
+The id of a rule is its `id`, or else its `name`. For a rule of a column it starts with the column: `amount.not_null`. A rule with neither is named by its definition: `amount.rule-<digest>`. Rules of one column with the same name are told apart by a digest of their definition. The position of a rule does not matter, so other rules can be added or removed without moving results. Letter case does not distinguish ids, here and in reported results. Characters other than ASCII letters, digits, `-`, `_` and `.` become `_`; the rule then also keeps the name as the document writes it.
 
-- The plan shows the severity of a rule and a digest of its definition (type, column, description, metric, arguments, query, unit and thresholds). A changed rule therefore changes the `planHash`. The text of a stored rule is not returned.
+- The plan shows the severity of a rule and a digest of its definition (type, column, name, description, metric, arguments, query, unit and thresholds). A changed rule therefore changes the `planHash`. The text of a stored rule is not returned.
 - A change of a critical rule is a proposal with the reason `CRITICAL_RULE_CHANGED`, or `SEVERITY_LOWERED` when it would no longer be critical. The proposal holds both definitions.
 - A stored rule that the document does not name is reported as `RULE_NOT_IN_DOCUMENT` and stays.
 

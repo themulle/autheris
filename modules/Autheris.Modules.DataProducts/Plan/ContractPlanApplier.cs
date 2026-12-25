@@ -202,6 +202,6 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
             }
         }
 
-        return contract with { Assertions = [.. assertions.Values.OrderBy(a => a.AssertionId, StringComparer.Ordinal)], UpdatedBy = actor, UpdatedAt = now };
+        return contract with { Assertions = [.. assertions.Values.Select(a => a.WithoutResult()).OrderBy(a => a.AssertionId, StringComparer.Ordinal)], UpdatedBy = actor, UpdatedAt = now };
     }
 }

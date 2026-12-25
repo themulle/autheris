@@ -637,6 +637,24 @@ public sealed class ContractPlanBuilderTests
     }
 
     [Theory]
+    [InlineData("name: not_null", null)]
+    [InlineData("name: \"Gr\\u00f6\\u00dfe gesetzt\"", "Gr\u00f6\u00dfe gesetzt")]
+    [InlineData("name: Not null check", "Not null check")]
+    [InlineData("id: r1, name: not_null", "not_null")]
+    public async Task The_name_of_a_rule_is_kept_when_the_id_does_not_show_it(string rule, string? expected)
+    {
+        var plan = await Plan(new FakeState(TwoColumns), RulesOf([rule + ", type: library, metric: nullValues, mustBe: 0"]));
+
+        var contract = Applied(plan);
+        using var definition = System.Text.Json.JsonDocument.Parse(contract.Assertions.Single().RuleJson!);
+        (definition.RootElement.TryGetProperty("name", out var name) ? name.GetString() : null).ShouldBe(expected);
+        var shown = expected ?? contract.Assertions.Single().AssertionId;
+        Autheris.Modules.DataProducts.Export.OdcsExportWriter.Write(contract, "orders", [new Autheris.Modules.DataProducts.Export.ExportColumn("a", null, null)], false)
+            .ShouldContain("name: " + System.Text.Json.JsonSerializer.Serialize(shown));
+        PersistentDataContractEngine.ToLegacy(contract).Assertions.Single().Description.ShouldBe(expected ?? string.Empty);
+    }
+
+    [Theory]
     [InlineData("critical", PlanAction.Propose)]
     [InlineData("warning", PlanAction.Apply)]
     [Trait("Category", "Security")]

@@ -283,27 +283,49 @@ public sealed class MetadataProposalReviewTests
         writes.Sets.ShouldBe([8, 4]);
     }
 
-    [Fact]
-    public async Task The_latest_proposal_of_a_text_is_decided_first_wherever_the_older_one_stands_in_the_set()
+    [Theory]
+    [InlineData("old", "older")]
+    [InlineData("newer", "older")]
+    [InlineData("old", "newer")]
+    public async Task Only_the_latest_proposal_of_a_text_reaches_the_catalog_wherever_the_older_one_stands_in_the_set(string olderExpects, string olderProposes)
     {
         // The older proposal is the first of the set and the newer one the last, more than a part apart.
-        await AddAsync("p0000", "erp.s.t", column: "x", value: "older");
+        await AddAsync("p0000", "erp.s.t", column: "x", value: olderProposes);
         for (var i = 1; i <= MetadataProposalLimits.ChunkSize; i++)
         {
             await AddAsync($"p{i:0000}", "erp.s.t", column: $"c{i}");
         }
 
-        await _store.AddAsync((await _store.FindAsync("p0000"))! with { Id = "p9999", ColumnName = "X", ProposedValue = "newer", StateHash = MetadataStateHash.Compute("newer"), SubmittedAt = T0.AddMinutes(1) });
-        var written = new HashSet<string>();
-        var writes = new FakeProposalWrites { Outcome = p => written.Add(p.ColumnName!.ToUpperInvariant()) ? MetadataDecisionStatus.Decided : MetadataDecisionStatus.StateChanged };
+        var older = (await _store.FindAsync("p0000"))! with { Id = "p0001a", CurrentValue = olderExpects };
+        await _store.AddAsync(older);
+        await _store.AddAsync(older with { Id = "p9999", ColumnName = "X", CurrentValue = "old", ProposedValue = "newer", StateHash = MetadataStateHash.Compute("newer"), SubmittedAt = T0.AddMinutes(1) });
+
+        // Compares and writes like the catalog: every column starts with "old".
+        var catalog = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var writes = new FakeProposalWrites
+        {
+            Outcome = p =>
+            {
+                var current = catalog.GetValueOrDefault(p.ColumnName!, "old");
+                if (current != p.CurrentValue && current != p.ProposedValue)
+                {
+                    return MetadataDecisionStatus.StateChanged;
+                }
+
+                catalog[p.ColumnName!] = p.ProposedValue!;
+                return MetadataDecisionStatus.Decided;
+            },
+        };
         var service = Service(writes);
         var preview = await service.PreviewAsync(Governance, new MetadataProposalFilter(), true);
-        preview.Selected.ShouldBe(MetadataProposalLimits.ChunkSize + 2);
+        preview.Selected.ShouldBe(MetadataProposalLimits.ChunkSize + 3);
 
         var result = await service.DecideManyAsync(Governance, new MetadataProposalFilter(), true, preview.SelectionHash!, null);
 
-        writes.Applied.ShouldContain("p9999");
-        result.Conflicts.Single().ShouldBe(new MetadataProposalConflict("p0000", MetadataDecisionStatus.StateChanged));
+        catalog["x"].ShouldBe("newer");
+        result.Decided.ShouldBe(MetadataProposalLimits.ChunkSize + 1);
+        result.Conflicts.OrderBy(c => c.ProposalId).ShouldBe([new("p0000", MetadataDecisionStatus.StateChanged), new("p0001a", MetadataDecisionStatus.StateChanged)]);
+        (await _store.FindAsync("p0000"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
     }
 
     [Fact]

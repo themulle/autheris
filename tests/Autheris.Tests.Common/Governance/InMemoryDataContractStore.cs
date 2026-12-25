@@ -105,7 +105,7 @@ public sealed class InMemoryDataContractStore : IDataContractStore
                 }
 
                 a = a with { AssertionId = old.AssertionId };
-                if (a.State != AssertionState.Unknown || !a.SameDefinition(old))
+                if (!a.SameDefinition(old) || (a.State != AssertionState.Unknown && !(old.EvaluatedAt > a.EvaluatedAt)))
                 {
                     return a;
                 }

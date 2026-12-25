@@ -50,7 +50,10 @@ internal sealed class FakeContractStore : IDataContractStore
             _contracts.Remove(existing.Id);
         }
 
-        _contracts[contract.Id] = contract with { RowVersion = version };
+        // Like the store: an unchanged rule keeps its result unless the write carries one.
+        var stored = existing?.Assertions.ToDictionary(a => a.AssertionId, StringComparer.OrdinalIgnoreCase) ?? [];
+        var merged = contract.Assertions.Select(a => a.State == AssertionState.Unknown && stored.TryGetValue(a.AssertionId, out var old) && a.SameDefinition(old) ? old : a).ToList();
+        _contracts[contract.Id] = contract with { RowVersion = version, Assertions = merged };
         return Task.FromResult(new ContractWriteResult(existing is null ? ContractWriteStatus.Created : ContractWriteStatus.Updated, 1, version));
     }
 

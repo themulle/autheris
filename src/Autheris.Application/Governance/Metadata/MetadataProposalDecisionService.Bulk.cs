@@ -97,7 +97,7 @@ public sealed partial class MetadataProposalDecisionService
             return new MetadataBulkResult(MetadataBulkStatus.InvalidReason);
         }
 
-        var (preview, texts, others) = await SelectAsync(ActorIdentifiers.Collect(decider, sid, callerContext), filter, approve, ct).ConfigureAwait(false);
+        var (preview, texts, others, superseded) = await SelectAsync(ActorIdentifiers.Collect(decider, sid, callerContext), filter, approve, ct).ConfigureAwait(false);
         if (preview.Status != MetadataBulkStatus.Previewed)
         {
             return preview;
@@ -136,6 +136,8 @@ public sealed partial class MetadataProposalDecisionService
                     }
                 }
 
+                // An older proposal can expect exactly the text the later one has just written, so it is never compared with the catalog.
+                run.Add(superseded.Count, [.. superseded.Select(id => new MetadataProposalConflict(id, MetadataDecisionStatus.StateChanged))]);
                 foreach (var part in others.Chunk(MetadataProposalLimits.ChunkSize))
                 {
                     foreach (var proposal in await _store.FindManyAsync(part, ct).ConfigureAwait(false))
@@ -174,9 +176,9 @@ public sealed partial class MetadataProposalDecisionService
 
     /// <summary>
     /// Reads the matching pending proposals and hashes them. <c>Texts</c> are decided as sets, <c>Others</c> (approved relationships) one by one. Only ids
-    /// are kept. An approval takes the latest proposal of every text first, so an older one never replaces it.
+    /// are kept. <c>Superseded</c> are the proposals of texts for which an approval takes a later one; they are not written.
     /// </summary>
-    private async Task<(MetadataBulkResult Result, List<string> Texts, List<string> Others)> SelectAsync(HashSet<string> identifiers, MetadataProposalFilter filter, bool approve, CancellationToken ct)
+    private async Task<(MetadataBulkResult Result, List<string> Texts, List<string> Others, List<string> Superseded)> SelectAsync(HashSet<string> identifiers, MetadataProposalFilter filter, bool approve, CancellationToken ct)
     {
         List<string> texts = [], others = [], superseded = [];
         var latest = new Dictionary<(string? Column, string Kind), (string Id, DateTimeOffset SubmittedAt)>();
@@ -208,7 +210,7 @@ public sealed partial class MetadataProposalDecisionService
 
             if (selected++ == MetadataProposalLimits.MaxSelection)
             {
-                return (new MetadataBulkResult(MetadataBulkStatus.TooMany), [], []);
+                return (new MetadataBulkResult(MetadataBulkStatus.TooMany), [], [], []);
             }
 
             kinds[p.ChangeKind] = kinds.GetValueOrDefault(p.ChangeKind) + 1;
@@ -229,8 +231,7 @@ public sealed partial class MetadataProposalDecisionService
         }
 
         texts.AddRange(latest.Values.Select(l => l.Id));
-        texts.AddRange(superseded);
-        return (new MetadataBulkResult(MetadataBulkStatus.Previewed, selected, Convert.ToHexStringLower(hash.GetHashAndReset()), own) { Kinds = kinds, NeedSingleApproval = single }, texts, others);
+        return (new MetadataBulkResult(MetadataBulkStatus.Previewed, selected, Convert.ToHexStringLower(hash.GetHashAndReset()), own) { Kinds = kinds, NeedSingleApproval = single }, texts, others, superseded);
 
         // The proposals arrive table by table.
         void AddText(MetadataProposal p)

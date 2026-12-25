@@ -128,8 +128,10 @@ public interface IMetadataProposalStore
     Task AddAsync(MetadataProposal proposal, CancellationToken ct = default);
 
     /// <summary>
-    /// Stores the new pending proposals set by set and skips one that is already pending: the same table, state hash and proposed value, not expired when
-    /// the new one was submitted. A repeated import therefore does not fill the review list. Returns how many were stored.
+    /// Stores the new pending proposals. The last import counts: a proposal replaces the pending ones of the same table, column and kind that were not submitted
+    /// later (they are expired from then on, so a decision that was made on one of them does not go through). One that is already pending with the same state
+    /// hash, value and justification is not stored again, so a repeated import does not fill the review list. A table has any number of proposals of the kind
+    /// <c>table.relation</c>; they never replace each other. Returns how many were stored.
     /// </summary>
     Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default);
 

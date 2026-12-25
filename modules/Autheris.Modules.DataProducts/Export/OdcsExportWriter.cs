@@ -88,9 +88,17 @@ public static class OdcsExportWriter
 
     private static void AppendRule(StringBuilder sb, StoredAssertion rule, string indent, bool includeRuleSql)
     {
-        var (description, expression) = ReadRule(rule.RuleJson);
+        var (name, description, expression) = ReadRule(rule.RuleJson);
+        name ??= rule.AssertionId;
         var sql = includeRuleSql && rule.Type == AssertionType.SqlExpression && !string.IsNullOrWhiteSpace(expression);
-        sb.Append(indent).Append("- id: ").Append(Q(rule.AssertionId)).Append('\n');
+        sb.Append(indent).Append("- name: ").Append(Q(name)).Append('\n');
+
+        // The standard refuses an id with these characters, so the id of a column rule is written as the name.
+        if (rule.AssertionId.IndexOfAny(['.', '#']) < 0)
+        {
+            sb.Append(indent).Append("  id: ").Append(Q(rule.AssertionId)).Append('\n');
+        }
+
         sb.Append(indent).Append("  type: ").Append(sql ? "sql" : "text").Append('\n');
         if (sql)
         {
@@ -98,28 +106,28 @@ public static class OdcsExportWriter
         }
         else
         {
-            sb.Append(indent).Append("  description: ").Append(Q(string.IsNullOrWhiteSpace(description) ? rule.AssertionId : description)).Append('\n');
+            sb.Append(indent).Append("  description: ").Append(Q(string.IsNullOrWhiteSpace(description) ? name : description)).Append('\n');
         }
 
         sb.Append(indent).Append("  severity: ").Append(rule.Severity switch { AssertionSeverity.Critical => "critical", AssertionSeverity.Warning => "warning", _ => "info" }).Append('\n');
     }
 
-    private static (string? Description, string? Expression) ReadRule(string? json)
+    private static (string? Name, string? Description, string? Expression) ReadRule(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
-            return (null, null);
+            return (null, null, null);
         }
 
         try
         {
             using var doc = JsonDocument.Parse(json);
             string? Get(string name) => doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-            return (Get("description"), Get("expression"));
+            return (Get("name"), Get("description"), Get("expression"));
         }
         catch (JsonException)
         {
-            return (null, null);
+            return (null, null, null);
         }
     }
 

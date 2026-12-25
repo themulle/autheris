@@ -41,6 +41,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     internal const string TablesOfSourceSql = "SELECT qualified_name FROM data_contracts WHERE source_contract_id = @source ORDER BY qualified_name";
 
     private const int StreamPageSize = 5000;
+    private const int MaxAttempts = 3;
 
     /// <summary>The longest time a decision keeps its proposal locked for the write it stands for.</summary>
     private static readonly TimeSpan HeldTimeout = TimeSpan.FromSeconds(30);
@@ -94,19 +95,57 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
             Validate(proposal);
         }
 
-        // The statement compares with the stored rows only, so a repetition inside the call is dropped here.
-        var distinct = proposals.DistinctBy(p => (p.TableKey, p.StateHash, p.ProposedValue)).OrderBy(p => p.TableKey, StringComparer.Ordinal).ToList();
+        // The statements compare with the stored rows only, so the last proposal of a field in the call counts.
+        var distinct = proposals
+            .GroupBy(p => (p.TableKey, Column: p.ColumnName?.ToUpperInvariant(), p.ChangeKind, Relation: p.ChangeKind == MetadataProposalKinds.TableRelation ? p.ProposedValue : null))
+            .Select(g => g.Last())
+            .OrderBy(p => p.TableKey, StringComparer.Ordinal)
+            .ToList();
         var added = 0;
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         foreach (var batch in distinct.Chunk(MetadataProposalLimits.ChunkSize))
         {
-            await using var cmd = conn.CreateGovernanceCommand(null, _dialect.SelectSql(MetadataProposalSetSql.InsertMissingPg, MetadataProposalSetSql.InsertMissingSs));
-            cmd.CommandTimeout = MetadataProposalSetSql.CommandTimeoutSeconds;
-            cmd.AddBound("@rows", MetadataProposalSetSql.Json(batch), DbType.String);
-            added += await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            var rows = MetadataProposalSetSql.Json(batch);
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    added += await AddBatchAsync(conn, rows, ct).ConfigureAwait(false);
+                    break;
+                }
+                catch (DbException ex) when (attempt < MaxAttempts && _dialect.IsTransient(ex))
+                {
+                    // A decision of the same proposals took the locks in another order; nothing of the batch is stored.
+                }
+            }
         }
 
         return added;
+    }
+
+    private async Task<int> AddBatchAsync(DbConnection conn, string rows, CancellationToken ct)
+    {
+        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await ExecuteSetAsync(_dialect.SelectSql(MetadataProposalSetSql.ReplacePg, MetadataProposalSetSql.ReplaceSs)).ConfigureAwait(false);
+            var added = await ExecuteSetAsync(_dialect.SelectSql(MetadataProposalSetSql.InsertMissingPg, MetadataProposalSetSql.InsertMissingSs)).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return added;
+        }
+        catch
+        {
+            await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+            throw;
+        }
+
+        async Task<int> ExecuteSetAsync(string sql)
+        {
+            await using var cmd = conn.CreateGovernanceCommand(tx, sql);
+            cmd.CommandTimeout = MetadataProposalSetSql.CommandTimeoutSeconds;
+            cmd.AddBound("@rows", rows, DbType.String);
+            return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
     }
 
     private static void Validate(MetadataProposal proposal)
