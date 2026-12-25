@@ -209,7 +209,7 @@ public sealed class TrinoClientMetadataStatementsTests
     [Trait("Category", "Security")]
     public async Task DeeplyNestedFilter_IsRefused_BeforeAnyRead(string open, string close)
     {
-        foreach (var depth in new[] { TrinoMetadataSelect.MaxDepth + 10, 2_000 })
+        foreach (var depth in new[] { TrinoMetadataSelect.MaxDepth + 1, 2_000 })
         {
             var inner = open == "upper(" ? "table_name" : "table_name = 'a'";
             var filter = string.Concat(Enumerable.Repeat(open, depth)) + inner + string.Concat(Enumerable.Repeat(close, depth)) + (open == "upper(" ? " = 'A'" : string.Empty);
@@ -233,7 +233,7 @@ public sealed class TrinoClientMetadataStatementsTests
     {
         string Filter(int terms) => "SELECT table_name FROM information_schema.tables WHERE " + string.Join(" OR ", Enumerable.Range(0, terms).Select(i => $"table_name = 't{i}'")) + " OR table_name = 'orders'";
 
-        Column(await RunAsync(Filter(500)), "table_name").ShouldBe(["orders"]);
-        await Should.ThrowAsync<NotSupportedException>(() => RunAsync(Filter(900)));
+        Column(await RunAsync(Filter(150)), "table_name").ShouldBe(["orders"]);
+        await Should.ThrowAsync<NotSupportedException>(() => RunAsync(Filter(200)));
     }
 }

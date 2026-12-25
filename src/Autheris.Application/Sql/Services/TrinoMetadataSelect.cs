@@ -16,11 +16,8 @@ using TrinoSqlEngine.Ast.Nodes;
 /// </summary>
 internal sealed class TrinoMetadataSelect
 {
-    /// <summary>Longest statement that is compiled here.</summary>
-    internal const int MaxStatementLength = 16_384;
-
-    /// <summary>Deepest nesting of an expression; a chain of AND, OR or || counts once.</summary>
-    internal const int MaxDepth = 64;
+    /// <summary>Levels of parentheses, NOT and calls in an expression. The compilation and the evaluation use one stack frame group per level.</summary>
+    internal const int MaxDepth = 32;
 
     private const int MaxOutputs = 256;
     private const string Text = "varchar";
@@ -207,6 +204,7 @@ internal sealed class TrinoMetadataSelect
 
     private void AddOrder(OrderByElement element)
     {
+        Require(_order.Count < (_relation?.Columns.Length ?? _outputs.Count));
         Compiled value;
         if (element.Expression is LiteralExpression { Type: LiteralType.Integer, Value: long position })
         {
@@ -288,7 +286,12 @@ internal sealed class TrinoMetadataSelect
     private Compiled Of(Expression expression, int depth)
     {
         Require(depth <= MaxDepth);
-        depth++;
+        if (expression is ParenthesizedExpression or UnaryExpression { Operator: UnaryOperator.Not or UnaryOperator.Negate }
+            or CaseExpression or CastExpression or TrimExpression or FunctionCallExpression)
+        {
+            depth++;   // the operands of every other expression nest only through one of these
+        }
+
         switch (expression)
         {
             case ParenthesizedExpression parenthesized:

@@ -51,6 +51,9 @@ internal sealed record TrinoMetadataRelation(
 /// </summary>
 internal static class TrinoJdbcMetadataShapes
 {
+    /// <summary>Longest metadata statement that is read.</summary>
+    internal const int MaxClauseLength = 4096;
+
     internal const string NotSupportedMessage = "The metadata statement shape is not supported.";
     internal const string InformationSchema = "information_schema";
     internal const string SystemCatalog = "system";

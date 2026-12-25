@@ -60,7 +60,7 @@ public static partial class TrinoMetadataQueryHandler
     /// <summary>The plan of a metadata statement, or null when the statement is none. A malformed or too long statement is none either.</summary>
     private static MetadataPlan? Plan(string rawSql, TrinoSession session, IReadOnlyDictionary<string, object?>? parameters)
     {
-        if (!MayBeMetadata(rawSql, session) || rawSql.Length > TrinoMetadataSelect.MaxStatementLength)
+        if (!MayBeMetadata(rawSql, session) || rawSql.Length > TrinoJdbcMetadataShapes.MaxClauseLength)
         {
             return null;
         }
@@ -151,7 +151,27 @@ public static partial class TrinoMetadataQueryHandler
             return null;
         }
 
+        RequireNestingLimit(tree);
         return new SelectPlan(TrinoMetadataSelect.Compile(statement, target.Relation, parameters, session), target.Relation, target.Catalog);
+    }
+
+    /// <summary>Limits the open levels of parentheses and NOT. They are counted in the parse tree, because the syntax tree drops redundant parentheses.</summary>
+    private static void RequireNestingLimit(IParseTree tree)
+    {
+        var pending = new Stack<(IParseTree Node, int Level)>([(tree, 0)]);
+        while (pending.TryPop(out var item))
+        {
+            var level = item.Node is SqlBaseParser.ParenthesizedExpressionContext or SqlBaseParser.LogicalNotContext ? item.Level + 1 : item.Level;
+            if (level > TrinoMetadataSelect.MaxDepth)
+            {
+                throw TrinoJdbcMetadataShapes.NotSupported();
+            }
+
+            for (var i = 0; i < item.Node.ChildCount; i++)
+            {
+                pending.Push((item.Node.GetChild(i), level));
+            }
+        }
     }
 
     private static SelectPlan Listing(

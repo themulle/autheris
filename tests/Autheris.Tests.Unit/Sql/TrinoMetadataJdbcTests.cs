@@ -159,6 +159,56 @@ public sealed class TrinoMetadataJdbcTests
         rig.DecisionPoint.ManyCalls.ShouldBe(0);
     }
 
+    /// <summary>A WHERE clause with <paramref name="levels"/> levels around one predicate that matches the orders table.</summary>
+    private static string Nested(int levels, string open = "(", string close = ")") =>
+        string.Concat(Enumerable.Repeat(open, levels)) + "table_name = 'orders'" + string.Concat(Enumerable.Repeat(close, levels));
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_NestingDepthOfTheWhereClause_IsLimited()
+    {
+        const string prefix = "SELECT table_name FROM information_schema.tables WHERE ";
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+
+        // The limit counts open levels, so siblings of the greatest depth are accepted.
+        Column((await rig.RunAsync(prefix + Nested(32) + " AND " + Nested(32) + " AND " + Nested(32, "NOT ", " ")))!, "table_name").ShouldBe(["orders"]);
+        foreach (var where in new[] { Nested(33), Nested(33, "NOT ", " "), Nested(17, "NOT (") })
+        {
+            (await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync(prefix + where))).Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_LengthOfTheStatement_IsLimited()
+    {
+        const string prefix = "SELECT table_name FROM information_schema.tables WHERE ";
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+        string Or(int terms) => prefix + string.Join(" OR ", Enumerable.Repeat("table_name='orders'", terms));
+
+        Column((await rig.RunAsync(Or(170)))!, "table_name").ShouldBe(["orders"]);
+        foreach (var sql in new[]
+                 {
+                     Or(200),
+                     "SELECT table_name FROM information_schema.tables ORDER BY " + string.Join(",", Enumerable.Repeat("1", 100)),
+                     "SELECT table_name FROM information_schema.tables ORDER BY 99999999999"
+                 })
+        {
+            (await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync(sql))).Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
+        }
+    }
+
+    [Theory]
+    [InlineData("(", ")")]
+    [InlineData("NOT ", " ")]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_VeryLargeStatement_IsRefusedBeforeItIsParsed(string open, string close)
+    {
+        var rig = new Rig([Orders], [Obj(Orders)]);
+
+        await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE " + Nested(60_000, open, close)));
+    }
+
     [Fact]
     public async Task SystemJdbcTables_LikeEscapeFilter()
     {
