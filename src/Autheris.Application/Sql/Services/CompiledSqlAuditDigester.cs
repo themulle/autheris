@@ -41,7 +41,7 @@ public sealed class CompiledSqlAuditDigester
     private readonly object _gate = new();
     private volatile Keys? _keys;
 
-    private sealed record Keys(byte[] Digest, byte[] OriginalHash, byte[] BoundValues);
+    private sealed record Keys(byte[] Audit, byte[] Digest, byte[] OriginalHash, byte[] BoundValues);
 
     public CompiledSqlAuditDigester(IOptions<GatewayOptions> options, IKeyVaultSecretProvider? secretProvider = null, IHostEnvironment? environment = null)
     {
@@ -64,11 +64,14 @@ public sealed class CompiledSqlAuditDigester
         return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, 32, info: AuditChainInfo);
     }
 
-    /// <summary>Derives a purpose-specific key from the resolved audit key via HKDF-SHA256.</summary>
+    /// <summary>
+    /// Derives a purpose-specific key from the resolved audit key via HKDF-SHA256. It uses the cached audit key like every other digest, so a
+    /// token stays valid while the key source is unavailable or changes under a running process.
+    /// </summary>
     public byte[] DerivePurposeKey(string info)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(info);
-        return HKDF.DeriveKey(HashAlgorithmName.SHA256, ResolveAuditKey(), 32, info: Encoding.UTF8.GetBytes(info));
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, Resolved().Audit, 32, info: Encoding.UTF8.GetBytes(info));
     }
 
     /// <summary>
@@ -186,7 +189,9 @@ public sealed class CompiledSqlAuditDigester
         }
     }
 
+    /// <summary>The audit key is copied: the array belongs to the key source, which may reuse or clear it.</summary>
     private static Keys Derive(byte[] auditKey) => new(
+        [.. auditKey],
         HKDF.DeriveKey(HashAlgorithmName.SHA256, auditKey, 32, info: DigestKeyInfo),
         HKDF.DeriveKey(HashAlgorithmName.SHA256, auditKey, 32, info: OriginalHashKeyInfo),
         HKDF.DeriveKey(HashAlgorithmName.SHA256, auditKey, 32, info: BoundValuesKeyInfo));
