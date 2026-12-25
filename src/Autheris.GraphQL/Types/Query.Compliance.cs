@@ -24,7 +24,7 @@ public sealed partial class Query
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
         CancellationToken ct = default)
     {
-        var callerContext = GetCallerSecurityContext(httpContextAccessor, "Authentication is required for GDPR access reports.", resolverContext);
+        var callerContext = GetCallerSecurityContext(httpContextAccessor, "Authentication is required for table access reports.", resolverContext);
 
         TableIdentifier? tableId = null;
         if (!string.IsNullOrWhiteSpace(domain) && !string.IsNullOrWhiteSpace(schema) && !string.IsNullOrWhiteSpace(tableName))
@@ -50,7 +50,7 @@ public sealed partial class Query
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("FORBIDDEN")
-                .SetMessage("GDPR access reports for other identities require GovernanceAdmin rights.")
+                .SetMessage("Table access reports for other identities require GovernanceAdmin rights.")
                 .Build());
         }
 

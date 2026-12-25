@@ -205,7 +205,7 @@ public sealed class TrinoProtocolEndpointsTests
         root.GetProperty("stats").GetProperty("state").GetString().ShouldBe("FAILED");
         var error = root.GetProperty("error");
         error.GetProperty("errorType").GetString().ShouldBe("INSUFFICIENT_RESOURCES");
-        error.GetProperty("errorCode").GetInt32().ShouldBe(131073);
+        error.GetProperty("errorCode").GetInt32().ShouldBe(131074);
         error.GetProperty("errorName").GetString().ShouldBe("QUERY_QUEUE_FULL");
     }
 

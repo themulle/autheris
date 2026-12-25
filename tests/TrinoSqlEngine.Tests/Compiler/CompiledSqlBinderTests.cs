@@ -587,6 +587,40 @@ public class CompiledSqlBinderTests
         Assert.Equal(BinderMutationTests.FakeNpgsqlDbType.Unknown, parameter.NpgsqlDbType);
     }
 
+    [Theory]
+    [InlineData(true, BinderMutationTests.FakeNpgsqlDbType.Unknown)]
+    [InlineData(false, BinderMutationTests.FakeNpgsqlDbType.Text)]
+    public void ClientUuid_PostgreSql_ServerInferred_ButClientTextKeepsTheTextBind(bool uuid, BinderMutationTests.FakeNpgsqlDbType expected)
+    {
+        const string text = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
+        var compiled = Compiled("SELECT 1", new BoundParameter("$1", "$1", 0, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "p"))
+            with { Dialect = TargetSqlDialect.PostgreSql };
+        using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand(() => new InferredNpgsqlParameter());
+
+        new PostgreSqlCompiledSqlBinder().Bind(cmd, compiled, new Dictionary<string, object?> { ["p"] = uuid ? Guid.Parse(text) : text });
+
+        var parameter = Assert.IsType<InferredNpgsqlParameter>(cmd.Parameters[0]);
+        Assert.Equal(expected, parameter.NpgsqlDbType);
+        Assert.Equal(text, parameter.Value);
+    }
+
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql, 0)]
+    [InlineData(TargetSqlDialect.SqlServer, 2)]
+    public void InstantWithAnOffset_PostgreSql_BoundInUtc_ElsewhereUnchanged(TargetSqlDialect dialect, int hours)
+    {
+        var instant = new DateTimeOffset(2026, 7, 1, 12, 11, 12, TimeSpan.FromHours(2));
+        var compiled = Compiled("SELECT 1", new BoundParameter("$1", "$1", 0, null, SqlParameterType.TimestampTz, ParameterOrigin.ClientNamed, "p")) with { Dialect = dialect };
+        using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
+
+        ICompiledSqlBinder binder = dialect == TargetSqlDialect.PostgreSql ? new PostgreSqlCompiledSqlBinder() : new SqlServerCompiledSqlBinder();
+        binder.Bind(cmd, compiled, new Dictionary<string, object?> { ["p"] = instant });
+
+        var bound = Assert.IsType<DateTimeOffset>(cmd.Parameters[0].Value);
+        Assert.Equal(instant, bound);
+        Assert.Equal(TimeSpan.FromHours(hours), bound.Offset);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void KeysetSeekSlot_SqlServerVarcharColumn_BindsAnsi()
