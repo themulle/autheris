@@ -96,7 +96,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                     return new SubgraphLeafResult(SubgraphLeafOutcome.Clear, value);
                 }
 
-                var rule = access.Metadata.ColumnMaskingRules.TryGetValue(column.ColumnName, out var configured) && configured != null
+                var rule = (access.Decision.ColumnPolicy?.MaskingRules ?? access.Metadata.ColumnMaskingRules).TryGetValue(column.ColumnName, out var configured) && configured != null
                     ? configured
                     : RedactRule;
                 rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(rule, _options.Value.DataMasking?.HmacKeyId);

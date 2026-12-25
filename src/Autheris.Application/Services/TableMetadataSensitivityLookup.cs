@@ -65,23 +65,12 @@ public sealed class TableMetadataSensitivityLookup : ITableSensitivityLookup
                     }
                 }
 
-                if (metadata.ColumnMaskingRules.Count > 0) return true;
-
-                if (metadata.ColumnClassifications.Values.SelectMany(static x => x).Any(static cc => IsMaskingOrStrictClassificationCode(cc.Code)))
+                // One read for the classifications and one for the mask overrides of all columns (the local rows on top of the hydrated global ones).
+                var policy = await Autheris.Application.Policy.Classification.EffectiveColumnClassifications.ResolvePolicyAsync(
+                    _classificationRepoAccessor?.Invoke(), metadata, null, TimeProvider.System, ct).ConfigureAwait(false);
+                if (policy.MaskingRules.Count > 0 || policy.Classifications.Values.SelectMany(static x => x).Any(static cc => IsMaskingOrStrictClassificationCode(cc.Code)))
                 {
                     return true;
-                }
-
-                if (_classificationRepoAccessor?.Invoke() is { } classRepo && metadata.Columns is { Count: > 0 })
-                {
-                    // Issue #1043: one read for all columns (the local rows on top of the hydrated global ones), not one per column.
-                    var columnIds = metadata.Columns.Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
-                    if (columnIds.Count > 0)
-                    {
-                        var rows = await classRepo.GetColumnClassificationsBatchAsync(columnIds, ClassificationScopes.Local, ct).ConfigureAwait(false);
-                        if (rows.Values.Any(static list => list.Any(static r => IsMaskingOrStrictClassificationCode(r.Code))))
-                            return true;
-                    }
                 }
 
                 return false;

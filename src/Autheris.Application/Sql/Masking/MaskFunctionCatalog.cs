@@ -41,6 +41,10 @@ public static partial class MaskFunctionCatalog
     [GeneratedRegex(@"\A(?<name>[a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*)*?)(?:\s*\(.*\))?\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 100)]
     private static partial Regex TypeNameRegex();
 
+    /// <summary>A decimal with a precision and no decimals, for example <c>numeric(10)</c> or <c>number(10,0)</c>.</summary>
+    [GeneratedRegex(@"\A(?:decimal|numeric|number)\s*\(\s*[0-9]{1,3}\s*(?:,\s*0+\s*)?\)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 100)]
+    private static partial Regex DecimalWithoutScaleRegex();
+
     private static readonly FrozenSet<string> TextTypeNames = new[]
     {
         "text", "varchar", "nvarchar", "char", "nchar", "character varying", "character",
@@ -94,8 +98,11 @@ public static partial class MaskFunctionCatalog
     }
 
     /// <summary>Rounding to decimals changes no whole number, so a coordinate mask on a column of whole numbers would show the value.</summary>
-    public static bool HoldsWholeNumbers(string? dataType) =>
-        TypeNameRegex().Match(dataType?.Trim() ?? string.Empty) is { Success: true } match && IntegerTypeNames.Contains(match.Groups["name"].Value.ToLowerInvariant());
+    public static bool HoldsWholeNumbers(string? dataType)
+    {
+        var type = dataType?.Trim() ?? string.Empty;
+        return (TypeNameRegex().Match(type) is { Success: true } match && IntegerTypeNames.Contains(match.Groups["name"].Value.ToLowerInvariant())) || DecimalWithoutScaleRegex().IsMatch(type);
+    }
 
     public static bool IsCompatibleWithType(MaskFunction function, ClassificationColumnFamily family) => function switch
     {
