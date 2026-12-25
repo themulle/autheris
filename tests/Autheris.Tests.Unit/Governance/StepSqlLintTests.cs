@@ -197,7 +197,7 @@ public sealed class StepSqlLintTests
     }
 
     [Theory]
-    [InlineData("-- min-compatible-version: 0012 (adds a nullable column that older builds do not read)", 12)]
+    [InlineData("-- min-compatible-version: 0008 (adds a nullable column that older builds do not read)", 8)]
     [InlineData("-- min-compatible-version: 0013 (brings a restriction that older builds do not enforce)", 13)]
     public void CompatibilityHeader_StatesTheLowestVersionThatMayKeepServing(string header, int expected)
     {
@@ -218,6 +218,22 @@ public sealed class StepSqlLintTests
     public void NewStep_WithoutAUsableCompatibilityHeader_IsRefused(string sql, string violation) =>
         Should.Throw<InvalidOperationException>(() => SqlMigrationStep.Parse("postgresql", 13, "new_step", sql, EmptyDelta)).Message.ShouldContain(violation);
 
+    /// <summary>What a replica asks the history for: the highest value of the steps it does not know. One additive step must not hide another.</summary>
+    [Theory]
+    [InlineData(7, false)] // 0008 brings a rule
+    [InlineData(8, true)]
+    [InlineData(9, true)]
+    [InlineData(10, true)] // does not know two additive steps
+    [InlineData(11, true)]
+    public void Replica_SeveralAdditiveStepsBehind_MayKeepServing(int known, bool compatible)
+    {
+        var steps = SqlMigrationStep.LoadEmbedded("postgresql").Where(static s => s.Version <= 12).ToList();
+
+        var required = steps.Where(s => s.Version > known).Max(static s => s.MinCompatibleVersion ?? s.Version);
+
+        (required <= known).ShouldBe(compatible);
+    }
+
     [Fact]
     public void ShippedCatalogues_StateTheSameCompatibilityOnBothEngines()
     {
@@ -226,7 +242,6 @@ public sealed class StepSqlLintTests
         SqlMigrationStep.LoadEmbedded("sqlserver").ShouldAllBe(s => s.MinCompatibleVersion == postgres[s.Version]);
         postgres.Where(static p => p.Key > 7).ShouldAllBe(static p => p.Value != null && p.Value <= p.Key);
         postgres[8].ShouldBe(8, "older builds do not know why a column is clear");
-        postgres[9].ShouldBe(9, "older builds do not enforce the block of a data contract");
         postgres[7].ShouldBeNull("steps from before the statement stay incompatible with every older build");
     }
 }

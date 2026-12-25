@@ -3,10 +3,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;
 using Autheris.Infrastructure.Persistence.Migrations;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Autheris.Infrastructure.Health;
 
@@ -18,6 +20,8 @@ namespace Autheris.Infrastructure.Health;
 /// successful read the check is not ready.
 /// Every step states the lowest schema version a build must know to serve next to it (<c>min_compatible_version</c> of the history). A
 /// replica that satisfies all steps it does not know stays ready and reports degraded; a step without that statement is not compatible.
+/// With <c>GovernanceDb:Migrations:AllowNewerSchema</c> (the setting that also lets this binary start against a newer schema) any newer schema
+/// is reported as degraded and the replica stays ready.
 /// </summary>
 public sealed class GovernanceSchemaVersionReadinessCheck
 {
@@ -30,6 +34,7 @@ public sealed class GovernanceSchemaVersionReadinessCheck
     public GovernanceSchemaVersionReadinessCheck(
         MigrationPurgeStore purgeStore,
         IGovernanceSqlDialect dialect,
+        IOptions<GatewayOptions> options,
         ILogger<GovernanceSchemaVersionReadinessCheck>? logger = null)
         : this(
             (purgeStore ?? throw new ArgumentNullException(nameof(purgeStore))).GetAppliedSchemaMaxVersionAsync,
@@ -37,6 +42,7 @@ public sealed class GovernanceSchemaVersionReadinessCheck
             logger)
     {
         ReadRequiredVersionAsync = purgeStore.GetRequiredSchemaVersionAsync;
+        AllowNewerSchema = GovernanceMigrationRunnerBase.GetMigrationOptions(options).AllowNewerSchema;
     }
 
     public GovernanceSchemaVersionReadinessCheck(
@@ -50,6 +56,9 @@ public sealed class GovernanceSchemaVersionReadinessCheck
     }
 
     public int HighestKnownVersion => _highestKnownVersion;
+
+    /// <summary>A schema newer than this binary keeps the replica ready (the operator states that every unknown step is additive).</summary>
+    internal bool AllowNewerSchema { get; init; }
 
     /// <summary>Limit of one schema version read, well below the 5 s readiness probe timeout.</summary>
     internal TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(2);
@@ -70,7 +79,7 @@ public sealed class GovernanceSchemaVersionReadinessCheck
         try
         {
             var applied = await _readAppliedMaxVersionAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
-            var required = applied > _highestKnownVersion && ReadRequiredVersionAsync is { } readRequired
+            var required = applied > _highestKnownVersion && !AllowNewerSchema && ReadRequiredVersionAsync is { } readRequired
                 ? await readRequired(_highestKnownVersion, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false)
                 : applied;
             state = new SchemaState(applied, required);
@@ -106,6 +115,15 @@ public sealed class GovernanceSchemaVersionReadinessCheck
                 ComponentName,
                 true,
                 $"degraded: governance schema version {appliedMax} is newer than this binary (max {_highestKnownVersion}); every newer step states that this binary may keep serving.",
+                AffectsReadiness: true);
+        }
+
+        if (appliedMax > _highestKnownVersion && AllowNewerSchema)
+        {
+            return new HealthCheckComponentResult(
+                ComponentName,
+                true,
+                $"degraded: governance schema version {appliedMax} is newer than this binary (max {_highestKnownVersion}); accepted by AllowNewerSchema.",
                 AffectsReadiness: true);
         }
 

@@ -207,7 +207,8 @@ internal static class StepSqlLint
     {
         if (header is null)
         {
-            return required ? ["the step needs a '-- min-compatible-version: NNNN (reason)' header"] : [];
+            return required ? ["the step needs a '-- min-compatible-version: NNNN (reason)' header that names the oldest version whose build may keep serving: the step itself " +
+                "when it brings a rule or changes something older builds use, otherwise the value of the step before it"] : [];
         }
 
         var match = CompatibilityHeader.Match(header);

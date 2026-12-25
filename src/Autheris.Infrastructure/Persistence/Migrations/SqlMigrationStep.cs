@@ -13,8 +13,10 @@ namespace Autheris.Infrastructure.Persistence.Migrations;
 /// string and the batches executed are cut from the same string, so hash and execution cannot diverge (I388-SC-01).
 /// Header lines: <c>-- guard: SELECT ...</c> (1 = already applied, statements skipped), <c>-- phase3: ID</c> and
 /// <c>-- online-index: name</c> (an online index step: one index build that runs without a transaction, see <see cref="StepSqlLint"/>).
-/// <c>-- min-compatible-version: NNNN (reason)</c> states which older builds may keep serving next to the step: those that know at least
-/// step NNNN. A step that brings a rule older builds would not enforce, or that changes or removes something they use, names its own version.
+/// <c>-- min-compatible-version: NNNN (reason)</c> states the oldest schema version whose build may keep serving next to the step. A step that
+/// brings a rule older builds would not enforce, or that changes or removes something they use, names itself. Any other step (tables and columns
+/// that older builds do not read) repeats the value of the step before it, not the number of that step: a replica compares its version with the
+/// highest value of all steps it does not know, so the number of the previous step would refuse every replica that is two steps behind.
 /// The header is mandatory after step <see cref="LastStepWithoutCompatibilityHeader"/>.
 /// </summary>
 internal sealed partial class SqlMigrationStep
@@ -27,10 +29,10 @@ internal sealed partial class SqlMigrationStep
 
     /// <summary>
     /// What the header would say for the steps written before it existed. 0008 brings the origin of clear columns, which decides whether a later
-    /// mask applies, and 0009 brings contracts that can block reads: older builds enforce neither. 0010 to 0012 only add tables and columns that a
-    /// build without them does not read. Earlier steps state nothing.
+    /// mask applies: an older build ignores it. 0009 to 0012 add tables and columns that a build without them does not read; data contracts (0009)
+    /// affect no read. Earlier steps state nothing.
     /// </summary>
-    private static readonly Dictionary<int, int> StatedCompatibility = new() { [8] = 8, [9] = 9, [10] = 9, [11] = 10, [12] = 11 };
+    private static readonly Dictionary<int, int> StatedCompatibility = new() { [8] = 8, [9] = 8, [10] = 8, [11] = 8, [12] = 8 };
 
     /// <summary><see cref="Exception.Data"/> key that carries the 1-based number of the batch that failed.</summary>
     internal const string FailedBatchDataKey = "autheris.migration.failed-batch";
