@@ -112,6 +112,26 @@ public sealed class SnapshotInvalidationTests
         }
     }
 
+    [Theory]
+    [InlineData("row policies")]
+    [InlineData("caller attributes")]
+    [InlineData("trusted documents")]
+    [InlineData("data contracts")]
+    public async Task Requests_that_wait_for_the_reload_share_it(string kind)
+    {
+        var (read, invalidate) = Provider(kind);
+        await read();
+        _store.Generation = 2;
+        invalidate();
+        _store.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = _store.GenerationReads;
+        var waiting = Enumerable.Range(0, 20).Select(_ => read()).ToArray();
+        _store.Gate.SetResult();
+
+        (await Task.WhenAll(waiting)).ShouldAllBe(static g => g == 2);
+        (_store.GenerationReads - reads).ShouldBe(1);
+    }
+
     [Fact]
     public async Task Request_after_a_write_does_not_settle_for_the_reload_that_began_before_it()
     {
@@ -136,12 +156,15 @@ public sealed class SnapshotInvalidationTests
 
         public int Loads { get; set; }
 
+        public int GenerationReads { get; private set; }
+
         public TaskCompletionSource? Gate { get; set; }
 
         public object Answer<T>(string method, Func<long, T> snapshot)
         {
             if (method.StartsWith("Get", StringComparison.Ordinal) && method.EndsWith("GenerationAsync", StringComparison.Ordinal))
             {
+                GenerationReads++;
                 return Task.FromResult(LoadedBeforeTheGate ?? Generation);
             }
 

@@ -36,7 +36,7 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
 
     public async ValueTask<CallerAttributeSnapshot> GetAsync(CancellationToken ct)
     {
-        if (_mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAt)) < CheckInterval)
+        if (Current() is { } current)
         {
             return current;
         }
@@ -44,6 +44,11 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
         await _reload.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (Current() is { } loaded)
+            {
+                return loaded; // by the request that held the lock
+            }
+
             var begun = _mark.Begin();
             long generation = await _repository.GetCallerAttributeGenerationAsync(ct).ConfigureAwait(false);
             if (_snapshot == null || _snapshot.Generation != generation)
@@ -69,4 +74,8 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
             _reload.Release();
         }
     }
+
+    /// <summary>The snapshot, unless it is older than an invalidation or due for a check.</summary>
+    private CallerAttributeSnapshot? Current() =>
+        _mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAt)) < CheckInterval ? current : null;
 }

@@ -58,7 +58,7 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
 
     public async ValueTask<VirtualFilterSnapshot> GetAsync(CancellationToken ct = default)
     {
-        if (_mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAtTicks)) < _checkInterval)
+        if (Current() is { } current)
         {
             return current;
         }
@@ -66,6 +66,11 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
         await _reload.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (Current() is { } loaded)
+            {
+                return loaded; // by the request that held the lock
+            }
+
             var begun = _mark.Begin();
             long generation = await _repository.GetGenerationAsync(ct).ConfigureAwait(false);
             if (_snapshot == null || _snapshot.Generation != generation)
@@ -88,4 +93,8 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
             _reload.Release();
         }
     }
+
+    /// <summary>The snapshot, unless it is older than an invalidation or due for a check.</summary>
+    private VirtualFilterSnapshot? Current() =>
+        _mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAtTicks)) < _checkInterval ? current : null;
 }
