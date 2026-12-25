@@ -316,6 +316,12 @@ public static partial class WebSqlEndpoints
             {
                 httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
             }
+
+            if (status.StaleAsOf is { } staleAsOf)
+            {
+                Autheris.Application.Products.StaleReads.Report(staleAsOf);
+                responseObj[Autheris.Application.Products.StaleReads.FieldName] = Autheris.Application.Products.StaleReads.Format(staleAsOf);
+            }
         }
 
         if (webSqlError != null)

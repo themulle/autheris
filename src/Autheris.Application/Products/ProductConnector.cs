@@ -113,6 +113,7 @@ public sealed class ProductConnector : IAutherisConnector
                 }
 
                 await router.EnsureUnchangedAsync(productObject, decidedBinding, ct).ConfigureAwait(false);
+                StaleReads.Report(route.StaleAsOf);
 
                 // the read is on record before the rows leave the reader (an audit failure aborts it)
                 if (readAudit is not null)

@@ -251,6 +251,39 @@ public sealed class ProductAvailabilityTests : IDisposable
         (_h.CatalogObjects.Persists - writes).ShouldBeLessThanOrEqualTo(2);
     }
 
+    [Fact]
+    public async Task Live_result_bridges_a_short_interruption_only()
+    {
+        await CreateAsync(new LoadSettings(LoadMode.Live));
+        (await ReadAsync()).ShouldBe("1,2");
+        _runner.Failure = _ => new InvalidOperationException("source down");
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+        (await ReadAsync()).ShouldBe("1,2");
+
+        _time.Advance(TimeSpan.FromSeconds(40));
+        (await ReadAsync()).ShouldBe(ProductErrorCodes.Stale, "without a sweep of the cache in between");
+    }
+
+    [Fact]
+    public async Task Rows_of_a_failed_reload_are_reported_with_their_load_time()
+    {
+        await CreateAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10));
+        var loadedAt = _time.GetUtcNow();
+        using (var current = StaleReads.Collect())
+        {
+            (await ReadAsync()).ShouldBe("1,2");
+            current.AsOf.ShouldBeNull();
+        }
+
+        _runner.Failure = _ => new InvalidOperationException("source down");
+        _time.Advance(TimeSpan.FromMinutes(12));
+
+        using var stale = StaleReads.Collect();
+        (await ReadAsync()).ShouldBe("1,2");
+        stale.AsOf.ShouldBe(loadedAt);
+    }
+
     [Theory]
     [InlineData(LoadMode.Live, false)]
     [InlineData(LoadMode.Live, true)]

@@ -220,23 +220,32 @@ public static class TrinoQueryResultsWriter
             responseObj["error"] = trinoError;
         }
 
-        if (status.Truncated && isLastPage)
+        Autheris.Application.Products.StaleReads.Report(status.StaleAsOf);
+        if (isLastPage && Warnings(status) is { Length: > 0 } warnings)
         {
-            responseObj["warnings"] = new[]
-            {
-                new
-                {
-                    warningCode = new
-                    {
-                        code = 0x0F00_0001,
-                        name = "AUTHERIS_ROW_LIMIT"
-                    },
-                    message = "The result was truncated at the gateway row limit."
-                }
-            };
+            responseObj["warnings"] = warnings;
         }
 
         await httpContext.Response.WriteAsJsonAsync(responseObj, /* Status200OK */ ct);
+    }
+
+    private static object[] Warnings(StatementExecutionStatus status)
+    {
+        static object Warning(int code, string name, string message) => new { warningCode = new { code, name }, message };
+
+        List<object> warnings = [];
+        if (status.Truncated)
+        {
+            warnings.Add(Warning(0x0F00_0001, "AUTHERIS_ROW_LIMIT", "The result was truncated at the gateway row limit."));
+        }
+
+        if (status.StaleAsOf is { } staleAsOf)
+        {
+            warnings.Add(Warning(
+                0x0F00_0002, "AUTHERIS_STALE_DATA", $"A data product could not be refreshed; its rows are from {Autheris.Application.Products.StaleReads.Format(staleAsOf)}."));
+        }
+
+        return [.. warnings];
     }
 
     /// <summary>The Trino error type, code and standard name of a failure kind.</summary>

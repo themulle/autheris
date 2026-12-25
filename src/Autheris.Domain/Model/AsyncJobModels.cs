@@ -57,7 +57,11 @@ public sealed record AsyncJobDescriptor(
     System.Collections.Generic.IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>? SubmittedTableSnapshots = null,
     string? ErrorCode = null,
     string? StepUpTicketId = null,
-    bool Truncated = false);
+    bool Truncated = false)
+{
+    /// <summary>The load time of the oldest stale data product rows in the result file; null for current rows.</summary>
+    public DateTimeOffset? StaleAsOf { get; init; }
+}
 
 /// <summary>The kind of an asynchronous operation (wire values <c>QUERY_JOB</c>, <c>SQL_STATEMENT</c>, <c>MATERIALIZATION</c>).</summary>
 public enum AsyncOperationKind
@@ -87,4 +91,9 @@ public sealed record AsyncJobStatusResponse(
     string? ErrorMessage = null,
     string? ErrorCode = null,
     string? TicketId = null,
-    bool Truncated = false);
+    bool Truncated = false)
+{
+    /// <summary>Present when the result contains rows of a data product that could not be refreshed: the load time of the oldest of them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? StaleAsOf { get; init; }
+}

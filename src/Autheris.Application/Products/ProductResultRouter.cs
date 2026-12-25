@@ -43,7 +43,10 @@ public sealed class ProductResultRouter(IDataProductRepository products, Product
             throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
         }
 
-        return new TableCacheRoutingDecision(IsCached: true, CanSatisfyFully: true, InternalStorageTarget: metadata.ActiveViewName, Metadata: metadata);
+        return new TableCacheRoutingDecision(IsCached: true, CanSatisfyFully: true, InternalStorageTarget: metadata.ActiveViewName, Metadata: metadata)
+        {
+            StaleAsOf = result.Stale ? result.LoadedAt : null
+        };
     }
 
     public async Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default)
