@@ -46,6 +46,7 @@ public static partial class OdcsReader
         }
 
         string? rule = null;
+        string? argumentText = null;
         string? query = null;
         string? engine = null;
         string? implementation = null;
@@ -65,6 +66,7 @@ public static partial class OdcsReader
                     throw ReadContext.Reject(DocumentRejection.WrongType, f.ChildPath("arguments"), arguments);
                 }
 
+                argumentText = arguments is null ? null : CustomPropertyReader.TextOf(arguments);
                 operators = ReadOperators(f);
                 break;
             case "sql":
@@ -88,6 +90,7 @@ public static partial class OdcsReader
             Severity = severity,
             Metric = effective == "library" ? metric : null,
             Rule = rule,
+            Arguments = argumentText,
             Query = query,
             Engine = engine,
             Implementation = implementation,

@@ -129,20 +129,36 @@ public static class ReviewedCatalogTexts
         Get(left.Table.SourceMeta, SourceTextsKey) == Get(right.Table.SourceMeta, SourceTextsKey)
         && left.Columns.All(c => Get(c.Meta, SourceTextsKey) == Get(Find(right, c.ColumnName)?.Meta, SourceTextsKey));
 
+    private static readonly Dictionary<string, ReviewedText> FieldNames = Enum.GetValues<ReviewedText>().ToDictionary(f => f.ToString(), StringComparer.Ordinal);
+
+    /// <summary>Reads a record. Only exact field names with a text count. Metadata can hold anything, so a value that is no record reads as an empty one.</summary>
     private static Dictionary<ReviewedText, string> ReadFields(IReadOnlyDictionary<string, string>? meta, string key)
     {
+        var fields = new Dictionary<ReviewedText, string>();
         if (Get(meta, key) is not { Length: > 0 } json)
         {
-            return [];
+            return fields;
         }
 
         try
         {
-            var raw = JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? [];
-            return raw.Where(e => Enum.TryParse<ReviewedText>(e.Key, out _)).ToDictionary(e => Enum.Parse<ReviewedText>(e.Key), e => e.Value);
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var entry in document.RootElement.EnumerateObject())
+                {
+                    if (FieldNames.TryGetValue(entry.Name, out var field) && entry.Value.ValueKind == JsonValueKind.String)
+                    {
+                        fields[field] = entry.Value.GetString()!;
+                    }
+                }
+            }
+
+            return fields;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
+            // Not JSON, or JSON with text that is not valid Unicode.
             return [];
         }
     }
@@ -370,13 +386,33 @@ public static class ReviewedCatalogTexts
         || (key.Equals(ColumnTermsKey, StringComparison.OrdinalIgnoreCase) && Origins(meta).ContainsKey(ReviewedText.SearchTerms))
         || (key.Equals(BindingKey(ReviewedText.Terms), StringComparison.OrdinalIgnoreCase) && Origins(meta).ContainsKey(ReviewedText.Terms));
 
-    private static bool HasRecord(IReadOnlyDictionary<string, string>? meta) => meta is not null && (meta.ContainsKey(MarkerKey) || meta.ContainsKey(SourceTextsKey));
+    /// <summary>A write for a table that is not stored. Nothing of it was approved, so a record of an approval it brings is dropped.</summary>
+    internal static TableMetadata WithoutRecords(TableMetadata incoming)
+    {
+        ArgumentNullException.ThrowIfNull(incoming);
+        if (HasRecord(incoming.Table.SourceMeta))
+        {
+            incoming = incoming with { Table = incoming.Table with { SourceMeta = Without(incoming.Table.SourceMeta!) } };
+        }
+
+        return incoming.Columns.Any(c => HasRecord(c.Meta))
+            ? incoming with { Columns = [.. incoming.Columns.Select(c => HasRecord(c.Meta) ? Copy(c, c.DisplayName, c.Description, Without(c.Meta) ?? []) : c)] }
+            : incoming;
+    }
+
+    /// <summary>The keys only an approval writes. The stored metadata is read without letter case, so they are recognized the same way.</summary>
+    private static bool IsReserved(string key) => key.Equals(MarkerKey, StringComparison.OrdinalIgnoreCase) || key.Equals(SourceTextsKey, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasRecord(IReadOnlyDictionary<string, string>? meta) => meta is { Count: > 0 } && meta.Keys.Any(IsReserved);
 
     private static Dictionary<string, string>? Without(IReadOnlyDictionary<string, string> meta)
     {
-        var copy = new Dictionary<string, string>(meta, StringComparer.OrdinalIgnoreCase);
-        copy.Remove(MarkerKey);
-        copy.Remove(SourceTextsKey);
+        var copy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in meta.Where(m => !IsReserved(m.Key)))
+        {
+            copy[key] = value;
+        }
+
         return copy.Count == 0 ? null : copy;
     }
 

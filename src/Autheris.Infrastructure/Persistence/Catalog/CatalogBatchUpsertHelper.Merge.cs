@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Services;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Exceptions;
 using Autheris.Infrastructure.Persistence;
@@ -31,6 +32,12 @@ internal interface IReviewedTextDecision
 
 internal static partial class CatalogBatchUpsertHelper
 {
+    private const int MaxTablesPerChunk = 500;
+
+    /// <summary>Most tables one transaction names: three parameters each, within the parameter limit of the engine.</summary>
+    internal static int TablesPerChunk(IGovernanceSqlDialect dialect) => Math.Clamp(
+        dialect.ParameterBudget.CalculateEffectiveChunkSize(MaxTablesPerChunk, 3, 0, dialect.Select(DatabaseDialect.PostgreSql, DatabaseDialect.SqlServer), 50), 1, MaxTablesPerChunk);
+
     /// <summary>True for a conflict a retry of the transaction resolves. A unique violation counts: a concurrent writer committed the same natural key.</summary>
     internal static bool IsTransientConflict(IGovernanceSqlDialect dialect, Exception ex) =>
         ex is DbException dbEx && (dialect.IsTransient(dbEx) || dialect.IsUniqueViolation(dbEx) || dbEx.IsTransient || dbEx.SqlState is "40001" or "40P01");
@@ -86,7 +93,7 @@ internal static partial class CatalogBatchUpsertHelper
     /// <summary>
     /// The one merge of a write with the stored governance state (<see cref="CatalogGovernanceRatchet.Merge(TableMetadata, TableMetadata?)"/>),
     /// run on the rows this transaction has locked and read, so it never depends on a read that happened before the lock. A new table
-    /// is written as requested. When single column or mask rows cannot be read, the write replaces those rows, while the table's own state
+    /// is written as requested, without a record of approvals. When single column or mask rows cannot be read, the write replaces those rows, while the table's own state
     /// (activation and lifecycle, required filters, group size) and every readable row are still merged.
     /// </summary>
     private static TableMetadata[] MergeWithStoredState(
@@ -100,7 +107,7 @@ internal static partial class CatalogBatchUpsertHelper
             var incoming = requested[i];
             if (!existingTables.TryGetValue(NormalizedIdentifierKey.From(incoming.Identifier), out var stored))
             {
-                merged[i] = incoming;
+                merged[i] = CatalogGovernanceRatchet.Merge(incoming, null);
                 continue;
             }
 

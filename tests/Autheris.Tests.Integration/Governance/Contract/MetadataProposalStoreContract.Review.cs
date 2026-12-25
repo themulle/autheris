@@ -163,12 +163,14 @@ public abstract partial class MetadataProposalStoreContract
         var key = DataContractKeys.TableKey(table);
         await Store.DataContracts.UpsertAsync(new StoredContract("odcs-" + Guid.NewGuid().ToString("N"), key, "erp", "Dbo", table.TableName, "1.0.0", DataContractStatus.Active, ContractEnforcement.Block, [new StoredAssertion("not-empty", AssertionType.RowCount, null, null, AssertionSeverity.Critical)], "S-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "orders"), 0);
         var enforcement = await ProposeAsync(table, MetadataProposalKinds.ContractEnforcement, "BLOCK", "WARN");
-        var severity = await ProposeAsync(table, MetadataProposalKinds.AssertionPrefix + "not-empty", "CRITICAL", "INFO");
+        var rule = (await Store.DataContracts.FindByTableKeyAsync(key))!.Assertions.Single();
+        var looser = rule with { Severity = AssertionSeverity.Info, RuleJson = "{\"threshold\":\"mustBe=0\"}" };
+        var severity = await ProposeAsync(table, MetadataProposalKinds.AssertionPrefix + "not-empty", AssertionDefinition.Serialize(rule), AssertionDefinition.Serialize(looser));
         (await Review.ListAsync(Principal(), new MetadataProposalFilter(SourceDocument: "orders", ChangeKind: MetadataProposalKinds.ContractEnforcement), null, 10)).Items.Select(i => i.Proposal.Id).ShouldBe([enforcement]);
         (await Review.DecideAsync(Principal(), enforcement, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
         (await Review.DecideAsync(Principal(), severity, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
         var contract = (await Store.DataContracts.FindByTableKeyAsync(key))!;
-        (contract.Enforcement, contract.Assertions.Single().Severity).ShouldBe((ContractEnforcement.Warn, AssertionSeverity.Info));
+        (contract.Enforcement, contract.Assertions.Single()).ShouldBe((ContractEnforcement.Warn, looser));
     }
 
     [RequiresContainerRuntimeFact]
@@ -206,6 +208,47 @@ public abstract partial class MetadataProposalStoreContract
         rest.Selected.ShouldBe(1);
         (await Review.DecideManyAsync(Principal(), filter, false, rest.SelectionHash!, "outdated")).Decided.ShouldBe(1);
         (await StatusOfAsync(proposals[3].Id)).ShouldBe(MetadataProposalStatus.Rejected);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_bulk_decision_covers_more_tables_than_one_statement_takes()
+    {
+        if (!Store.IsAvailable) return;
+
+        // One proposal per table: a part of the set names more tables than SQL Server accepts parameters for.
+        const int count = 1100;
+        var prefix = "B" + Guid.NewGuid().ToString("N") + "_";
+        var tables = Enumerable.Range(0, count).Select(i => new TableIdentifier("erp", "Dbo", $"{prefix}{i:0000}")).ToList();
+        await Store.TableMetadata.UpsertTableMetadataBatchAsync([.. tables.Select(id => new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table { SourceType = "SqlServer", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = "Old title", IsActive = true },
+            Columns = [new TableColumn { ColumnName = "Id", DataType = "int" }]
+        })]);
+        var run = new MetadataImportRun(Guid.NewGuid().ToString("D"), "odcs", null, null, Hash, 1, "S-1-5-21-1000");
+        await Store.MetadataProposals.RecordRunAsync(run);
+        var now = DateTimeOffset.UtcNow;
+        List<MetadataProposal> Propose(string kind) => [.. tables.Select(DataContractKeys.TableKey).Select(key => new MetadataProposal(
+            Guid.NewGuid().ToString("D"), run.Id, key, null, kind, null, "One row per day", MetadataStateHash.Compute(key, kind), MetadataProposalStatus.Pending, "S-1-5-21-1000", now, now.AddDays(14)))];
+        (await Store.MetadataProposals.AddMissingAsync(Propose(MetadataProposalKinds.TableGranularity))).ShouldBe(count);
+        (await Store.MetadataProposals.AddMissingAsync(Propose(MetadataProposalKinds.TableDescription))).ShouldBe(count);
+
+        foreach (var (kind, approve) in new[] { (MetadataProposalKinds.TableGranularity, true), (MetadataProposalKinds.TableDescription, false) })
+        {
+            var filter = new MetadataProposalFilter(RunId: run.Id, ChangeKind: kind);
+            var preview = await Review.PreviewAsync(Principal(), filter, approve);
+
+            var result = await Review.DecideManyAsync(Principal(), filter, approve, preview.SelectionHash!, "reviewed");
+
+            (result.Failure, result.Status, result.Decided).ShouldBe((null, MetadataBulkStatus.Decided, count));
+        }
+
+        foreach (var id in new[] { tables[0], tables[count - 1] })
+        {
+            var stored = (await ReadAsync(id)).Table;
+            (ReviewedCatalogTexts.GranularityOf(stored), stored.Description).ShouldBe(("One row per day", null));
+        }
     }
 
     [RequiresContainerRuntimeFact]
@@ -282,6 +325,34 @@ public abstract partial class MetadataProposalStoreContract
             (await Review.DecideAsync(Principal(), id, false, "no")).Status.ShouldBe(MetadataDecisionStatus.AlreadyInForce);
             (await StatusOfAsync(id)).ShouldBe(MetadataProposalStatus.Pending);
             (await Review.DecideAsync(Principal(), id, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task A_new_table_is_stored_without_a_record_of_approvals()
+    {
+        if (!Store.IsAvailable) return;
+
+        var meta = new Dictionary<string, string> { [ReviewedCatalogTexts.MarkerKey] = """{"DisplayName":"x","Description":"x"}""", ["Autheris.Source_Texts"] = """{"Description":"y"}""", ["team"] = "a" };
+        TableMetadata New(string name) => new()
+        {
+            Identifier = new TableIdentifier("erp", "Dbo", name),
+            Table = new Table { SourceType = "SqlServer", SourceName = "erp", SchemaName = "Dbo", TableName = name, DisplayName = "Title", IsActive = true, SourceMeta = meta },
+            Columns = [new TableColumn { ColumnName = "Id", DataType = "int", Meta = meta }]
+        };
+        var inserted = New("T_" + Guid.NewGuid().ToString("N"));
+        var upserted = New("T_" + Guid.NewGuid().ToString("N"));
+        (await Store.TableMetadata.InsertTableMetadataIfAbsentAsync(inserted)).ShouldNotBeNull();
+        await Store.TableMetadata.UpsertTableMetadataAsync(upserted);
+
+        foreach (var id in new[] { inserted.Identifier, upserted.Identifier })
+        {
+            var stored = await ReadAsync(id);
+            foreach (var storedMeta in new[] { stored.Table.SourceMeta!, stored.Columns.Single().Meta })
+            {
+                storedMeta.ShouldBe(new Dictionary<string, string> { ["team"] = "a" }, $"of {id}");
+            }
         }
     }
 

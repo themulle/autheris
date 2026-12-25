@@ -152,6 +152,40 @@ public sealed class ContractPlanApplierTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_changed_critical_rule_is_stored_as_a_proposal_with_both_definitions()
+    {
+        var store = new FakeContractStore();
+        var (applier, proposals) = Create(store);
+        await applier.ApplyAsync(await PlanAsync(store, Document(objectBody: Quality)), null, "S-1", TimeSpan.FromDays(14));
+        var before = (await store.FindByTableKeyAsync("acme.sales.orders"))!.Assertions.Single();
+        var plan = await PlanAsync(store, Document(objectBody: Quality.Replace("mustBe: 0", "mustBe: 100", StringComparison.Ordinal)));
+
+        await applier.ApplyAsync(plan, plan.PlanHash, "S-1", TimeSpan.FromDays(14));
+
+        (await store.FindByTableKeyAsync("acme.sales.orders"))!.Assertions.Single().ShouldBe(before);
+        var proposal = proposals.Added.Single();
+        proposal.ChangeKind.ShouldBe("assertion.no-nulls");
+        proposal.CurrentValue!.ShouldContain("mustBe=0");
+        proposal.ProposedValue!.ShouldContain("mustBe=100");
+        proposal.ProposedValue!.ShouldContain("CRITICAL");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task The_reason_of_non_personal_reaches_the_reviewer()
+    {
+        var store = new FakeContractStore();
+        var plan = await PlanAsync(store, Document(objectBody: "  customProperties:\n    - property: autheris_nonPersonal\n      value: true\n      description: Technical counter\n"));
+        var (applier, proposals) = Create(store);
+
+        await applier.ApplyAsync(plan, plan.PlanHash, "S-1", TimeSpan.FromDays(14));
+
+        var proposal = proposals.Added.Single();
+        (proposal.ChangeKind, proposal.ProposedValue, proposal.Justification).ShouldBe(("table.nonPersonal", "true", "Technical counter"));
+    }
+
+    [Fact]
     public async Task Existing_assertions_are_kept_and_new_ones_added()
     {
         var kept = new StoredAssertion("old", AssertionType.RowCount, null, "{}", AssertionSeverity.Critical);

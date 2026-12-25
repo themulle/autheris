@@ -12,8 +12,8 @@ public enum DocumentEnforcement
     Block,
 }
 
-/// <summary>A declared <c>autheris_nonPersonal</c> value with the reason that must accompany it.</summary>
-public sealed record NonPersonalDeclaration(bool Value, string? Reason);
+/// <summary>A declared <c>autheris_nonPersonal</c> value with the reason that must accompany it. The reason is sanitized and shown to the reviewer.</summary>
+public sealed record NonPersonalDeclaration(bool Value, string Reason);
 
 /// <summary>A declared hierarchy: a name and its levels from the coarsest to the finest.</summary>
 public sealed record HierarchyDeclaration(string Name, IReadOnlyList<string> Levels);

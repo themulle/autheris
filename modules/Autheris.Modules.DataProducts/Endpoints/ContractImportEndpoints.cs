@@ -284,6 +284,7 @@ internal static partial class ContractImportEndpoints
         oldValue = item.HasCatalogText ? null : item.OldValue,
         newValue = item.NewValue,
         reason = item.ReasonCode,
+        justification = item.Justification,
     };
 
     private static IEnumerable<object> NotApplied(ContractPlan plan) => plan.Items

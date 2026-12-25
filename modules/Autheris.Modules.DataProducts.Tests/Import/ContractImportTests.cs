@@ -383,25 +383,21 @@ public sealed class ContractImportTests
 internal static class Stub
 {
     public static T Of<T>(string method, Func<object?[], object?> answer)
+        where T : class => Of<T>((method, answer));
+
+    public static T Of<T>(params (string Method, Func<object?[], object?> Answer)[] answers)
         where T : class
     {
         var port = DispatchProxy.Create<T, StubProxy>();
-        ((StubProxy)(object)port).Answer(method, answer);
+        ((StubProxy)(object)port).Answers = answers.ToDictionary(a => a.Method, a => a.Answer);
         return port;
     }
 }
 
 public class StubProxy : DispatchProxy
 {
-    private string _method = string.Empty;
-    private Func<object?[], object?> _answer = _ => null;
-
-    internal void Answer(string method, Func<object?[], object?> answer)
-    {
-        _method = method;
-        _answer = answer;
-    }
+    internal Dictionary<string, Func<object?[], object?>> Answers { get; set; } = [];
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-        targetMethod?.Name == _method ? _answer(args ?? []) : throw new NotSupportedException(targetMethod?.Name);
+        Answers.TryGetValue(targetMethod!.Name, out var answer) ? answer(args ?? []) : throw new NotSupportedException(targetMethod.Name);
 }

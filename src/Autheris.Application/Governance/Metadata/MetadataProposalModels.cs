@@ -52,6 +52,12 @@ public sealed record MetadataProposal(
 {
     /// <summary>Longest <see cref="ChangeKind"/> the store accepts.</summary>
     public const int MaxChangeKindLength = 64;
+
+    /// <summary>Longest <see cref="Justification"/> the store accepts.</summary>
+    public const int MaxJustificationLength = 1024;
+
+    /// <summary>Why the submitter asks for the change, where the kind of change requires a reason. <see cref="Reason"/> is the one of the decider.</summary>
+    public string? Justification { get; init; }
 }
 
 /// <summary>What the store reports for an attempt to decide a proposal.</summary>

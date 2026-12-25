@@ -195,6 +195,9 @@ public sealed record OdcsQualityRule
 
     public string? Rule { get; init; }
 
+    /// <summary>The arguments of a library metric (for example its valid values) as JSON.</summary>
+    public string? Arguments { get; init; }
+
     public string? Query { get; init; }
 
     public string? Engine { get; init; }

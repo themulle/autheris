@@ -122,9 +122,18 @@ public sealed partial class MetadataProposalDecisionService
                 foreach (var part in texts.Chunk(MetadataProposalLimits.ChunkSize))
                 {
                     var proposals = await _store.FindManyAsync(part, ct).ConfigureAwait(false);
-                    run.Add(proposals.Count, approve
-                        ? await _setWriter.ApproveTextsAsync(proposals, decision, ct).ConfigureAwait(false)
-                        : await RejectAsync(proposals, decision, ct).ConfigureAwait(false));
+                    if (!approve)
+                    {
+                        run.Add(proposals.Count, await RejectAsync(proposals, decision, ct).ConfigureAwait(false));
+                        continue;
+                    }
+
+                    // A catalog write takes a limited number of tables, which a part with one proposal per table can exceed.
+                    foreach (var tables in proposals.GroupBy(p => p.TableKey, StringComparer.Ordinal).Chunk(_setWriter.MaxTablesPerSet))
+                    {
+                        MetadataProposal[] set = [.. tables.SelectMany(t => t)];
+                        run.Add(set.Length, await _setWriter.ApproveTextsAsync(set, decision, ct).ConfigureAwait(false));
+                    }
                 }
 
                 foreach (var part in others.Chunk(MetadataProposalLimits.ChunkSize))
@@ -165,11 +174,13 @@ public sealed partial class MetadataProposalDecisionService
 
     /// <summary>
     /// Reads the matching pending proposals and hashes them. <c>Texts</c> are decided as sets, <c>Others</c> (approved relationships) one by one. Only ids
-    /// are kept.
+    /// are kept. An approval takes the latest proposal of every text first, so an older one never replaces it.
     /// </summary>
     private async Task<(MetadataBulkResult Result, List<string> Texts, List<string> Others)> SelectAsync(HashSet<string> identifiers, MetadataProposalFilter filter, bool approve, CancellationToken ct)
     {
-        List<string> texts = [], others = [];
+        List<string> texts = [], others = [], superseded = [];
+        var latest = new Dictionary<(string? Column, string Kind), (string Id, DateTimeOffset SubmittedAt)>();
+        var (table, selected) = ((string?)null, 0);
         var kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var single = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var submitters = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -195,17 +206,57 @@ public sealed partial class MetadataProposalDecisionService
                 continue;
             }
 
-            if (texts.Count + others.Count == MetadataProposalLimits.MaxSelection)
+            if (selected++ == MetadataProposalLimits.MaxSelection)
             {
                 return (new MetadataBulkResult(MetadataBulkStatus.TooMany), [], []);
             }
 
             kinds[p.ChangeKind] = kinds.GetValueOrDefault(p.ChangeKind) + 1;
-            (approve && p.ChangeKind == MetadataProposalKinds.TableRelation ? others : texts).Add(p.Id);
+            if (!approve)
+            {
+                texts.Add(p.Id);
+            }
+            else if (p.ChangeKind == MetadataProposalKinds.TableRelation)
+            {
+                others.Add(p.Id);
+            }
+            else
+            {
+                AddText(p);
+            }
+
             hash.AppendData(Encoding.ASCII.GetBytes(MetadataStateHash.Compute(p.Id, p.TableKey, p.ColumnName, p.ChangeKind, p.CurrentValue, p.ProposedValue)));
         }
 
-        return (new MetadataBulkResult(MetadataBulkStatus.Previewed, texts.Count + others.Count, Convert.ToHexStringLower(hash.GetHashAndReset()), own) { Kinds = kinds, NeedSingleApproval = single }, texts, others);
+        texts.AddRange(latest.Values.Select(l => l.Id));
+        texts.AddRange(superseded);
+        return (new MetadataBulkResult(MetadataBulkStatus.Previewed, selected, Convert.ToHexStringLower(hash.GetHashAndReset()), own) { Kinds = kinds, NeedSingleApproval = single }, texts, others);
+
+        // The proposals arrive table by table.
+        void AddText(MetadataProposal p)
+        {
+            if (table != p.TableKey)
+            {
+                texts.AddRange(latest.Values.Select(l => l.Id));
+                latest.Clear();
+                table = p.TableKey;
+            }
+
+            var text = (p.ColumnName?.ToUpperInvariant(), p.ChangeKind);
+            if (!latest.TryGetValue(text, out var other))
+            {
+                latest[text] = (p.Id, p.SubmittedAt);
+            }
+            else if (p.SubmittedAt > other.SubmittedAt)
+            {
+                superseded.Add(other.Id);
+                latest[text] = (p.Id, p.SubmittedAt);
+            }
+            else
+            {
+                superseded.Add(p.Id);
+            }
+        }
     }
 
     /// <summary>Counts the outcome of a run and keeps the first conflicts.</summary>

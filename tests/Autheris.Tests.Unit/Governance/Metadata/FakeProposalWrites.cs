@@ -16,6 +16,11 @@ internal sealed class FakeProposalWrites : IMetadataProposalSetWriter, IMetadata
 
     public List<int> Sets { get; } = [];
 
+    /// <summary>The number of tables of each set.</summary>
+    public List<int> SetTables { get; } = [];
+
+    public int MaxTablesPerSet { get; init; } = MetadataProposalLimits.ChunkSize;
+
     public Task<MetadataDecisionStatus> ApplyAsync(MetadataProposal proposal, MetadataDecider decider, CancellationToken ct = default)
     {
         var outcome = Outcome(proposal);
@@ -50,6 +55,7 @@ internal sealed class FakeProposalWrites : IMetadataProposalSetWriter, IMetadata
     private async Task<IReadOnlyList<MetadataProposalConflict>> DecideAsync(IReadOnlyList<MetadataProposal> proposals, MetadataDecision decision, MetadataProposalStatus status)
     {
         Sets.Add(proposals.Count);
+        SetTables.Add(proposals.Select(p => p.TableKey).Distinct().Count());
         var conflicts = new List<MetadataProposalConflict>();
         foreach (var p in proposals)
         {

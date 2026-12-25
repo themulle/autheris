@@ -34,7 +34,7 @@ public sealed class ProposalEndpointsTests
     [Fact]
     public async Task The_list_passes_the_filter_and_the_position_and_answers_a_page()
     {
-        _service.Page = new MetadataProposalPage([new MetadataProposalEntry(Proposal) { Run = new MetadataImportRun("r1", "odcs", "abc1234", "contracts", "h", 1, "S-1"), Text = new MetadataTextState(true, "dbt text") }], new MetadataProposalPosition("erp.s.t", "p1"));
+        _service.Page = new MetadataProposalPage([new MetadataProposalEntry(Proposal with { Justification = "Technical counter" }) { Run = new MetadataImportRun("r1", "odcs", "abc1234", "contracts", "h", 1, "S-1"), Text = new MetadataTextState(true, "dbt text") }], new MetadataProposalPosition("erp.s.t", "p1"));
 
         var (status, json) = await RunAsync(c => ProposalEndpoints.ListAsync(c, "erp.s.t", "orders", "r1", "table.displayName", "approved", true, _service, _request, default), page: new Page(25, "erp.s.a\np0"));
 
@@ -43,6 +43,7 @@ public sealed class ProposalEndpointsTests
         (_service.After, _service.Limit).ShouldBe((new MetadataProposalPosition("erp.s.a", "p0"), 25));
         json.GetProperty("next").GetString().ShouldBe("erp.s.t\np1");
         var item = json.GetProperty("items")[0];
+        item.GetProperty("justification").GetString().ShouldBe("Technical counter");
         (item.GetProperty("inForce").GetBoolean(), item.GetProperty("sourceText").GetString()).ShouldBe((true, "dbt text"));
         (item.GetProperty("currentValue").GetString(), item.GetProperty("proposedValue").GetString(), item.GetProperty("commit").GetString(), item.GetProperty("bulkApproval").GetBoolean()).ShouldBe(("Old", "New", "abc1234", true));
     }

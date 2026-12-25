@@ -30,6 +30,7 @@ public enum AssertionState
 }
 
 /// <summary>One assertion with the definition and the latest result as the store keeps them.</summary>
+/// <param name="AssertionId">Unique in its contract. Letter case does not distinguish ids; the store keeps the spelling of the first write.</param>
 /// <param name="RuleJson">The rule as documentation (description, expression, threshold). The gateway never executes it.</param>
 /// <param name="ReasonCode">A short code or text of the reporting system. It is never shown to readers of a table.</param>
 /// <param name="ExpiresAt">The instant after which a passing result no longer counts.</param>
@@ -110,7 +111,7 @@ public enum ContractWriteStatus
     Created,
     Updated,
 
-    /// <summary>The expected row version did not match, or a concurrent writer created a contract for the same table first. Nothing was written.</summary>
+    /// <summary>The expected row version did not match, or the table has a contract with another id. Nothing was written.</summary>
     Conflict
 }
 
@@ -139,7 +140,7 @@ public static class DataContractKeys
     public const int MaxIdLength = 128;
     public const int MaxTableKeyLength = 512;
     public const int MaxSchemaLength = 256;
-    public const int MaxDataSourceLength = 128;
+    public const int MaxDataSourceLength = 256;
     public const int MaxVersionLength = 64;
     public const int MaxAssertionIdLength = 128;
     public const int MaxColumnLength = 256;
@@ -177,7 +178,7 @@ public static class DataContractKeys
             throw new ArgumentException("The result age must be positive.", nameof(contract));
         }
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var assertion in contract.Assertions)
         {
             Require(assertion.AssertionId, MaxAssertionIdLength, "AssertionId");

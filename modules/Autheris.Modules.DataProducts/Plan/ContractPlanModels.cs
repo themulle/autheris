@@ -48,6 +48,12 @@ public static class PlanReasons
     public const string RetiredNotCreated = "RETIRED_NOT_CREATED";
     public const string SeverityLowered = "SEVERITY_LOWERED";
 
+    /// <summary>The definition of a critical rule differs from the stored one. Whether it is stricter cannot be told, so a second person decides.</summary>
+    public const string CriticalRuleChanged = "CRITICAL_RULE_CHANGED";
+
+    /// <summary>The contract has a rule the document does not name. An import never removes one.</summary>
+    public const string RuleNotInDocument = "RULE_NOT_IN_DOCUMENT";
+
     /// <summary>The table has an active contract from another source document. That contract is deprecated or retired first.</summary>
     public const string TableHasActiveContract = "TABLE_HAS_ACTIVE_CONTRACT";
 
@@ -66,6 +72,9 @@ public sealed record PlanItem(string Table, string? Column, PlanAction Action, s
 
     /// <summary>The place in the document that asked for the item, for example <c>$.schema[0].properties[2]</c>. Not part of the plan text or the hash.</summary>
     public string Path { get; init; } = "$";
+
+    /// <summary>The reason the document gives for the change, where it must give one. Part of the plan text, the hash and the proposal.</summary>
+    public string? Justification { get; init; }
 
     /// <summary>True for a protection control of a table or column: it is planned, but no write path applies it yet.</summary>
     public bool IsUnappliedControl => Action == PlanAction.Apply && IsControl(Field);
@@ -150,7 +159,13 @@ public sealed class ContractPlan
                 .Append(Escape(item.Field)).Append('|')
                 .Append(Escape(item.OldValue)).Append('|')
                 .Append(Escape(item.NewValue)).Append('|')
-                .Append(Escape(item.ReasonCode)).Append('\n');
+                .Append(Escape(item.ReasonCode));
+            if (item.Justification is not null)
+            {
+                sb.Append('|').Append(Escape(item.Justification));
+            }
+
+            sb.Append('\n');
         }
 
         return sb.ToString();

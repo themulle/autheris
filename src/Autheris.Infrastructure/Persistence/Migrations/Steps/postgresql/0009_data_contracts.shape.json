@@ -32,7 +32,7 @@
      },
      {
       "name": "data_source",
-      "type": "CHARACTER VARYING(128)",
+      "type": "CHARACTER VARYING(256)",
       "family": "string",
       "nullable": false
      },

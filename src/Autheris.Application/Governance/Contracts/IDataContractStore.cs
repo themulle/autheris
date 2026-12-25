@@ -23,15 +23,15 @@ public interface IDataContractStore
     Task<StoredContract?> FindByTableKeyAsync(string tableKey, CancellationToken ct = default);
 
     /// <summary>
-    /// Creates or replaces the contract with the id (the table key is unique: a contract of the same table under another id is replaced).
-    /// An assertion whose definition is unchanged keeps its latest result unless the write carries one; a changed or new assertion starts
-    /// unknown. <paramref name="expectedRowVersion"/> null skips the version check.
+    /// Creates or replaces the contract with the id. An assertion whose definition is unchanged keeps its latest result unless the write carries one; a
+    /// changed or new assertion starts unknown. With an <paramref name="expectedRowVersion"/> (0 for a new contract) the write is a conflict when the stored
+    /// version differs or the table already has a contract with another id. Null skips the version check and replaces a contract of the same table.
     /// </summary>
     Task<ContractWriteResult> UpsertAsync(StoredContract contract, long? expectedRowVersion, CancellationToken ct = default);
 
     /// <summary>
     /// Appends an evaluation to the history (idempotent per contract, assertion, source and run) and, when it is not older than the stored
-    /// result, makes it the latest result of the assertion.
+    /// result, makes it the latest result of the assertion. The id of the assertion is found in any letter case and recorded as it is stored.
     /// </summary>
     Task<ContractResultOutcome> RecordResultAsync(ContractAssertionResult result, CancellationToken ct = default);
 

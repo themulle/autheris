@@ -18,6 +18,9 @@ public sealed record MetadataProposalConflict(string ProposalId, MetadataDecisio
 /// </summary>
 public interface IMetadataProposalSetWriter
 {
+    /// <summary>Most tables one <see cref="ApproveTextsAsync"/> covers. The caller splits a larger set.</summary>
+    int MaxTablesPerSet { get; }
+
     /// <summary>
     /// Approves text proposals (see <see cref="MetadataProposalKinds.TextOf"/>) and writes them to the catalog. A text whose stored value is neither the
     /// one the proposal was based on nor the proposed one stays pending and is reported.

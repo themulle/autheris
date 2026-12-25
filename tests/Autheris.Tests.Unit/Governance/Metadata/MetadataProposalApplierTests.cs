@@ -157,6 +157,27 @@ public sealed class MetadataProposalApplierTests
         (stored.Enforcement, stored.Status, stored.UpdatedBy).ShouldBe((ContractEnforcement.Warn, DataContractStatus.Deprecated, "S-2"));
     }
 
+    [Fact]
+    public async Task An_approved_rule_is_written_with_its_whole_definition_and_starts_without_a_result()
+    {
+        var strict = new StoredAssertion("a.check", AssertionType.Completeness, "a", "{\"threshold\":\"mustBe=0\"}", AssertionSeverity.Critical, AssertionState.Pass, null, T0, T0.AddDays(1));
+        var other = strict with { AssertionId = "other" };
+        var loose = strict with { RuleJson = "{\"threshold\":\"mustBe=100\"}", Severity = AssertionSeverity.Warning };
+        await _contracts.UpsertAsync(new StoredContract("c1", Key, "erp", "s", "t", "1.0.0", DataContractStatus.Active, ContractEnforcement.Block, [strict, other], "S-1", T0, T0), 0);
+        var (current, proposed) = (AssertionDefinition.Serialize(strict), AssertionDefinition.Serialize(loose));
+        const string kind = MetadataProposalKinds.AssertionPrefix + "a.check";
+
+        (await ApplyAsync(kind, proposed, AssertionDefinition.Serialize(loose with { Column = "b" }))).ShouldBe(MetadataDecisionStatus.StateChanged);
+        (await ApplyAsync(kind, current, "INFO")).ShouldBe(MetadataDecisionStatus.NotApplicable);
+        (await InForceAsync(kind, current, proposed)).ShouldBeFalse();
+        (await ApplyAsync(kind, current, proposed)).ShouldBe(MetadataDecisionStatus.Decided);
+
+        var stored = (await _contracts.FindByTableKeyAsync(Key))!.Assertions.ToDictionary(a => a.AssertionId);
+        stored["a.check"].ShouldBe(new StoredAssertion("a.check", AssertionType.Completeness, "a", loose.RuleJson, AssertionSeverity.Warning));
+        stored["other"].ShouldBe(other);
+        (await InForceAsync(kind, current, proposed)).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(MetadataProposalKinds.TableProtectionClass, "SECRET", "CONFIDENTIAL", null, true)]
     [InlineData(MetadataProposalKinds.TableProtectionClass, "CONFIDENTIAL", "INTERNAL", null, false)]

@@ -16,7 +16,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMetadataProposalStore
 {
     private const string Columns =
-        "id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, decided_by, decided_at, reason";
+        "id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, decided_by, decided_at, reason, justification";
 
     internal const string InsertRunSql =
         "INSERT INTO metadata_import_runs (id, kind, commit_id, repository, plan_hash, document_count, submitted_by, applied_at, counts_json) " +
@@ -25,7 +25,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     internal const string MarkAppliedSql = "UPDATE metadata_import_runs SET applied_at = @appliedAt, counts_json = @counts WHERE id = @id AND applied_at IS NULL";
 
     internal const string InsertProposalSql =
-        "INSERT INTO metadata_proposals (" + Columns + ") VALUES (@id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason)";
+        "INSERT INTO metadata_proposals (" + Columns + ") VALUES (@id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason, @justification)";
 
     internal const string FindSql = "SELECT " + Columns + " FROM metadata_proposals WHERE id = @id";
 
@@ -117,6 +117,11 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         Require(proposal.ChangeKind, MetadataProposal.MaxChangeKindLength, "ChangeKind");
         Require(proposal.StateHash, 64, "StateHash");
         Require(proposal.SubmittedBy, 256, "SubmittedBy");
+        if (proposal.Justification is { Length: > MetadataProposal.MaxJustificationLength })
+        {
+            throw new ArgumentException("The justification is too long.", nameof(proposal));
+        }
+
         if (proposal.Status != MetadataProposalStatus.Pending)
         {
             throw new ArgumentException("A new proposal is pending.", nameof(proposal));
@@ -141,6 +146,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         cmd.AddBound("@decidedBy", null, DbType.String);
         cmd.AddBoundTimestamp("@decidedAt", null);
         cmd.AddBound("@reason", null, DbType.String);
+        cmd.AddBound("@justification", proposal.Justification, DbType.String);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

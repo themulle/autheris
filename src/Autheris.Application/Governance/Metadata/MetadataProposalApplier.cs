@@ -489,8 +489,8 @@ public sealed class MetadataProposalApplier(
                 return ((contract.ResultMaxAgeMinutes ?? (int)DataContractKeys.DefaultResultMaxAge.TotalMinutes).ToString(CultureInfo.InvariantCulture), contract with { ResultMaxAgeMinutes = minutes });
             default:
                 var assertion = contract.Assertions.FirstOrDefault(a => MetadataProposalKinds.Of(MetadataProposalKinds.AssertionPrefix + a.AssertionId) == proposal.ChangeKind);
-                return assertion is not null && Enum.TryParse<AssertionSeverity>(value, ignoreCase: true, out var severity) && Enum.IsDefined(severity)
-                    ? (assertion.Severity.ToString().ToUpperInvariant(), contract with { Assertions = [.. contract.Assertions.Select(a => a == assertion ? a with { Severity = severity } : a)] })
+                return assertion is not null && AssertionDefinition.Parse(assertion.AssertionId, value) is { } definition
+                    ? (AssertionDefinition.Serialize(assertion), contract with { Assertions = [.. contract.Assertions.Select(a => a == assertion ? definition : a)] })
                     : null;
         }
     }

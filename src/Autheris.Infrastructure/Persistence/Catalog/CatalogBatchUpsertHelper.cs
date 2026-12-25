@@ -99,6 +99,7 @@ internal static partial class CatalogBatchUpsertHelper
         CatalogWriteScope? writeScope,
         CancellationToken ct)
     {
+        item = CatalogGovernanceRatchet.Merge(item, null);
         var tableId = item.Table.Id == Guid.Empty ? Guid.NewGuid() : item.Table.Id;
         var inserted = false;
 

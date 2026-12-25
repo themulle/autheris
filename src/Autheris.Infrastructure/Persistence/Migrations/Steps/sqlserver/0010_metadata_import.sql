@@ -1,7 +1,8 @@
 -- guard: SELECT COUNT(*) FROM sys.tables WHERE name = N'metadata_proposals'
 -- Governance schema step 0010 (sqlserver), issue #1971: metadata imports and reviewable proposals. A run records one import (plan hash,
 -- counts, submitter). A proposal is a change that needs a second person: it is bound to the hash of the state it was computed against,
--- expires, and is decided once (the conditional update on status is the only way out of PENDING).
+-- expires, and is decided once (the conditional update on status is the only way out of PENDING). The justification is the reason the submitter gives,
+-- the reason the one of the decider.
 CREATE TABLE dbo.metadata_import_runs (
     id NVARCHAR(36) NOT NULL CONSTRAINT pk_metadata_import_runs PRIMARY KEY,
     kind NVARCHAR(32) NOT NULL,
@@ -29,9 +30,11 @@ CREATE TABLE dbo.metadata_proposals (
     decided_by NVARCHAR(256) NULL,
     decided_at DATETIMEOFFSET NULL,
     reason NVARCHAR(1024) NULL,
+    justification NVARCHAR(1024) NULL,
     expires_at DATETIMEOFFSET NOT NULL,
     CONSTRAINT fk_metadata_proposals_run FOREIGN KEY (run_id) REFERENCES dbo.metadata_import_runs (id),
     CONSTRAINT ck_metadata_proposals_status CHECK (status IN (N'PENDING', N'APPROVED', N'REJECTED', N'EXPIRED'))
 );
 CREATE INDEX ix_metadata_proposals_status_expires ON dbo.metadata_proposals (status, expires_at);
 CREATE INDEX ix_metadata_proposals_name_status ON dbo.metadata_proposals (qualified_name, status);
+CREATE INDEX ix_metadata_proposals_run ON dbo.metadata_proposals (run_id);
