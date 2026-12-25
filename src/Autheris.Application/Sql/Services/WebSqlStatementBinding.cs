@@ -20,33 +20,40 @@ using Autheris.Domain.Security;
 using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
-/// What a statement was authorized under: the governance epoch when its execution started, the policy each accessed table was decided under
-/// (taken from the decisions of the execution itself), and a digest of the caller's groups, roles and scopes. A poll that returns rows first
-/// checks them again. The epoch is global, so a changed epoch alone does not fail the poll: every table is decided again and the rows are
-/// served only while each is still allowed under a compatible policy; then the new epoch is remembered.
+/// What a stored result (a finished statement, a materialization) was authorized under: the policy each accessed table was decided under
+/// (taken from the decisions of the execution itself), a digest of the caller's groups, roles and scopes, and the state of the governance data
+/// when the execution started. A request for the rows checks them again: the tables are decided again as soon as anything that can change a
+/// decision was written since the last check (the governance epoch, the grants and policies of a table, the row policies), and at the latest
+/// after <see cref="RecheckInterval"/>, because a grant also ends without a write. The rows are served only while every table is still
+/// allowed under a policy with the same values.
 /// </summary>
 internal sealed class WebSqlStatementBinding(string principalDigest, bool groupResolutionComplete)
 {
-    private long _epoch = -1;
+    /// <summary>How long a check holds when nothing was written: a client that fetches many pages does not decide every table for each of them.</summary>
+    internal static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(5);
+
     private readonly object _snapshotLock = new();
+    private GovernanceStamp? _start;
+    private Check? _lastCheck;
     private Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>? _snapshots;
     private bool _incomplete;
     private HashSet<TableIdentifier>? _composed;
     private IReadOnlyList<TableAccessTarget>? _referenced;
 
+    private sealed record Check(GovernanceStamp Stamp, long At);
+
     public static WebSqlStatementBinding For(ClaimsPrincipal user) =>
         new(DigestOf(user), SecurityPrincipalContext.FromPrincipal(user).GroupResolutionStatus == GroupResolutionStatus.Complete);
 
-    /// <summary>Records the epoch the execution runs under; no provider (or no epoch) leaves the epoch unchecked.</summary>
-    public async Task CaptureEpochAsync(IServiceProvider services, CancellationToken ct)
+    /// <summary>Records the state of the governance data before the execution decides anything.</summary>
+    public async Task BeginAsync(IServiceProvider services, CancellationToken ct)
     {
-        if (services.GetService<GovernanceEpochProvider>() is { } provider)
-        {
-            Volatile.Write(ref _epoch, await provider.GetEpochAsync(ct).ConfigureAwait(false));
-        }
+        var stamp = await GovernanceStamp.TryReadAsync(services, ct).ConfigureAwait(false);
+        Volatile.Write(ref _start, stamp);
+        Volatile.Write(ref _lastCheck, stamp is null ? null : new Check(stamp, TimeOf(services).GetTimestamp()));
     }
 
-    /// <summary>Records the policy of every table the execution read; a statement that never reports it cannot be served after an epoch change.</summary>
+    /// <summary>Records the policy of every table the execution read; a result without it is served only while no governance data changes at all.</summary>
     public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots, bool complete = true, IEnumerable<TableIdentifier>? composedOf = null)
     {
         lock (_snapshotLock)
@@ -83,31 +90,56 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
             return false;
         }
 
-        var captured = Volatile.Read(ref _epoch);
-        if (captured < 0 || services.GetService<GovernanceEpochProvider>() is not { } provider)
+        if (services.GetService<GovernanceEpochProvider>() is null)
+        {
+            return true; // a host without governance data has no policy that could change
+        }
+
+        // Read before the decisions: a write during them is seen by the next check.
+        var stamp = await GovernanceStamp.TryReadAsync(services, ct).ConfigureAwait(false);
+        if (CompleteSnapshots() is not { } snapshots)
+        {
+            // Without a policy per table there is nothing to decide again (metadata statements, procedure calls).
+            return Volatile.Read(ref _start) is { } start && stamp is not null && start.IsUnchanged(stamp, services, tables: null);
+        }
+
+        var time = TimeOf(services);
+        var last = Volatile.Read(ref _lastCheck);
+        var unchanged = last is not null && stamp is not null && last.Stamp.IsUnchanged(stamp, services, snapshots.Select(static s => s.Key));
+        if (unchanged && time.GetElapsedTime(last!.At) < RecheckInterval)
         {
             return true;
         }
 
-        var current = await provider.GetEpochAsync(ct).ConfigureAwait(false);
-        return current == captured || await DecideAgainAsync(services, user, current, ct).ConfigureAwait(false);
-    }
-
-    private async Task<bool> DecideAgainAsync(IServiceProvider services, ClaimsPrincipal user, long currentEpoch, CancellationToken ct)
-    {
-        KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[] snapshots;
-        lock (_snapshotLock)
+        var checkedAt = time.GetTimestamp();
+        if (!await DecideAgainAsync(services, user, snapshots, governanceChanged: !unchanged, ct).ConfigureAwait(false))
         {
-            if (_snapshots is null || _incomplete || _referenced is null || !_referenced.All(IsCovered))
-            {
-                return false;
-            }
-
-            snapshots = [.. _snapshots];
+            return false;
         }
 
+        Volatile.Write(ref _lastCheck, stamp is null ? null : new Check(stamp, checkedAt));
+        return true;
+    }
+
+    private static TimeProvider TimeOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
+
+    /// <summary>The snapshots of all tables of the statement, or null when one is missing.</summary>
+    private KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[]? CompleteSnapshots()
+    {
+        lock (_snapshotLock)
+        {
+            return _snapshots is null || _incomplete || _referenced is null || !_referenced.All(IsCovered) ? null : [.. _snapshots];
+        }
+    }
+
+    /// <param name="governanceChanged">
+    /// A table that needs a step-up approval was approved for the execution; only a change can have made another one need it.
+    /// </param>
+    private async Task<bool> DecideAgainAsync(
+        IServiceProvider services, ClaimsPrincipal user, KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[] snapshots, bool governanceChanged, CancellationToken ct)
+    {
         var context = SecurityPrincipalContext.FromPrincipal(user);
-        var now = TimeProvider.System.GetUtcNow();
+        var now = TimeOf(services).GetUtcNow();
         if (GroupResolutionClaims.IsMarkedDegraded(user) || GroupResolutionClaims.IsExpired(user, now)
             || (groupResolutionComplete && (context.GroupResolutionStatus != GroupResolutionStatus.Complete || (context.GroupsExpireAt is { } expires && expires <= now))))
         {
@@ -119,7 +151,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
             return false;
         }
 
-        var stepUp = services.GetService<IHitLStepUpEnforcer>();
+        var stepUp = governanceChanged ? services.GetService<IHitLStepUpEnforcer>() : null;
         try
         {
             foreach (var (table, snapshot) in snapshots)
@@ -137,7 +169,6 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
             return false;
         }
 
-        Volatile.Write(ref _epoch, currentEpoch);
         return true;
     }
 

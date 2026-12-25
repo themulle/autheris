@@ -21,6 +21,8 @@ using Xunit;
 /// <summary>A changed governance epoch does not fail a poll by itself: each read table is decided again against the policy the statement ran under.</summary>
 public sealed partial class WebSqlStatementManagerTests
 {
+    private readonly TableInvalidationLog _tableEpochs = new();
+
     private static readonly TableIdentifier BigTable = new("default", "dbo", "big_table");
 
     private static TableMetadata BigTableMeta(bool active = true) => new()
@@ -91,6 +93,103 @@ public sealed partial class WebSqlStatementManagerTests
         (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
 
         pdp.Calls.ShouldBe(1);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("changed", false)]
+    [InlineData("revoked", false)]
+    [InlineData("other table", true)]
+    [InlineData("same access", true)]
+    public async Task GrantWrite_RaisesOnlyTheTableEpoch_AndTheRowsAreServedOnlyWithTheSameAccess(string write, bool served)
+    {
+        var current = Decision();
+        var pdp = new CountingDecisionPoint(() => current);
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        pdp.Calls.ShouldBe(0, "nothing was written since the execution");
+
+        // the governance epoch stays the same
+        current = write switch
+        {
+            "changed" => Decision(name: ColumnAccessLevel.Mask),
+            "revoked" => TableAccessDecision.Denied(BigTable, "NO_GRANT"),
+            _ => current
+        };
+        await _tableEpochs.InvalidateEpochAsync(write == "other table" ? OtherTable : BigTable);
+
+        if (served)
+        {
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        }
+        else
+        {
+            await AssertNoRowsAsync(id);
+        }
+
+        pdp.Calls.ShouldBe(write == "other table" ? 0 : 1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GrantThatEndsByItsDate_WritesNothing_AndTheRowsAreNotServedAnyLonger()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        _serviceProvider.GetService(typeof(TimeProvider)).Returns(time);
+        var end = time.GetUtcNow().AddMinutes(1);
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
+        var pdp = new CountingDecisionPoint(() => time.GetUtcNow() < end ? Decision() : TableAccessDecision.Denied(BigTable, "NO_GRANT"));
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
+
+        time.Advance(WebSqlStatementBinding.RecheckInterval);
+        for (var page = 0; page < 20; page++)
+        {
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        }
+
+        pdp.Calls.ShouldBe(1, "the pages of one fetch share a check");
+        time.Advance(TimeSpan.FromMinutes(1));
+        await AssertNoRowsAsync(id);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task StatementWithoutAPolicyPerTable_IsServedOnlyWhileNothingIsWritten(bool written, bool served)
+    {
+        // metadata statements and procedure calls: there is no table decision to compare
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
+        if (written)
+        {
+            await _tableEpochs.InvalidateEpochAsync(OtherTable);
+        }
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe(served ? "FINISHED" : "FAILED");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task UnreadableInvalidationLog_DecidesAgainOnEveryPoll()
+    {
+        var pdp = new CountingDecisionPoint(() => Decision());
+        _tableEpochs.IsReadable = false;
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        var first = pdp.Calls;
+        first.ShouldBeGreaterThan(0);
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+
+        pdp.Calls.ShouldBeGreaterThan(first);
     }
 
     [Theory]
@@ -315,5 +414,32 @@ public sealed partial class WebSqlStatementManagerTests
             throw new NotSupportedException();
 
         public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>The table epochs of one node with their invalidation log.</summary>
+    private sealed class TableInvalidationLog : IEpochValidationService
+    {
+        private readonly Autheris.Application.Policy.Services.PolicyInvalidationLog _log = new();
+
+        public bool IsReadable { get; set; } = true;
+
+        public long? InvalidationGeneration => IsReadable ? _log.Generation : null;
+
+        public IReadOnlySet<string>? GetInvalidatedSince(long generation) => _log.InvalidatedSince(generation);
+
+        public ValueTask<long?> GetClusterInvalidationSequenceAsync(CancellationToken ct = default) => ValueTask.FromResult<long?>(0);
+
+        public Task InvalidateEpochAsync(TableIdentifier table, CancellationToken ct = default)
+        {
+            _log.Append(table.ToString().ToLowerInvariant());
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> IsEpochValidAsync(TableIdentifier table, long cachedEpoch, CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<long> GetCurrentEpochAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(1L);
+
+        public Task<IReadOnlyDictionary<TableIdentifier, long>> GetCurrentEpochsAsync(IEnumerable<TableIdentifier> tables, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<TableIdentifier, long>>(tables.ToDictionary(static t => t, static _ => 1L));
     }
 }

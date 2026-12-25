@@ -157,6 +157,7 @@ public sealed partial class WebSqlStatementManagerTests
         var store = new StubEpochStore();
         var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
         _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
+        _serviceProvider.GetService(typeof(Autheris.Application.Common.Interfaces.IEpochValidationService)).Returns(_tableEpochs);
         var id = await SubmitStatementAsync(tcs, snapshots, sql, resolved, composedOf);
         return (id, store, provider);
     }
