@@ -24,7 +24,11 @@ public static class GovernancePlanEndpoints
     public static IEndpointRouteBuilder MapGovernancePlanEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Plan Access: generates preview diffs and warnings without mutating state (R-60)
-        app.MapPost("/api/v1/governance/plans", HandlePlanAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested).WithIdempotencyKey();
+        app.MapPost("/api/v1/governance/plans", async (
+            AdminPlanAccessRequest? request,
+            HttpContext context,
+            IAccessPlanningService planningService,
+            CancellationToken ct) => await HandlePlanAsync(request, context, planningService, ct).ConfigureAwait(false)).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.ConsentRequested).WithIdempotencyKey();
 
         // 2. Get Plan by ID
         app.MapGet("/api/v1/governance/plans/{planId}", HandleGetAsync).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Summarized, AuditEventTypes.AccessPlanRead);
