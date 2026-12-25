@@ -749,5 +749,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     /// <summary>
     /// R-GQL-10: Returns parameter values for native provider binding.
     /// </summary>
-    internal static object? ToProviderValue(object? value, DatabaseDialect dialect) => value;
+    internal static object? ToProviderValue(object? value, DatabaseDialect dialect) =>
+        dialect == DatabaseDialect.PostgreSql ? TrinoSqlEngine.Ast.Emit.ProviderInstant.ForBinding(value, TrinoSqlEngine.TargetSqlDialect.PostgreSql) : value;
 }

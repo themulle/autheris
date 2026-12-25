@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import uuid
+from zoneinfo import ZoneInfo
 
 import trino
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine, inspect, select, text
@@ -63,6 +64,8 @@ typed = (decimal.Decimal("12.34"), "O'Brien ?", datetime.date(2026, 2, 28), date
 typed_sql = "SELECT id FROM facts WHERE amount = ? AND name = ? AND day = ? AND at = ? AND flag = ? AND big = ? AND token = ?"
 for legacy, suffix in ((False, "_immediate"), (True, "_prepared")):
     report("parameters" + suffix, lambda: query("SELECT id FROM air1 WHERE id >= ? ORDER BY id LIMIT ?", (6, 2), legacy_prepared_statements=legacy)[1])
+    aware = [datetime.datetime(2026, 2, 28, 12, 11, 12, tzinfo=datetime.timezone(datetime.timedelta(hours=2))), datetime.datetime(2026, 2, 28, 5, 11, 12, tzinfo=ZoneInfo("America/New_York"))]
+    report("aware_parameters" + suffix, lambda: [query("SELECT id FROM facts WHERE instant = ?", (value,), legacy_prepared_statements=legacy)[1] for value in aware])
     report("typed_parameters" + suffix, lambda: query(typed_sql, typed, legacy_prepared_statements=legacy)[1])
 
 facts = "SELECT id, big, amount, ratio, flag, day, at, instant, name, token FROM facts WHERE id = 1"

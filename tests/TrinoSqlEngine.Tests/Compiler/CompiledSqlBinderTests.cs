@@ -604,6 +604,23 @@ public class CompiledSqlBinderTests
         Assert.Equal(text, parameter.Value);
     }
 
+    [Theory]
+    [InlineData(TargetSqlDialect.PostgreSql, 0)]
+    [InlineData(TargetSqlDialect.SqlServer, 2)]
+    public void InstantWithAnOffset_PostgreSql_BoundInUtc_ElsewhereUnchanged(TargetSqlDialect dialect, int hours)
+    {
+        var instant = new DateTimeOffset(2026, 7, 1, 12, 11, 12, TimeSpan.FromHours(2));
+        var compiled = Compiled("SELECT 1", new BoundParameter("$1", "$1", 0, null, SqlParameterType.TimestampTz, ParameterOrigin.ClientNamed, "p")) with { Dialect = dialect };
+        using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
+
+        ICompiledSqlBinder binder = dialect == TargetSqlDialect.PostgreSql ? new PostgreSqlCompiledSqlBinder() : new SqlServerCompiledSqlBinder();
+        binder.Bind(cmd, compiled, new Dictionary<string, object?> { ["p"] = instant });
+
+        var bound = Assert.IsType<DateTimeOffset>(cmd.Parameters[0].Value);
+        Assert.Equal(instant, bound);
+        Assert.Equal(TimeSpan.FromHours(hours), bound.Offset);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void KeysetSeekSlot_SqlServerVarcharColumn_BindsAnsi()

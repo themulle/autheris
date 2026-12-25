@@ -258,7 +258,7 @@ public sealed class SqlVirtualFilterKeySetProvider : IVirtualFilterKeySetProvide
         {
             var p = cmd.CreateParameter();
             p.ParameterName = name;
-            p.Value = value;
+            p.Value = Autheris.Application.Sql.Tree.GovernedTreeQueryService.ToProviderValue(value, dialect);
             cmd.Parameters.Add(p);
         }
 

@@ -505,7 +505,8 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 break;
             case SqlParameterType.TimestampTz:
                 parameter.DbType = DbType.DateTimeOffset;
-                parameter.Value = value is DateTimeOffset dto ? dto : new DateTimeOffset(Convert.ToDateTime(value, CultureInfo.InvariantCulture));
+                parameter.Value = ProviderInstant.ForBinding(
+                    value is DateTimeOffset dto ? dto : new DateTimeOffset(Convert.ToDateTime(value, CultureInfo.InvariantCulture)), Dialect);
                 break;
             case SqlParameterType.Time:
                 parameter.DbType = DbType.Time;

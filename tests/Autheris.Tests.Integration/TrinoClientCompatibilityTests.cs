@@ -63,6 +63,7 @@ public sealed class TrinoClientCompatibilityTests(TrinoClientCompatibilityTests.
         {
             cases["parameters" + suffix].ShouldBe("[[6],[7]]", output);
             cases["typed_parameters" + suffix].ShouldBe("[[1]]", output);
+            cases["aware_parameters" + suffix].ShouldBe("[[[1]],[[1]]]", output);
         }
 
         Expect("types", new[] { "integer", "bigint", "decimal(18,2)", "double", "boolean", "date", "timestamp(3)", "timestamp(3) with time zone", "varchar", "uuid" });
