@@ -93,6 +93,8 @@ public sealed class AgentOutputGuardMiddleware
                 return;
         }
 
+        // Tokens the inner pipeline mints for this response survive the output filters below.
+        using var mintedValues = Autheris.Application.Security.GatewayMintedValues.Begin();
         var original = context.Response.Body;
         var buffer = new CappedBufferStream(MaxGuardedBytes);
         context.Response.Body = buffer;

@@ -4,6 +4,7 @@ using System;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Autheris.Application.Security;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -58,7 +59,7 @@ public sealed class ListCursorCodec : IListCursorCodec
         var iat = _clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var payload = Base64UrlEncode(Encoding.UTF8.GetBytes($"{_keyId}|{iat}|{position}"));
         var mac = Base64UrlEncode(ComputeMac(payload, binding));
-        return $"{Version}.{payload}.{mac}";
+        return GatewayMintedValues.Mark($"{Version}.{payload}.{mac}");
     }
 
     public bool TryDecode(string? cursor, ListCursorBinding binding, out string position) =>
