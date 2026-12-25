@@ -321,6 +321,7 @@ public abstract partial class MetadataProposalStoreContract : GovernanceContract
         var seeded = Enumerable.Range(0, 7).Select(i => Proposal(runId: i < 3 ? run.Id : null) with
         {
             TableKey = $"{prefix}.t{i / 2}",
+            ColumnName = $"c{i}",
             ChangeKind = i == 6 ? "assertion.orders-not-empty" : "table.description",
             ExpiresAt = i == 5 ? T0.AddMinutes(1) : T0.AddDays(14),
         }).ToList();

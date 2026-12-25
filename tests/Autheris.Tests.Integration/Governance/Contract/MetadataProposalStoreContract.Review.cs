@@ -132,9 +132,10 @@ public abstract partial class MetadataProposalStoreContract
 
         var table = await SeedTableAsync(minGroupSize: 20);
         var parent = await SeedTableAsync();
-        var group = await ProposeAsync(table, MetadataProposalKinds.TableMinGroupSize, "20", "5");
         var staleGroup = await ProposeAsync(table, MetadataProposalKinds.TableMinGroupSize, "50", "4");
         (await Review.DecideAsync(Principal(), staleGroup, true, null)).Status.ShouldBe(MetadataDecisionStatus.StateChanged);
+        var group = await ProposeAsync(table, MetadataProposalKinds.TableMinGroupSize, "20", "5");
+        (await Review.DecideAsync(Principal(), staleGroup, true, null)).Status.ShouldBe(MetadataDecisionStatus.Expired, "the later import replaced it");
         (await Review.DecideAsync(Principal(), group, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
         (await ReadAsync(table)).EffectiveMinGroupSize.ShouldBe(5);
 
