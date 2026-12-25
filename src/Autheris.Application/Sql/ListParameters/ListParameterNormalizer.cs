@@ -204,19 +204,10 @@ public static class ListParameterNormalizer
             return integer;
         }
 
-        if (element.TryGetDecimal(out decimal number))
-        {
-            return number;
-        }
-
-        string text = element.GetRawText();
-        bool exactTokenOnly = text.AsSpan().IndexOfAny('.', 'e', 'E') < 0;
-        if (!exactTokenOnly && element.TryGetDouble(out double approximate) && double.IsFinite(approximate))
-        {
-            return approximate;
-        }
-
-        throw new ClientListException(GovernedSqlErrorCodes.ListParamType);
+        bool exactTokenOnly = element.GetRawText().AsSpan().IndexOfAny('.', 'e', 'E') < 0;
+        return Common.Serialization.JsonNumbers.DecimalOrDouble(element) is { } number && !(exactTokenOnly && number is double)
+            ? number
+            : throw new ClientListException(GovernedSqlErrorCodes.ListParamType);
     }
 
     // ---- declared type -----------------------------------------------------------------------------------------------------------
