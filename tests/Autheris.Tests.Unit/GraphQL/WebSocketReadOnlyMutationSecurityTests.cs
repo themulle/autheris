@@ -87,7 +87,8 @@ public sealed class WebSocketReadOnlyMutationSecurityTests
             NullLogger<JwtSocketTokenValidator>.Instance,
             subjectResolver,
             Autheris.Tests.Unit.Security.TestIdentityPipeline.Create(DefaultRealmRegistry(), options: options),
-            Autheris.Domain.Security.RestrictedScopePolicy.Default);
+            Autheris.Domain.Security.RestrictedScopePolicy.Default,
+            new Autheris.Api.Security.GenericOidcSchemeMap());
 
         return (validator, options, subjectResolver);
     }

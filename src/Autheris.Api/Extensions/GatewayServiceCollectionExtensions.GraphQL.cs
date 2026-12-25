@@ -178,6 +178,8 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogTableMetadataLookup>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton<Autheris.GraphQL.Catalog.ICatalogSchemaFreshness>(sp => sp.GetRequiredService<CatalogGraphQlTypeModule>());
         services.AddSingleton(sp => new Autheris.Api.Endpoints.SchemaStatusAuditSampler(sp.GetService<TimeProvider>()));
+        // Empty unless the authentication registration supplies the realm schemes; the validator then uses the built-in schemes only.
+        services.TryAddSingleton<GenericOidcSchemeMap>();
         services.AddSingleton<ISocketTokenValidator, JwtSocketTokenValidator>();
         AddSecurityOptionValidation(services, gatewayOptions);
         services.AddSingleton<WebSocketAuthInterceptor>();
@@ -186,6 +188,7 @@ public static partial class GatewayServiceCollectionExtensions
             .AddGraphQLServer()
             .UseInstrumentation()
             .UseExceptions()
+            .UseRequest<IncrementalDeliveryLimitMiddleware>()
             // R-GQL-6: wraps validation and execution so unknown and denied fields yield the same result.
             .UseRequest<GraphQlEnumerationShieldMiddleware>()
             .UseTimeout()

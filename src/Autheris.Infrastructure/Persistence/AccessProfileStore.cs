@@ -647,7 +647,19 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
             Status = AccessProfileAssignmentStatus.Approved
         };
         AccessProfileAssignmentRules.ValidateForAssignment(profile, renewed, now, _grantLimits);
-        await UpsertAssignmentAsync(scope.Connection, tx, profileId, renewed, ct).ConfigureAwait(false);
+        // An update of the existing row, never an insert: an assignment removed in the meantime stays removed.
+        var updated = await ExecAsync(scope.Connection, tx,
+            @"UPDATE ACCESS_PROFILE_ASSIGNMENTS SET assigned_at = @assignedAt, expires_at = @expiresAt, approved_by = @approvedBy, approved_at = @approvedAt,
+                renewal_count = @renewalCount, deactivated_reason = NULL, status = 'APPROVED'
+              WHERE profile_id = @profileId AND subject_type = @subjectType AND subject_norm = @subjectNorm AND status <> 'REJECTED'", ct,
+            ("@profileId", profileId), ("@subjectType", PersistedVocabularies.AccessProfileSubjectType.ToStored(renewed.SubjectType)),
+            ("@subjectNorm", ConsentSubjectFilter.Normalize(renewed.Subject.Trim())), ("@assignedAt", Ts(renewed.AssignedAt)), ("@expiresAt", Ts(renewed.ExpiresAt)),
+            ("@approvedBy", renewed.ApprovedBy), ("@approvedAt", Ts(renewed.ApprovedAt)), ("@renewalCount", renewed.RenewalCount)).ConfigureAwait(false);
+        if (updated != 1)
+        {
+            throw new KeyNotFoundException($"Assignment of '{subject}' to access profile '{profileId}' does not exist.");
+        }
+
         await InsertDecisionAsync(scope.Connection, tx, profileId, renewed, DecisionRenewed, renewed.ApprovedBy!, now, reason: null, ct).ConfigureAwait(false);
         await BumpDomainEpochAsync(scope.Connection, tx, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);

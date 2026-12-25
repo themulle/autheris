@@ -18,7 +18,13 @@ public sealed record MetricDefinitionSummary(string Name, string Type, string? L
     public static MetricDefinitionSummary From(DbtMetric metric)
     {
         System.ArgumentNullException.ThrowIfNull(metric);
-        return new MetricDefinitionSummary(metric.Name, metric.Type, metric.Label, metric.Description, metric.Unit);
+        // Label and description are manifest text: cleaned of invisible and bidirectional characters and bounded like all other catalog text.
+        return new MetricDefinitionSummary(
+            metric.Name,
+            metric.Type,
+            Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeText(metric.Label, Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MaxDisplayNameRunes),
+            Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeText(metric.Description, Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MaxDescriptionRunes),
+            metric.Unit);
     }
 }
 

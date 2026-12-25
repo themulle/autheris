@@ -314,6 +314,7 @@ public static partial class GatewayServiceCollectionExtensions
                 }
             }
 
+            map.AddRealm(scheme, realm);
             var captured = realm;
             var capturedId = realmId;
             authBuilder.AddJwtBearer(scheme, _ => { });

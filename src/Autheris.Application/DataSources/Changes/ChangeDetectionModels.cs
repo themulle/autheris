@@ -23,8 +23,8 @@ public static class ChangeDetectionErrorCodes
 /// </summary>
 public sealed record ChangeDetectionOptions
 {
-    /// <summary>HMAC-SHA256 signing secret for stateless change tokens and cursors.</summary>
-    public string SigningSecret { get; init; } = "autheris-default-change-detection-hmac-secret-key-2026";
+    /// <summary>HMAC-SHA256 signing secret for stateless change tokens and cursors. Without one, each process signs with its own random key.</summary>
+    public string SigningSecret { get; init; } = string.Empty;
 
     /// <summary>Maximum age of an issued cursor before it is rejected with <c>CURSOR_EXPIRED</c>.</summary>
     public TimeSpan MaxCursorAge { get; init; } = TimeSpan.FromDays(7);

@@ -24,6 +24,9 @@ public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadine
     private static readonly TimeSpan WatermarkOverlap = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan TombstonePurgeInterval = TimeSpan.FromHours(1);
 
+    /// <summary>The write time of a document is the writer's clock: a full reload now and then catches a change that a skewed clock placed before the watermark.</summary>
+    private static readonly TimeSpan FullReloadInterval = TimeSpan.FromMinutes(10);
+
     private readonly IDocumentRepository _repository;
     private readonly IDocSearchService _searchService;
     private readonly IDocIngestor _ingestor;
@@ -34,6 +37,7 @@ public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadine
     private volatile bool _isInitialLoadComplete;
     private DateTimeOffset _lastSeen;
     private DateTimeOffset _lastTombstonePurge;
+    private DateTimeOffset _lastFullReload;
 
     public DocIndexRefreshService(
         IDocumentRepository repository,
@@ -52,6 +56,7 @@ public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadine
         var now = _timeProvider.GetUtcNow();
         _lastSeen = now;
         _lastTombstonePurge = now;
+        _lastFullReload = now;
     }
 
     public bool IsInitialLoadComplete => _isInitialLoadComplete;
@@ -70,7 +75,8 @@ public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadine
         }
 
         var tickStarted = _timeProvider.GetUtcNow();
-        var since = _lastSeen - WatermarkOverlap;
+        var fullReload = tickStarted - _lastFullReload >= FullReloadInterval;
+        var since = fullReload ? DateTimeOffset.MinValue : _lastSeen - WatermarkOverlap;
         var changed = await _repository.ReadChangedSinceAsync(since, ct).ConfigureAwait(false);
         foreach (var record in changed)
         {
@@ -86,6 +92,10 @@ public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadine
         }
 
         _lastSeen = tickStarted;
+        if (fullReload)
+        {
+            _lastFullReload = tickStarted;
+        }
 
         if (tickStarted - _lastTombstonePurge >= TombstonePurgeInterval)
         {

@@ -348,7 +348,7 @@ public sealed partial class GovernedTreeQueryService
             : policyFiltered.Where(r => EvaluateTreeFilter(r, root.Where, metadata)).ToList();
 
         var ordered = ApplyHttpOrdering(whereFiltered, root.OrderBy, metadata);
-        var paged = ordered.Skip(Math.Max(0, root.Offset)).Take(Math.Max(0, root.Limit)).ToList();
+        var paged = ordered.Skip(Math.Max(0, root.Offset)).Take(Math.Max(0, root.ExecutionLimit ?? root.Limit)).ToList();
 
         var rootArray = new JsonArray();
         foreach (var row in paged)

@@ -247,6 +247,46 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task DescribeProcedure_ColumnWithHiddenCatalogText_ReturnsNoDescription()
+    {
+        var tableCustomers = CreateTableMetadata(
+            CustomersTableId,
+            ("id", "int", false),
+            ("email", "varchar", true));
+        tableCustomers = tableCustomers with
+        {
+            ColumnMaskOverrides = new Dictionary<string, IReadOnlyList<ColumnMaskOverride>>
+            {
+                ["email"] = [new ColumnMaskOverride { TableColumnId = "email", Code = "PII", MaskFunction = MaskFunction.Nullify, CatalogText = CatalogTextVisibility.Hidden }]
+            }
+        };
+        var metaRepo = new InMemoryTableMetadataRepository(tableCustomers);
+        var proc = CreateProcedure("GetCustomerProfile", resultTable: "sales.dbo.customers");
+        var procRegistry = CreateRegistry(proc);
+        var procService = new StubProcedureExecutionService(isVisible: (_, _) => true);
+        var consentRepo = new InMemoryConsentRepository(new Consent
+        {
+            TableIdentifier = CustomersTableId,
+            Effect = ConsentEffect.Allow,
+            GranteeSid = new Sid("S-1-USER"),
+            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
+            ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+            ColumnRules =
+            [
+                new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
+                new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Mask }
+            ]
+        });
+        var catalog = CreateCatalog(metaRepo, consentRepo, procRegistry, procService);
+
+        var desc = await catalog.DescribeDatasetAsync(CreatePrincipal(), "procedure:GetCustomerProfile");
+
+        desc.Columns.Single(c => c.Name == "email").Description.ShouldBeNull();
+        desc.Columns.Single(c => c.Name == "id").Description.ShouldBe("id");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task T_SEC_GOV153_03_CallerAwareMasking_StrippedColumnsOmitted_MaskedMarked()
     {
         // SEC-GOV153-03: In describe_dataset, denied columns are completely omitted, masked columns marked "mask", clear marked "clear".

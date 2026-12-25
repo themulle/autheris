@@ -14,7 +14,8 @@ public enum DiscoveryArtifactOutcome
     NotFound = 3,
     Forbidden = 4,
     InvalidArtifact = 5,
-    Unavailable = 6
+    Unavailable = 6,
+    RateLimited = 7
 }
 
 public sealed record DiscoveryArtifactWriteResult(
@@ -34,7 +35,8 @@ public sealed record DiscoverySamplesReadResult(
     DiscoveryArtifactOutcome Outcome,
     DiscoverySamplesResponse? Payload = null,
     string? ErrorCode = null,
-    string? Message = null);
+    string? Message = null,
+    int? RetryAfterSeconds = null);
 
 public interface IDiscoveryArtifactService
 {

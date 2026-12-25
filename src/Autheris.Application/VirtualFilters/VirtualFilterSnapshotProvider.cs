@@ -79,7 +79,8 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
         }
         catch
         {
-            _invalidated = true;   // a failed check keeps the invalidation pending
+            // A failed check leaves the invalidation pending: the next request checks again instead of serving the previous snapshot.
+            _invalidated = true;
             throw;
         }
         finally
