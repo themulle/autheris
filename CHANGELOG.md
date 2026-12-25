@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Data contract import (#1971): the id of a quality rule comes from its column and its id or name, never from its position. Every change of a
+  critical rule is a proposal that carries both definitions. `autheris_nonPersonal` requires a reason. The proposals of the last import
+  replace pending ones of the same field. A contract that somebody else creates during an import is a conflict and is not replaced.
+- Review of metadata proposals (#1971): one bulk approval covers any number of tables and takes the latest proposal of a text. A record of
+  approvals counts only when the review wrote it. In a rolling upgrade, approve proposals only after every replica runs this version.
+- Data contract export (#1971): the texts and rules of a column whose catalog text is withheld from the caller are left out.
 - Answers with rows of a data product that could not be refreshed say so: the header `X-Autheris-Stale-As-Of`, `staleAsOf` in WebSQL, REST
   data, job and MCP results, `extensions.staleAsOf` in GraphQL and the Trino warning `AUTHERIS_STALE_DATA` carry the load time.
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and

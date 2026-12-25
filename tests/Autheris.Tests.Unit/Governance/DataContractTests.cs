@@ -3,10 +3,10 @@ namespace Autheris.Tests.Unit.Governance;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Autheris.Application.Governance.Services;
+using Autheris.Application.Governance.Contracts;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Microsoft.Extensions.Logging.Abstractions;
+using Autheris.Tests.Common.Governance;
 using Shouldly;
 using Xunit;
 
@@ -49,9 +49,10 @@ public sealed class DataContractTests
     }
 
     [Fact]
-    public async Task InMemoryDataContractEngine_RegisterAndEvaluate_UpdatesHealth()
+    public async Task PersistentDataContractEngine_RegisterAndEvaluate_UpdatesHealth()
     {
-        var engine = new InMemoryDataContractEngine();
+        var store = new InMemoryDataContractStore();
+        var engine = new PersistentDataContractEngine(store, new DataContractSnapshotProvider(store));
         var table = new TableIdentifier("sales", "crm", "orders");
         var contract = CreateContract(table, isPassing: true);
 

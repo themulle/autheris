@@ -113,7 +113,34 @@ public static partial class GatewayGovernanceServiceExtensions
         // Governance Data Classification Engine & Workflows
         services.AddAutherisDataClassification();
 
-        // Data Contract Engine
-        services.AddSingleton<IDataContractEngine, InMemoryDataContractEngine>();
+        // Data Contract Engine over the persistent store (#1971): the snapshot of this replica follows the generation of the contract state.
+        services.AddSingleton<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(sp =>
+            new Autheris.Application.Governance.Contracts.DataContractSnapshotProvider(
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractStore>(),
+                sp.GetService<TimeProvider>()));
+        services.AddSingleton<IDataContractEngine>(sp =>
+            new Autheris.Application.Governance.Contracts.PersistentDataContractEngine(
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractStore>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),
+                sp.GetService<TimeProvider>()));
+
+        // The read gate applies the contract state rules (#1971). Nothing calls it: contracts have no effect on any read until the owner agrees to
+        // enforcement, and then the decision point gets its single call, switched off by default (ContractReadGateHasNoCallerTests pins this).
+        services.AddSingleton<Autheris.Application.Governance.Contracts.IContractReadGate>(sp =>
+            new Autheris.Application.Governance.Contracts.ContractReadGate(
+                sp.GetRequiredService<Autheris.Application.Governance.Contracts.IDataContractSnapshotProvider>(),
+                sp.GetService<TimeProvider>()));
+
+        // Decisions on metadata proposals: never by the submitter, bound to the stored state, expiring, first decision wins, stored with their write (#1971).
+        services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalApplier, Autheris.Application.Governance.Metadata.MetadataProposalApplier>();
+        services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalDecisionService>(sp =>
+            new Autheris.Application.Governance.Metadata.MetadataProposalDecisionService(
+                sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalStore>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalSetWriter>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Metadata.IMetadataProposalApplier>(),
+                sp.GetRequiredService<Autheris.Application.Governance.Ownership.IContainerOwnership>(),
+                sp.GetRequiredService<Autheris.Application.Catalog.ICatalogWriteScopeFactory>(),
+                sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
+                sp.GetService<TimeProvider>()));
     }
 }

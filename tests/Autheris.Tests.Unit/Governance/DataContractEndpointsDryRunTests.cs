@@ -11,7 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Governance.Interfaces;
-using Autheris.Application.Governance.Services;
+using Autheris.Application.Governance.Contracts;
+using Autheris.Tests.Common.Governance;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -113,7 +114,13 @@ public sealed class DataContractEndpointsDryRunTests
 
     private sealed class CountingEngine : IDataContractEngine
     {
-        private readonly InMemoryDataContractEngine _inner = new();
+        private readonly PersistentDataContractEngine _inner = Create();
+
+        private static PersistentDataContractEngine Create()
+        {
+            var store = new InMemoryDataContractStore();
+            return new PersistentDataContractEngine(store, new DataContractSnapshotProvider(store));
+        }
 
         public int Registered { get; private set; }
 

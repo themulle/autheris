@@ -16,7 +16,8 @@ using Autheris.Infrastructure.Persistence.Catalog;
 /// <summary>Constant SQL of the data product store.</summary>
 internal static class DataProductStoreSql
 {
-    private const string Columns = "id, product_schema, product_name, kind, definition, definition_hash, base_objects_json, columns_json, created_by, authority, status, managed_by, load_json, limits_json, description, owner_group_sid, default_class, visibility, version, created_at, updated_at, source_meta_json";
+    /// <summary>The one column list of every SELECT that feeds <see cref="ReadProduct"/>.</summary>
+    internal const string Columns = "id, product_schema, product_name, kind, definition, definition_hash, base_objects_json, columns_json, created_by, authority, status, managed_by, load_json, limits_json, description, owner_group_sid, default_class, visibility, version, created_at, updated_at, source_meta_json, lifecycle, sunset_at, replacement_schema, replacement_name";
 
     public const string GetSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE product_schema = @product_schema AND product_name = @product_name";
     public const string GetByIdSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE id = @id";
@@ -33,7 +34,7 @@ internal static class DataProductStoreSql
     public static readonly string ListOwnerGrantMismatchesPgSql = "SELECT " + Columns + OwnerGrantMismatchWhere + " LIMIT @limit";
     public static readonly string ListOwnerGrantMismatchesSsSql = "SELECT TOP (@limit) " + Columns + OwnerGrantMismatchWhere;
     public const string ExistsSql = "SELECT 1 FROM DATA_PRODUCTS WHERE product_schema = @product_schema AND product_name = @product_name";
-    public const string InsertSql = "INSERT INTO DATA_PRODUCTS (" + Columns + ") VALUES (@id, @product_schema, @product_name, @kind, @definition, @definition_hash, @base_objects_json, @columns_json, @created_by, @authority, @status, @managed_by, @load_json, @limits_json, @description, @owner_group_sid, @default_class, @visibility, @version, @created_at, @updated_at, @source_meta_json)";
+    public const string InsertSql = "INSERT INTO DATA_PRODUCTS (" + Columns + ") VALUES (@id, @product_schema, @product_name, @kind, @definition, @definition_hash, @base_objects_json, @columns_json, @created_by, @authority, @status, @managed_by, @load_json, @limits_json, @description, @owner_group_sid, @default_class, @visibility, @version, @created_at, @updated_at, @source_meta_json, @lifecycle, @sunset_at, @replacement_schema, @replacement_name)";
     public const string UpdateSql = "UPDATE DATA_PRODUCTS SET definition = @definition, definition_hash = @definition_hash, base_objects_json = @base_objects_json, columns_json = @columns_json, status = @status, managed_by = @managed_by, load_json = @load_json, limits_json = @limits_json, description = @description, owner_group_sid = @owner_group_sid, default_class = @default_class, visibility = @visibility, version = @version, updated_at = @updated_at, source_meta_json = @source_meta_json WHERE id = @id AND product_schema = @product_schema AND product_name = @product_name AND version = @expected_version";
 
     public const string InsertVersionSql = "INSERT INTO DATA_PRODUCT_VERSIONS (product_id, version, definition_hash, definition, author, authority, created_at) VALUES (@product_id, @version, @definition_hash, @definition, @author, @authority, @created_at)";
@@ -79,6 +80,13 @@ internal static class DataProductStoreSql
         cmd.AddBound("@created_at", p.CreatedAt.ToUniversalTime(), DbType.DateTimeOffset);
         cmd.AddBound("@updated_at", p.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
         cmd.AddBound("@source_meta_json", (object?)CatalogTablePersistedProjection.SerializeSourceMeta(p.SourceMeta) ?? DBNull.Value, DbType.String);
+
+        // The lifecycle columns are written when a product is created. A replace never writes them (UpdateSql omits them), so a load or a sync
+        // cannot change the lifecycle; the lifecycle store does.
+        cmd.AddBound("@lifecycle", PersistedVocabularies.DataProductLifecycle.ToStored(p.Lifecycle));
+        cmd.AddBound("@sunset_at", p.SunsetAt is { } sunset ? (object)sunset.ToUniversalTime() : DBNull.Value, DbType.DateTimeOffset);
+        cmd.AddBound("@replacement_schema", (object?)p.ReplacementSchema ?? DBNull.Value, DbType.String);
+        cmd.AddBound("@replacement_name", (object?)p.ReplacementName ?? DBNull.Value, DbType.String);
     }
 
     public static void BindVersion(DbCommand cmd, DataProductVersion v)
@@ -114,7 +122,15 @@ internal static class DataProductStoreSql
         r.GetInt32(18),
         r.GetFieldValue<DateTimeOffset>(19),
         r.GetFieldValue<DateTimeOffset>(20),
-        ReadSourceMeta(r, 21));
+        ReadSourceMeta(r, 21),
+        ReadLifecycle(r),
+        r.FieldCount <= 23 || r.IsDBNull(23) ? null : r.GetFieldValue<DateTimeOffset>(23).ToUniversalTime(),
+        r.FieldCount <= 24 || r.IsDBNull(24) ? null : r.GetString(24),
+        r.FieldCount <= 25 || r.IsDBNull(25) ? null : r.GetString(25));
+
+    /// <summary>A reader without the lifecycle column (a replica of the previous release reading during a rolling upgrade) reads the product as published.</summary>
+    private static DataProductLifecycle ReadLifecycle(DbDataReader r) =>
+        r.FieldCount <= 22 || r.IsDBNull(22) ? DataProductLifecycle.Published : PersistedVocabularies.DataProductLifecycle.FromStored(r.GetString(22));
 
     private static IReadOnlyDictionary<string, string>? ReadSourceMeta(DbDataReader r, int ordinal)
     {

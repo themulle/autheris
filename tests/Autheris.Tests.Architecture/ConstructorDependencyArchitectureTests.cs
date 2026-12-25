@@ -36,7 +36,8 @@ public sealed class ConstructorDependencyArchitectureTests(Xunit.Abstractions.IT
         typeof(Autheris.Modules.Dbt.DbtModule).Assembly,
         typeof(Autheris.Modules.Events.EventsModule).Assembly,
         typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
-        typeof(Autheris.Modules.Lineage.LineageModule).Assembly
+        typeof(Autheris.Modules.Lineage.LineageModule).Assembly,
+        typeof(Autheris.Modules.DataProducts.DataProductsModule).Assembly
     ];
 
     [Fact]

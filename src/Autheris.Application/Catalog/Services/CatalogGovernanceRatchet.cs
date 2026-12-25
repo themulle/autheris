@@ -30,7 +30,7 @@ public static class CatalogGovernanceRatchet
         if (existing == null)
         {
             suppressedRelaxations = Array.Empty<string>();
-            return incoming;
+            return ReviewedCatalogTexts.WithoutRecords(incoming);
         }
 
         var intent = incoming.WriteIntent ?? CatalogWriteIntent.Preserve;
@@ -150,9 +150,9 @@ public static class CatalogGovernanceRatchet
         // row filter evaluation, group size overrides, row count hints) are carried over from the persisted state as well.
         return existing with
         {
-            Table = table,
+            Table = ReviewedCatalogTexts.Keep(table, exTable, incoming with { WriteIntent = intent }),
             Identifier = incoming.Identifier,
-            Columns = mergedColumns,
+            Columns = ReviewedCatalogTexts.Keep(mergedColumns, existing.Columns, incoming with { WriteIntent = intent }),
             ColumnMaskingRules = mergedRules,
             ColumnClassifications = ClassificationMetadata.Merge(existing.ColumnClassifications, incoming.ColumnClassifications),
             PrimaryKeyColumns = replace ? incoming.PrimaryKeyColumns : existing.PrimaryKeyColumns,
