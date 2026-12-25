@@ -78,7 +78,7 @@ public sealed class ConsentWorkflowRouter(
         return globalRoute is not null ? FromRoute(globalRoute) : DefaultInternal();
     }
 
-    /// <summary>Matches a domain route only when every table resolves to the same governance domain; anything else (unknown scope kinds included) never matches.</summary>
+    /// <summary>Matches a domain route only when every entry names a table and every table resolves to the same governance domain; anything else (unknown scope kinds included) never matches.</summary>
     private async Task<ConsentWorkflowRoute?> TryMatchDomainRouteAsync(
         IReadOnlyList<TableIdentifier> tables,
         IReadOnlyList<ConsentWorkflowRoute> routes,
@@ -92,6 +92,12 @@ public sealed class ConsentWorkflowRouter(
         Guid? domainId = null;
         foreach (var table in tables)
         {
+            // A catalog or profile request names no table, so no domain route applies to it.
+            if (string.IsNullOrWhiteSpace(table.TableName))
+            {
+                return null;
+            }
+
             var protection = await protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
             if (protection.Container is not { Kind: ContainerKind.Domain } container || container.Id == Guid.Empty)
             {

@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using Autheris.Application.Common;
 using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Governance.Policy;
 using Autheris.Application.Runtime.Hosting;
@@ -204,34 +205,45 @@ public sealed class GrantExpiryHostedService : BackgroundService
                 now.AddDays(-MinRequestTimeoutDays), cursor, SweepPageSize, ct).ConfigureAwait(false);
             foreach (var request in requests)
             {
-                var key = request.TableIdentifier;
-                if (!timeoutCache.TryGetValue(key, out var timeoutDays))
+                try
                 {
-                    var resolution = await _workflowRouter.ResolveForTableAsync(
-                        request.TableIdentifier,
-                        ct).ConfigureAwait(false);
-                    timeoutDays = resolution.RequestTimeoutDays;
-                    timeoutCache[key] = timeoutDays;
+                    if (await ExpireIfTimedOutAsync(request, timeoutCache, now, ct).ConfigureAwait(false))
+                    {
+                        expired++;
+                    }
                 }
-
-                if (IsRequestTimedOut(now, request.RequestedAt, timeoutDays)
-                    && await _store.ExpirePendingRequestAsync(request, now, ct).ConfigureAwait(false))
+                catch (Exception ex) when (ex is not OperationCanceledException && !GovernanceStoreFailure.IsMarked(ex))
                 {
-                    expired++;
+                    // One request that cannot be handled never keeps the requests behind it open; an unavailable store ends the sweep.
+                    _logger.LogWarning(ex, "The timeout of permission request {RequestId} could not be evaluated; the sweep continues.", request.Id);
                 }
             }
 
             cursor = requests.Count < SweepPageSize
                 ? null
                 : new GrantExpirySweepCursor(requests[^1].RequestedAt, requests[^1].Id.ToString("D"));
+            _requestCursor = cursor;
             if (cursor is null)
             {
                 break;
             }
         }
 
-        _requestCursor = cursor;
         return expired;
+    }
+
+    private async Task<bool> ExpireIfTimedOutAsync(
+        ConsentRequest request, Dictionary<TableIdentifier, int> timeoutCache, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!timeoutCache.TryGetValue(request.TableIdentifier, out var timeoutDays))
+        {
+            var resolution = await _workflowRouter.ResolveForTableAsync(request.TableIdentifier, ct).ConfigureAwait(false);
+            timeoutDays = resolution.RequestTimeoutDays;
+            timeoutCache[request.TableIdentifier] = timeoutDays;
+        }
+
+        return IsRequestTimedOut(now, request.RequestedAt, timeoutDays)
+            && await _store.ExpirePendingRequestAsync(request, now, ct).ConfigureAwait(false);
     }
 
     /// <summary>Upper bound for a reminder lead time in days.</summary>

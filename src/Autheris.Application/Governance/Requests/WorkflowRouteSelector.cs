@@ -20,7 +20,7 @@ internal static class WorkflowRouteSelector
     public static async Task<ConsentWorkflowRouteResolution> ResolveAsync(
         IConsentWorkflowRouter? router, IConsentWorkflowConfigRepository? config, TableIdentifier table, CancellationToken ct)
     {
-        var route = router is not null && table.TableName is not null
+        var route = router is not null
             ? await router.ResolveForTableAsync(table, ct).ConfigureAwait(false)
             : await ResolveGlobalAsync(config, ct).ConfigureAwait(false);
         if (route is not { Mode: ConsentWorkflowMode.External, ExternalSystemId: { } systemId })
