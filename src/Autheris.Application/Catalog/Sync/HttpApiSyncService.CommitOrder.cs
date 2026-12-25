@@ -287,14 +287,8 @@ public sealed partial class HttpApiSyncService
             // Fallback to single lookup if custom test fake does not support QueryTablesAsync filtering.
         }
 
-        try
-        {
-            return await _metadataRepository.GetTableMetadataAsync(identifier, ct).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        // A read error propagates: the caller counts the table as not rolled back instead of as already gone.
+        return await _metadataRepository.GetTableMetadataAsync(identifier, ct).ConfigureAwait(false);
     }
 
     private async Task TryAuditApplyFailureAsync(

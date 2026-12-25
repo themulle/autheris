@@ -214,6 +214,22 @@ public sealed class DeputyRelationServiceTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task Incremental_upsert_refuses_a_new_relation_when_the_source_is_full()
+    {
+        for (var i = 0; i < DeputyRelationService.MaxEntriesPerSource; i++)
+        {
+            _relations.Rows.Add(Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(5), externalId: "seed-" + i));
+        }
+
+        var result = await Service().UpsertAsync(SyncIdentity(), true, "hr", Entry("new", Carol, Bob));
+
+        result.Outcome.ShouldBe(DeputyRelationOutcome.Invalid);
+        result.ErrorCode.ShouldBe(DeputyRelationErrorCodes.TooManyEntries);
+        _relations.ApplyCalls.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Deputy_stale_if_match_returns_412_without_write()
     {
         var service = Service();

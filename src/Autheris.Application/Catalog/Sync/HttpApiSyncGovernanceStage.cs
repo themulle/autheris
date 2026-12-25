@@ -139,6 +139,7 @@ public sealed partial class HttpApiSyncGovernanceStage(
             planned.Add(await PlanTableAsync(context, item, declaration.Governance, declaration.FileIndex, ct).ConfigureAwait(false));
         }
 
+        warnings.AddRange(context.Warnings);
         foreach (var key in declared.Keys.Where(k => !used.Contains(k)))
         {
             warnings.Add($"Governance of 'tables.{key.Table}' in source '{key.Source}' did not match a planned table.");

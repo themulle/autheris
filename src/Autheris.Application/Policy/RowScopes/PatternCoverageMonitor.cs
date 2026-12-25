@@ -133,6 +133,7 @@ public sealed class PatternCoverageMonitor : BackgroundService
         var visibleTables = tables;
 
         int detections = 0;
+        bool incomplete = false;
         foreach (var consent in patternConsents)
         {
             if (!consent.IsPatternGrant ||
@@ -185,8 +186,13 @@ public sealed class PatternCoverageMonitor : BackgroundService
                 }
 
                 detections++;
-                await HandleUncoveredObjectAsync(
-                    consent, tableMeta, authorizedOwners, epoch, now, approvalRepo, auditRepo, profileAssignmentService, ct).ConfigureAwait(false);
+                if (!await HandleUncoveredObjectAsync(
+                        consent, tableMeta, authorizedOwners, epoch, now, approvalRepo, auditRepo, profileAssignmentService, ct).ConfigureAwait(false))
+                {
+                    // The owner was not asked: the object is looked at again by the next cycle.
+                    _processedUncoveredKeys.Remove((consent.Id, tableMeta.Identifier));
+                    incomplete = true;
+                }
             }
         }
 
@@ -197,11 +203,15 @@ public sealed class PatternCoverageMonitor : BackgroundService
                 detections, epoch);
         }
 
-        _lastProcessedVersion = currentVersion;
+        if (!incomplete)
+        {
+            _lastProcessedVersion = currentVersion;
+        }
+
         return detections;
     }
 
-    private async Task HandleUncoveredObjectAsync(
+    private async Task<bool> HandleUncoveredObjectAsync(
         Consent consent,
         TableMetadata tableMeta,
         IReadOnlyCollection<string> authorizedOwners,
@@ -213,6 +223,7 @@ public sealed class PatternCoverageMonitor : BackgroundService
         CancellationToken ct)
     {
         int ownerCount = authorizedOwners.Count;
+        bool asked = true;
         if (consent.ProfileAssignmentId.HasValue && profileAssignmentService != null)
         {
             try
@@ -233,6 +244,7 @@ public sealed class PatternCoverageMonitor : BackgroundService
                     consent.ProfileAssignmentId.Value,
                     tableMeta.Identifier.ToString(),
                     consent.Id);
+                asked = false;
             }
         }
         else if (approvalRepo != null && consent.GranteeSid is { } requesterSid)
@@ -273,6 +285,7 @@ public sealed class PatternCoverageMonitor : BackgroundService
                     "PatternCoverageMonitor could not file pending request for table {Table} under pattern grant {GrantId}.",
                     tableMeta.Identifier.ToString(),
                     consent.Id);
+                asked = false;
             }
         }
 
@@ -311,6 +324,8 @@ public sealed class PatternCoverageMonitor : BackgroundService
                     consent.Id);
             }
         }
+
+        return asked;
     }
 
     private async Task RunSafeCycleAsync(CancellationToken ct)

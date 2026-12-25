@@ -30,6 +30,34 @@ public sealed partial class HttpApiSyncGovernanceTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Apply_FailureWhenTheStoredTableCannotBeRead_CountsItAsNotRolledBack()
+    {
+        var h = Create();
+        var plan = await h.Service.PlanAsync(Request(GovernedTable));
+        h.Consent.FailOnApply = new GrantPolicyViolationException(GrantDecision.Deny(GrantErrorCodes.FourEyesRequired, "refused"));
+        h.Tables.FailReadsAfterUpsert = true;
+
+        var partial = await Should.ThrowAsync<HttpApiSyncPartialApplyException>(() => h.Service.ApplyAsync(Request(GovernedTable, planHash: plan.PlanHash)));
+
+        partial.Compensation.FailedCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Plan_ReportsAClassHeldBackByPrecedenceAsKept()
+    {
+        var h = Create();
+        var first = await h.Service.PlanAsync(Request("tables:\n  customer:\n    classification: confidential\n"));
+        await h.Service.ApplyAsync(Request("tables:\n  customer:\n    classification: confidential\n", planHash: first.PlanHash));
+        h.Writer.SkipTableClass = true;
+
+        var plan = await h.Service.PlanAsync(Request("tables:\n  customer:\n    classification: secret\n"));
+
+        plan.Governance.ShouldNotBeNull().ShouldContain(g => g.Kind == "classification" && g.Action == "unchanged");
+        plan.Warnings.ShouldContain(w => w.Contains("kept", System.StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Apply_FailureAfterTheConsentWasWritten_RevokesTheConsentAndReturnsTheTableToTheUnassignedContainer()
     {
         var h = Create();

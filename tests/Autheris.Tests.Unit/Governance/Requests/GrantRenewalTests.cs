@@ -18,7 +18,7 @@ public sealed class GrantRenewalTests
 {
     private const string Reason = "Quarterly renewal after access review.";
 
-    private static Consent Grant(string grantee = "user:alice", PermissionGrantKind kind = PermissionGrantKind.Data, bool selfGrant = false, int renewals = 0, bool withRequest = true) => new()
+    private static Consent Grant(string grantee = "user:alice", PermissionGrantKind kind = PermissionGrantKind.Data, bool selfGrant = false, int renewals = 0, bool withRequest = true, DateTimeOffset? validFrom = null) => new()
     {
         Id = Guid.NewGuid(),
         TableId = Guid.NewGuid(),
@@ -26,7 +26,7 @@ public sealed class GrantRenewalTests
         ConsentRequestId = withRequest ? Guid.NewGuid() : null,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(grantee),
-        ValidFrom = H.Now.AddDays(-20),
+        ValidFrom = validFrom ?? H.Now.AddDays(-20),
         ValidTo = H.Now.AddDays(10),
         GrantKind = kind,
         SelfGrant = selfGrant,
@@ -51,6 +51,19 @@ public sealed class GrantRenewalTests
         ex.ErrorCode.ShouldBe(ConsentDecisionErrorCodes.ValidityExceedsMaximum);
         h.CreatedConsents.ShouldBeEmpty();
         h.RevokedConsents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Renewal_refuses_a_grant_that_has_not_started_yet()
+    {
+        var c = Grant(validFrom: H.Now.AddDays(5));
+        var h = Harness(c);
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(
+            () => h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:dg", "GovernanceAdmin"))));
+
+        ex.ErrorCode.ShouldBe("GRANT_NOT_ACTIVE");
+        h.CreatedConsents.ShouldBeEmpty();
     }
 
     [Fact]

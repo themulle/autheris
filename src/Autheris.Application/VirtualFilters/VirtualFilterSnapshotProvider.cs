@@ -77,6 +77,11 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
             Interlocked.Exchange(ref _checkedAtTicks, _time.GetTimestamp());
             return _snapshot;
         }
+        catch
+        {
+            _invalidated = true;   // a failed check keeps the invalidation pending
+            throw;
+        }
         finally
         {
             _reload.Release();

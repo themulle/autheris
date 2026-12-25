@@ -347,4 +347,22 @@ public sealed class ConsentEventPayloadTests
             return new HttpResponseMessage(statusCode);
         }
     }
+
+    [Fact]
+    public void A_pattern_grant_names_its_pattern_as_the_object()
+    {
+        var consent = new Consent
+        {
+            Id = Guid.NewGuid(),
+            ObjectPattern = "erp.hr.*",
+            DataSource = "erp",
+            GranteeSid = new Sid("S-1-5-21-1001"),
+            ValidFrom = FixedNow,
+            ValidTo = FixedNow.AddDays(30),
+        };
+
+        var json = ConsentEventPayloads.Serialize(ConsentEventPayloads.ForGrant(consent, ConsentWorkflowMode.Internal, 1, "EXPIRED", FixedNow));
+
+        json.ShouldContain("erp.hr.*");
+    }
 }

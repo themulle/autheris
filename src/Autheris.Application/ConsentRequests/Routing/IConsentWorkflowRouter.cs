@@ -69,12 +69,14 @@ public interface IConsentWorkflowAdminRepository
     Task<bool> DeleteWorkflowRouteAsync(
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
+        string? actorSid = null,
         CancellationToken ct = default);
 
     /// <summary>Inserts or replaces an external system; <paramref name="expectedRowVersion"/> as for <see cref="UpsertWorkflowRouteAsync"/>.</summary>
     Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(
         ExternalWorkflowSystem system,
         long? expectedRowVersion,
+        string? actorSid = null,
         CancellationToken ct = default);
 
     Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(

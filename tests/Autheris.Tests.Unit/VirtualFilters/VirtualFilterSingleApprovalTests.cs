@@ -526,6 +526,25 @@ public sealed class VirtualFilterSingleApprovalTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task PlanSyncAsync_counts_a_profile_whose_binding_body_changed_as_a_relaxation()
+    {
+        var repo = new InMemoryFilterRepo();
+        var service = CreateService(repo, new InMemoryOwnershipRepo());
+        var managedBy = new ManagedBy("governance/access", "commit-1");
+        var syncActor = new VirtualFilterActor(new Sid("S-1-5-21-SYNC"), IsSync: true, IsDataGovernance: true);
+        var profile = Profile("synced_user", GranteeType.User, new Sid("S-1-5-21-USER"), UncoveredPolicy.Deny) with { ManagedBy = managedBy };
+        await service.ApplySyncAsync(new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [profile]), syncActor);
+
+        var unchanged = await service.PlanSyncAsync(new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [profile]));
+
+        var rebound = profile with { Bindings = [new FilterBinding { FilterName = "active_cranes_sql", ObjectKinds = FilterObjectKinds.ProcedureResult }] };
+        var plan = await service.PlanSyncAsync(new VirtualFilterSyncRequest(managedBy, [SqlPolicy() with { ManagedBy = managedBy }], [rebound]));
+
+        plan.TotalRelaxations.ShouldBe(unchanged.TotalRelaxations + 1);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task ApplySyncAsync_populates_referenced_containers_so_resolver_enforces_synced_sql_filters()
     {
         var repo = new InMemoryFilterRepo();

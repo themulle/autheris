@@ -522,6 +522,23 @@ public sealed class UcProvisioningReconcilerTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_privilege_that_the_confirming_read_no_longer_shows_is_removed_even_when_the_update_failed()
+    {
+        var consent = Grant(Now);
+        _store.Consents.Add(consent);
+        await RunAsync();
+        _store.Consents.Remove(consent);
+        _client.Grants.Clear();
+        _client.FailUpdates = UcErrorCodes.NotFound;
+        _client.FailRemote = "PRINCIPAL_DOES_NOT_EXIST";
+
+        await RunAsync();
+
+        _store.Ledger.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Not_found_without_a_missing_securable_is_not_a_removal()
     {
         var consent = Grant(Now);
