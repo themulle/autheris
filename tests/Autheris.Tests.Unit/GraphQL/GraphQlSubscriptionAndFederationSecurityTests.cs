@@ -320,7 +320,8 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         var report = await sut.GetTableConsumersAsync(table, 3650, attacker);
 
         report.RuntimeConsumers.ShouldBeEmpty();
-        report.ActiveReadersCount.ShouldBe(2); // nur aggregiert
+        report.ActiveReadersCount.ShouldBe(0, "two readers are below the group size of the aggregated view");
+        report.SuppressedSmallGroups.ShouldBeTrue();
     }
 
     [Theory]

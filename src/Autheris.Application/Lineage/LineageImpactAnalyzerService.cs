@@ -321,12 +321,19 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         bool hasExternalServices = downstreamConsumers.Any(d => d.Type == LineageNodeType.ExternalService);
         int activeReadersCount = runtimeConsumers.Count;
         int totalAuditReads = runtimeConsumers.Sum(r => r.QueryCount);
+        // Other callers learn the day of the last access only, and below the group size of the application usage neither the number of
+        // readers nor of their queries.
+        bool fewReaders = !canViewRuntimeConsumers && activeReadersCount is > 0 and < ConsumerFolding.DefaultMinActors;
+        if (!canViewRuntimeConsumers && lastAccessedAt is { } last)
+        {
+            lastAccessedAt = new DateTimeOffset(last.UtcDateTime.Date, TimeSpan.Zero);
+        }
         IReadOnlyList<RuntimeConsumerSummary> visibleRuntimeConsumers = canViewRuntimeConsumers
             ? runtimeConsumers
             : Array.Empty<RuntimeConsumerSummary>();
 
         string breakingChangeRisk = "LOW";
-        if ((hasDashboards || hasPipelines) && (activeReadersCount >= 3 || totalAuditReads >= 50))
+        if ((hasDashboards || hasPipelines) && (activeReadersCount >= 3 || (totalAuditReads >= 50 && !fewReaders)))
         {
             breakingChangeRisk = "CRITICAL";
         }
@@ -359,7 +366,10 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
         }
         if (activeReadersCount > 0)
         {
-            mitigations.Add($"Table was accessed by {activeReadersCount} distinct active consumer(s) ({totalAuditReads} queries) in the last {timeWindowDays} days. Introduce a formal deprecation period of at least 14 days.");
+            var readers = fewReaders
+                ? $"fewer than {ConsumerFolding.DefaultMinActors} distinct active consumers"
+                : $"{activeReadersCount} distinct active consumer(s) ({totalAuditReads} queries)";
+            mitigations.Add($"Table was accessed by {readers} in the last {timeWindowDays} days. Introduce a formal deprecation period of at least 14 days.");
             mitigations.Add("Provide schema backward-compatibility views or GraphQL field aliases during migration.");
         }
         else if (downstreamConsumers.Count == 0)
@@ -417,7 +427,7 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
             {
                 // General Tier: Non-privileged caller
                 // Personal SIDs suppressed, query names suppressed, k-anonymity (k=3) cell folding applied
-                var (folded, suppressed) = ConsumerFolding.Fold(summaries, minActors: 3);
+                var (folded, suppressed) = ConsumerFolding.Fold(summaries, minActors: ConsumerFolding.DefaultMinActors);
                 applicationUsages = folded;
                 suppressedSmallGroups = suppressed;
             }
@@ -430,13 +440,13 @@ public sealed class LineageImpactAnalyzerService : ILineageImpactAnalyzerService
             rootTableId,
             breakingChangeRisk,
             downstreamConsumers.Count,
-            activeReadersCount,
+            fewReaders ? 0 : activeReadersCount,
             lastAccessedAt,
             downstreamConsumers,
             visibleRuntimeConsumers,
             mitigations,
             applicationUsages,
-            suppressedSmallGroups);
+            suppressedSmallGroups || fewReaders);
     }
 
     /// <summary>
