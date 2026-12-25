@@ -50,6 +50,16 @@ public sealed class ContractResultIntakeTests
     }
 
     [Fact]
+    public async Task A_result_finds_its_rule_in_any_letter_case_and_is_recorded_under_the_stored_id()
+    {
+        var (store, _, intake) = Create();
+
+        (await intake.RecordAsync(Batch(assertion: "FRESH"), "S-1", dryRun: false)).Items.ShouldBe([ContractResultItemStatus.Applied]);
+
+        store.Recorded.Single().AssertionId.ShouldBe("fresh");
+    }
+
+    [Fact]
     public async Task The_default_expiry_applies_when_the_contract_names_none()
     {
         var (store, _, intake) = Create();

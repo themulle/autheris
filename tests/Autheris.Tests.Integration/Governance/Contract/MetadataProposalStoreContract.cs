@@ -49,6 +49,22 @@ public abstract class MetadataProposalStoreContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task The_justification_of_the_submitter_is_stored_with_the_proposal()
+    {
+        if (!Store.IsAvailable) return;
+
+        var added = Proposal() with { Justification = "Technical counter: no person" };
+        var missing = Proposal() with { Justification = new string('ä', MetadataProposal.MaxJustificationLength), StateHash = new string('b', 64) };
+        await Store.MetadataProposals.AddAsync(added);
+        (await Store.MetadataProposals.AddMissingAsync([missing])).ShouldBe(1);
+
+        (await Store.MetadataProposals.FindAsync(added.Id))!.ShouldBe(added);
+        (await Store.MetadataProposals.FindAsync(missing.Id))!.Justification.ShouldBe(missing.Justification);
+        await Should.ThrowAsync<ArgumentException>(() => Store.MetadataProposals.AddAsync(Proposal() with { Justification = missing.Justification + "x" }));
+    }
+
+    [RequiresContainerRuntimeFact]
     public override async Task Missing_or_invalid_input_is_refused()
     {
         if (!Store.IsAvailable) return;

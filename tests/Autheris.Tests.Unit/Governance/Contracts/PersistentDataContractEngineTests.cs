@@ -38,6 +38,18 @@ public sealed class PersistentDataContractEngineTests
     }
 
     [Fact]
+    public void Assertion_ids_that_differ_only_in_letter_case_and_data_source_names_above_the_limit_are_refused()
+    {
+        StoredContract Contract(string source, params string[] ids) => new(
+            "c", "acme.sales.orders", source, "sales", "orders", "1.0.0", DataContractStatus.Active, ContractEnforcement.Warn,
+            [.. ids.Select(i => new StoredAssertion(i, AssertionType.RowCount, null, null, AssertionSeverity.Info))], "S-1", T0, T0);
+
+        Should.Throw<ArgumentException>(() => DataContractKeys.Validate(Contract("acme", "Not_Null", "not_null")));
+        Should.Throw<ArgumentException>(() => DataContractKeys.Validate(Contract(new string('d', 257), "a")));
+        Should.NotThrow(() => DataContractKeys.Validate(Contract(new string('d', 256), "a", "b")));
+    }
+
+    [Fact]
     public async Task The_legacy_shape_round_trips()
     {
         var (_, _, engine) = Create();

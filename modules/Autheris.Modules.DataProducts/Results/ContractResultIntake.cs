@@ -76,7 +76,9 @@ public sealed partial class ContractResultIntake(IDataContractStore store, TimeP
                 contracts[result.ContractId] = contract;
             }
 
-            if (contract is null || contract.Assertions.All(a => !string.Equals(a.AssertionId, result.AssertionId, StringComparison.Ordinal)))
+            // Letter case does not distinguish assertion ids. The result is recorded under the stored id.
+            var assertion = contract?.Assertions.FirstOrDefault(a => string.Equals(a.AssertionId, result.AssertionId, StringComparison.OrdinalIgnoreCase));
+            if (contract is null || assertion is null)
             {
                 items.Add(ContractResultItemStatus.UnknownTarget);
                 continue;
@@ -90,7 +92,7 @@ public sealed partial class ContractResultIntake(IDataContractStore store, TimeP
 
             var maxAge = TimeSpan.FromMinutes(contract.ResultMaxAgeMinutes ?? DataContractKeys.DefaultResultMaxAge.TotalMinutes);
             var outcome = await _store.RecordResultAsync(
-                new ContractAssertionResult(contract.Id, result.AssertionId, result.Passed, result.ReasonCode, batch.Source, batch.RunId, reportedBy, result.EvaluatedAt, result.EvaluatedAt + maxAge),
+                new ContractAssertionResult(contract.Id, assertion.AssertionId, result.Passed, result.ReasonCode, batch.Source, batch.RunId, reportedBy, result.EvaluatedAt, result.EvaluatedAt + maxAge),
                 ct).ConfigureAwait(false);
             items.Add(outcome.Status switch
             {

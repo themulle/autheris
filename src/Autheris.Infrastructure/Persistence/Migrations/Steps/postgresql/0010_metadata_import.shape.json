@@ -160,6 +160,12 @@
       "nullable": true
      },
      {
+      "name": "justification",
+      "type": "CHARACTER VARYING(1024)",
+      "family": "string",
+      "nullable": true
+     },
+     {
       "name": "expires_at",
       "type": "TIMESTAMP WITH TIME ZONE",
       "family": "datetime",
@@ -184,6 +190,13 @@
       "columns": [
        "qualified_name",
        "status"
+      ]
+     },
+     {
+      "name": "ix_metadata_proposals_run",
+      "unique": false,
+      "columns": [
+       "run_id"
       ]
      }
     ],
