@@ -21,6 +21,14 @@ internal static class ExampleHiddenColumns
         return hidden;
     }
 
+    /// <summary>The columns of a caller-visible table that may be named: its columns without the hidden ones.</summary>
+    public static IReadOnlySet<string> ShownColumnsOf(TableMetadata visibleTable)
+    {
+        var shown = visibleTable.Columns.Select(static c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        shown.ExceptWith(Of(visibleTable));
+        return shown;
+    }
+
     /// <summary>
     /// Hidden-text columns plus every column of the full table that the discovery object does not show; <c>null</c> without the full column
     /// list (no example can be proven safe then).

@@ -143,7 +143,7 @@ public sealed partial class McpDatasetCatalog
                         if (allAuthoritative)
                         {
                             preloadedColumns![target] = visibleRow.Shape == CatalogOutputShape.Full
-                                ? visibleRow.Table.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                                ? ExampleHiddenColumns.ShownColumnsOf(visibleRow.Table)
                                 : null;
                         }
                     }
@@ -170,11 +170,11 @@ public sealed partial class McpDatasetCatalog
     }
 
     /// <summary>
-    /// Columns of a relation target that the caller may see (Full shape only; the visibility engine already drops denied columns).
+    /// Columns of a relation target that the caller may see (Full shape only; denied columns and columns hidden from discovery are left out).
     /// Null when the target is not visible or only a summary (I392-SC-05). The bypass path reads the metadata repository, as elsewhere.
     /// </summary>
     private async ValueTask<IReadOnlySet<string>?> VisibleTargetColumnsAsync(ClaimsPrincipal principal, TableIdentifier target, CancellationToken ct) =>
-        (await VisibleTargetTableAsync(principal, target, ct).ConfigureAwait(false))?.Columns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await VisibleTargetTableAsync(principal, target, ct).ConfigureAwait(false) is { } table ? ExampleHiddenColumns.ShownColumnsOf(table) : null;
 
     private async ValueTask<TableMetadata?> VisibleTargetTableAsync(ClaimsPrincipal principal, TableIdentifier target, CancellationToken ct)
     {
