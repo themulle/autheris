@@ -181,6 +181,65 @@ public sealed class GoldenQuerySecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetGoldenQueries_EntryNamingAColumnTheConsentWithholds_IsLeftOut()
+    {
+        var table = _ordersTable with { Columns = [.. _ordersTable.Columns, new TableColumn { ColumnName = "margin", DataType = "decimal" }] };
+        _metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
+        _goldenService.RegisterGoldenQuery(new GoldenQuery("golden-margin", "sales", "orders", "Margins", "d", "SELECT id, margin FROM sales.dbo.orders"));
+        _consentRepo.GetAllActiveConsentsForSubjectsAsync(
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                new Consent
+                {
+                    Id = Guid.NewGuid(),
+                    TableIdentifier = table.Identifier,
+                    Effect = ConsentEffect.Allow,
+                    GranteeSid = new Sid("S-1-5-21-AGENT4"),
+                    ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+                }
+            ]);
+        var session = new McpSessionContext("sess-4", "sp-4", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-AGENT4", Roles: ["AiAgent"], GroupSids: []);
+
+        var result = await CreateGuardrail().ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", session.SessionId), session);
+
+        ExtractQueryIds(result.ContentJson).ShouldBe(["golden-orders"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetGoldenQueries_SqlExample_IsCheckedAgainstEveryTableItReads()
+    {
+        var orders = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable("sales", "orders");
+        var payroll = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable("hr", "payroll", columns: [("id", false, false), ("salary_band", false, false)]);
+        var secrets = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable("hr", "secrets");
+        _metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([orders, payroll, secrets]));
+        foreach (var q in ExampleHiddenColumnsTests.JoinExamples)
+        {
+            _goldenService.RegisterGoldenQuery(new GoldenQuery(q.Id, q.Domain, q.TableName, q.Title, q.Description, q.QueryText));
+        }
+
+        _consentRepo.GetAllActiveConsentsForSubjectsAsync(
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns([Allow(orders), Allow(payroll)]);
+        var session = new McpSessionContext("sess-5", "sp-5", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-AGENT5", Roles: ["AiAgent"], GroupSids: []);
+
+        var result = await CreateGuardrail().ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", session.SessionId), session);
+
+        ExtractQueryIds(result.ContentJson).ShouldBe(["golden-orders", "join-clear"], ignoreOrder: true);
+
+        static Consent Allow(TableMetadata table) => new()
+        {
+            Id = Guid.NewGuid(),
+            TableIdentifier = table.Identifier,
+            Effect = ConsentEffect.Allow,
+            GranteeSid = new Sid("S-1-5-21-AGENT5"),
+            ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+        };
+    }
+
+    [Fact]
     public async Task GetGoldenQueries_CallerWithConsent_ReturnsGoldenQueries()
     {
         // MCP-5: Caller with active consent for finance.customers receives golden queries
@@ -307,8 +366,7 @@ public sealed class GoldenQuerySecurityTests
 
     private static GoldenQueryService CappedService(int cap, string domain, string table, int hidden, int visible)
     {
-        var demo = Substitute.For<IDemoDataSwitch>();
-        demo.Enabled.Returns(false);
+        var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
         var service = new GoldenQueryService(
             Options.Create(new GatewayOptions { GoldenQueries = new GoldenQueryOptions { MaxResultsPerRequest = cap } }),
             NullLogger<GoldenQueryService>.Instance,

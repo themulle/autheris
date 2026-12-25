@@ -182,8 +182,6 @@ public static class SqlEndpointRoutes
             return ApiProblems.Conflict(ApiErrorCodes.Conflict, "An endpoint with this name already exists. Use overwrite=true to replace it.", context);
         }
 
-        registry.Register(definition);
-
         var auditRepo = context.RequestServices!.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
         await auditRepo.RecordRequiredAsync(new Autheris.Domain.Model.AuditLogEntry
         {
@@ -200,6 +198,9 @@ public static class SqlEndpointRoutes
                 overwrite
             })
         }, context.RequestAborted).ConfigureAwait(false);
+
+        // Registered after the required audit row: a registration never exists without it.
+        registry.Register(definition);
 
         return Results.Created($"/api/v1/queries/{definition.Name}", (object)new
         {

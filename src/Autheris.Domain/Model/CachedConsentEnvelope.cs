@@ -30,7 +30,7 @@ public partial class CachedConsentEnvelope
     public string? RowFilterRecipeJson { get; set; }
 
     /// <summary>Current layout of the restricted-scope fields; an entry with another value (a legacy entry has 0) is a cache miss. Appended (MemoryPack layout).</summary>
-    public const int CurrentRestrictionLayout = 3;
+    public const int CurrentRestrictionLayout = 4;
 
     /// <summary>layout marker of the restriction fields (<see cref="CurrentRestrictionLayout"/>). Appended last (MemoryPack layout).</summary>
     public int RestrictionLayout { get; set; }
@@ -70,6 +70,9 @@ public partial class CachedConsentEnvelope
     /// <summary>Catalog epoch of the decision (<c>null</c> when none was recorded). Appended last (MemoryPack layout).</summary>
     public long? CatalogEpoch { get; set; }
 
+    /// <summary>The columns whose clear level is not a release (<see cref="TableAccessDecision.UnreleasedClearColumns"/>). Appended last (MemoryPack layout).</summary>
+    public List<string>? UnreleasedClearColumns { get; set; }
+
     public static CachedConsentEnvelope FromDecision(
         TableAccessDecision decision,
         long epoch,
@@ -104,7 +107,8 @@ public partial class CachedConsentEnvelope
             GrantsJson = JsonSerializer.Serialize(decision.Grants.Select(static g => new GrantDto(g.GrantId, g.Source, g.ValidFrom, g.ValidUntil))),
             ExplicitRestrictionsJson = decision.ExplicitRestrictions.ToJson(),
             PolicyEpoch = decision.PolicyEpoch,
-            CatalogEpoch = decision.CatalogEpoch
+            CatalogEpoch = decision.CatalogEpoch,
+            UnreleasedClearColumns = decision.UnreleasedClearColumns is { Count: > 0 } unreleased ? [.. unreleased] : null
         };
 
         foreach (var (col, level) in decision.ColumnAccess)
@@ -179,6 +183,7 @@ public partial class CachedConsentEnvelope
             ExplicitRestrictions = explicitRestrictions,
             PolicyEpoch = PolicyEpoch,
             CatalogEpoch = CatalogEpoch,
+            UnreleasedClearColumns = UnreleasedClearColumns is { Count: > 0 } unreleased ? new HashSet<string>(unreleased, StringComparer.OrdinalIgnoreCase) : null,
             // A recipe that does not parse is dropped: a decision with row-filter text but without a recipe is not trusted as typed.
             ConsentFilterRecipe = ConsentRowFilterRecipe.TryParse(RowFilterRecipeJson, out var recipe) ? recipe : null,
             ScopeClearance = RestrictedScopesHeld is { Count: > 0 } held

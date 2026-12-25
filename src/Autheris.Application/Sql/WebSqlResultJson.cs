@@ -21,7 +21,11 @@ public static class WebSqlResultJson
         ArgumentNullException.ThrowIfNull(column);
 
         bool nullable = masked || (column.AllowDbNull ?? true);
-        string typeName = TrinoColumnTypes.Map(column, Array.Empty<object?>()).Name;
+        var mapped = TrinoColumnTypes.Map(column, Array.Empty<object?>());
+        // Without values and without a declared precision the scale of a decimal is unknown: it is announced without precision and scale
+        // instead of as decimal(38,0), which would make a client round the fractional digits away.
+        bool precisionKnown = column.NumericPrecision is > 0 and <= 38 || (column.DataTypeName?.Contains('(', StringComparison.Ordinal) ?? false);
+        string typeName = mapped.RawType == "decimal" && !precisionKnown ? "decimal" : mapped.Name;
         w.WriteStartObject();
         w.WriteString("name", name);
         w.WriteString("type", typeName);

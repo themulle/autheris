@@ -20,9 +20,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         if (!scope.Exists(static e => e.Source is NamedTableSource))
             return;
 
-        var onPredicates = new List<Expression>();
-        CollectOnPredicates(node.From, onPredicates);
-
         foreach (var target in scope.ToArray())
         {
             if (target.Source is not NamedTableSource source || IsCte(source.Name))
@@ -32,6 +29,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             if (entry == null || (entry.RequiredFilterColumns.Length == 0 && entry.RequiredFilterColumnGroups.Length == 0))
                 continue;
 
+            var onPredicates = new List<Expression>();
+            CollectOnPredicates(node.From, target.Source, onPredicates);
             EnsureTableRequiredFiltersSatisfied(entry, target, scope, node.Where, onPredicates);
         }
     }
@@ -169,18 +168,34 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
     }
 
-    private static void CollectOnPredicates(TableSource? from, List<Expression> predicates)
+    /// <summary>
+    /// The ON predicates that restrict the rows read from <paramref name="target"/>: every inner join, and an outer join only on its
+    /// null-supplying side (the ON predicate of the preserved side does not filter it, and a full join filters neither side).
+    /// </summary>
+    private static void CollectOnPredicates(TableSource? from, TableSource target, List<Expression> predicates)
     {
-        if (from is JoinedTableSource j)
+        if (from is not JoinedTableSource j)
         {
-            if (j.Condition is OnJoinCondition on)
-            {
-                predicates.Add(on.Predicate);
-            }
-            CollectOnPredicates(j.Left, predicates);
-            CollectOnPredicates(j.Right, predicates);
+            return;
         }
+
+        if (j.Condition is OnJoinCondition on && j.Type switch
+        {
+            JoinType.Inner => true,
+            JoinType.LeftOuter => ContainsSource(j.Right, target),
+            JoinType.RightOuter => ContainsSource(j.Left, target),
+            _ => false
+        })
+        {
+            predicates.Add(on.Predicate);
+        }
+
+        CollectOnPredicates(j.Left, target, predicates);
+        CollectOnPredicates(j.Right, target, predicates);
     }
+
+    private static bool ContainsSource(TableSource? from, TableSource target) =>
+        ReferenceEquals(from, target) || (from is JoinedTableSource j && (ContainsSource(j.Left, target) || ContainsSource(j.Right, target)));
 
     private bool IsRequiredFilterSatisfied(
         TableCatalogEntry entry,

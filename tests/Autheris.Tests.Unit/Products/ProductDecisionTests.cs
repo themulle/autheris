@@ -43,7 +43,8 @@ public sealed class ProductDecisionTests
         ColumnRules = rules
     };
 
-    private static ConsentColumnRule Rule(string column, ColumnAccessLevel level) => new() { ColumnName = column, AccessLevel = level };
+    private static ConsentColumnRule Rule(string column, ColumnAccessLevel level) =>
+        new() { ColumnName = column, AccessLevel = level, Origin = level == ColumnAccessLevel.Clear ? ColumnRuleOrigin.Release : null }; // the grant releases the column
 
     private AccessDecisionPoint Pdp(params Consent[] consents) => new(
         Options.Create(new GatewayOptions()),

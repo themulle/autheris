@@ -442,6 +442,8 @@ public sealed partial class McpDatasetCatalog
             .Select(static c => c.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // The object is visible to the caller here; its catalog row supplies the source dialect and the full column list for the examples.
+        var sourceTable = isProcedure || isSemanticModel ? null : await TryReadSourceTableAsync(id, ct).ConfigureAwait(false);
         long examplesMs = 0;
         IReadOnlyList<McpDatasetExample> examples = [];
         if (isSemanticModel && !brief && (narrowing is null || narrowing.WantsExamples))
@@ -451,7 +453,7 @@ public sealed partial class McpDatasetCatalog
         else if (!isProcedure && !brief && (narrowing is null || narrowing.WantsExamples))
         {
             var examplesStart = Stopwatch.GetTimestamp();
-            examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, ExampleHiddenColumns(hiddenCols, graphQl, obj), ct).ConfigureAwait(false);
+            examples = await LoadExamplesAsync(principal, id, graphQl, graphQlColumns, ExampleHiddenColumns.Of(sourceTable, obj, hiddenCols), ct).ConfigureAwait(false);
             examplesMs = (long)Stopwatch.GetElapsedTime(examplesStart).TotalMilliseconds;
         }
 
@@ -464,8 +466,6 @@ public sealed partial class McpDatasetCatalog
             graphQlMs = (long)Stopwatch.GetElapsedTime(graphQlStart).TotalMilliseconds;
         }
 
-        // The object is visible to the caller here; its catalog row only supplies the source dialect.
-        var sourceTable = isProcedure || isSemanticModel ? null : await TryReadSourceTableAsync(id, ct).ConfigureAwait(false);
         var (shownDomain, shownSchema, shownTable) = ShownParts(id);
         var fullResult = new McpDatasetDescription(
             datasetId,
@@ -521,7 +521,7 @@ public sealed partial class McpDatasetCatalog
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The dialect is optional information: a failed read leaves it out and never fails the description.
+            // A failed read leaves the dialect and the examples out and never fails the description.
             return null;
         }
     }

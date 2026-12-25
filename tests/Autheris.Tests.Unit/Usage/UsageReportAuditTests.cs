@@ -97,6 +97,21 @@ public sealed class UsageReportAuditTests
         harness.Repo.ErasedKeys.ShouldBe([TargetSid.Value]);
     }
 
+    [Fact]
+    public async Task Erase_with_pseudonymization_removes_the_hashed_and_the_raw_key_forms()
+    {
+        var repo = new EraseTrackingUsageRepo();
+        var opts = Options.Create(new UsageAccountingOptions { PseudonymizeUsers = true });
+        var time = new FakeTimeProvider(Now);
+        var service = new UsageReportService(repo, new UsageGroupNameResolver(opts, timeProvider: time), new RecordingAuditWriter(), opts, time, hmacKey: new byte[32]);
+
+        await service.EraseUserAsync(TargetSid.Value, AdminSid.Value);
+
+        repo.ErasedKeys.Count.ShouldBe(2);
+        repo.ErasedKeys.ShouldContain(TargetSid.Value);
+        repo.ErasedKeys.ShouldContain(k => k.StartsWith("h:", StringComparison.Ordinal));
+    }
+
     private static async Task<(int Status, string Body)> ExecuteAsync(IResult result, HttpContext ctx)
     {
         await result.ExecuteAsync(ctx);

@@ -7,7 +7,7 @@ using Autheris.Application.Governance.Metadata;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
-/// Governance-database store of metadata imports and proposals (<c>metadata_import_runs</c>, <c>metadata_proposals</c>, governance step 0009).
+/// Governance-database store of metadata imports and proposals (<c>metadata_import_runs</c>, <c>metadata_proposals</c>, governance step 0010).
 /// The statements are the same on both engines. A decision is one conditional update: the status must still be pending, the proposal must not
 /// have expired, the decider must not be the submitter (compared without case) and, for an approval, the state hash must match. A refused update
 /// is classified by a follow-up read, so the first decision wins and every later one learns why it did not.

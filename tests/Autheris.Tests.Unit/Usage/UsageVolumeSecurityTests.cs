@@ -71,6 +71,23 @@ public sealed class UsageVolumeSecurityTests
     }
 
     [Fact]
+    public async Task Csv_export_announces_the_cursor_of_the_next_page_in_a_header()
+    {
+        var harness = new VolumeHarness(maxReportRows: 2);
+        harness.Repo.UsersRows.Add(RowForUser("u1", "pg-main", 1));
+        harness.Repo.UsersRows.Add(RowForUser("u2", "pg-main", 1));
+        harness.Repo.UsersRows.Add(RowForUser("u3", "pg-main", 1));
+
+        var ctx = harness.CreateHttpContext();
+        var (status, _) = await ExecuteAsync(
+            await UsageEndpoints.HandleSimpleAdminReportAsync(ctx, harness.Service, "users", UsageGroupBy.User, false, null, null, 100, null, "csv", CancellationToken.None),
+            ctx);
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        ctx.Response.Headers[UsageEndpoints.NextCursorHeader].ToString().ShouldStartWith("l2.");
+    }
+
+    [Fact]
     public async Task Group_report_includes_unmultiplied_tenant_total_and_multi_counted_note()
     {
         var harness = new VolumeHarness();

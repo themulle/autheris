@@ -27,6 +27,20 @@ public sealed class TrinoQueryResultsWriterTests
         duration.TotalMilliseconds.ShouldBe(expectedMs);
     }
 
+    [Theory]
+    [InlineData("1e300s")]
+    [InlineData("NaNs")]
+    [InlineData("Infinity")]
+    [InlineData("1e300m")]
+    [InlineData("-1e300ms")]
+    public void ParseDuration_ExtremeOrNonFiniteInput_DoesNotThrowAndStaysBounded(string input)
+    {
+        var duration = TrinoQueryResultsWriter.ParseDuration(input);
+
+        duration.ShouldBeGreaterThanOrEqualTo(TimeSpan.Zero);
+        duration.ShouldBeLessThanOrEqualTo(TimeSpan.FromHours(24));
+    }
+
     [Fact]
     public async Task Finished_SinglePage_HasColumnsDataAndNoNextUri()
     {

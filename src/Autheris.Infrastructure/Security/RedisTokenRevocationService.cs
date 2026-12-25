@@ -129,6 +129,7 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
     public async Task<int> ConvertLegacyTenantScopedKeysAsync(CancellationToken ct = default)
     {
         var converted = 0;
+        var scanned = 0;
         var db = _multiplexer.GetDatabase();
         foreach (var endpoint in _multiplexer.GetEndPoints())
         {
@@ -137,6 +138,8 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
             {
                 continue;
             }
+
+            scanned++;
 
             await foreach (var key in server.KeysAsync(pattern: _prefix + LegacyTenantScopedPrefix + "*").WithCancellation(ct).ConfigureAwait(false))
             {
@@ -169,7 +172,10 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
             }
         }
 
-        return converted;
+        // Fail closed: without a scanned primary the legacy revocations could not be read, and they would be lost.
+        return scanned > 0
+            ? converted
+            : throw new InvalidOperationException("Legacy token revocations could not be converted: no connected Redis primary was reachable.");
     }
 
     public async ValueTask<bool> IsRevokedAsync(ClaimsPrincipal principal, CancellationToken ct = default)

@@ -108,6 +108,80 @@ public sealed class GrantRecordExportAndVerifyTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task ExportForGrantAsync_DoesNotReportRecordsBeforeTheLegacyHeadAsTampered()
+    {
+        var clock = new FakeTimeProvider(BaseTime);
+        var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
+        var store = new InMemoryGrantRecordStore();
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
+        var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), new InMemoryAuditLogRepository());
+        var grantId = Guid.NewGuid();
+        await using var tx = new StubDbTransaction();
+        await writer.GrantAsync(tx, BuildConsent(grantId, BaseTime, BaseTime.AddDays(30)), BuildInput("S-1-5-21-101", "approved", BaseTime));
+        store.MakeLegacy(0);
+
+        (await service.ExportForGrantAsync(grantId))!.ChainVerified.ShouldBeFalse();
+
+        var head = (await store.ReadChainAsync())[0];
+        store.LegacyHead = new Autheris.Domain.Audit.LegacyChainHead("migration", head.Seq, head.RecordHash);
+        var verified = (await service.ExportForGrantAsync(grantId))!;
+        verified.ChainVerified.ShouldBeTrue();
+        verified.Verification.NotReverifiableCount.ShouldBe(1);
+        verified.Verification.VerifiedCount.ShouldBe(0);
+        verified.Verification.Note.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ExportForGrantAsync_StillFailsARecordAfterTheLegacyHead()
+    {
+        var clock = new FakeTimeProvider(BaseTime);
+        var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
+        var store = new InMemoryGrantRecordStore();
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
+        var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), new InMemoryAuditLogRepository());
+        var grantId = Guid.NewGuid();
+        var consent = BuildConsent(grantId, BaseTime, BaseTime.AddDays(30));
+        await using var tx = new StubDbTransaction();
+        await writer.GrantAsync(tx, consent, BuildInput("S-1-5-21-101", "approved", BaseTime));
+        await AppendRenewedRecordAsync(store, signer, consent, BaseTime.AddDays(1), BaseTime.AddDays(45));
+        var chain = await store.ReadChainAsync();
+        store.LegacyHead = new Autheris.Domain.Audit.LegacyChainHead("migration", chain[0].Seq, chain[0].RecordHash);
+        store.MakeLegacy(1);
+
+        (await service.ExportForGrantAsync(grantId))!.ChainVerified.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ExportForGrantAsync_FlagsAnAuditWindowThatMayMissOlderEntries()
+    {
+        var clock = new FakeTimeProvider(BaseTime);
+        var signer = EcdsaGrantRecordSigner.CreateEphemeral("key-v1");
+        var store = new InMemoryGrantRecordStore();
+        var writer = new GrantWriter(store, signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), clock);
+        var auditRepo = new InMemoryAuditLogRepository();
+        var service = new GrantRecordExportService(store, signer, new GrantChainVerifier(store, signer), auditRepo);
+        var grantId = Guid.NewGuid();
+        await using var tx = new StubDbTransaction();
+        await writer.GrantAsync(tx, BuildConsent(grantId, BaseTime, BaseTime.AddDays(30)), BuildInput("S-1-5-21-101", "approved", BaseTime));
+
+        for (var i = 0; i < 1001; i++)
+        {
+            auditRepo.Add(new AuditLogEntry
+            {
+                Id = Guid.NewGuid(), OccurredAt = BaseTime.AddMinutes(i), EventType = "DATA_READ", ActorSid = new Sid("S-1-5-21-user1"),
+                TargetTable = "analytics.sales.orders", Decision = "ALLOW", TraceId = "t" + i, DetailsJson = "{}"
+            });
+        }
+
+        var bundle = await service.ExportForGrantAsync(grantId);
+
+        bundle.ShouldNotBeNull();
+        bundle.CorrelatedAuditEntriesTruncated.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task VerifyAsync_SupportsRotatedPreviousPublicKeys_AndValidatesSignedBundle()
     {
         var (priv1, pub1) = GenerateEcdsaPemPair();
@@ -385,6 +459,13 @@ public sealed class GrantRecordExportAndVerifyTests
 
         public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GrantRecord>>([.. _chain.OrderBy(r => r.Seq)]);
+
+        public Autheris.Domain.Audit.LegacyChainHead? LegacyHead { get; set; }
+
+        public Task<Autheris.Domain.Audit.LegacyChainHead?> ReadLegacyChainHeadAsync(CancellationToken ct = default) => Task.FromResult(LegacyHead);
+
+        /// <summary>Stands in for a record written with the previous canonical layout: its content no longer matches its stored hash.</summary>
+        public void MakeLegacy(int index) => _chain[index] = _chain[index] with { ScopeJson = "{\"previousLayout\":true}" };
     }
 
     private sealed class InMemoryAuditLogRepository : IAuditLogRepository

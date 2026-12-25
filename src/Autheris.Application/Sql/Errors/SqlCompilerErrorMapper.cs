@@ -148,6 +148,26 @@ public static class SqlCompilerErrorMapper
         }
     }
 
+    /// <summary>An overflow raised inside a database driver while it converted a numeric value (outside what the reader can return).</summary>
+    private static bool IsDriverNumericOverflow(Exception e)
+    {
+        if (e is not OverflowException)
+        {
+            return false;
+        }
+
+        foreach (var frame in new System.Diagnostics.StackTrace(e).GetFrames())
+        {
+            if (frame.GetMethod()?.DeclaringType?.Namespace is { } ns
+                && (ns.StartsWith("Oracle", StringComparison.Ordinal) || ns.StartsWith("Npgsql", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static SqlErrorMapping Of(int status, string code, string? limit = null) =>
         new(status, code, GovernedSqlErrorCodes.FixedMessage(code), limit);
 
@@ -170,6 +190,7 @@ public static class SqlCompilerErrorMapper
         e => e is SqlQuotaUnavailableException ? Of(503, GovernedSqlErrorCodes.ServiceUnavailable) : null,
         e => e is SqlPagingUnsupportedException ? Of(400, GovernedSqlErrorCodes.PagingUnsupported) : null,
         e => e is SqlPagingTokenInvalidException ? Of(400, GovernedSqlErrorCodes.PagingTokenInvalid) : null,
+        e => e is SqlNumericNotRepresentableException || IsDriverNumericOverflow(e) ? Of(422, GovernedSqlErrorCodes.NumericNotRepresentable) : null,
         // Issue #447: a transport denial keeps its own code and the fixed text (no source name); the row precedes every
         // SecurityException row, which would otherwise turn it into SQL_POLICY_DENIED / SQL_POLICY_VIOLATION and hide the cause.
         e => e is TransportNotAllowedException
@@ -207,7 +228,7 @@ public static class SqlCompilerErrorMapper
         e => e is ClientListException list ? Of(400, list.Code) : null,
         // 130 (A-10): a refused time zone conversion has its own stable code per cause. SqlTimeZoneException is not a SecurityException,
         // and this row precedes the generic 403 row, so a wrapped one never becomes a policy violation. The message is the fixed one of the code.
-        e => e is SqlTimeZoneException zone ? MapTimeZone(zone.Code) : null,
+        e => e is SqlTimeZoneException zone ? MapTimeZone(zone) : null,
         // Phase 5 L3: a user error (a reserved identifier), not a gateway defect: no invariant metric.
         e => e is ReservedIdentifierException ? Of(400, GovernedSqlErrorCodes.ReservedIdentifier) : null,
         // A function refused by the client statement gate. The row precedes the generic SecurityException row (the type derives from it).
@@ -416,13 +437,13 @@ public static class SqlCompilerErrorMapper
         };
     }
 
-    private static SqlErrorMapping MapTimeZone(string code) => code switch
+    private static SqlErrorMapping MapTimeZone(SqlTimeZoneException zone) => zone.Code switch
     {
-        GovernedSqlErrorCodes.TimeZoneInvalid => Of(400, code),
-        GovernedSqlErrorCodes.TimeZoneArgument => Of(422, code),
+        GovernedSqlErrorCodes.TimeZoneInvalid => Of(400, zone.Code),
+        GovernedSqlErrorCodes.TimeZoneArgument => Of(422, zone.Code) with { Line = zone.Line, Column = zone.Column, Hint = TimeZoneHints.For(zone) },
         // GAP-002 (#308): a function the dialect cannot offer is a request the caller can change, not a missing gateway feature (422, was 501).
-        GovernedSqlErrorCodes.FunctionUnsupportedDialect => Of(422, code),
-        GovernedSqlErrorCodes.TimeZoneUnavailable => Of(503, code),
+        GovernedSqlErrorCodes.FunctionUnsupportedDialect => Of(422, zone.Code),
+        GovernedSqlErrorCodes.TimeZoneUnavailable => Of(503, zone.Code),
         // An unknown code is a gateway defect: fail closed.
         _ => Of(500, GovernedSqlErrorCodes.CompilerInvariant)
     };

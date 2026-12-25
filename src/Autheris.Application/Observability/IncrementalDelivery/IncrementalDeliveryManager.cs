@@ -2,6 +2,7 @@ namespace Autheris.Application.Observability.IncrementalDelivery;
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Options;
@@ -49,7 +50,7 @@ public sealed class IncrementalDeliveryManager : IIncrementalDeliveryManager
 
         if (current > max)
         {
-            _activeStreams.AddOrUpdate(clientKey, 0, (_, count) => Math.Max(0, count - 1));
+            Release(clientKey);
             _logger.LogWarning("F-PERF-12 Stream rejected: Client {Client} exceeded max concurrent streams ({Current}/{Max})", clientKey, current, max);
             return false;
         }
@@ -57,10 +58,18 @@ public sealed class IncrementalDeliveryManager : IIncrementalDeliveryManager
         return true;
     }
 
-    public void ReleaseStreamSlot(string clientKey)
+    public void ReleaseStreamSlot(string clientKey) => Release(clientKey);
+
+    private void Release(string clientKey)
     {
         _activeStreams.AddOrUpdate(clientKey, 0, (_, count) => Math.Max(0, count - 1));
+
+        // A client without an open stream holds no entry (removed only while its count is still 0).
+        _activeStreams.TryRemove(new KeyValuePair<string, int>(clientKey, 0));
     }
+
+    /// <summary>Number of client keys that currently hold an entry (diagnostics and tests).</summary>
+    internal int TrackedClientCount => _activeStreams.Count;
 
     public CancellationTokenSource CreateStreamTimeoutCts(CancellationToken clientDisconnectToken)
     {

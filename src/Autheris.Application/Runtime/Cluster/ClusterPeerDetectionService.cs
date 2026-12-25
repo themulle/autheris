@@ -213,10 +213,10 @@ public sealed class ClusterPeerDetectionService : BackgroundService
         switch (verdict.Status)
         {
             case ClusterTopologyStatus.Conflict when _development:
-                _logger.LogWarning("Cluster topology conflict ({LiveNodes} live replicas, Development: not enforced). {Message}", verdict.LiveNodes, ConflictMessage);
+                _logger.LogWarning("Cluster topology conflict ({LiveNodes} live replicas, Development: not enforced). {Detail}", verdict.LiveNodes, ConflictMessage);
                 break;
             case ClusterTopologyStatus.Conflict:
-                _logger.LogCritical("Cluster topology conflict ({LiveNodes} live replicas): requests fail closed with 503 CLUSTER_TOPOLOGY_CONFLICT. {Message}", verdict.LiveNodes, ConflictMessage);
+                _logger.LogCritical("Cluster topology conflict ({LiveNodes} live replicas): requests fail closed with 503 CLUSTER_TOPOLOGY_CONFLICT. {Detail}", verdict.LiveNodes, ConflictMessage);
                 break;
             case ClusterTopologyStatus.RolloutOverlap:
                 _logger.LogInformation("Another replica uses the governance database without shared cluster state; tolerated as a rolling replacement within the rollout grace.");

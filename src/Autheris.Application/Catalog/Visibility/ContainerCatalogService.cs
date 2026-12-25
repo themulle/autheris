@@ -128,9 +128,9 @@ ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = d
         return new ContainerTile(
             info.Container.Kind == ContainerKind.Domain ? "domain" : "dataProduct",
             info.Container.Id,
-            info.Name,
-            info.Description,
-            info.Contact,
+            Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeText(info.Name, Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MaxDisplayNameRunes) ?? string.Empty,
+            Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeText(info.Description, Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MaxDescriptionRunes),
+            Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeText(info.Contact, Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.MaxDisplayNameRunes),
             info.Visibility.ToCanonicalName(),
             state);
     }

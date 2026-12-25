@@ -330,6 +330,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                     var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(
                         endpoint,
                         forceRefresh: true,
+                        requiredDomain: table.Identifier.Domain,
                         ct: cts.Token).ConfigureAwait(false);
                     reqMsg.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                     authApplied = true;
@@ -372,7 +373,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
             else if (endpoint.AuthMode == HttpAuthMode.ClientCredentials &&
                      !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
             {
-                if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
+                if (!IsInOwnDomainNamespace(endpoint.ApiKeySecretName, table.Identifier.Domain))
                 {
                     secretStatus = "SecretRefRejected";
                 }
@@ -403,18 +404,18 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                      !string.IsNullOrWhiteSpace(endpoint.ApiKeyHeaderName) &&
                      !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
             {
-                (authApplied, secretStatus) = TryApplyStaticApiKey(reqMsg, endpoint);
+                (authApplied, secretStatus) = TryApplyStaticApiKey(reqMsg, endpoint, table.Identifier.Domain);
             }
             else if (endpoint.AuthMode == HttpAuthMode.Basic && !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
             {
-                (authApplied, secretStatus) = TryApplyBasicCredential(reqMsg, endpoint);
+                (authApplied, secretStatus) = TryApplyBasicCredential(reqMsg, endpoint, table.Identifier.Domain);
             }
 
             if (request.AdditionalHeaders != null)
             {
                 foreach (var (k, v) in request.AdditionalHeaders)
                 {
-                    if (string.IsNullOrWhiteSpace(k) || ForbiddenProbeHeaders.Contains(k))
+                    if (string.IsNullOrWhiteSpace(k) || ForbiddenProbeHeaders.Contains(k) || DeclarativeHttpDataSourceExecutor.IsDisallowedForwardHeader(k))
                     {
                         continue;
                     }
@@ -737,10 +738,30 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         await _auditWriter.RecordRequiredAsync(entry, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Applies the vaulted API key of a <see cref="HttpAuthMode.StaticApiKey"/> endpoint to the probe; the status names the outcome only.</summary>
-    private (bool Applied, string Status) TryApplyStaticApiKey(HttpRequestMessage request, HttpEndpointDescriptor endpoint)
+    /// <summary>A vaulted reference is only used when it lies in the secret namespace of the datasource's own domain, as at execution.</summary>
+    private static bool IsInOwnDomainNamespace(string? secretRef, string domain)
     {
-        if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
+        if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(secretRef) || string.IsNullOrWhiteSpace(domain))
+        {
+            return false;
+        }
+
+        try
+        {
+            Autheris.Application.Security.DatasourceSecretRefPolicy.ValidateClientRef(
+                secretRef, Autheris.Application.Security.DatasourceSecretRefPolicy.DomainPrefix(domain.Trim()));
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Applies the vaulted API key of a <see cref="HttpAuthMode.StaticApiKey"/> endpoint to the probe; the status names the outcome only.</summary>
+    private (bool Applied, string Status) TryApplyStaticApiKey(HttpRequestMessage request, HttpEndpointDescriptor endpoint, string domain)
+    {
+        if (!IsInOwnDomainNamespace(endpoint.ApiKeySecretName, domain))
         {
             // Never resolve references outside the datasource namespace (config keys, env vars, files).
             return (false, "SecretRefRejected");
@@ -772,9 +793,9 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
     /// Applies the Basic credential of a <see cref="HttpAuthMode.Basic"/> endpoint to the probe. The status names the outcome only; the
     /// secret and the encoded credential never reach the result, the audit record or a log entry (#1924).
     /// </summary>
-    private (bool Applied, string Status) TryApplyBasicCredential(HttpRequestMessage request, HttpEndpointDescriptor endpoint)
+    private (bool Applied, string Status) TryApplyBasicCredential(HttpRequestMessage request, HttpEndpointDescriptor endpoint, string domain)
     {
-        if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
+        if (!IsInOwnDomainNamespace(endpoint.ApiKeySecretName, domain))
         {
             return (false, "SecretRefRejected");
         }

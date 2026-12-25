@@ -40,6 +40,23 @@ public static class SourceMetadataGuard
         }
     }
 
+    /// <summary>
+    /// A table alias that the guard would read as a system schema is refused with a clear reason, instead of failing at the connection.
+    /// Returns <paramref name="dialect"/> so the check can sit in an expression.
+    /// </summary>
+    public static DatabaseDialect EnsureAliasesAllowed(IEnumerable<TrinoSqlEngine.Analysis.TableAccessTarget> tables, DatabaseDialect dialect)
+    {
+        foreach (var table in tables)
+        {
+            if (!string.IsNullOrEmpty(table.Alias) && TryFindViolation(table.Alias + ".c", dialect, out _))
+            {
+                throw new WebSqlPolicyException("A table alias uses a name that is reserved for source metadata; choose another alias.");
+            }
+        }
+
+        return dialect;
+    }
+
     /// <summary>Non-throwing form: <paramref name="rule"/> is the rule id (never the statement) when a violation is found.</summary>
     public static bool TryFindViolation(string? sql, DatabaseDialect dialect, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? rule)
     {

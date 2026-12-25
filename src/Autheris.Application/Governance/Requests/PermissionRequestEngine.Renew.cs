@@ -92,7 +92,7 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException(GrantNotRenewableCode, "This grant cannot be renewed.", 422);
         }
 
-        if (consent.IsRevoked || consent.EffectiveValidTo(_grantLimits) <= now)
+        if (consent.IsRevoked || consent.ValidFrom > now || consent.EffectiveValidTo(_grantLimits) <= now)
         {
             throw new ConsentDecisionException("GRANT_NOT_ACTIVE", "Only active grants can be renewed.", 409);
         }
@@ -147,7 +147,7 @@ public sealed partial class PermissionRequestEngine
                 ColumnRules = consent.ColumnRules.Select(r => new ConsentColumnRule
                 {
                     Id = Guid.NewGuid(), ConsentId = renewedConsentId, TableColumnId = r.TableColumnId,
-                    ColumnName = r.ColumnName, AccessLevel = r.AccessLevel, ApplicableScopes = r.ApplicableScopes
+                    ColumnName = r.ColumnName, AccessLevel = r.AccessLevel, Origin = r.Origin, ApplicableScopes = r.ApplicableScopes
                 }).ToList(),
                 RowFilters = consent.RowFilters.Select(f => new ConsentRowFilter
                 {

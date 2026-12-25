@@ -543,32 +543,25 @@ internal static class TrinoJdbcMetadataShapes
         ];
     }
 
-    private static int JdbcSqlType(string dataType)
-    {
-        var name = dataType.AsSpan();
-        var paren = name.IndexOf('(');
-        if (paren >= 0)
-        {
-            name = name[..paren];
-        }
-
-        return name.Trim().ToString().ToLowerInvariant() switch
+    /// <summary>The JDBC type code of a catalog type name, derived from the same type map that announces the type of a result column.</summary>
+    private static int JdbcSqlType(string dataType) =>
+        TrinoColumnTypes.Map(new SqlResultColumn("column", null, DataTypeName: dataType), []).RawType switch
         {
             "bigint" => -5,
-            "integer" or "int" => 4,
+            "integer" => 4,
             "smallint" => 5,
             "tinyint" => -6,
-            "decimal" or "numeric" => 3,
+            "decimal" => 3,
             "double" => 8,
             "real" => 7,
             "boolean" => 16,
             "date" => 91,
             "time" => 92,
             "timestamp" => 93,
+            "timestamp with time zone" => 2014,
             "varbinary" => -3,
             _ => 12
         };
-    }
 
     private static bool Evaluate(TrinoJdbcCondition condition, object?[] row)
     {

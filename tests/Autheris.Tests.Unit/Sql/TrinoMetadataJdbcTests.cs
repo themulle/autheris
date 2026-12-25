@@ -97,6 +97,28 @@ public sealed class TrinoMetadataJdbcTests
         Column(result, "ORDINAL_POSITION").ShouldBe(["1"]);
     }
 
+    [Theory]
+    [InlineData("money", 3)]
+    [InlineData("int8", -5)]
+    [InlineData("int4", 4)]
+    [InlineData("uniqueidentifier", 12)]
+    [InlineData("datetime2", 93)]
+    [InlineData("timestamptz", 2014)]
+    [InlineData("varchar(20)", 12)]
+    public async Task SystemJdbcColumns_ReportsTheTypeCodeOfNativeTypeNames(string dataType, int expected)
+    {
+        var typed = Obj(Orders) with
+        {
+            Columns = Obj(Orders).Columns.Select(c => c with { DataType = dataType }).ToList()
+        };
+        var rig = new Rig([Orders], [typed], t => Decision(t, allowed: true));
+
+        var result = await rig.RunAsync("SELECT COLUMN_NAME, DATA_TYPE FROM system.jdbc.columns WHERE TABLE_NAME = 'orders' AND COLUMN_NAME = 'id'");
+
+        result.ShouldNotBeNull();
+        Column(result, "DATA_TYPE").ShouldBe([expected.ToString()]);
+    }
+
     [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME = 'a' OR TABLE_NAME = 'b'")]
     [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME IN (SELECT name FROM t)")]
     [InlineData("SELECT * FROM system.jdbc.tables t JOIN system.jdbc.columns c ON 1 = 1")]

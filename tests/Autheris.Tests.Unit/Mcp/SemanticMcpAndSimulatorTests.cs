@@ -75,6 +75,27 @@ public sealed class SemanticMcpAndSimulatorTests
         resources.ShouldNotContain(r => r.Uri.EndsWith("/lineage", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("query { orders(first: 100000) { id lines(first: 1) { id } } }")]
+    [InlineData("query { orders(first: 1000) { id lines(first: 1000) { id } } }")]
+    [InlineData("query { orders(first: 100000) { ...F } } fragment F on Order { id total }")]
+    [InlineData("query($n: Int) { orders(first: $n) { id total name created status } }")]
+    public async Task PreFlightQuerySimulator_LargeNestedFragmentOrVariableLimits_AreNotApproved(string query)
+    {
+        var simulator = new PreFlightQuerySimulator(NullLogger<PreFlightQuerySimulator>.Instance);
+
+        var result = await simulator.SimulateQueryAsync(query);
+
+        if (query.Contains("$n", StringComparison.Ordinal))
+        {
+            result.EstimatedRowCount.ShouldBe(100);
+        }
+        else
+        {
+            result.IsAllowed.ShouldBeFalse();
+        }
+    }
+
     [Fact]
     public async Task PreFlightQuerySimulator_StandardQuery_IsAllowedWithAccurateMetrics()
     {

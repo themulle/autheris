@@ -626,9 +626,8 @@ public sealed class CatalogAccessViewHeapEstimateTests
     [InlineData(true)]
     public void EstimateBytes_DoesNotUnderestimateUnsharedCandidateIdentifiers(bool populateAllowed)
     {
-        // Foreign allocations (the test host, other threads) can only add to a measured round, so the retained size of one entry is the
-        // low end of the samples. The second smallest value is the reference: robust against one noisy round, and an estimate that is
-        // too small still fails because every sample is at least the true retained size.
+        // The class runs alone (no parallel tests), and each round averages 16 copies of one entry. The median of nine rounds is the
+        // reference: it is robust against a few rounds disturbed by the test host or a collection that ran between the two readings.
         const int rounds = 9;
         const int copies = 16;
         const int count = 2_000;

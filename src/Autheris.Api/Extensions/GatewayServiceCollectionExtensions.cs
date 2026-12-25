@@ -314,6 +314,7 @@ public static partial class GatewayServiceCollectionExtensions
                 }
             }
 
+            map.AddRealm(scheme, realm);
             var captured = realm;
             var capturedId = realmId;
             authBuilder.AddJwtBearer(scheme, _ => { });
@@ -527,16 +528,18 @@ public static partial class GatewayServiceCollectionExtensions
     internal static void ValidateGatewayOptions(
         GatewayOptions options,
         IHostEnvironment environment,
-        Autheris.Domain.Options.Observability.TelemetryOptions? telemetry = null)
-        => ValidateGatewayOptions(options, environment, System.Environment.GetEnvironmentVariable, telemetry);
+        Autheris.Domain.Options.Observability.TelemetryOptions? telemetry = null,
+        Microsoft.Extensions.Logging.ILogger? logger = null)
+        => ValidateGatewayOptions(options, environment, System.Environment.GetEnvironmentVariable, telemetry, logger);
 
     internal static void ValidateGatewayOptions(
         GatewayOptions options,
         IHostEnvironment environment,
         Func<string, string?> getEnvironmentVariable,
-        Autheris.Domain.Options.Observability.TelemetryOptions? telemetry = null)
+        Autheris.Domain.Options.Observability.TelemetryOptions? telemetry = null,
+        Microsoft.Extensions.Logging.ILogger? logger = null)
     {
-        GatewayStartupValidator.ValidateStartup(options, environment, getEnvironmentVariable, telemetry: telemetry);
+        GatewayStartupValidator.ValidateStartup(options, environment, getEnvironmentVariable, logger, telemetry: telemetry);
     }
 
     internal static bool IsSupportedGovernanceDbProvider(string? provider)

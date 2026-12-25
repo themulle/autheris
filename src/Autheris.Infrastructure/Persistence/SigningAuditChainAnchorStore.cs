@@ -278,6 +278,7 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
         {
             AuditChainAnchor target;
             Task? wait = null;
+            CancellationTokenSource? delayCts = null;
             lock (_gate)
             {
                 var signedSeq = _attestation?.Sequence ?? 0;
@@ -295,7 +296,11 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
                 if (now < due && !overBudget)
                 {
                     _wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    wait = Task.WhenAny(Task.Delay(TimeSpan.FromTicks(due - now), _time), _wake.Task);
+                    delayCts = new CancellationTokenSource();
+                    var delay = Task.Delay(TimeSpan.FromTicks(due - now), _time, delayCts.Token);
+                    // The delay counts from the moment its timer is created: when the clock moved on since it was read and the interval is
+                    // already over, do not wait for a second interval.
+                    wait = _time.GetUtcNow().UtcTicks >= due ? Task.CompletedTask : Task.WhenAny(delay, _wake.Task);
                 }
                 else
                 {
@@ -306,6 +311,8 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
             if (wait != null)
             {
                 await wait.ConfigureAwait(false);
+                await delayCts!.CancelAsync().ConfigureAwait(false);
+                delayCts.Dispose();
                 continue;
             }
 

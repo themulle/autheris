@@ -152,23 +152,23 @@ public sealed partial class WebSqlStatementManagerTests
 
     private async Task<(string StatementId, StubEpochStore Store, Autheris.Application.Governance.Caching.GovernanceEpochProvider Provider)> SubmitRunningStatementAsync(
         TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots = null,
-        string sql = "SELECT * FROM default.dbo.big_table", IEnumerable<TableIdentifier>? resolved = null)
+        string sql = "SELECT * FROM default.dbo.big_table", IEnumerable<TableIdentifier>? resolved = null, IEnumerable<TableIdentifier>? composedOf = null)
     {
         var store = new StubEpochStore();
         var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
         _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
-        var id = await SubmitStatementAsync(tcs, snapshots, sql, resolved);
+        var id = await SubmitStatementAsync(tcs, snapshots, sql, resolved, composedOf);
         return (id, store, provider);
     }
 
     private async Task<string> SubmitStatementAsync(
-        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots, string sql, IEnumerable<TableIdentifier>? resolved)
+        TaskCompletionSource<GovernedSqlResult> tcs, IReadOnlyDictionary<TableIdentifier, Autheris.Domain.Model.AsyncJobTablePolicySnapshot>? snapshots, string sql, IEnumerable<TableIdentifier>? resolved, IEnumerable<TableIdentifier>? composedOf = null)
     {
         _serviceProvider.GetService(typeof(TrinoSqlEngine.ISqlEngine)).Returns(TrinoSqlEngine.FastSqlEngine.Default);
         var request = new GovernedSqlQueryRequest(sql);
         _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots, resolved ?? snapshots.Keys);
+            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots, resolved ?? snapshots.Keys, composedOf);
             return tcs.Task;
         });
 
@@ -176,6 +176,17 @@ public sealed partial class WebSqlStatementManagerTests
         running.State.ShouldBe("RUNNING");
         tcs.SetResult(new GovernedSqlResult(request.Sql, ["val"], [new Dictionary<string, object?> { ["val"] = 42 }], 1, 5));
         return running.StatementId;
+    }
+
+    [Fact]
+    public async Task CancelOfAFinishedStatement_KeepsItsOutcome()
+    {
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+
+        await _manager.CancelStatementAsync(id, TestUser, TestOwner);
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
     }
 
     [Fact]

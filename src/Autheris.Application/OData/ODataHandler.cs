@@ -23,7 +23,7 @@ public sealed partial class ODataHandler : IODataHandler
     /// O6: Upper bound for $skip. Larger offsets make the database read and discard that many filtered rows per page;
     /// clients page further with smaller result sets or (later) keyset-based next links.
     /// </summary>
-    public const int MaxSkip = 100_000;
+    public const int MaxSkip = 10_000;
 
     /// <summary>O7: Retry-After for 503/504 responses (deadlock, failover, exhausted pool, statement timeout).</summary>
     private const int UnavailableRetryAfterSeconds = 5;

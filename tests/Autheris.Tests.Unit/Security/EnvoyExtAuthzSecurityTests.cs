@@ -31,7 +31,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         _service = new EnvoyExtAuthzService(
             _policyService,
             tables,
-            NullLogger<EnvoyExtAuthzService>.Instance);
+            NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
     }
 
     private static TableMetadata MetadataOf(TableIdentifier id) => new()
@@ -194,6 +194,20 @@ public sealed class EnvoyExtAuthzSecurityTests
         var response = await _service.CheckHttpAsync("GET", "/api/v1/customers", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
 
         Assert.Equal(0, response.Status.Code);
+    }
+
+    [Fact]
+    public async Task CheckHttpAsync_AllowedTableThatNeedsStepUp_IsDeniedBecauseNoChallengeCanBeAnswered()
+    {
+        _policyService
+            .DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ci => TableAccessDecision.Allowed(ci.Arg<AccessRequest>().Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+        var service = new EnvoyExtAuthzService(_policyService, _tableRepository, NullLogger<EnvoyExtAuthzService>.Instance, new StepUpApplicability());
+
+        var response = await service.CheckHttpAsync("GET", "/api/v1/customers", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
+
+        Assert.Equal(403, response.HttpResponse.DeniedResponse!.Status.Code);
+        Assert.Equal(EnvoyExtAuthzService.RestrictedMessage, response.HttpResponse.DeniedResponse.Body);
     }
 
     [Theory]
@@ -436,7 +450,7 @@ public sealed class EnvoyExtAuthzSecurityTests
     {
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns((TableMetadata?)null);
-        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance);
+        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
 
         var response = await service.CheckHttpAsync("GET", "/api/v1/orders", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
 
@@ -467,7 +481,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns<Task<TableMetadata?>>(_ => throw new InvalidOperationException("db down"));
-        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance);
+        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
 
         var response = await service.CheckHttpAsync("GET", "/api/v1/orders", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
 
@@ -657,12 +671,18 @@ public sealed class EnvoyExtAuthzSecurityTests
             Scope = "default.*.*"        };
         var snapshot = new Autheris.Tests.Unit.VirtualFilters.MandatoryRowFilterResolverTests.FixedSnapshot(
             new Autheris.Application.VirtualFilters.VirtualFilterSnapshot(1, [], [profile]));
-        var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, snapshot);
+        var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), snapshot);
 
         var response = await CheckAsync(service, CompleteSubject());
 
         // The unsupported type is never skipped: the check throws and the request is refused (never allowed).
         Assert.Null(response.HttpResponse.OkResponse);
         Assert.NotNull(response.HttpResponse.DeniedResponse);
+    }
+
+    private sealed class StepUpApplicability : Autheris.Application.Security.IHitLStepUpApplicability
+    {
+        public ValueTask<bool> AppliesAsync(Autheris.Application.Security.HitLStepUpTableTarget target, System.Security.Claims.ClaimsPrincipal? principal, CancellationToken ct = default) =>
+            ValueTask.FromResult(true);
     }
 }

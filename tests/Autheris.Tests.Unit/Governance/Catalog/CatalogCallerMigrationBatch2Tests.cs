@@ -435,7 +435,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
         var registry = new McpToolRegistry();
         registry.RegisterTool(new McpToolDefinition("get_golden_queries", "Golden", "{}", string.Empty));
         var golden = new GoldenQueryService(Options.Create(new GatewayOptions()), NullLogger<GoldenQueryService>.Instance);
-        golden.RegisterGoldenQuery(new GoldenQuery("gq-1", "alpha", "orders", "Orders", "Desc", "SELECT 1"));
+        golden.RegisterGoldenQuery(new GoldenQuery("gq-1", "alpha", "orders", "Orders", "Desc", "SELECT id FROM alpha.dbo.orders"));
         var guardrail = new AiDataGuardrailService(
             registry,
             Options.Create(new GatewayOptions()),

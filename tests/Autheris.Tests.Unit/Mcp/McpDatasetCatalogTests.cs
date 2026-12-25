@@ -542,4 +542,42 @@ public sealed class McpDatasetCatalogTests
         resultPage2.Offset.ShouldBe(2);
         resultPage2.NextOffset.ShouldBeNull();
     }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(GraphQlSchemaPartitioningMode.None, true)]
+    [InlineData(GraphQlSchemaPartitioningMode.NoCatalogTables, false)]
+    [InlineData(GraphQlSchemaPartitioningMode.ByConsentScope, false)]
+    [InlineData(GraphQlSchemaPartitioningMode.ByPermissionTier, false)]
+    public async Task DescribeDataset_ExampleNamingAColumnHiddenFromDiscovery_IsLeftOutWithOrWithoutGraphQlMapping(GraphQlSchemaPartitioningMode mode, bool mapped)
+    {
+        if (mapped)
+        {
+            MapOrdersToGraphQl();
+        }
+
+        var options = new GatewayOptions
+        {
+            GraphQL = new GraphQLOptions { SchemaPartitioning = mode },
+            GoldenQueries = new GoldenQueryOptions
+            {
+                InitialQueries =
+                [
+                    new GoldenQueryDefinition("hidden-sql", "sales", "orders", "With email", "Contact list", "SELECT id, customer_email FROM sales.public.orders"),
+                    new GoldenQueryDefinition("hidden-vars", "sales", "orders", "By email", "Filter", "SELECT id FROM sales.public.orders WHERE amount > :min", "{\"customer_email\":\"x\"}"),
+                    new GoldenQueryDefinition("clear", "sales", "orders", "Amounts", "Plain", "SELECT id, amount FROM sales.public.orders")
+                ]
+            }
+        };
+        var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
+        var golden = new GoldenQueryService(Options.Create(options), Microsoft.Extensions.Logging.Abstractions.NullLogger<GoldenQueryService>.Instance, demo);
+        var catalog = new McpDatasetCatalog(_metadata, _consents, _gateway, golden, Options.Create(options), _graphQl,
+            visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(_metadata.ServeSingleReadsFromCatalog(), _consents, options),
+            switches: ReadPathSwitches.From(options));
+
+        var result = await catalog.DescribeDatasetAsync(User(), "sales.public.orders");
+
+        result.Columns.Select(c => c.Name).ShouldNotContain("customer_email");
+        result.Examples.Select(e => e.Title).ShouldBe(["Amounts"]);
+    }
 }

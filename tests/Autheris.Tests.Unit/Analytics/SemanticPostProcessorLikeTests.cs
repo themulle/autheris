@@ -58,21 +58,37 @@ public sealed class SemanticPostProcessorLikeTests
     }
 
     [Fact]
-    public void MatchSqlLike_PathologicalPatternAgainstLongText_CompletesInLinearTimeUnder50Ms()
+    public void MatchSqlLike_PathologicalPatternAgainstLongText_GrowsLinearlyWithTheTextLength()
     {
         const string pattern = "%a%a%a%a%a%a%a%a%b";
-        var nonMatchingLong = new string('a', 50_000);
-        var matchingLong = new string('a', 50_000) + "b";
+        const int small = 20_000;
+        const int factor = 16;
 
         // Warm up JIT before timing.
         SemanticPostProcessor.MatchSqlLike("aaaaaaaaab", pattern).ShouldBeTrue();
 
-        var sw = Stopwatch.StartNew();
-        SemanticPostProcessor.MatchSqlLike(nonMatchingLong, pattern).ShouldBeFalse();
-        SemanticPostProcessor.MatchSqlLike(matchingLong, pattern).ShouldBeTrue();
-        sw.Stop();
+        var smallTicks = BestOf(5, small, pattern);
+        var largeTicks = BestOf(5, small * factor, pattern);
 
-        sw.ElapsedMilliseconds.ShouldBeLessThan(50);
+        // Linear growth gives a ratio near 16, quadratic growth near 256; the bound compares growth, not wall time, so it does not
+        // depend on the speed of the machine. The best of several runs removes scheduling noise.
+        ((double)largeTicks / Math.Max(1, smallTicks)).ShouldBeLessThan(factor * 4d);
+    }
+
+    private static long BestOf(int runs, int length, string pattern)
+    {
+        var nonMatching = new string('a', length);
+        var matching = nonMatching + "b";
+        var best = long.MaxValue;
+        for (var i = 0; i < runs; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            SemanticPostProcessor.MatchSqlLike(nonMatching, pattern).ShouldBeFalse();
+            SemanticPostProcessor.MatchSqlLike(matching, pattern).ShouldBeTrue();
+            best = Math.Min(best, Stopwatch.GetTimestamp() - start);
+        }
+
+        return best;
     }
 
     [Fact]

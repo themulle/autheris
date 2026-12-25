@@ -220,12 +220,9 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        if (context.User.IsReadOnly() || ExternalApiPermissions.IsServicePrincipal(context.User))
+        if (ConsentCallerGuards.RefuseApplicationCaller(context, "submit consent requests") is { } refused)
         {
-            return ApiProblems.Forbidden(
-                ConsentDecisionErrorCodes.DecisionNotPermitted,
-                "Service principals and read-only tokens cannot submit consent requests.",
-                context);
+            return refused;
         }
 
         if (body is null)
@@ -488,12 +485,9 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        if (context.User.IsReadOnly() || ExternalApiPermissions.IsServicePrincipal(context.User))
+        if (ConsentCallerGuards.RefuseApplicationCaller(context, "withdraw consent requests") is { } refused)
         {
-            return ApiProblems.Forbidden(
-                ConsentDecisionErrorCodes.DecisionNotPermitted,
-                "Service principals and read-only tokens cannot withdraw consent requests.",
-                context);
+            return refused;
         }
 
         var (userSid, _, _, _) = ResolveCaller(context);

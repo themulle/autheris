@@ -250,7 +250,7 @@ public sealed partial class PermissionRequestEngine
 
         if (_notificationDispatcher is not null)
         {
-            await _notificationDispatcher.DispatchAsync(
+            await DispatchBestEffortAsync(
                 new GovernanceNotificationMessage(
                     AuditEventTypes.PermissionRequested,
                     string.Empty,

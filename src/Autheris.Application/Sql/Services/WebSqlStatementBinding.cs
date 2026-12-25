@@ -31,6 +31,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     private readonly object _snapshotLock = new();
     private Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>? _snapshots;
     private bool _incomplete;
+    private HashSet<TableIdentifier>? _composed;
     private IReadOnlyList<TableAccessTarget>? _referenced;
 
     public static WebSqlStatementBinding For(ClaimsPrincipal user) =>
@@ -46,11 +47,17 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     }
 
     /// <summary>Records the policy of every table the execution read; a statement that never reports it cannot be served after an epoch change.</summary>
-    public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots, bool complete = true)
+    public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots, bool complete = true, IEnumerable<TableIdentifier>? composedOf = null)
     {
         lock (_snapshotLock)
         {
             _incomplete |= !complete;
+            if (composedOf is not null)
+            {
+                _composed ??= [];
+                _composed.UnionWith(composedOf);
+            }
+
             _snapshots ??= [];
             foreach (var (table, snapshot) in snapshots)
             {
@@ -134,7 +141,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         return true;
     }
 
-    private bool IsCovered(TableAccessTarget target) => _snapshots!.Keys.Any(id =>
+    private bool IsCovered(TableAccessTarget target) => _snapshots!.Keys.Concat(_composed ?? Enumerable.Empty<TableIdentifier>()).Any(id =>
         string.Equals(id.TableName, target.TableName, StringComparison.OrdinalIgnoreCase)
         && (target.Schema is null || string.Equals(id.Schema, target.Schema, StringComparison.OrdinalIgnoreCase))
         && (target.Catalog is null || string.Equals(id.Domain, target.Catalog, StringComparison.OrdinalIgnoreCase)));

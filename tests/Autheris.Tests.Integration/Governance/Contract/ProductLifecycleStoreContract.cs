@@ -14,7 +14,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IProductLifecycleStore</c>, <c>IProductLoadRunStore</c> and <c>IProductRefreshQueue</c> (governance step 0010) across PostgreSQL and SQL Server: existing and new products read as
+/// Contract suite for <c>IProductLifecycleStore</c>, <c>IProductLoadRunStore</c> and <c>IProductRefreshQueue</c> (governance step 0011) across PostgreSQL and SQL Server: existing and new products read as
 /// published, only the lifecycle store changes the lifecycle (a replace never does), and history and refresh requests behave as documented.
 /// </summary>
 public abstract class ProductLifecycleStoreContract : GovernanceContractBase

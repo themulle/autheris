@@ -17,11 +17,21 @@ public sealed class StubClusterStateProvider(TimeProvider? timeProvider = null) 
     public Func<string, object?, TimeSpan, CancellationToken, ValueTask<bool>>? OnSetIfNotExists { get; init; }
     public Func<string, CancellationToken, ValueTask<bool>>? OnRemove { get; init; }
 
+    /// <summary>Runs before each write is applied (simulates the local state moving on while a record write is in flight).</summary>
+    public Func<string, ValueTask>? OnBeforeSet { get; set; }
+
     public ValueTask<T?> GetAsync<T>(string key, CancellationToken ct = default)
         => _inner.GetAsync<T>(key, ct);
 
-    public ValueTask SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
-        => _inner.SetAsync(key, value, ttl, ct);
+    public async ValueTask SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
+    {
+        if (OnBeforeSet is { } before)
+        {
+            await before(key).ConfigureAwait(false);
+        }
+
+        await _inner.SetAsync(key, value, ttl, ct).ConfigureAwait(false);
+    }
 
     public ValueTask<bool> SetIfNotExistsAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
         => OnSetIfNotExists is not null ? OnSetIfNotExists(key, value, ttl, ct) : _inner.SetIfNotExistsAsync(key, value, ttl, ct);

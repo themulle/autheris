@@ -36,7 +36,8 @@ public sealed class FederationOptions
     /// <summary>
     /// SR-L-12: explicit field classification overrides for federated results. Keys are <c>subgraph.type.field</c>
     /// (also <c>type.field</c> or just <c>field</c>; result trees carry no type information, so only the field segment is matched,
-    /// case- and underscore-insensitively). Values are masking rule types (<c>REDACT</c>, <c>MASK_EMAIL</c>, <c>MASK_PHONE</c>,
+    /// case- and underscore-insensitively); a qualified key therefore also applies to the unqualified field name on every type, and with several
+    /// qualified entries for one field the last one decides. Values are masking rule types (<c>REDACT</c>, <c>MASK_EMAIL</c>, <c>MASK_PHONE</c>,
     /// <c>MASK_IBAN</c>, <c>NULLIFY</c>, ...) or <c>NONE</c> to exempt a field. Entries take precedence over catalog and name heuristic.
     /// </summary>
     public Dictionary<string, string> FieldClassifications { get; init; } = new(StringComparer.OrdinalIgnoreCase);

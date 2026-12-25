@@ -65,6 +65,7 @@ public sealed partial class MarkdownDocIngestor : IDocIngestor
 
         var currentTitle = docId;
         var currentSectionId = "root";
+        var usedAnchors = new Dictionary<string, int>(StringComparer.Ordinal) { ["root"] = 1 };
         var currentLines = new List<string>();
         var inCodeBlock = false;
 
@@ -118,6 +119,13 @@ public sealed partial class MarkdownDocIngestor : IDocIngestor
                     FlushChunk();
                     currentTitle = match.Groups[1].Value.Trim();
                     currentSectionId = SanitizeAnchor(currentTitle);
+                    if (!usedAnchors.TryAdd(currentSectionId, 1))
+                    {
+                        // A heading that repeats gets its own section id, so both sections stay searchable.
+                        currentSectionId = $"{currentSectionId}-{++usedAnchors[currentSectionId]}";
+                        usedAnchors[currentSectionId] = 1;
+                    }
+
                     currentLines.Add(line);
                     continue;
                 }

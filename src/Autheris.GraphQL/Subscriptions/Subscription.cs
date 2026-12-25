@@ -253,11 +253,7 @@ public sealed class Subscription
             var decision = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber, ct);
             if (!decision.IsAllowed || decision.MaskedPayload == null)
             {
-                if (!string.Equals(decision.FilterReason, "Filtered by row-level security", StringComparison.Ordinal) &&
-                    (decision.FilterReason?.Contains("access", StringComparison.OrdinalIgnoreCase) == true ||
-                     decision.FilterReason?.Contains("consent", StringComparison.OrdinalIgnoreCase) == true ||
-                     decision.FilterReason?.Contains("expired", StringComparison.OrdinalIgnoreCase) == true ||
-                     decision.FilterReason?.Contains("Token", StringComparison.OrdinalIgnoreCase) == true))
+                if (EndsStream(tableId, decision))
                 {
                     break;
                 }
@@ -274,6 +270,24 @@ public sealed class Subscription
                 Timestamp: cdcEvent.Timestamp
             );
         }
+    }
+
+    /// <summary>
+    /// A denied event ends a single-table stream when the denial concerns access, consent or the token. On the all-tables stream only an
+    /// identity-level denial ends it; the denial of one table filters that event and the stream goes on.
+    /// </summary>
+    internal static bool EndsStream(TableIdentifier? admittedTable, StreamSecurityDecision decision)
+    {
+        if (admittedTable is null)
+        {
+            return decision.IsIdentityDenied;
+        }
+
+        return !string.Equals(decision.FilterReason, "Filtered by row-level security", StringComparison.Ordinal) &&
+            (decision.FilterReason?.Contains("access", StringComparison.OrdinalIgnoreCase) == true ||
+             decision.FilterReason?.Contains("consent", StringComparison.OrdinalIgnoreCase) == true ||
+             decision.FilterReason?.Contains("expired", StringComparison.OrdinalIgnoreCase) == true ||
+             decision.FilterReason?.Contains("Token", StringComparison.OrdinalIgnoreCase) == true);
     }
 
     /// <summary>

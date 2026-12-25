@@ -308,7 +308,7 @@ public sealed partial class TableAccessPolicy
                     ';',
                     allow.ColumnRules
                         .OrderBy(static r => r.ColumnName, StringComparer.OrdinalIgnoreCase)
-                        .Select(static r => $"{r.ColumnName.ToLowerInvariant()}:{(int)r.AccessLevel}"));
+                        .Select(static r => $"{r.ColumnName.ToLowerInvariant()}:{(int)r.AccessLevel}{(r.IsRelease ? "r" : null)}"));
             if (baseline is null)
             {
                 baseline = sig;
@@ -630,7 +630,7 @@ public sealed partial class TableAccessPolicy
             colAccess[col.ColumnName] = level;
         }
 
-        return consent with { ColumnAccess = colAccess };
+        return consent with { ColumnAccess = colAccess, UnreleasedClearColumns = mode == MaskingPolicyMode.Unmasked ? null : consent.UnreleasedClearColumns }; // Unmasked releases by itself
     }
 
     /// <summary>

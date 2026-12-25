@@ -29,9 +29,9 @@ public sealed class GovernanceGrantExpiryStore(IGovernanceDbSession session) : I
        c.is_revoked, t.source_name, t.schema_name, t.table_name,
        c.renewal_count,
        c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns,
-       r.workflow_mode, r.external_system_id
+       r.workflow_mode, r.external_system_id, c.object_pattern, c.data_source
 FROM CONSENTS c
-JOIN TABLES t ON c.table_id = t.id
+LEFT JOIN TABLES t ON c.table_id = t.id
 LEFT JOIN CONSENT_REQUESTS r ON r.id = c.consent_request_id
 WHERE c.is_revoked = 0 AND c.expiry_notice_stage < @maxStage AND c.valid_to > @now AND c.valid_to <= @horizon
   AND (c.valid_to > @afterAt OR (c.valid_to = @afterAt AND c.id > @afterId))
@@ -46,9 +46,9 @@ WHERE id = @id AND is_revoked = 0 AND expiry_notice_stage < @stage";
        c.is_revoked, t.source_name, t.schema_name, t.table_name,
        c.renewal_count,
        c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns,
-       r.workflow_mode, r.external_system_id
+       r.workflow_mode, r.external_system_id, c.object_pattern, c.data_source
 FROM CONSENTS c
-JOIN TABLES t ON c.table_id = t.id
+LEFT JOIN TABLES t ON c.table_id = t.id
 LEFT JOIN CONSENT_REQUESTS r ON r.id = c.consent_request_id
 WHERE c.is_revoked = 0 AND c.valid_to <= @now
   AND NOT EXISTS (
@@ -63,9 +63,9 @@ LIMIT 500";
        c.is_revoked, t.source_name, t.schema_name, t.table_name,
        c.renewal_count,
        c.grant_source, c.grant_record_seq, c.profile_assignment_id, c.expiry_notice_stage, c.grant_kind, c.approver_capacity, c.self_grant, c.target_columns,
-       r.workflow_mode, r.external_system_id
+       r.workflow_mode, r.external_system_id, c.object_pattern, c.data_source
 FROM dbo.CONSENTS c
-JOIN dbo.TABLES t ON c.table_id = t.id
+LEFT JOIN dbo.TABLES t ON c.table_id = t.id
 LEFT JOIN dbo.CONSENT_REQUESTS r ON r.id = c.consent_request_id
 WHERE c.is_revoked = 0 AND c.valid_to <= @now
   AND NOT EXISTS (
@@ -152,7 +152,7 @@ WHERE id = @id
             {
                 EventType = AuditEventTypes.GrantExpiringNoticeSent,
                 ActorSid = new Sid("SYSTEM"),
-                TargetTable = consent.TableIdentifier.ToString(),
+                TargetTable = TargetOf(consent),
                 Decision = "EXPIRING_NOTICE",
                 TraceId = Guid.NewGuid().ToString("N"),
                 DetailsJson = JsonSerializer.Serialize(new { consentId = consent.Id, validUntil = consent.ValidTo, stage })
@@ -242,11 +242,11 @@ WHERE id = @id
                 ? creatorSid.Value
                 : "SYSTEM";
             var input = new GrantRecordInput(
-                JsonSerializer.Serialize(new { table = consent.TableIdentifier.ToString(), granteeType = PersistedVocabularies.GrantLedgerGranteeType.ToStored(consent.GranteeType) }),
+                JsonSerializer.Serialize(new { table = TargetOf(consent), granteeType = PersistedVocabularies.GrantLedgerGranteeType.ToStored(consent.GranteeType) }),
                 requestedBy,
                 JsonSerializer.Serialize(new { consentId = consent.Id, reason = "EXPIRED" }),
                 expiredAt,
-                consent.TableIdentifier.ToString(),
+                TargetOf(consent),
                 PersistedVocabularies.GrantLedgerGranteeType.ToStored(consent.GranteeType),
                 granteeRef,
                 consent.ConsentRequestId,
@@ -262,7 +262,7 @@ WHERE id = @id
             {
                 EventType = AuditEventTypes.GrantExpired,
                 ActorSid = new Sid("SYSTEM"),
-                TargetTable = consent.TableIdentifier.ToString(),
+                TargetTable = TargetOf(consent),
                 Decision = "EXPIRED",
                 TraceId = Guid.NewGuid().ToString("N"),
                 DetailsJson = JsonSerializer.Serialize(new { consentId = consent.Id, validUntil = consent.ValidTo })
@@ -392,6 +392,10 @@ WHERE id = @id
         }
     }
 
+    /// <summary>The object a grant names: its pattern for a pattern grant (which has no table row), else its table.</summary>
+    private static string TargetOf(Consent consent) =>
+        consent.IsPatternGrant ? consent.ObjectPattern! : consent.TableIdentifier.ToString();
+
     internal static async Task<IReadOnlyList<ExpiringGrantCandidate>> ReadExpiringGrantCandidatesAsync(
         DbCommand cmd,
         CancellationToken ct)
@@ -403,8 +407,8 @@ WHERE id = @id
             var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
             var consent = ConsentWorkflowSql.BuildConsent(
                 Guid.Parse(reader.GetString(0)),
-                Guid.Parse(reader.GetString(1)),
-                new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
+                reader.IsDBNull(1) ? Guid.Empty : Guid.Parse(reader.GetString(1)),
+                reader.IsDBNull(9) ? default : new TableIdentifier(reader.GetString(9), reader.GetString(10), reader.GetString(11)),
                 reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)),
                 PersistedVocabularies.ConsentEffect.FromStored(reader.GetString(3)),
                 PersistedVocabularies.GranteeType.FromStored(reader.GetString(4)),
@@ -414,7 +418,9 @@ WHERE id = @id
                 Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) != 0,
                 reader,
                 13,
-                Convert.ToInt32(reader.GetValue(12), CultureInfo.InvariantCulture));
+                Convert.ToInt32(reader.GetValue(12), CultureInfo.InvariantCulture),
+                objectPattern: reader.IsDBNull(23) ? null : reader.GetString(23),
+                dataSource: reader.IsDBNull(24) ? null : reader.GetString(24));
             var workflowMode = ConsentWorkflowSql.ReadWorkflowMode(reader, 21);
             var externalSystemId = ConsentWorkflowSql.ReadOptionalGuid(reader, 22);
             results.Add(new ExpiringGrantCandidate(consent, workflowMode, externalSystemId));

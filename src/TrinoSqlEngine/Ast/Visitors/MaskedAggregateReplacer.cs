@@ -18,12 +18,12 @@ internal sealed class MaskedAggregateReplacer(ITableCatalog catalog, TargetSqlDi
 {
     private readonly MaskedAggregateTypeDeriver _types = new(catalog, dialect);
     private Block? _block;
-    private MaskedAggregateCteScope? _ctes;
+    private CteScope? _ctes;
     private OrderByClause? _orderBy;
     private int _recursiveDefinitions;
 
     /// <summary>The block whose items are being judged, with its sources and the items accepted so far.</summary>
-    private sealed record Block(QuerySpecification Query, MaskedAggregateScope Scope, Func<SqlNode, bool> ReadsMasked)
+    private sealed record Block(QuerySpecification Query, QueryBlockScope<MaskedAggregateDerivedType> Scope, Func<SqlNode, bool> ReadsMasked)
     {
         public Dictionary<int, ColumnSelectItem> Accepted { get; } = [];
     }
@@ -48,7 +48,7 @@ internal sealed class MaskedAggregateReplacer(ITableCatalog catalog, TargetSqlDi
 
     /// <summary>Makes a visited CTE (its original definition) visible to the rest of the statement.</summary>
     public void DefineCte(string key, CommonTableExpression definition, bool isRecursive) =>
-        _ctes = new MaskedAggregateCteScope(key, definition, isRecursive, _ctes);
+        _ctes = new CteScope(key, definition, isRecursive, _ctes);
 
     // ---- replacement ----
 
@@ -157,7 +157,7 @@ internal sealed class MaskedAggregateReplacer(ITableCatalog catalog, TargetSqlDi
     private bool ReadsMetricView(TableSource source) => source switch
     {
         JoinedTableSource join => ReadsMetricView(join.Left) || ReadsMetricView(join.Right),
-        NamedTableSource named => MaskedAggregateCteScope.Find(_ctes, named.Name) is null && catalog.Resolve(named.Name) is { IsMetricView: true },
+        NamedTableSource named => CteScope.Find(_ctes, named.Name) is null && catalog.Resolve(named.Name) is { IsMetricView: true },
         _ => false
     };
 

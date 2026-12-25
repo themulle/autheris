@@ -280,9 +280,9 @@ public sealed class ConsentResolutionService : IConsentResolutionService
 
         var (grants, reasons) = BuildGrantTrace(aConsents, dConsents, columnAccess, hardDeniedColumns, maskedOnlyColumns, callerScopes);
 
-        return TableAccessDecision.Allowed(table, columnAccess, rowFilterSql, hasUnconstrainedColumnAllow)
-            with
+        return TableAccessDecision.Allowed(table, columnAccess, rowFilterSql, hasUnconstrainedColumnAllow) with
             {
+                UnreleasedClearColumns = ColumnReleaseRule.Unreleased(columnAccess, unconstrainedConsents, rowConstrainedGroups, callerScopes),
                 ConsentFilterRecipe = recipe,
                 ExplicitRestrictions = explicitRestrictions,
                 ScopeClearance = scopeClearance,

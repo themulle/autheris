@@ -406,6 +406,7 @@ internal sealed class HitLHttpTestFixture
             _matCodec,
             AuditWriter,
             Options,
+            Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance,
             new GovernanceEpochProvider(_govEpochStore, timeProvider: TimeProvider),
             _tableEpochs,
             TimeProvider,

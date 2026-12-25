@@ -34,6 +34,20 @@ public sealed class IncrementalDeliveryTests
     }
 
     [Fact]
+    public void ReleasedStreamSlots_LeaveNoEntryPerClient()
+    {
+        var manager = new IncrementalDeliveryManager(Options.Create(_options), NullLogger<IncrementalDeliveryManager>.Instance);
+
+        for (var i = 0; i < 20; i++)
+        {
+            manager.TryAcquireStreamSlot("client-" + i).ShouldBeTrue();
+            manager.ReleaseStreamSlot("client-" + i);
+        }
+
+        manager.TrackedClientCount.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task SEC_PERF_04_IncrementalDeliveryFormatter_FormatsMultipartChunk_WithStrictBoundary()
     {
         // Arrange

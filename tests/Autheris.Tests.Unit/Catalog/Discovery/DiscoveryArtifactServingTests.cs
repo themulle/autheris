@@ -34,6 +34,27 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DiscoveryArtifactServingTests
 {
+    [Fact]
+    public async Task GetSamples_BeyondTheCallerRateLimit_AnswersRateLimitedWithRetryAfter()
+    {
+        var service = new DiscoveryArtifactService(
+            new FakeDiscoveryTableRepository(),
+            new CapturingArtifactStore(),
+            new FakeDiscoveryOwnershipRepository(),
+            new FakeAuditWriter(),
+            new GatewayRoleEvaluator(),
+            Options.Create(new GatewayOptions { }),
+            Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { RequestsPerMinute = 1 } }),
+            rateLimiter: new FakeDiscoveryRateLimiter());
+        var caller = DiscoveryTestBuilder.User("S-RL");
+
+        await service.GetSamplesAsync(caller, "sales.dbo.orders");
+        var limited = await service.GetSamplesAsync(caller, "sales.dbo.orders");
+
+        limited.Outcome.ShouldBe(DiscoveryArtifactOutcome.RateLimited);
+        limited.RetryAfterSeconds.ShouldNotBeNull();
+    }
+
     private sealed class CapturingArtifactStore : IDiscoveryArtifactStore
     {
         public Dictionary<Guid, DiscoveryArtifacts> Items { get; } = [];

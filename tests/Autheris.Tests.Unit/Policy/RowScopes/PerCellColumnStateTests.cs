@@ -400,7 +400,7 @@ public sealed class PerCellColumnStateTests
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(1),
         RowFilters = [new ConsentRowFilter { ColumnName = filter.Col, Operator = "EQ", ValueType = "string", ValueJson = JsonSerializer.Serialize(filter.Val) }],
-        ColumnRules = cols.Select(c => new ConsentColumnRule { ColumnName = c.Col, AccessLevel = c.Lvl }).ToList()
+        ColumnRules = cols.Select(c => new ConsentColumnRule { ColumnName = c.Col, AccessLevel = c.Lvl, Origin = ColumnRuleOrigin.Release }).ToList()
     };
 
     private static Consent MakeUnfilteredConsent(params (string Col, ColumnAccessLevel Lvl)[] cols) => new()
@@ -411,7 +411,7 @@ public sealed class PerCellColumnStateTests
         Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-        ColumnRules = cols.Select(c => new ConsentColumnRule { ColumnName = c.Col, AccessLevel = c.Lvl }).ToList()
+        ColumnRules = cols.Select(c => new ConsentColumnRule { ColumnName = c.Col, AccessLevel = c.Lvl, Origin = ColumnRuleOrigin.Release }).ToList()
     };
 
     private static Consent MakeScopeConsent(string policyName, string tagVal, params (string Col, ColumnAccessLevel Lvl)[] cols) => new()
@@ -423,7 +423,7 @@ public sealed class PerCellColumnStateTests
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(1),
         RowScope = [new GrantRowScopeEntry(policyName, new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase) { ["tag"] = JsonSerializer.SerializeToElement(tagVal) })],
-        ColumnRules = cols.Select(c => new ConsentColumnRule { ColumnName = c.Col, AccessLevel = c.Lvl }).ToList()
+        ColumnRules = cols.Select(c => new ConsentColumnRule { ColumnName = c.Col, AccessLevel = c.Lvl, Origin = ColumnRuleOrigin.Release }).ToList()
     };
 
     private static VirtualFilter LiveFilter(string name) => new()

@@ -183,7 +183,14 @@ public sealed class UsageReportService : IUsageReportService
             0,
             ct).ConfigureAwait(false);
 
-        return await _usageRepository.EraseUserAsync(userKey, ct).ConfigureAwait(false);
+        int removed = await _usageRepository.EraseUserAsync(userKey, ct).ConfigureAwait(false);
+        if (!string.Equals(userKey, trimmedSid, StringComparison.Ordinal))
+        {
+            // Rows written before pseudonymization was switched on carry the raw SID.
+            removed += await _usageRepository.EraseUserAsync(trimmedSid, ct).ConfigureAwait(false);
+        }
+
+        return removed;
     }
 
     private async Task<UsageReportRowDto> RollUpRowsAsync(
@@ -325,12 +332,14 @@ public sealed class UsageReportService : IUsageReportService
                 ToUtc: filter.ToUtc,
                 GroupBy: UsageGroupBy.DataSource,
                 UserKey: filter.UserKey,
+                GroupSid: filter.GroupSid,
                 BillingGroup: filter.BillingGroup,
                 DataSource: filter.DataSource,
                 TableId: filter.TableId,
                 Transport: filter.Transport,
                 Application: filter.Application,
                 ClientId: filter.ClientId,
+                GrantId: filter.GrantId,
                 RestrictedTableIds: filter.RestrictedTableIds,
                 IncludeTariffBreakdown: true,
                 Limit: MaxPageLimit,

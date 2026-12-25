@@ -1,19 +1,40 @@
 using System.Collections.Generic;
-using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 
 namespace Autheris.Api.Configuration;
 
 /// <summary>
-/// Settings that are accepted at startup but have no effect on some read paths. Each one is reported once as a startup
+/// Settings that are accepted at startup but have no effect. Each one is reported once as a startup
 /// warning, so an operator does not assume a setting is active where it is not.
 /// </summary>
 public static class InertOptionWarnings
 {
+    private static readonly CdcStreamConsumersOptions ConsumerDefaults = new();
+
     /// <summary>Returns one message per configured setting that is partly or fully inert.</summary>
     public static IReadOnlyList<string> Collect(GatewayOptions options)
     {
-        _ = options;
-        return [];
+        System.ArgumentNullException.ThrowIfNull(options);
+        var warnings = new List<string>();
+
+        var workflow = options.Classification.Workflow;
+        if (!workflow.Profiles.ContainsKey(workflow.ActiveProfile))
+        {
+            warnings.Add("Gateway:Classification:Workflow:ActiveProfile names no configured profile; the ENTERPRISE_HYBRID profile is used.");
+        }
+
+        var consumers = options.CdcStream.Consumers;
+        if (consumers.MaxConsumersPerStream != ConsumerDefaults.MaxConsumersPerStream
+            || consumers.MaxInFlight != ConsumerDefaults.MaxInFlight
+            || consumers.MaxAttempts != ConsumerDefaults.MaxAttempts
+            || consumers.MaxConsecutiveFailures != ConsumerDefaults.MaxConsecutiveFailures
+            || consumers.HandlerTimeoutSeconds != ConsumerDefaults.HandlerTimeoutSeconds
+            || consumers.MaxAbandonedHandlers != ConsumerDefaults.MaxAbandonedHandlers
+            || consumers.IdentityMaxAgeDays != ConsumerDefaults.IdentityMaxAgeDays)
+        {
+            warnings.Add("Gateway:CdcStream:Consumers settings are validated but not used by any consumer; changing them has no effect.");
+        }
+
+        return warnings;
     }
 }

@@ -39,6 +39,21 @@ public sealed partial class HttpApiSyncTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task ApplyAsync_PluginOnlyRepository_RejectsAnOlderCommitTimestamp()
+    {
+        var (service, _, _) = CreatePluginHarness(WeatherPlugin);
+        var files = new[] { new HttpApiSyncFile("apis/weather.api.yaml", WeatherPluginYaml) };
+        var now = new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero);
+        await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), NextCommit, files, Repository: "org/weather", CommitTimestamp: now));
+
+        var stale = await Should.ThrowAsync<HttpApiSyncRejectedException>(() =>
+            service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, files, Repository: "org/weather", CommitTimestamp: now.AddMinutes(-5))));
+
+        stale.Reason.ShouldBe(HttpApiSyncReasons.StaleCommit);
+    }
+
+    [Fact]
     public async Task ApplyAsync_Issue1935_SameDeclaration_IsUnchanged_AndChangedSettingIsAnUpdate()
     {
         var (service, _, _) = CreatePluginHarness(WeatherPlugin);
