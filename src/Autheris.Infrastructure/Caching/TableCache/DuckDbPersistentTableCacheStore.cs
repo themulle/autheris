@@ -117,6 +117,28 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
         }
 
         CleanupLegacyAndUnencryptedFiles();
+        RemoveFoldersOfFormerNames();
+    }
+
+    /// <summary>
+    /// Folders of the naming up to version 3.4 (<c>tbl_</c> and 16 hexadecimal digits). No table uses them any more, but they would keep copies of
+    /// source rows and count against the disk limit. Only folders directly in the cache directory with exactly such a name are removed.
+    /// </summary>
+    private void RemoveFoldersOfFormerNames()
+    {
+        foreach (var folder in new DirectoryInfo(_options.PersistentDirectory).EnumerateDirectories("tbl_*").Where(static d =>
+            d.LinkTarget is null && d.Name.Length == 20 && d.Name.StartsWith("tbl_", StringComparison.Ordinal) && d.Name.AsSpan(4).IndexOfAnyExcept("0123456789abcdef") < 0).ToList())
+        {
+            try
+            {
+                folder.Delete(recursive: true);
+                _logger?.LogInformation("Removed the table cache folder {Folder} of the former naming.", folder.Name);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger?.LogWarning(ex, "The table cache folder {Folder} of the former naming could not be removed; it counts against the disk limit.", folder.Name);
+            }
+        }
     }
 
     private void CleanupLegacyAndUnencryptedFiles()
@@ -177,7 +199,7 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
     public string GetTableDirectory(TableIdentifier table)
     {
         var token = GetSafeTableToken(table);
-        return Path.Combine(_options.PersistentDirectory, "tbl_" + token);
+        return Path.Combine(_options.PersistentDirectory, "table_" + token);
     }
 
     public static string GetActiveViewName(TableIdentifier table)

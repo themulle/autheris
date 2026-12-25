@@ -69,6 +69,24 @@ public sealed class DuckDbPersistentTableCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void Start_RemovesOnlyFoldersOfTheFormerNaming()
+    {
+        var current = _store.GetTableDirectory(new TableIdentifier("crm", "public", "customers"));
+        string[] kept = [current, .. new[] { "tbl_0123456789abcde", "tbl_0123456789ABCDEF", "tbl_0123456789abcdef0", "tbl_backup", "other/tbl_0123456789abcdef" }.Select(n => Path.Combine(_testDir, n))];
+        var former = Path.Combine(_testDir, "tbl_0123456789abcdef");
+        foreach (var folder in kept.Append(former))
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "generation_1.data"), "x");
+        }
+
+        using var restarted = new DuckDbPersistentTableCacheStore(Options.Create(_options), customEncryptionKey: _masterKey);
+
+        Directory.Exists(former).ShouldBeFalse();
+        kept.ShouldAllBe(folder => File.Exists(Path.Combine(folder, "generation_1.data")));
+    }
+
+    [Fact]
     public async Task Store_StageShadowGeneration_WritesRowsCorrectly()
     {
         // Arrange
