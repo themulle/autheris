@@ -238,6 +238,44 @@ public sealed class WebSqlDynamicKeySetSecurityTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Keys of one source go back to that source: no consent is needed, while a masked or possibly rounded key is never sent there either.</summary>
+    [Theory]
+    [InlineData(false, 102.0, true)]
+    [InlineData(true, 102.0, false)]
+    [InlineData(false, null, false)]
+    public async Task KeysOfTheSameSource_AreUsedWithoutConsent_AndOnlyWhenClearAndExact(bool maskedKey, double? secondKey, bool reduced)
+    {
+        var customers = CreateSqlTable("erp", "public", "customers", ["id", "name"]);
+        var orders = CreateSqlTable("erp", "public", "orders", ["id", "customer_id", "total"]);
+
+        // Without a second key the row carries a number with 28 digits, which a driver may have rounded.
+        object key = secondKey is { } number ? (decimal)number : 1234567890123456789012345678m;
+        var registry = StubRegistry.For(
+            (customers, new StubTableConnector("erp", [Row(("id", 101m), ("name", "Alice")), Row(("id", key), ("name", "Bob"))])),
+            (orders, new StubTableConnector("erp", [Row(("id", "1"), ("customer_id", 101m), ("total", "50"))])));
+        var customerDecision = maskedKey
+            ? TableAccessDecision.Allowed(
+                customers.Identifier,
+                new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Mask, ["name"] = ColumnAccessLevel.Clear },
+                hasUnconstrainedColumnAllow: false)
+            : Unrestricted(customers);
+        var audit = new Autheris.Tests.Common.Fakes.InMemoryAuditLogRepository();
+        var options = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["erp"] } };
+
+        await Staging(registry, options, audit).StageAsync(
+            [
+                new StagingTableRequest(Target("erp", "public", "customers", "c"), customers, customerDecision, "s0", ["id", "name"]),
+                new StagingTableRequest(
+                    Target("erp", "public", "orders", "o"), orders, Unrestricted(orders), "s1", ["id", "customer_id", "total"],
+                    KeySetPlan: new KeySetPlanInfo("s0", customers.Identifier, "id", "customer_id"))
+            ],
+            User(),
+            Budget());
+
+        audit.Entries.Last(e => e.TargetTable == orders.Identifier.ToString()).DetailsJson.ShouldNotBeNull()
+            .ShouldContain(reduced ? "\"keySetFilter\":true" : "\"keySetFilter\":false");
+    }
+
     [Fact]
     [Trait("Category", "Security")] // SEC-DATA124-03
     public async Task T_SEC_DATA124_03_KeyBounds_Exceeded_Fallback()

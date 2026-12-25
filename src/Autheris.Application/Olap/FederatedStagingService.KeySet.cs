@@ -78,7 +78,17 @@ public sealed partial class FederatedStagingService
             return KeySetReadOutcome.NotApplied;
         }
 
-        var distinctKeys = KeyBatcher.ExtractDistinctKeys(drivingSource.GovernedRows, req.KeySetPlan.DrivingKeyColumn);
+        IReadOnlyList<object> distinctKeys;
+        try
+        {
+            distinctKeys = KeyBatcher.ExtractDistinctKeys(drivingSource.GovernedRows, req.KeySetPlan.DrivingKeyColumn);
+        }
+        catch (TrinoSqlEngine.Ast.Emit.SqlNumericNotRepresentableException) when (KeySetGovernanceGuard.ReadSameSource(drivingSource.Metadata, req.Metadata))
+        {
+            // a key that may be rounded is never sent; inside one source the plain read needs no key
+            return KeySetReadOutcome.NotApplied;
+        }
+
         var keySetOpts = KeySetOptions;
         int batchSize = KeyBatcher.ResolveBatchSize(req.Metadata.Dialect, keySetOpts.MaxKeySetBatchSize);
         int batchCount = distinctKeys.Count == 0 ? 1 : (distinctKeys.Count + batchSize - 1) / batchSize;

@@ -177,15 +177,8 @@ public static class SingleTableConjunctClassifier
         else
         {
             var colName = colRef.Name.Parts[^1].Value;
-            var qualifier = string.Join(".", colRef.Name.Parts.Take(colRef.Name.Parts.Count - 1).Select(p => p.Value));
-
-            var matching = tables.Where(t =>
-                SqlDataSourceResolver.ReferencesColumn(qualifier, colName, colName, t.Target) ||
-                string.Equals(qualifier, t.Target.Alias, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(qualifier, t.Target.TableName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(qualifier, t.Target.FullName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(qualifier, t.ResolvedIdentifier.ToQualifiedName(), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(qualifier, t.ResolvedIdentifier.TableName, StringComparison.OrdinalIgnoreCase)).ToList();
+            var qualifier = TableReferenceNames.QualifierOf(colRef);
+            var matching = tables.Where(t => TableReferenceNames.Selects(qualifier, t)).ToList();
 
             if (matching.Count == 1)
             {
@@ -196,30 +189,7 @@ public static class SingleTableConjunctClassifier
         }
     }
 
-    private static bool MatchesTableSource(TableSource source, ResolvedSourceTable table)
-    {
-        if (source is NamedTableSource named)
-        {
-            if (named.Alias != null && !string.IsNullOrWhiteSpace(named.Alias.Value))
-            {
-                if (string.Equals(named.Alias.Value, table.Target.Alias, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(named.Alias.Value, table.Target.TableName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            var rawName = string.Join(".", named.Name.Parts.Select(p => p.Value));
-            var lastName = named.Name.Parts[^1].Value;
-
-            return string.Equals(rawName, table.Target.FullName, StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(rawName, table.Target.TableName, StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(lastName, table.Target.TableName, StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(rawName, table.ResolvedIdentifier.ToString(), StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(rawName, table.ResolvedIdentifier.ToQualifiedName(), StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(lastName, table.ResolvedIdentifier.TableName, StringComparison.OrdinalIgnoreCase);
-        }
-
-        return false;
-    }
+    /// <summary>The FROM entry is the reference itself: an entry of another scope with the same alias, or a CTE, is not.</summary>
+    private static bool MatchesTableSource(TableSource source, ResolvedSourceTable table) =>
+        source is NamedTableSource named && TableReferenceNames.IsSameReference(named, table.Target);
 }

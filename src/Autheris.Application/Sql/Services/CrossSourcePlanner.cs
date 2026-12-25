@@ -147,8 +147,6 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             }
         }
 
-        var multiReference = MultiReferenceTables(tables);
-
         // A Virtual Filter plan for a table that is not part of the query cannot be attached; deny instead of ignoring it.
         if (virtualFilterPlans != null)
         {
@@ -160,15 +158,6 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                         $"A Virtual Filter plan targets '{planned}', which is not part of the query; the query is denied.",
                         VirtualFilterErrorCodes.EnforcementIncomplete);
                 }
-            }
-        }
-
-        // 3. Non-equi join / Cartesian product check (INV-12)
-        if (!options.AllowNonEquiJoins && metadata.JoinCount > 0)
-        {
-            if (metadata.JoinColumnReferences == null || metadata.JoinColumnReferences.Count == 0)
-            {
-                throw new WebSqlPolicyException("Cartesian product / CROSS JOIN across multiple data sources is not permitted.");
             }
         }
 
@@ -189,14 +178,30 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             }
         }
 
+        var names = FederatedStatementNames.Of(statement);
+        if (names.HasNaturalJoin)
+        {
+            // The join columns are not named, so neither the staged columns nor the access checks could cover them.
+            throw new WebSqlStatementShapeException(
+                GovernedSqlErrorCodes.ConstructNotSupported,
+                "NATURAL JOIN is not supported in a query over several data sources. Name the join columns with ON or USING.");
+        }
+
+        // 3. Non-equi join / Cartesian product check (INV-12)
+        if (!options.AllowNonEquiJoins && metadata.JoinCount > 0)
+        {
+            if (metadata.JoinColumnReferences == null || metadata.JoinColumnReferences.Count == 0)
+            {
+                throw new WebSqlPolicyException("Cartesian product / CROSS JOIN across multiple data sources is not permitted.");
+            }
+        }
+
+        var multiReference = MultiReferenceTables(tables);
+        multiReference.UnionWith(names.ReadMoreThanOnce(tables));
         RefuseArgumentsPerReference(statement, tables, tableDecisions, multiReference, parameters);
 
         // 4. Staging names and minimal projections
-        var targetToStaging = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var targetToAlias = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var identifierToStaging = new Dictionary<TableIdentifier, string>();
-        var identifierToAlias = new Dictionary<TableIdentifier, string>();
-        var tableNameCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         // Issue #122: AST Conjunct Splitting and Single-Table Classification
         Dictionary<TableIdentifier, List<SingleTableConjunct>>? conjunctsByTable = null;
@@ -227,53 +232,12 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             keySetPlans = keySetPlans.Where(p => !multiReference.Contains(p.DrivenTable.ResolvedIdentifier) && !multiReference.Contains(p.DrivingTable.ResolvedIdentifier)).ToList();
         }
 
-        var plannedTables = tables.ToList();
-        if (keySetPlans is { Count: > 0 })
-        {
-            var drivingIds = new HashSet<TableIdentifier>(keySetPlans.Select(p => p.DrivingTable.ResolvedIdentifier));
-            var drivenIds = new HashSet<TableIdentifier>(keySetPlans.Select(p => p.DrivenTable.ResolvedIdentifier));
-            plannedTables.Sort((a, b) =>
-            {
-                var idA = DecisionKey(a);
-                var idB = DecisionKey(b);
-                if (drivingIds.Contains(idA) && drivenIds.Contains(idB)) return -1;
-                if (drivenIds.Contains(idA) && drivingIds.Contains(idB)) return 1;
-                return 0;
-            });
-        }
-
-        foreach (var t in plannedTables)
-        {
-            tableNameCounts[t.Target.TableName] = tableNameCounts.GetValueOrDefault(t.Target.TableName) + 1;
-        }
-
-        // Short names (schema.table, table) are only usable when exactly one distinct table carries them.
-        var shortNameOwners = new Dictionary<string, HashSet<TableIdentifier>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in plannedTables)
-        {
-            var id = DecisionKey(t);
-            foreach (var name in new[] { id.ToQualifiedName(), id.TableName, t.Target.TableName })
-            {
-                if (!shortNameOwners.TryGetValue(name, out var owners))
-                {
-                    shortNameOwners[name] = owners = [];
-                }
-
-                owners.Add(id);
-            }
-        }
-
-        void MapName(Dictionary<string, string> map, string name, string value, bool shortName)
-        {
-            if (!shortName || shortNameOwners[name].Count == 1)
-            {
-                map[name] = value;
-            }
-        }
+        // A table that is read by the keys of another one is staged after it, whatever their order in the statement.
+        var plannedTables = DynamicKeySetPlanner.DrivingTablesFirst(tables, keySetPlans);
 
         // Issue #123: AST Subtree Graph Partitioning
         var partitionResult = SubtreeGraphPartitioner.Partition(
-            statement, tables, options.MaxTablesPerSubtree,
+            statement, plannedTables, options.MaxTablesPerSubtree,
             t => SubtreeCompiler.IsPushdownCandidate(t, RequireDecision(decisions, t), multiReference));
         var subtreePlans = new List<SubtreeExecutionPlan>();
 
@@ -310,30 +274,28 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         var stagingNames = new List<string>();
         int stagingIndex = 0;
 
+        // A CTE of the statement would hide a staged table with the same name.
+        string NextStagingName()
+        {
+            string name;
+            do
+            {
+                name = $"s{stagingIndex++}";
+            }
+            while (names.CteNames.Contains(name));
+
+            return name;
+        }
+
         // Process Subtrees first
         foreach (var stPlan in subtreePlans)
         {
-            string stagingName = $"s{stagingIndex++}";
+            string stagingName = NextStagingName();
             stagingNames.Add(stagingName);
 
             foreach (var m in stPlan.MemberTables)
             {
-                var identifier = DecisionKey(m);
-                identifierToStaging[identifier] = stagingName;
-                MapName(targetToStaging, m.Target.FullName, stagingName, shortName: false);
-                MapName(targetToStaging, identifier.ToString(), stagingName, shortName: false);
-                MapName(targetToStaging, identifier.ToQualifiedName(), stagingName, shortName: true);
-                MapName(targetToStaging, m.Target.TableName, stagingName, shortName: true);
-
-                identifierToAlias[identifier] = stagingName;
-                targetToAlias[m.Target.FullName] = stagingName;
-                targetToAlias[identifier.ToString()] = stagingName;
-                targetToAlias[identifier.ToQualifiedName()] = stagingName;
-                targetToAlias[m.Target.TableName] = stagingName;
-                if (!string.IsNullOrWhiteSpace(m.Target.Alias))
-                {
-                    targetToAlias[m.Target.Alias] = stagingName;
-                }
+                identifierToStaging[DecisionKey(m)] = stagingName;
             }
 
             var rootMember = stPlan.MemberTables[0];
@@ -352,49 +314,21 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         // PARITY-GAP-018: the staged projection comes from the AST (21..24), never from the text of the select list.
         var statementColumns = StatementColumnReferences.Collect(statement);
-        Dictionary<ColumnReference, SqlNode>? nonColumnHttpReplacements = null;
+        var nonColumnHttpReplacements = new Dictionary<ColumnReference, SqlNode>(ReferenceEqualityComparer.Instance);
 
         // Process remaining single tables
         foreach (var t in partitionResult.RemainingSingleTables)
         {
             var identifier = DecisionKey(t);
-            bool laterReference = multiReference.Contains(identifier) && identifierToStaging.ContainsKey(identifier);
-            string stagingName = laterReference ? identifierToStaging[identifier] : $"s{stagingIndex++}";
-            if (!laterReference)
+            if (identifierToStaging.ContainsKey(identifier))
             {
-                stagingNames.Add(stagingName);
-            }
-
-            string? alias = t.Target.Alias;
-            if (string.IsNullOrWhiteSpace(alias) && tableNameCounts[t.Target.TableName] == 1)
-            {
-                alias = t.Target.TableName;
-            }
-
-            identifierToStaging[identifier] = stagingName;
-            MapName(targetToStaging, t.Target.FullName, stagingName, shortName: false);
-            MapName(targetToStaging, identifier.ToString(), stagingName, shortName: false);
-            MapName(targetToStaging, identifier.ToQualifiedName(), stagingName, shortName: true);
-            MapName(targetToStaging, t.Target.TableName, stagingName, shortName: true);
-
-            if (!string.IsNullOrWhiteSpace(alias))
-            {
-                identifierToAlias[identifier] = alias;
-                MapName(targetToAlias, t.Target.FullName, alias, shortName: false);
-                MapName(targetToAlias, identifier.ToString(), alias, shortName: false);
-                MapName(targetToAlias, identifier.ToQualifiedName(), alias, shortName: true);
-                MapName(targetToAlias, t.Target.TableName, alias, shortName: true);
-                if (!string.IsNullOrWhiteSpace(t.Target.Alias))
-                {
-                    targetToAlias[t.Target.Alias] = alias;
-                }
-            }
-
-            if (laterReference)
-            {
-                // shares the staging table of the first reference (its projection covers every reference); only the names are added
+                // shares the staging table of the first reference (its projection covers every reference)
                 continue;
             }
+
+            string stagingName = NextStagingName();
+            stagingNames.Add(stagingName);
+            identifierToStaging[identifier] = stagingName;
 
             // Minimal projection
             var dec = RequireDecision(decisions, t);
@@ -493,7 +427,6 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
             if (httpPushdown.NonColumnParameterReplacements is { Count: > 0 })
             {
-                nonColumnHttpReplacements ??= new Dictionary<ColumnReference, SqlNode>(ReferenceEqualityComparer.Instance);
                 foreach (var (colNode, replacementNode) in httpPushdown.NonColumnParameterReplacements)
                 {
                     nonColumnHttpReplacements[colNode] = replacementNode;
@@ -521,7 +454,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             _timeZoneState?.IsAvailable(TargetSqlDialect.DuckDb) ?? false,
             (qualifier, column) => IsMaskedOrDenied(qualifier, column, tables, tableDecisions));
 
-        var rewriter = new FederationAstRewriter(targetToStaging, targetToAlias, tables, subtreePlans, nonColumnHttpReplacements);
+        var rewriter = new FederationAstRewriter(identifierToStaging, tables, names, subtreePlans, nonColumnHttpReplacements);
         var rewrittenAst = (SqlStatement)rewriter.Visit(statement);
 
         if (parameters?.ListShapes is { IsEmpty: false } listShapes)
@@ -656,7 +589,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             if (wildcard is null ||
                 string.Equals(wildcard, target.Alias, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(wildcard, target.TableName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(wildcard, target.FullName, StringComparison.OrdinalIgnoreCase))
+                string.Equals(wildcard, target.FullName, StringComparison.OrdinalIgnoreCase) ||
+                NamesTable(wildcard, target))
             {
                 return true;
             }
@@ -664,7 +598,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
 
         foreach (var (qualifier, column) in references.Columns)
         {
-            if (GovernedSqlExecutionService.ReferencesColumn(qualifier, column, colName, target))
+            if (GovernedSqlExecutionService.ReferencesColumn(qualifier, column, colName, target) ||
+                (string.Equals(column, colName, StringComparison.OrdinalIgnoreCase) && NamesTable(qualifier, target)))
             {
                 return true;
             }
@@ -673,308 +608,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         return false;
     }
 
-    private sealed class FederationAstRewriter : SqlAstRewriter
-    {
-        private readonly Dictionary<string, string> _targetToStaging;
-        private readonly Dictionary<string, string> _targetToAlias;
-        private readonly IReadOnlyList<ResolvedSourceTable> _tables;
-        private readonly Stack<HashSet<string>> _cteScopeStack = new();
-        private readonly IReadOnlyList<SubtreeExecutionPlan>? _subtrees;
-        private readonly IReadOnlyDictionary<ColumnReference, SqlNode>? _nonColumnHttpReplacements;
-
-        public FederationAstRewriter(
-            Dictionary<string, string> targetToStaging,
-            Dictionary<string, string> targetToAlias,
-            IReadOnlyList<ResolvedSourceTable> tables,
-            IReadOnlyList<SubtreeExecutionPlan>? subtrees = null,
-            IReadOnlyDictionary<ColumnReference, SqlNode>? nonColumnHttpReplacements = null)
-        {
-            _targetToStaging = targetToStaging;
-            _targetToAlias = targetToAlias;
-            _tables = tables;
-            _subtrees = subtrees;
-            _nonColumnHttpReplacements = nonColumnHttpReplacements;
-            _cteScopeStack.Push(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        }
-
-        public override SqlNode VisitJoinedTableSource(JoinedTableSource node)
-        {
-            if (_subtrees != null && _subtrees.Count > 0)
-            {
-                foreach (var st in _subtrees)
-                {
-                    if (MatchesSubtree(node, st))
-                    {
-                        var stagingName = _targetToStaging[st.MemberTables[0].Target.FullName];
-                        return new NamedTableSource(
-                            new SqlQualifiedName([new SqlIdentifier(stagingName, false)]),
-                            new SqlIdentifier(stagingName, false));
-                    }
-                }
-            }
-            return base.VisitJoinedTableSource(node);
-        }
-
-        /// <summary>
-        /// #327 / a join node is a subtree only when its table sources are exactly the members of the plan. Each source is matched
-        /// on its qualified identity (catalog, schema, table) and alias, one member per source, never on the last name part alone: in
-        /// <c>((a JOIN r) JOIN b)</c> with <c>a</c> and <c>b</c> both named <c>parity_sales</c> the outer node holds one more source than the
-        /// subtree <c>{a, r}</c> and must not be replaced by it.
-        /// </summary>
-        private static bool MatchesSubtree(TableSource node, SubtreeExecutionPlan plan)
-        {
-            var sources = new List<NamedTableSource>();
-            CollectTableSources(node, sources);
-            if (sources.Count == 0 || sources.Count != plan.MemberTables.Count)
-            {
-                return false;
-            }
-
-            var used = new bool[plan.MemberTables.Count];
-            foreach (var source in sources)
-            {
-                bool matched = false;
-                for (int i = 0; i < used.Length; i++)
-                {
-                    if (!used[i] && IsSameTable(source, plan.MemberTables[i].Target))
-                    {
-                        used[i] = true;
-                        matched = true;
-                        break;
-                    }
-                }
-
-                if (!matched)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        private static bool IsSameTable(NamedTableSource source, TableAccessTarget target) =>
-            string.Equals(source.Alias?.Value, target.Alias, StringComparison.OrdinalIgnoreCase) && NamesTable(source, target);
-
-        private static bool NamesTable(NamedTableSource source, TableAccessTarget target)
-        {
-            var parts = source.Name.Parts;
-            if (!string.Equals(parts[^1].Value, target.TableName, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            // A qualifier the statement wrote must agree with the resolved target (same name in another schema or source is a different table).
-            if (parts.Count >= 2 && !string.IsNullOrEmpty(target.Schema) &&
-                !string.Equals(parts[^2].Value, target.Schema, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            return parts.Count < 3 || string.IsNullOrEmpty(target.Catalog) ||
-                   string.Equals(parts[^3].Value, target.Catalog, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static void CollectTableSources(TableSource source, List<NamedTableSource> sources)
-        {
-            if (source is NamedTableSource named)
-            {
-                sources.Add(named);
-            }
-            else if (source is JoinedTableSource joined)
-            {
-                CollectTableSources(joined.Left, sources);
-                CollectTableSources(joined.Right, sources);
-            }
-        }
-
-        public override SqlNode VisitSelectStatement(SelectStatement node)
-        {
-            WithClause? with = node.With;
-            bool pushedScope = node.With != null;
-            if (pushedScope)
-            {
-                _cteScopeStack.Push(new HashSet<string>(_cteScopeStack.Peek(), StringComparer.OrdinalIgnoreCase));
-            }
-
-            try
-            {
-                if (node.With != null)
-                {
-                    var ctes = new List<CommonTableExpression>(node.With.Ctes.Count);
-                    bool changed = false;
-                    foreach (var cte in node.With.Ctes)
-                    {
-                        if (node.With.IsRecursive) _cteScopeStack.Peek().Add(cte.Name.Value);
-                        var visitedCte = (CommonTableExpression)VisitCommonTableExpression(cte);
-                        changed |= !ReferenceEquals(visitedCte, cte);
-                        ctes.Add(visitedCte);
-                        if (!node.With.IsRecursive) _cteScopeStack.Peek().Add(cte.Name.Value);
-                    }
-
-                    if (changed) with = node.With with { Ctes = ctes.AsReadOnly() };
-                }
-
-                var body = (QueryBody)Visit(node.Body);
-                var orderBy = node.OrderBy != null ? (OrderByClause)Visit(node.OrderBy) : null;
-                var pagination = node.Pagination != null ? (PaginationClause)Visit(node.Pagination) : null;
-
-                return with == node.With && body == node.Body && orderBy == node.OrderBy && pagination == node.Pagination
-                    ? node
-                    : node with { With = with, Body = body, OrderBy = orderBy, Pagination = pagination };
-            }
-            finally
-            {
-                if (pushedScope) _cteScopeStack.Pop();
-            }
-        }
-
-        public override SqlNode VisitNamedTableSource(NamedTableSource node)
-        {
-            if (node.Name.Parts.Count == 1 && _cteScopeStack.Peek().Contains(node.Name.Parts[0].Value))
-            {
-                return node;   // reference to a CTE of the query, not to a source table
-            }
-
-            var rawName = string.Join(".", node.Name.Parts.Select(p => p.Value));
-            string? stagingName = null;
-
-            if (_targetToStaging.TryGetValue(rawName, out var s))
-            {
-                stagingName = s;
-            }
-            else if (_tables.Any(t => NamesTable(node, t.Target)) && _targetToStaging.TryGetValue(node.Name.Parts[^1].Value, out var sLast))
-            {
-                // The last part alone identifies a table only while the written schema and source do not name another one.
-                stagingName = sLast;
-            }
-
-            // ST-27: a name that is neither a resolved table nor a CTE is never guessed (no "s0" fallback).
-            if (stagingName == null)
-            {
-                throw new WebSqlPolicyException($"Table '{rawName}' is not part of the resolved cross-source tables.");
-            }
-
-            SqlIdentifier? alias = node.Alias;
-            if (alias == null && _targetToAlias.TryGetValue(rawName, out var a))
-            {
-                alias = new SqlIdentifier(a, false);
-            }
-            else if (alias == null && _targetToAlias.TryGetValue(node.Name.Parts[^1].Value, out var aLast))
-            {
-                alias = new SqlIdentifier(aLast, false);
-            }
-
-            return new NamedTableSource(
-                new SqlQualifiedName([new SqlIdentifier(stagingName, false)]),
-                alias);
-        }
-
-        public override SqlNode VisitColumnReference(ColumnReference node)
-        {
-            if (_nonColumnHttpReplacements != null && _nonColumnHttpReplacements.TryGetValue(node, out var httpReplacement))
-            {
-                return httpReplacement;
-            }
-
-            if (node.Name.Parts.Count <= 1)
-            {
-                return node;
-            }
-
-            var colName = node.Name.Parts[^1];
-            var qualifierParts = node.Name.Parts.Take(node.Name.Parts.Count - 1).Select(p => p.Value).ToList();
-            var rawQualifier = string.Join(".", qualifierParts);
-
-            string? effectiveQualifier = null;
-            if (_targetToAlias.TryGetValue(rawQualifier, out var a))
-            {
-                effectiveQualifier = a;
-            }
-            else if (_targetToStaging.TryGetValue(rawQualifier, out var s))
-            {
-                effectiveQualifier = s;
-            }
-            else if (qualifierParts.Count > 0 && _targetToAlias.TryGetValue(qualifierParts[^1], out var aLast))
-            {
-                effectiveQualifier = aLast;
-            }
-            else if (qualifierParts.Count > 0 && _targetToStaging.TryGetValue(qualifierParts[^1], out var sLast))
-            {
-                effectiveQualifier = sLast;
-            }
-
-            if (effectiveQualifier != null)
-            {
-                return new ColumnReference(new SqlQualifiedName([new SqlIdentifier(effectiveQualifier, false), StagedSubtreeColumn(qualifierParts, rawQualifier, colName)]));
-            }
-
-            return node;
-        }
-
-        /// <summary>
-        /// SQLA-17: a subtree stages a column that two members share as "&lt;alias&gt;_&lt;column&gt;"; a reference to a member's column must name that
-        /// staged column. Any other column keeps its name.
-        /// </summary>
-        private SqlIdentifier StagedSubtreeColumn(List<string> qualifierParts, string rawQualifier, SqlIdentifier column)
-        {
-            if (_subtrees == null || qualifierParts.Count == 0)
-            {
-                return column;
-            }
-
-            foreach (var st in _subtrees)
-            {
-                if (st.ProjectedColumns.Contains(column.Value, StringComparer.OrdinalIgnoreCase))
-                {
-                    continue;   // staged under its own name: not ambiguous
-                }
-
-                foreach (var member in st.MemberTables)
-                {
-                    var memberQualifier = member.Target.Alias ?? member.Target.TableName;
-                    bool matches = string.Equals(rawQualifier, member.Target.FullName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(qualifierParts[^1], memberQualifier, StringComparison.OrdinalIgnoreCase);
-                    if (!matches)
-                    {
-                        continue;
-                    }
-
-                    var staged = $"{memberQualifier}_{column.Value}";
-                    if (st.ProjectedColumns.Contains(staged, StringComparer.OrdinalIgnoreCase))
-                    {
-                        return new SqlIdentifier(staged, false);
-                    }
-                }
-            }
-
-            return column;
-        }
-
-        public override SqlNode VisitWildcardSelectItem(WildcardSelectItem node)
-        {
-            if (node.Qualifier == null || node.Qualifier.Parts.Count == 0)
-            {
-                return node;
-            }
-
-            var rawQualifier = string.Join(".", node.Qualifier.Parts.Select(p => p.Value));
-            string? effectiveQualifier = null;
-            if (_targetToAlias.TryGetValue(rawQualifier, out var a))
-            {
-                effectiveQualifier = a;
-            }
-            else if (_targetToStaging.TryGetValue(rawQualifier, out var s))
-            {
-                effectiveQualifier = s;
-            }
-
-            if (effectiveQualifier != null)
-            {
-                return new WildcardSelectItem(new SqlQualifiedName([new SqlIdentifier(effectiveQualifier, false)]));
-            }
-
-            return node;
-        }
-    }
+    /// <summary>A shorter form of the full name of the table (<c>schema.table</c> of <c>source.schema.table</c>).</summary>
+    private static bool NamesTable(string? qualifier, TableAccessTarget target) =>
+        qualifier is not null && target.FullName.EndsWith("." + qualifier, StringComparison.OrdinalIgnoreCase);
 }

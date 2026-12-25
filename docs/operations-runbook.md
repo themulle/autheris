@@ -504,6 +504,15 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
 
+### 4.ak5 Staging limits of cross-source queries and data products after the upgrade
+
+Joins between tables of one source are no longer computed by the source in a cross-source query or a data product load. Every table is read on its own, and `CrossSource:MaxStagedRowsPerTable` (default 50,000), `MaxTotalStagedRows` (200,000), `MaxStagedBytesPerTable` and `MaxTotalStagedBytes` apply to the tables, not to the joined result. A statement or product that stayed below the limits because its source returned only the join can fail with `ROW_LIMIT_EXCEEDED` or a byte limit. This also concerns products over a single source.
+
+1. **Before the upgrade**, list the products and saved cross-source statements that join a large table, and compare the rows of each table that pass its own filters and row policies with the limits.
+2. **Give the large table a smaller partner.** A table is read by the keys of a joined table when that one has a filter on its own columns (`WHERE r.name = 'EU'`) or an expected row count (`expected_rows`) of at most a tenth, the join is an inner join, and there are at most `DynamicKeySet:MaxKeySetKeys` keys (2,000). A table on the preserved side of a `LEFT` or `RIGHT JOIN` is always read whole.
+3. **Otherwise** filter the large table itself, define a view with the join at the source and use the view, or raise the limits. The rows are held in memory of the replica; raise `DuckDbOlap:MemoryBudgetBytes` with them.
+4. **After the upgrade**, load each product once and check its rows. A failed load keeps the previous result and marks the product stale; it is served while `MaxStaleness` allows it.
+
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
 A governed aggregation that groups by a column whose type cannot be grouped is refused with the fixed `AGGREGATION_NOT_SUPPORTED` answer. Every refusal writes one Required-tier audit entry with event type `AGGREGATE_QUERY` and decision `DENY`. The details of that entry carry, in this order, `is_allowed`, `reasons`, `group_by`, `filter`, `refusal_reason` and `group_key_type_family`.

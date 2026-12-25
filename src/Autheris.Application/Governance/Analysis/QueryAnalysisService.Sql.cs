@@ -338,12 +338,12 @@ public sealed partial class QueryAnalysisService
                 keySetDecisions[table.ResolvedIdentifier] = ResolveFederationTableDecision(scopeContext, table.ResolvedIdentifier);
             }
 
-            var keySetPlans = DynamicKeySetPlanner.Plan(
-                parsedStatement,
-                visibleResolvedTables,
-                keySetDecisions,
-                new CrossSourceOptions { DynamicKeySet = new DynamicKeySetOptions() },
-                singleConjunctsByTable);
+            // A statement over the tables of one source runs there as one statement; nothing is staged or reduced by keys.
+            var runsAtItsSource = resolvedTables.TrueForAll(t => DynamicKeySetPlanner.ReadSameSource(t, resolvedTables[0]));
+            var keySetPlans = runsAtItsSource
+                ? []
+                : DynamicKeySetPlanner.Plan(
+                    parsedStatement, visibleResolvedTables, keySetDecisions, new CrossSourceOptions { DynamicKeySet = new DynamicKeySetOptions() }, singleConjunctsByTable);
 
             foreach (var kp in keySetPlans)
             {
@@ -372,7 +372,7 @@ public sealed partial class QueryAnalysisService
                             GroupName: partition.CoLocationGroup,
                             Databases: partition.DistinctDatabases,
                             MemberTables: partition.Tables.Select(t => !string.IsNullOrWhiteSpace(t.Target.FullName) ? t.Target.FullName : t.Target.TableName).ToList(),
-                            SingleStatementExecuted: SubtreeCompiler.PushesDownJoins && partition.Tables.All(SubtreeCompiler.IsPushdownDialect)));
+                            SingleStatementExecuted: runsAtItsSource || (SubtreeCompiler.PushesDownJoins && partition.Tables.All(SubtreeCompiler.IsPushdownDialect))));
                     }
                 }
             }

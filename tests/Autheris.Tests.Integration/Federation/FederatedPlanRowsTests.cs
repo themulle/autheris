@@ -33,6 +33,8 @@ public sealed class FederatedPlanRowsTests : IDisposable
         ["pg.public.sales"] = [("id", "integer"), ("region_id", "integer"), ("product_id", "integer"), ("amount", "integer"), ("name", "varchar")],
         ["pg.public.regions"] = [("id", "integer"), ("name", "varchar")],
         ["pg.public.products"] = [("id", "integer"), ("region_id", "integer"), ("name", "varchar")],
+        ["pg.public.orders_v2"] = [("id", "integer"), ("sale_id", "integer")],
+        ["ms.dbo.sales"] = [("id", "integer"), ("amount", "integer")],
         ["ms.dbo.orders"] = [("id", "integer"), ("sale_id", "integer"), ("product_id", "integer"), ("qty", "integer"), ("status", "varchar")]
     };
 
@@ -47,6 +49,10 @@ public sealed class FederatedPlanRowsTests : IDisposable
             CREATE TABLE pg.public.sales (id INTEGER, region_id INTEGER, product_id INTEGER, amount INTEGER, name VARCHAR);
             CREATE TABLE pg.public.regions (id INTEGER, name VARCHAR);
             CREATE TABLE pg.public.products (id INTEGER, region_id INTEGER, name VARCHAR);
+            CREATE TABLE pg.public.orders_v2 (id INTEGER, sale_id INTEGER);
+            CREATE TABLE ms.dbo.sales (id INTEGER, amount INTEGER);
+            INSERT INTO pg.public.orders_v2 VALUES (1, 5), (2, 4), (9, NULL);
+            INSERT INTO ms.dbo.sales VALUES (1, 100), (3, 300), (NULL, 1);
             CREATE TABLE ms.dbo.orders (id INTEGER, sale_id INTEGER, product_id INTEGER, qty INTEGER, status VARCHAR);
             INSERT INTO pg.public.sales VALUES (1, 1, 10, 5, 'a'), (2, 1, 11, 20, 'b'), (3, 2, 10, 30, 'c'), (4, NULL, 12, 40, NULL), (5, 1, 12, 50, 'e');
             INSERT INTO pg.public.regions VALUES (1, 'EU'), (2, 'US'), (3, 'E_U');
@@ -79,6 +85,69 @@ public sealed class FederatedPlanRowsTests : IDisposable
     [InlineData("SELECT s.id, r.name, o.qty FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN ms.dbo.orders o ON o.sale_id = s.id")]
     public void Plan_ReturnsTheRowsOfTheStatement(string sql) => AssertSameRows(sql, []);
 
+    // An alias that equals the name of another table selects its own table, in every clause and scope.
+    [Theory]
+    [InlineData("SELECT orders.id, legacy.qty FROM pg.public.orders_v2 orders JOIN ms.dbo.orders legacy ON legacy.id = orders.id")]
+    [InlineData("SELECT orders.sale_id, legacy.qty FROM ms.dbo.orders legacy JOIN pg.public.orders_v2 orders ON legacy.id = orders.id WHERE orders.id < 3")]
+    [InlineData("SELECT regions.id, r.name, o.qty FROM pg.public.sales regions JOIN pg.public.regions r ON r.id = regions.region_id JOIN ms.dbo.orders o ON o.sale_id = regions.id WHERE regions.id > 1")]
+    [InlineData("SELECT r.id, (SELECT count(*) FROM ms.dbo.orders regions WHERE regions.id > 2) AS n FROM pg.public.regions r")]
+    [InlineData("SELECT sales.id, o.qty FROM (SELECT s.id, coalesce(s.name, 'none') AS name FROM pg.public.sales s) sales JOIN ms.dbo.orders o ON o.sale_id = sales.id WHERE sales.name <> 'b'")]
+    [InlineData("SELECT regions.sale_id FROM (SELECT o.sale_id, o.id FROM ms.dbo.orders o) regions JOIN pg.public.regions r ON r.id = regions.id WHERE regions.id = 1")]
+    [InlineData("WITH regions AS (SELECT o.id, o.qty FROM ms.dbo.orders o) SELECT regions.qty, r.name FROM regions JOIN pg.public.regions r ON r.id = regions.id WHERE regions.id > 1")]
+    [InlineData("WITH s0 AS (SELECT o.id FROM ms.dbo.orders o WHERE o.qty > 8) SELECT s0.id, s.amount FROM s0 JOIN pg.public.sales s ON s.id = s0.id")]
+    [InlineData("WITH x AS (SELECT r.id FROM pg.public.regions r) SELECT o.id FROM x o JOIN pg.public.sales s ON s.id = o.id WHERE o.id = 1 AND EXISTS (SELECT 1 FROM ms.dbo.orders o WHERE o.id = 2)")]
+    [InlineData("SELECT orders.status, count(*) AS n FROM ms.dbo.orders orders JOIN pg.public.sales s0 ON s0.id = orders.sale_id GROUP BY orders.status HAVING max(orders.qty) > 8 ORDER BY orders.status")]
+    [InlineData("SELECT s1.id, s0.qty FROM pg.public.sales s1 JOIN ms.dbo.orders s0 ON s0.sale_id = s1.id ORDER BY s0.qty DESC")]
+    [InlineData("SELECT orders.* FROM pg.public.orders_v2 orders JOIN ms.dbo.orders o ON o.id = orders.id")]
+    // Names without an alias, also where two tables end in the same name.
+    [InlineData("SELECT sales.id, orders.qty FROM pg.public.sales JOIN ms.dbo.orders ON orders.sale_id = sales.id WHERE sales.amount > 5")]
+    [InlineData("SELECT public.sales.name, ms.dbo.orders.qty FROM pg.public.sales JOIN ms.dbo.orders ON ms.dbo.orders.sale_id = public.sales.id ORDER BY pg.public.sales.name")]
+    [InlineData("SELECT pg.public.sales.amount, ms.dbo.sales.amount FROM pg.public.sales JOIN ms.dbo.sales ON pg.public.sales.id = ms.dbo.sales.id")]
+    [InlineData("SELECT sales.id, b.amount FROM pg.public.sales JOIN ms.dbo.sales b ON sales.id = b.id")]
+    [InlineData("SELECT o.id FROM ms.dbo.orders o JOIN pg.public.regions ON public.regions.id = o.id WHERE public.regions.id IN (SELECT regions.id FROM ms.dbo.orders regions WHERE regions.qty = public.regions.id + 6)")]
+    [InlineData("SELECT sales.id FROM pg.public.sales JOIN ms.dbo.orders ON orders.sale_id = sales.id WHERE EXISTS (SELECT 1 FROM ms.dbo.sales WHERE sales.id = 1 AND pg.public.sales.id < 3)")]
+    [InlineData("SELECT orders.id FROM ms.dbo.orders JOIN pg.public.sales s ON s.id = orders.sale_id WHERE EXISTS (SELECT 1 FROM pg.public.regions orders WHERE orders.id = orders.sale_id)")]
+    [InlineData("SELECT s.id FROM pg.public.sales s JOIN ms.dbo.orders ON ms.dbo.orders.sale_id = s.id WHERE NOT EXISTS (SELECT 1 FROM ms.dbo.orders o WHERE o.sale_id = ms.dbo.orders.id + 1)")]
+    // The same table with the same alias in two scopes is one staged table, read whole.
+    [InlineData("SELECT s.id, o.qty FROM pg.public.sales s JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE s.amount > 10 AND s.region_id IN (SELECT s.region_id FROM pg.public.sales s WHERE s.amount < 10)")]
+    [InlineData("SELECT s.id, r.name FROM pg.public.sales s JOIN pg.public.regions r USING (id) JOIN ms.dbo.orders o ON o.sale_id = s.id")]
+    public void Plan_ResolvesNamesByScope(string sql) => AssertSameRows(sql, []);
+
+    // Reading a table by the keys of another one never changes the rows: outer joins, anti joins, NULL keys and chains, in both table orders.
+    [Theory]
+    [InlineData("SELECT s.id, o.qty FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name = 'EU'", "sales,orders")]
+    [InlineData("SELECT s.id, o.qty FROM ms.dbo.orders o JOIN pg.public.sales s ON o.sale_id = s.id JOIN pg.public.regions r ON s.region_id = r.id WHERE r.name = 'EU'", "sales,orders")]
+    [InlineData("SELECT s.id, o.id FROM pg.public.sales s JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE o.qty = 9", "sales")]
+    [InlineData("SELECT s.id, o.id FROM ms.dbo.orders o JOIN pg.public.sales s ON o.sale_id = s.id WHERE o.qty = 9", "sales")]
+    [InlineData("SELECT s.id, r.name FROM pg.public.sales s, pg.public.regions r, ms.dbo.orders o WHERE s.region_id = r.id AND o.sale_id = s.id AND r.id = 1", "sales,orders")]
+    [InlineData("SELECT s.id, r.name, o.qty FROM pg.public.sales s LEFT JOIN pg.public.regions r ON s.region_id = r.id AND r.name = 'EU' LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id", "")]
+    [InlineData("SELECT s.id, r.name, o.qty FROM pg.public.regions r RIGHT JOIN pg.public.sales s ON s.region_id = r.id AND r.name = 'EU' LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id", "")]
+    [InlineData("SELECT s.id, r.id, o.id FROM pg.public.sales s FULL JOIN pg.public.regions r ON s.region_id = r.id AND r.id = 1 LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id", "")]
+    [InlineData("SELECT s.id, o.id FROM pg.public.sales s LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE s.region_id = 1 AND o.id IS NULL", "", false)]
+    [InlineData("SELECT s.id, p.name FROM pg.public.sales s LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id JOIN pg.public.products p ON p.id = o.product_id WHERE p.name = 'p10'", "orders")]
+    [InlineData("SELECT s.id FROM pg.public.sales s WHERE s.amount > 10 AND NOT EXISTS (SELECT 1 FROM ms.dbo.orders o WHERE o.sale_id = s.id)", "")]
+    [InlineData("SELECT s.id FROM pg.public.sales s WHERE s.amount > 10 AND s.id NOT IN (SELECT o.sale_id FROM ms.dbo.orders o WHERE o.sale_id IS NOT NULL)", "")]
+    [InlineData("SELECT o.id, b.amount FROM ms.dbo.orders o JOIN pg.public.sales s ON o.sale_id = s.id JOIN ms.dbo.sales b ON b.id = s.id WHERE b.amount >= 1", "sales,orders")]
+    public void Plan_ReducedByKeys_ReturnsTheRowsOfTheStatement(string sql, string reduced, bool rows = true)
+    {
+        AssertSameRows(sql, [], expectRows: rows);
+
+        var (plan, _) = Plan(sql, []);
+        plan.StagingRequests.Where(static r => r.KeySetPlan is not null).Select(static r => r.Metadata.Identifier.TableName)
+            .ShouldBe(reduced.Split(',', StringSplitOptions.RemoveEmptyEntries), ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("SELECT s.region_id, o.id FROM pg.public.sales s NATURAL JOIN pg.public.products p JOIN ms.dbo.orders o ON o.sale_id = s.region_id")]
+    [InlineData("SELECT o.id FROM ms.dbo.orders o WHERE o.id IN (SELECT s.id FROM pg.public.sales s NATURAL JOIN pg.public.products p)")]
+    public void NaturalJoin_IsRefusedWithAWayOut(string sql) =>
+        Should.Throw<WebSqlStatementShapeException>(() => Plan(sql, [])).Hint.ShouldContain("Name the join columns with ON or USING");
+
+    [Fact]
+    public void AmbiguousQualifier_IsRefused() =>
+        Should.Throw<WebSqlStatementShapeException>(() => Plan("SELECT sales.id FROM pg.public.sales JOIN ms.dbo.sales ON pg.public.sales.id = ms.dbo.sales.id", []))
+            .Hint.ShouldContain("different aliases");
+
     [Theory]
     [InlineData("SELECT s.id, r.name, o.qty FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE s.amount > @a")]
     [InlineData("SELECT s.id, o.qty FROM ms.dbo.orders o JOIN pg.public.sales s ON o.sale_id = s.id JOIN pg.public.regions r ON s.region_id = r.id WHERE r.id < @a AND o.qty < @a")]
@@ -96,14 +165,14 @@ public sealed class FederatedPlanRowsTests : IDisposable
         plan.StagingRequests.ShouldAllBe(r => ReferenceEquals(r.Decision, decisions[r.Metadata.Identifier]));
     }
 
-    private void AssertSameRows(string sql, Dictionary<string, object?> parameters)
+    private void AssertSameRows(string sql, Dictionary<string, object?> parameters, bool expectRows = true)
     {
         var expected = Read(command =>
         {
             command.CommandText = sql.Replace("@", "$", StringComparison.Ordinal);
             AddNamed(command, parameters);
         });
-        expected.Rows.ShouldNotBeEmpty();
+        (expected.Rows.Count > 0).ShouldBe(expectRows);
 
         var (plan, _) = Plan(sql, parameters);
         foreach (var request in plan.StagingRequests)

@@ -162,7 +162,7 @@ public sealed class WebSqlDynamicKeySetPlannerTests
     }
 
     [Fact]
-    public void Plan_SameDataSource_SkipsKeySetPushdown()
+    public void Plan_SameDataSource_TheFilteredTableDrivesTheOther()
     {
         // Both tables belong to crm
         var customers = CreateTable("crm", "customers", DataSourceType.Sql, ["id", "status"], expectedRows: 10);
@@ -180,8 +180,49 @@ public sealed class WebSqlDynamicKeySetPlannerTests
 
         var plans = DynamicKeySetPlanner.Plan(stmt, tables, decisions, options);
 
-        plans.ShouldBeEmpty();
+        var plan = plans.ShouldHaveSingleItem();
+        plan.DrivingTable.ResolvedIdentifier.ShouldBe(customers.Identifier);
+        plan.DrivenTable.ResolvedIdentifier.ShouldBe(orders.Identifier);
     }
+
+    /// <summary>A filter on the last table of a chain reduces every table of it, one after the other, whatever the order in the statement.</summary>
+    [Theory]
+    [InlineData("erp.public.lines l JOIN erp.public.orders o ON l.order_id = o.id JOIN erp.public.customers c ON o.customer_id = c.id")]
+    [InlineData("erp.public.customers c JOIN erp.public.orders o ON o.customer_id = c.id JOIN erp.public.lines l ON l.order_id = o.id")]
+    public void Plan_Chain_IsReducedTableByTable_AndStagedInThatOrder(string from)
+    {
+        var tables = new[]
+        {
+            (Name: "lines", Alias: "l", Columns: new[] { "id", "order_id" }),
+            (Name: "orders", Alias: "o", Columns: new[] { "id", "customer_id" }),
+            (Name: "customers", Alias: "c", Columns: new[] { "id", "status" })
+        }.Select(t =>
+        {
+            var meta = CreateTable("erp", t.Name, DataSourceType.Sql, t.Columns);
+            return new ResolvedSourceTable(Target("erp", "public", t.Name, t.Alias), meta.Identifier, meta, "erp");
+        }).ToList();
+        var statement = Parse($"SELECT l.id FROM {from} WHERE c.status = 'A'");
+
+        var plans = DynamicKeySetPlanner.Plan(statement, tables, tables.ToDictionary(t => t.ResolvedIdentifier, t => AllowAll(t.Metadata)), new CrossSourceOptions());
+
+        plans.Select(static p => $"{p.DrivingTable.Target.TableName}>{p.DrivenTable.Target.TableName}").ShouldBe(["customers>orders", "orders>lines"], ignoreOrder: true);
+        DynamicKeySetPlanner.DrivingTablesFirst(tables, plans).Select(static t => t.Target.TableName).ShouldBe(["customers", "orders", "lines"]);
+    }
+
+    [Theory]
+    [InlineData("integer", "bigint", true)]
+    [InlineData("numeric(38,0)", "int", true)]
+    [InlineData("varchar(20)", "text", true)]
+    [InlineData("uuid", "uuid", true)]
+    [InlineData("timestamp(6) with time zone", "timestamp(3) with time zone", true)]
+    [InlineData("varchar", "integer", false)]
+    [InlineData("char(5)", "char(5)", false)]
+    [InlineData("bpchar", "varchar", false)]
+    [InlineData("date", "timestamp", false)]
+    [InlineData("timestamp", "timestamp with time zone", false)]
+    [InlineData(null, "integer", true)]
+    public void KeySetTypes_OnlyColumnsThatCompareAlikeAtTheSource(string? left, string? right, bool comparable) =>
+        KeySetTypes.AreComparable(left, right).ShouldBe(comparable);
 
     [Fact]
     public void KeyBatcher_ExtractDistinctKeys_FiltersNullsAndPreservesOrdinalUniqueness()

@@ -39,11 +39,12 @@ internal static class HttpOperationArgumentPushdownExtractor
             return new(null, null);
         }
 
-        if (statement is not SelectStatement { Body: QuerySpecification { Where: { } whereExpr } })
+        if (statement is not SelectStatement { Body: QuerySpecification { Where: { } whereExpr } spec })
         {
             return new(null, null);
         }
 
+        var from = TableReferenceNames.Entries(spec.From).ToList();
         var paramByName = new Dictionary<string, HttpEndpointParameter>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in effectiveParameters)
         {
@@ -64,7 +65,7 @@ internal static class HttpOperationArgumentPushdownExtractor
                 continue;
             }
 
-            if (!MatchesTarget(colRef, table, allTables, httpParam.Name))
+            if (!MatchesTarget(colRef, from, table, allTables, httpParam.Name))
             {
                 continue;
             }
@@ -185,14 +186,19 @@ internal static class HttpOperationArgumentPushdownExtractor
 
     private static bool MatchesTarget(
         ColumnReference colRef,
+        List<TableSource> from,
         ResolvedSourceTable table,
         IReadOnlyList<ResolvedSourceTable> allTables,
         string paramName)
     {
         if (colRef.Name.Parts.Count > 1)
         {
-            var qualifier = string.Join(".", colRef.Name.Parts.Take(colRef.Name.Parts.Count - 1).Select(static p => p.Value));
-            return GovernedSqlExecutionService.ReferencesColumn(qualifier, paramName, paramName, table.Target);
+            // A named entry of the FROM clause that is known by the qualifier decides; only a derived table passes it on to the table inside.
+            var qualifier = TableReferenceNames.QualifierOf(colRef);
+            return TableReferenceNames.Selects(qualifier, table) &&
+                   !from.Exists(s => s is NamedTableSource named && qualifier.Count == 1 &&
+                                     string.Equals(TableReferenceNames.Exposed(named), qualifier[0], StringComparison.OrdinalIgnoreCase) &&
+                                     !TableReferenceNames.IsSameReference(named, table.Target));
         }
 
         // Unqualified reference must not be ambiguous across multiple tables in the query.

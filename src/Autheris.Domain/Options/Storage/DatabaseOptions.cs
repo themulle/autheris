@@ -104,8 +104,9 @@ public sealed class DataSourceConnectionOptions
     [Range(0, 86400)] public int LoginFailureCooldownSeconds { get; init; } = 300;
 
     /// <summary>
-    /// Issue #124: operator/data-owner consent allowing dynamic key-set pushdown filters
+    /// Issue #124: operator/data-owner consent allowing dynamic key-set pushdown filters with the keys of another data source
     /// to be imported and executed against this target data source during cross-source WebSQL joins. Default false (fail closed).
+    /// Joins between two tables of this data source use its own keys and need no consent.
     /// </summary>
     public bool AllowKeySetImport { get; init; } = false;
 
