@@ -309,7 +309,7 @@ public sealed partial class DbtMetadataIngestionService
                 _ => prop.GetRawText()
             }
         };
-        if (!IsColumnGroupDeclaration(prop) || DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(meta))
+        if (!DbtSourceMetaMerger.IsColumnGroupDeclaration(prop) || DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(meta))
         {
             rejections.Add($"Table '{table}': required_filter_column_groups must be a list of column names or of lists of column names.");
             return null;
@@ -317,10 +317,4 @@ public sealed partial class DbtMetadataIngestionService
 
         return DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(meta);
     }
-
-    private static bool IsColumnGroupDeclaration(JsonElement value) =>
-        value.ValueKind is JsonValueKind.Null or JsonValueKind.String
-        || (value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(static group =>
-            group.ValueKind == JsonValueKind.String
-            || (group.ValueKind == JsonValueKind.Array && group.EnumerateArray().All(static column => column.ValueKind == JsonValueKind.String))));
 }
