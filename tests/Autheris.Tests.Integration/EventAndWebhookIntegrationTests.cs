@@ -120,7 +120,7 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
             ],
             Reason: "Customer onboarding verification");
 
-        var planResult = await planningService.PlanAccessAsync(planReq, "admin-1");
+        var planResult = await planningService.PlanAccessAsync(planReq, "admin-1", new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("Test")));
         planResult.ShouldNotBeNull();
 
         // A state change on a table that does not exist is "not found" (no write, no event): seed the table first.
