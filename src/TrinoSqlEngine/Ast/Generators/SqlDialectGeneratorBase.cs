@@ -502,6 +502,12 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 break;
             case JoinedTableSource joined:
                 GenerateTableSource(joined.Left, ref builder, context);
+                if (joined.Type == JoinType.Natural && !SupportsJoinUsing)
+                {
+                    // A natural join merges its columns like USING, so a dialect without USING has no form for it either.
+                    throw UnsupportedConstruct("NATURAL JOIN", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JoinNatural);
+                }
+
                 builder.Append(' ');
                 builder.Append(GetJoinTypeKeyword(joined.Type));
                 builder.Append(' ');

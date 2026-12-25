@@ -35,6 +35,7 @@ public static class SqlConstructCatalog
     public const string CteSelfReference = "CTE self-reference without RECURSIVE";
     public const string FetchWithTies = "FETCH ... WITH TIES";
     public const string JoinUsing = "JOIN ... USING";
+    public const string JoinNatural = "NATURAL JOIN";
     public const string IntersectMixed = "INTERSECT mixed with UNION or EXCEPT";
     public const string LikePatternExpression = "like_pattern_expression";
     public const string ParenthesizedQuery = "parenthesized query";
@@ -81,6 +82,7 @@ public static class SqlConstructCatalog
         [CteSelfReference] = NoAnchor,
         [FetchWithTies] = ["WITH", "TIES"],
         [JoinUsing] = ["USING"],
+        [JoinNatural] = ["NATURAL"],
         [IntersectMixed] = ["INTERSECT"],
         [LikePatternExpression] = ["LIKE"],
         [ParenthesizedQuery] = NoAnchor,

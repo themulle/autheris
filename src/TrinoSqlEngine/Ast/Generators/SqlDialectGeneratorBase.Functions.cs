@@ -144,7 +144,8 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     /// <summary>
     /// Emits Trino <c>substr(str, start[, length])</c> semantics on dialects whose native substring diverges for <c>start &lt;= 0</c>:
     /// <c>start == 0</c> yields <c>''</c>, positive <c>start</c> emits the direct call with zero expansion, and negative literal
-    /// <c>start</c> clamps from the end only for simple operands so compound AST subtrees are never duplicated.
+    /// <c>start</c> clamps from the end only for simple operands so compound AST subtrees are never duplicated. A NULL string gives NULL in every
+    /// case: the conditions compare its length, so none of them holds and the CASE has no ELSE.
     /// </summary>
     protected void FormatTrinoSubstring(
         ref ValueStringBuilder builder,
@@ -174,7 +175,15 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
 
         if (start == 0)
         {
+            builder.Append("CASE WHEN ");
+            builder.Append(lengthFunctionName);
+            builder.Append('(');
+            GenerateExpression(substring.Source, ref builder, context);
+            builder.Append(") >= ");
+            AppendInlineInteger(ref builder, 0, context);
+            builder.Append(" THEN ");
             AppendConstantFragment(ref builder, context, "''");
+            builder.Append(" END");
             return;
         }
 
@@ -200,7 +209,11 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             builder.Append(", ");
             GenerateExpression(effectiveLength, ref builder, context);
         }
-        builder.Append(") ELSE ");
+        builder.Append(") WHEN ");
+        AppendNegativeSubstringOffset(ref builder, substring.Source, start, lengthFunctionName, context);
+        builder.Append(" < ");
+        AppendInlineInteger(ref builder, 1, context);
+        builder.Append(" THEN ");
         AppendConstantFragment(ref builder, context, "''");
         builder.Append(" END");
     }
@@ -321,6 +334,9 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             builder.Append("DISTINCT ");
         }
 
+        // A grouping expression has the form it has in the select list: a dialect without a boolean value type emits a predicate as CASE in both.
+        bool previousProjection = context.InProjectionContext;
+        context.InProjectionContext = true;
         bool first = true;
         foreach (var expr in groupBy.GroupingExpressions)
         {
@@ -360,6 +376,8 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             }
             builder.Append(')');
         }
+
+        context.InProjectionContext = previousProjection;
     }
 
     /// <summary>Wunsch 4: <c>GROUPING(a, b)</c>; several columns give a bitmask in Trino, PostgreSQL and Oracle.</summary>
