@@ -207,17 +207,17 @@ public sealed class IcebergMetadataReader : IIcebergMetadataReader
         var location = root.TryGetProperty("location", out var locProp) ? locProp.GetString() ?? "" : "";
         var lastSeq = root.TryGetProperty("last-sequence-number", out var seqProp) ? seqProp.GetInt64() : 0L;
         var lastUpdated = root.TryGetProperty("last-updated-ms", out var updatedProp) ? updatedProp.GetInt64() : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var currentSnapshotId = root.TryGetProperty("current-snapshot-id", out var snapProp) ? snapProp.GetInt64() : -1L;
+        var currentSnapshotId = root.TryGetProperty("current-snapshot-id", out var snapProp) && snapProp.ValueKind == JsonValueKind.Number ? snapProp.GetInt64() : -1L; // null: a table without a snapshot
 
         // Parse Current Schema
         var schemaFields = new List<IcebergField>();
+        var schemaId = root.TryGetProperty("current-schema-id", out var curSchemaId) ? curSchemaId.GetInt32() : 0;
         if (root.TryGetProperty("schemas", out var schemasProp) && schemasProp.ValueKind == JsonValueKind.Array)
         {
-            var targetSchemaId = root.TryGetProperty("current-schema-id", out var curSchemaId) ? curSchemaId.GetInt32() : 0;
             foreach (var schemaElem in schemasProp.EnumerateArray())
             {
                 var sId = schemaElem.TryGetProperty("schema-id", out var sid) ? sid.GetInt32() : 0;
-                if (sId == targetSchemaId && schemaElem.TryGetProperty("fields", out var fieldsProp))
+                if (sId == schemaId && schemaElem.TryGetProperty("fields", out var fieldsProp))
                 {
                     foreach (var f in fieldsProp.EnumerateArray())
                     {
@@ -231,7 +231,7 @@ public sealed class IcebergMetadataReader : IIcebergMetadataReader
                                 ? innerType.GetString() ?? "struct"
                                 : "struct";
                         var freq = f.TryGetProperty("required", out var r) && r.GetBoolean();
-                        schemaFields.Add(new IcebergField(fid, fname, ftype, freq));
+                        schemaFields.Add(new IcebergField(fid, fname, ftype, freq) { NestedType = typeElement.ValueKind == JsonValueKind.Object ? typeElement.Clone() : null });
                     }
                     break;
                 }
@@ -240,13 +240,13 @@ public sealed class IcebergMetadataReader : IIcebergMetadataReader
 
         // Parse Partition Spec
         var partitionFields = new List<IcebergPartitionField>();
+        var specId = root.TryGetProperty("default-spec-id", out var defSpec) ? defSpec.GetInt32() : 0;
         if (root.TryGetProperty("partition-specs", out var specsProp) && specsProp.ValueKind == JsonValueKind.Array)
         {
-            var defaultSpecId = root.TryGetProperty("default-spec-id", out var defSpec) ? defSpec.GetInt32() : 0;
             foreach (var specElem in specsProp.EnumerateArray())
             {
                 var spId = specElem.TryGetProperty("spec-id", out var sp) ? sp.GetInt32() : 0;
-                if (spId == defaultSpecId && specElem.TryGetProperty("fields", out var pFields))
+                if (spId == specId && specElem.TryGetProperty("fields", out var pFields))
                 {
                     foreach (var pf in pFields.EnumerateArray())
                     {
@@ -269,13 +269,17 @@ public sealed class IcebergMetadataReader : IIcebergMetadataReader
             {
                 var sId = snapElem.GetProperty("snapshot-id").GetInt64();
                 var timestamp = snapElem.GetProperty("timestamp-ms").GetInt64();
-                var manifestList = snapElem.GetProperty("manifest-list").GetString() ?? "";
+                // Format version 1 may list the manifests in the snapshot instead of naming a manifest list.
+                var manifestList = snapElem.TryGetProperty("manifest-list", out var listProp) && listProp.ValueKind == JsonValueKind.String ? listProp.GetString() ?? "" : "";
                 snapshots.Add(new IcebergSnapshot(sId, timestamp, manifestList));
             }
         }
 
-        var schema = new IcebergSchema(0, schemaFields);
-        var partitionSpec = new IcebergPartitionSpec(0, partitionFields);
+        var schema = new IcebergSchema(schemaId, schemaFields);
+        var partitionSpec = new IcebergPartitionSpec(specId, partitionFields);
+        var lastColumnId = root.TryGetProperty("last-column-id", out var lastColumn) && lastColumn.TryGetInt32(out var last)
+            ? last
+            : schemaFields.Select(static f => f.Id).DefaultIfEmpty(0).Max();
 
         _logger.LogInformation("Loaded Iceberg table {TableUuid} (Format: v{FormatVersion}, CurrentSnapshotId: {SnapshotId}, Columns: {ColCount}).",
             LogSanitizer.Sanitize(tableUuid), formatVersion, currentSnapshotId, schemaFields.Count);
@@ -290,7 +294,7 @@ public sealed class IcebergMetadataReader : IIcebergMetadataReader
             schema,
             partitionSpec,
             snapshots
-        );
+        ) { LastColumnId = lastColumnId };
 
         if (_memoryCache != null)
         {
