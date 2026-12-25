@@ -104,6 +104,33 @@ public sealed class PerCellColumnSecurityTests
         Assert.Throws<SecurityCoverageException>(() => verifier.Verify(securedAst, CancellationToken.None));
     }
 
+    /// <summary>The first grant selects its rows by the column that the second grant masks; the condition is the scope of the grant and nothing else.</summary>
+    [Fact]
+    public void Scope_of_one_grant_may_use_a_column_that_another_grant_masks_but_no_other_condition_may()
+    {
+        var scope = EqFilter("email", "p_mail", "a@b.example");
+        var signatures = new PerCellTablePolicy(
+            [new PerCellSignatureSpec(scope), new PerCellSignatureSpec(EqFilter("region", "p_us", "US"))], TwoSigPolicy().Columns);
+        var policy = new GovernancePolicy
+        {
+            Catalog = Catalog(),
+            RowFilters = new StaticRowFilterProvider(OrdersId, scope.Or(EqFilter("region", "p_us", "US"))),
+            Masks = new StaticMaskProvider(OrdersId, "email"),
+            PerCellColumns = new StaticPerCellProvider(OrdersId, signatures)
+        };
+        var request = new CompileRequest { TargetDialect = TargetSqlDialect.PostgreSql, TokenGuards = SqlTokenSecurityOptions.Strict, Policy = policy };
+
+        var compiled = new FastSqlEngine().Compile("SELECT id, email FROM dbo.orders".AsMemory(), request, CancellationToken.None);
+        Assert.Contains("CASE WHEN", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+
+        var typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, new DialectCapabilityTable().Get(TargetSqlDialect.PostgreSql)) { PerCellColumns = policy.PerCellColumns };
+        var email = new ColumnReference(new SqlQualifiedName([new SqlIdentifier("email", true)]));
+        var foreign = new SecurityPredicateExpression(EqFilter("email", "p_other", "x").Expression, new SecurityPredicateId("dbo.orders", 0), SecurityScope.Root);
+        var secured = WrapInSecuredDerivedTable(new CaseExpression(null, [new WhenClause(foreign, email)], new LiteralExpression(null, LiteralType.Null)));
+
+        Assert.Throws<SecurityCoverageException>(() => typed.CreateVerifier(TargetSqlDialect.PostgreSql).Verify(secured, CancellationToken.None));
+    }
+
     private static SelectStatement WrapInSecuredDerivedTable(Expression emailExpr)
     {
         var tenantPred = new SecurityPredicateExpression(
