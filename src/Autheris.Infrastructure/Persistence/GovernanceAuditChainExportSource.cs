@@ -37,6 +37,4 @@ public sealed class GovernanceAuditChainExportSource(IGovernanceDbSession sessio
             GovernanceRepository.AuditSql.SelectChainPageSs);
         return await AuditSqlCore.GetAuditChainPageAsync(conn, sql, afterRowId, lastRowIdInclusive, pageSize, ct).ConfigureAwait(false);
     }
-
-    public AuditChainAnchor? GetVerifiedChainAnchor() => _session.TryLoadVerifiedAnchor();
 }

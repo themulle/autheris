@@ -65,6 +65,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="TrinoClients\**" />
+    <None Include="TrinoClients\*" CopyToOutputDirectory="PreserveNewest" LinkBase="TrinoClients" />
     <None Include="Spark\runner.py" CopyToOutputDirectory="PreserveNewest" LinkBase="Spark" />
     <None Include="Spark\Dockerfile" CopyToOutputDirectory="PreserveNewest" LinkBase="Spark" />
     <None Include="Spark\fetch-delta.py" CopyToOutputDirectory="PreserveNewest" LinkBase="Spark" />

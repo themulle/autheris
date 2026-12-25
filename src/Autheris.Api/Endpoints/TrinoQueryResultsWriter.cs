@@ -69,13 +69,23 @@ public static class TrinoQueryResultsWriter
         StatementExecutionStatus status,
         long token,
         CancellationToken ct = default) =>
-        WriteAsync(httpContext, status, token, null, ct);
+        WriteAsync(httpContext, status, token, null, null, ct);
 
+    public static Task WriteAsync(
+        HttpContext httpContext,
+        StatementExecutionStatus status,
+        long token,
+        Exception? exception,
+        CancellationToken ct = default) =>
+        WriteAsync(httpContext, status, token, exception, null, ct);
+
+    /// <param name="updateType">The name of a statement that changes the session; clients read the session headers only when it is set.</param>
     public static async Task WriteAsync(
         HttpContext httpContext,
         StatementExecutionStatus status,
         long token,
         Exception? exception,
+        string? updateType,
         CancellationToken ct = default)
     {
         string reportedState;
@@ -182,41 +192,21 @@ public static class TrinoQueryResultsWriter
             {
                 responseObj["columns"] = trinoColumns;
             }
-            responseObj["data"] = pageData;
+            if (status.Columns is not { Count: 0 })
+            {
+                // clients refuse data without columns, even an empty list
+                responseObj["data"] = pageData;
+            }
+        }
+
+        if (updateType is not null && reportedState != "FAILED")
+        {
+            responseObj["updateType"] = updateType;
         }
 
         if (reportedState == "FAILED")
         {
-            var failure = status.Failure;
-            var kind = failure?.Kind ?? (status.State == "CANCELED" ? SqlFailureKind.Canceled : SqlFailureKind.Internal);
-            var (errorType, errorCode, categoryName) = Category(kind);
-
-            string message = failure?.FixedMessage ?? (kind == SqlFailureKind.Canceled ? SqlFailureClassifier.GenericCanceledMessage : SqlFailureClassifier.GenericServerErrorMessage);
-            var errorName = GovernedErrorName(failure, kind, categoryName);
-            var ticketId = string.Equals(errorName, HitLStepUpRequiredException.Code, StringComparison.Ordinal) ? failure?.TicketId : null;
-            message = ClientMessage(message, failure, ticketId);
-
-            var trinoError = new Dictionary<string, object?>
-            {
-                ["message"] = message,
-                ["errorCode"] = errorCode,
-                ["errorName"] = errorName,
-                ["errorType"] = errorType
-            };
-            if (ticketId is not null)
-            {
-                trinoError["ticketId"] = ticketId;
-            }
-
-            var location = ResolveErrorLocation(status, failure, exception);
-            if (location is not null)
-            {
-                trinoError["errorLocation"] = new
-                {
-                    lineNumber = location.Value.LineNumber,
-                    columnNumber = location.Value.ColumnNumber
-                };
-            }
+            var trinoError = Error(status, exception);
             responseObj["error"] = trinoError;
         }
 
@@ -248,6 +238,53 @@ public static class TrinoQueryResultsWriter
         return [.. warnings];
     }
 
+    private static Dictionary<string, object?> Error(StatementExecutionStatus status, Exception? exception)
+    {
+        var failure = status.Failure;
+        var kind = failure?.Kind ?? (status.State == "CANCELED" ? SqlFailureKind.Canceled : SqlFailureKind.Internal);
+        var (errorType, errorCode, categoryName) = Category(kind);
+
+        string message = failure?.FixedMessage ?? (kind == SqlFailureKind.Canceled ? SqlFailureClassifier.GenericCanceledMessage : SqlFailureClassifier.GenericServerErrorMessage);
+        var errorName = GovernedErrorName(failure, kind, categoryName);
+        var ticketId = string.Equals(errorName, HitLStepUpRequiredException.Code, StringComparison.Ordinal) ? failure?.TicketId : null;
+        var trinoError = new Dictionary<string, object?>
+        {
+            ["message"] = ClientMessage(message, failure, ticketId),
+            ["errorCode"] = StandardCode(errorName) ?? errorCode,
+            ["errorName"] = errorName,
+            ["errorType"] = errorType
+        };
+        if (ticketId is not null)
+        {
+            trinoError["ticketId"] = ticketId;
+        }
+
+        if (ResolveErrorLocation(status, failure, exception) is { } location)
+        {
+            trinoError["errorLocation"] = new { lineNumber = location.LineNumber, columnNumber = location.ColumnNumber };
+        }
+
+        return trinoError;
+    }
+
+    /// <summary>The error number of Trino for a name of <see cref="Autheris.Application.Sql.TrinoStatementException"/>.</summary>
+    private static int? StandardCode(string errorName) => errorName switch
+    {
+        "NOT_FOUND" => 5,
+        "SCHEMA_NOT_FOUND" => 45,
+        "TABLE_NOT_FOUND" => 46,
+        "MISSING_CATALOG_NAME" => 56,
+        "MISSING_SCHEMA_NAME" => 57,
+        "TYPE_MISMATCH" => 58,
+        "INVALID_LITERAL" => 59,
+        "AMBIGUOUS_NAME" => 62,
+        "INVALID_ARGUMENTS" => 76,
+        "TOO_MANY_ARGUMENTS" => 77,
+        "INVALID_PARAMETER_USAGE" => 80,
+        "STACK_OVERFLOW" => 108,
+        _ => null
+    };
+
     /// <summary>The Trino error type, code and standard name of a failure kind.</summary>
     internal static (string Type, int Code, string Name) Category(SqlFailureKind kind) => kind switch
     {
@@ -256,8 +293,8 @@ public static class TrinoQueryResultsWriter
         SqlFailureKind.TransportDenied => ("USER_ERROR", 4, TransportNotAllowedException.Code),
         SqlFailureKind.NotSupported => ("USER_ERROR", 13, "NOT_SUPPORTED"),
         SqlFailureKind.Canceled => ("USER_ERROR", 3, "USER_CANCELED"),
-        SqlFailureKind.Timeout => ("INSUFFICIENT_RESOURCES", 131074, "EXCEEDED_TIME_LIMIT"),
-        SqlFailureKind.Throttled => ("INSUFFICIENT_RESOURCES", 131073, "QUERY_QUEUE_FULL"),
+        SqlFailureKind.Timeout => ("INSUFFICIENT_RESOURCES", 131075, "EXCEEDED_TIME_LIMIT"),
+        SqlFailureKind.Throttled => ("INSUFFICIENT_RESOURCES", 131074, "QUERY_QUEUE_FULL"),
         SqlFailureKind.Unavailable => ("EXTERNAL", 16777216, "SERVICE_UNAVAILABLE"),
         _ => ("INTERNAL_ERROR", 65536, "GENERIC_INTERNAL_ERROR")
     };

@@ -289,9 +289,9 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 - Sanitized responses return standardized domain codes: `FORBIDDEN`, `UNAUTHENTICATED`, `NOT_FOUND`, `INVALID_REQUEST`.
 
 ### 8.4 Enterprise Data Catalog Federation & Lineage Analysis
-- **Automated GDPR Art. 9 & PII Tagging**: Automatic detection of special categories of data under GDPR Art. 9 (health, biometrics, genetics, religious, political) enforcing `HIGH` sensitivity, mandatory four-eyes approval (`RequiresFourEyes = true`), and `REDACT` masking.
+- **Classification from Metadata Tags**: Imported tags such as `pii` or `gdpr_art9` are mapped to the built-in data categories. A category can raise the sensitivity of a table and with it the approval and masking rules.
 - **Static & Operational Lineage Traversal**: Iterative BFS graph traversal over BI Dashboards, ETL Pipelines, and External Services combined with cryptographic audit log correlation to assess breaking change blast radius before schema modifications.
-- **GDPR Art. 15 Right of Access Reporting**: Aggregates all disclosed recipients, access timestamps, purposes, and masking rules over up to 365 days.
+- **Table Access Report**: Lists the callers that queried a table through the gateway, with access times, columns and masking rules, over up to 365 days.
 
 ### 8.5 Modern Identity Abstraction, M2M Service Principals & Insecure Modes
 - **Hybrid Identity Abstraction (`IIdentityPipeline`)**: Allows simultaneous operation of on-prem Active Directory (Kerberos) and cloud-native Microsoft Entra ID (Azure AD / OIDC) without coupling domain components to concrete IdPs.
@@ -346,7 +346,7 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 - [ADR-010: Enterprise Data Catalog Abstraction & GDPR Art. 9 Sensitivity](../adr/ADR-010-data-catalog-abstraction-and-sensitivity-classification.md)
 - [ADR-011: Modern Hybrid Identity Abstraction & M2M Service Principals](../adr/ADR-011-modern-identity-abstraction-and-service-principals.md)
 - [ADR-012: Insecure Modes & Pragmatic Onboarding Governance](../adr/ADR-012-insecure-modes-and-getting-started-governance.md)
-- [ADR-013: Graph Lineage Downstream Impact & GDPR Art. 15 Disclosure](../adr/ADR-013-data-lineage-and-gdpr-art15-disclosure.md)
+- [ADR-013: Graph Lineage Downstream Impact & Table Access Report](../adr/ADR-013-data-lineage-and-gdpr-art15-disclosure.md)
 - [ADR-014: Enterprise Model Context Protocol & AI Data Guardrails](../adr/ADR-014-enterprise-model-context-protocol-and-ai-data-guardrails.md)
 - [ADR-015: Apache Iceberg Lakehouse Connector & Zero-Trust Enforcement](../adr/ADR-015-apache-iceberg-lakehouse-connector-and-zero-trust-pushdown.md)
 - [ADR-016: Security Findings Remediation & Hardening](../adr/ADR-016-security-findings-remediation.md) (a record of the hardening decisions taken in one review remediation, not a single design decision)

@@ -421,6 +421,12 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
         /// <summary>Hook for variants: more host settings (called after the base settings were applied).</summary>
         protected virtual void ConfigureHost(IWebHostBuilder builder) { }
 
+        /// <summary>Hook for variants: the host before it starts (for example to serve on a real port).</summary>
+        protected virtual void ConfigureFactory(WebApplicationFactory<Program> factory) { }
+
+        /// <summary>Hook for variants: called once the host runs.</summary>
+        protected virtual void FactoryStarted(WebApplicationFactory<Program> factory) { }
+
         /// <summary>The caller of <see cref="Client"/> (default: David). Variants that compare callers set it before a channel call; the tests of one class run one after the other.</summary>
         public string CallerSid { get; set; } = DavidSid;
 
@@ -500,8 +506,10 @@ public sealed class RowFilterChannelParityTests : IClassFixture<RowFilterChannel
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
                 ConfigureHost(b);
             });
+            ConfigureFactory(_factory);
 
             await SeedGovernanceAsync();
+            FactoryStarted(_factory);
             await TestSupport.GraphQlSchemaReadiness.AwaitCatalogSchemaAsync(
                 _factory.Services, RequiredGraphQlFields, TestSupport.GraphQlSchemaReadiness.DefaultTimeout);
         }

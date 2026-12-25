@@ -22,7 +22,7 @@ Built on .NET 11, Autheris sits between data consumers (applications, BI analyst
 - **Governed write access**: Explicit `INSERT`, `UPDATE`, and `DELETE` grants scoped by column set and row predicate, independent of read grants.
 - **Governed aggregations**: Small-group suppression (minimum group size) and time bucketing to prevent re-identification in aggregate queries.
 - **Governed stored procedures**: Declarative contract execution inheriting source column masking and row-scope filtering.
-- **Tamper-evident audit and GDPR Art. 15 reporting**: Hash-chained audit log entries, signed retention purge checkpoints, and 365-day GDPR Art. 15 disclosure reports.
+- **Tamper-evident audit and table access report**: Hash-chained audit log entries, signed retention purge checkpoints, and a report of who queried a table through the gateway (up to 365 days).
 - **Authorized discovery and document search**: Lexical (BM25 keyword) search over catalog schemas and linked markdown documentation for users and MCP agents; semantic and hybrid vector ranking only when an Ollama or local ONNX embedding model is configured.
 - **Customer DLL plugin narrowing hooks**: SHA-256 allowlisted plugins for custom HTTP data sources and narrowing-only authorization hooks.
 - **Governance persistence**: Forward-only schema migrations and cluster locking on PostgreSQL (default) and Microsoft SQL Server.
@@ -38,7 +38,7 @@ All five core data transports share the same authentication, consent, row-filter
 | **GraphQL** | `POST /graphql` | Web applications, BFFs, federated subgraphs (`@defer` / `@stream`, single-query SQL pushdown) |
 | **REST** | `POST /api/v1/sql`, `GET/POST /api/v1/queries/{name}`, `GET /api/v1/data/{domain}/{table}`, `POST /api/v1/export/arrow` | Services, Web SQL clients, async query jobs, Apache Parquet and Arrow IPC export |
 | **OData** | `GET /odata/v4/{domain}/{schema}/{table}` | Microsoft Power BI, Microsoft Excel, Tableau (OData v4 with CSDL `$metadata`) |
-| **Trino client protocol** | `POST /v1/statement` | Trino CLI and standard SQL/BI clients speaking the Trino HTTP statement protocol |
+| **Trino client protocol** | `POST /v1/statement` | Trino CLI, `trino-python-client` (SQLAlchemy, Superset) and the `trino-jdbc` driver; a [subset of Trino](docs/features/f-data-02-governed-websql.md#41-trino-client-protocol-post-v1statement) |
 | **MCP** | `POST /mcp` (Streamable HTTP) and stdio runner | AI agents (dataset discovery, governed SQL/GraphQL queries, documentation tools, HITL step-up) |
 
 Additionally, Autheris exposes an **Envoy `ext_authz` decision endpoint** (`/api/v1/envoy/check/*`) that evaluates upstream service-mesh requests through the core access decision point. `Arrow Flight` / `Flight SQL` over HTTP and PostgreSQL wire protocol (`PG wire`) are not offered; use `/v1/statement` or REST Arrow IPC export (`/api/v1/export/arrow`).
@@ -52,7 +52,7 @@ Optional capabilities outside the core enforcement pipeline are isolated into mo
 | **Lakehouse** | Delta Lake and Apache Iceberg v2 table reads with partition and manifest pruning | `Gateway:Modules:Enabled = ["lakehouse"]` / `autheris-full` |
 | **dbt** | Streaming `manifest.json` / `catalog.json` ingestion, contract gates, and health circuit breakers | `Gateway:Modules:Enabled = ["dbt"]` / `autheris-full` |
 | **CDC & Event Webhooks** | SQL Server Change Tracking, custom query pollers (any source, PostgreSQL included), and outbound event webhooks (consent workflow webhooks stay in core) | `Gateway:Modules:Enabled = ["events"]` / `autheris-full` |
-| **Lineage** | Downstream lineage impact analysis and OpenLineage export (GDPR Art. 15 report stays in core) | `Gateway:Modules:Enabled = ["lineage"]` / `autheris-full` |
+| **Lineage** | Downstream lineage impact analysis and OpenLineage export (the table access report stays in core) | `Gateway:Modules:Enabled = ["lineage"]` / `autheris-full` |
 
 See the [Simplification Migration Guide](docs/operations/migration-simplification.md) for removed integrations and configuration keys.
 

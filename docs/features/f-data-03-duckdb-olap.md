@@ -12,8 +12,8 @@ Cross-domain analytical queries joining disparate data sources (e.g. relational 
 
 ## 2. Business Value
 
-- **Sub-Second Cross-Source Analytics**: Executes complex aggregations, window functions, and joins across heterogeneous sources at vector speeds.
-- **Zero GC Heap Pressure**: DuckDB handles intermediate analytical buffers in native unmanaged memory, preventing .NET Gen2 Garbage Collection pauses.
+- **Cross-Source Analytics**: Executes aggregations, window functions, and joins across heterogeneous sources with vectorized execution.
+- **Zero GC Heap Pressure**: DuckDB handles intermediate analytical buffers in native unmanaged memory, which keeps them off the .NET heap.
 - **Ironclad Sandboxing**: Evaluates `SET enable_external_access = false;` to deterministically block unauthorized host filesystem or network access.
 
 ---

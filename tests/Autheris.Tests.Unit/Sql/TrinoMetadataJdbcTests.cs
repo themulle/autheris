@@ -119,37 +119,27 @@ public sealed class TrinoMetadataJdbcTests
         Column(result, "DATA_TYPE").ShouldBe([expected.ToString()]);
     }
 
-    [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME = 'a' OR TABLE_NAME = 'b'")]
     [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME IN (SELECT name FROM t)")]
     [InlineData("SELECT * FROM system.jdbc.tables t JOIN system.jdbc.columns c ON 1 = 1")]
     [InlineData("SELECT * FROM system.jdbc.tables UNION SELECT * FROM system.jdbc.tables")]
     [InlineData("SELECT COUNT(*) FROM system.jdbc.tables")]
-    [InlineData("SELECT * FROM system.jdbc.tables LIMIT 1")]
-    [InlineData("SELECT * FROM system.jdbc.tables OFFSET 1")]
+    [InlineData("SELECT TABLE_SCHEM FROM system.jdbc.tables GROUP BY TABLE_SCHEM")]
+    [InlineData("WITH t AS (SELECT * FROM system.jdbc.tables) SELECT * FROM t")]
+    [InlineData("SELECT * FROM (SELECT * FROM system.jdbc.tables) t")]
+    [InlineData("SELECT random() FROM system.jdbc.tables")]
+    [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME = 1")]
+    [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME")]
     [InlineData("SELECT * FROM system.jdbc.nonexistent")]
     [InlineData("SELECT * FROM system.runtime.nodes")]
     [InlineData("SELECT * FROM system.metadata.catalogs")]
     [InlineData("SELECT * FROM sales.dbo.orders o JOIN system.jdbc.tables t ON 1 = 1")]
-    [InlineData("SELECT * FROM system.jdbc.tables WHERE lower(TABLE_NAME) = 'a'")]
-    [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a' AND TABLE_NAME = 'a'")]
     [InlineData("SELECT * FROM system.jdbc.tables ORDER BY NOT_A_COLUMN")]
     [InlineData("SELECT * FROM system.jdbc.tables WHERE TABLE_NAME LIKE 'a' ESCAPE 'ab'")]
     [InlineData("SELECT * FROM information_schema.tables JOIN sales.dbo.orders ON 1 = 1")]
     [InlineData("SELECT * FROM information_schema.tables WHERE table_name IN (SELECT 1)")]
     [InlineData("SELECT count(*) FROM information_schema.tables")]
-    [InlineData("SELECT lower(table_name) FROM information_schema.tables")]
-    [InlineData("SELECT * FROM information_schema.tables WHERE lower(table_name) = 'a'")]
-    [InlineData("SELECT * FROM information_schema.tables OFFSET 1")]
-    [InlineData("SELECT DISTINCT table_schema FROM information_schema.tables")]
     [InlineData("SELECT * FROM information_schema.tables WHERE nothing = 'a'")]
-    [InlineData("SELECT * FROM \"system\".\"jdbc\".\"tables\"")]
-    [InlineData("SELECT * FROM \"SyStem\".\"JDBC\".\"tables\"")]
-    [InlineData("SELECT * FROM \"information_schema\".\"tables\"")]
-    [InlineData("SELECT * FROM sales.\"Information_Schema\".tables")]
     [InlineData("SELECT * FROM system/**/.runtime.nodes")]
-    [InlineData("SELECT * FROM system /* x */ . jdbc.tables")]
-    [InlineData("SELECT * FROM `system`.jdbc.tables")]
-    [InlineData("SELECT TABLE_NAME FROM system.jdbc.tables ORDER BY TABLE_TYPE")]
     [InlineData("SELECT '--', x FROM system.runtime.nodes")]
     [InlineData("SELECT \"a--b\" FROM system.runtime.nodes")]
     [InlineData("SELECT 1 /* -- */ FROM system.runtime.nodes")]
@@ -164,9 +154,59 @@ public sealed class TrinoMetadataJdbcTests
 
         var ex = await Should.ThrowAsync<NotSupportedException>(async () => await rig.RunAsync(sql));
 
-        ex.Message.ShouldBe("The metadata statement shape is not supported.");
+        ex.Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
         ex.Message.ShouldNotContain("orders");
         rig.DecisionPoint.ManyCalls.ShouldBe(0);
+    }
+
+    /// <summary>A WHERE clause with <paramref name="levels"/> levels around one predicate that matches the orders table.</summary>
+    private static string Nested(int levels, string open = "(", string close = ")") =>
+        string.Concat(Enumerable.Repeat(open, levels)) + "table_name = 'orders'" + string.Concat(Enumerable.Repeat(close, levels));
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_NestingDepthOfTheWhereClause_IsLimited()
+    {
+        const string prefix = "SELECT table_name FROM information_schema.tables WHERE ";
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+
+        // The limit counts open levels, so siblings of the greatest depth are accepted.
+        Column((await rig.RunAsync(prefix + Nested(32) + " AND " + Nested(32) + " AND " + Nested(32, "NOT ", " ")))!, "table_name").ShouldBe(["orders"]);
+        foreach (var where in new[] { Nested(33), Nested(33, "NOT ", " "), Nested(17, "NOT (") })
+        {
+            (await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync(prefix + where))).Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_LengthOfTheStatement_IsLimited()
+    {
+        const string prefix = "SELECT table_name FROM information_schema.tables WHERE ";
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+        string Or(int terms) => prefix + string.Join(" OR ", Enumerable.Repeat("table_name='orders'", terms));
+
+        Column((await rig.RunAsync(Or(170)))!, "table_name").ShouldBe(["orders"]);
+        foreach (var sql in new[]
+                 {
+                     Or(200),
+                     "SELECT table_name FROM information_schema.tables ORDER BY " + string.Join(",", Enumerable.Repeat("1", 100)),
+                     "SELECT table_name FROM information_schema.tables ORDER BY 99999999999"
+                 })
+        {
+            (await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync(sql))).Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
+        }
+    }
+
+    [Theory]
+    [InlineData("(", ")")]
+    [InlineData("NOT ", " ")]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_VeryLargeStatement_IsRefusedBeforeItIsParsed(string open, string close)
+    {
+        var rig = new Rig([Orders], [Obj(Orders)]);
+
+        await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE " + Nested(60_000, open, close)));
     }
 
     [Fact]
@@ -242,12 +282,10 @@ public sealed class TrinoMetadataJdbcTests
         var rig = new Rig([Orders], [Obj(Orders)]);
         string[] shapes =
         [
-            "SELECT * FROM system.jdbc.tables WHERE TABLE_NAME = 'a' OR TABLE_NAME = 'b'",
             "SELECT * FROM system.jdbc.tables WHERE TABLE_NAME = (SELECT 'a')",
             "SELECT * FROM system.jdbc.tables a, system.jdbc.columns b",
             "SELECT * FROM system.jdbc.tables UNION ALL SELECT * FROM system.jdbc.tables",
             "SELECT count(*) FROM system.jdbc.tables",
-            "SELECT * FROM system.jdbc.tables LIMIT 5",
             "SELECT * FROM system.jdbc.unknown_view",
             "SELECT o.id FROM sales.dbo.orders o, system.jdbc.tables t"
         ];
@@ -540,13 +578,6 @@ public sealed class TrinoMetadataJdbcTests
             Wp0.Table("sales", "t4", columns: ["id"]),
             Wp0.Table("sales", "t5", columns: ["id"])
         ];
-        var match = TrinoJdbcMetadataShapes.JdbcStatementRegex.Match("SELECT TABLE_NAME FROM system.jdbc.tables");
-        var query = TrinoJdbcMetadataShapes.Parse(match);
-        var entries = catalog.Select(t => new TrinoJdbcEntry(Obj(t), true, new HashSet<string>(["id"], StringComparer.OrdinalIgnoreCase))).ToList();
-
-        var shaped = TrinoJdbcMetadataShapes.Execute(query, entries, rowLimit: 2);
-        shaped.Rows.Count.ShouldBe(3);
-
         var rig = new Rig(catalog, catalog.Select(t => Obj(t)).ToList());
         var truncated = await rig.RunAsync("SELECT TABLE_NAME FROM system.jdbc.tables", rowLimit: 2);
         truncated!.Rows.Count.ShouldBe(2);
@@ -570,11 +601,8 @@ public sealed class TrinoMetadataJdbcTests
             Wp0.Table("sales", "gamma", columns: ["id"])
         ];
         const string sql = "SELECT TABLE_NAME FROM system.jdbc.tables ORDER BY TABLE_NAME DESC";
-        var query = TrinoJdbcMetadataShapes.Parse(TrinoJdbcMetadataShapes.JdbcStatementRegex.Match(sql));
-        var entries = catalog.Select(t => new TrinoJdbcEntry(Obj(t), true, new HashSet<string>(["id"], StringComparer.OrdinalIgnoreCase))).ToList();
-
-        var shaped = TrinoJdbcMetadataShapes.Execute(query, entries, rowLimit: 2);
-        shaped.Rows.Select(r => r["TABLE_NAME"]?.ToString()).ShouldBe(["gamma", "delta", "beta", "alpha"]);
+        var full = await new Rig(catalog, catalog.Select(t => Obj(t)).ToList()).RunAsync(sql);
+        Column(full!, "TABLE_NAME").ShouldBe(["gamma", "delta", "beta", "alpha"]);
 
         var rig = new Rig(catalog, catalog.Select(t => Obj(t)).ToList());
         var limited = await rig.RunAsync(sql, rowLimit: 2);
@@ -586,12 +614,6 @@ public sealed class TrinoMetadataJdbcTests
     public async Task LikePredicate_IsNotPushedDown()
     {
         const string sql = "SELECT TABLE_NAME, COLUMN_NAME FROM system.jdbc.columns WHERE TABLE_NAME LIKE 'ord%'";
-        var query = TrinoJdbcMetadataShapes.Parse(TrinoJdbcMetadataShapes.JdbcStatementRegex.Match(sql));
-        var pushdown = TrinoJdbcMetadataShapes.PushdownKeys(query);
-        pushdown.Catalogs.ShouldBeNull();
-        pushdown.Schemas.ShouldBeNull();
-        pushdown.Tables.ShouldBeNull();
-
         var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
         var result = await rig.RunAsync(sql);
 

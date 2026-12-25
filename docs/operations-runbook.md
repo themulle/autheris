@@ -593,15 +593,15 @@ query CheckBreakingChangeRisk {
 
 ---
 
-## 7. GDPR Art. 15 Right of Access Disclosures (DSGVO-Auskunft)
+## 7. Table Access Report (who queried a table)
 
 ### 7.1 Objective
-Respond to data subject access requests (DSGVO Art. 15 Abs. 1 Bst. c) or compliance audits regarding who has accessed sensitive or special category (Art. 9) data.
+Show which callers queried a table through the gateway in a time window, for example as one input for an audit or for the answer to a GDPR Art. 15 request. The report covers only accesses through this gateway. It is not a complete answer to such a request and makes no legal statement. The GraphQL field, the route and the option section keep their names (`gdprDataDisclosureReport`, `/api/v1/governance/gdpr/export-pdf`, `Gateway:GdprReport`).
 
 ### 7.2 Procedure
-Execute the `gdprDataDisclosureReport` query specifying the table or subject SID:
+Execute the `gdprDataDisclosureReport` query for the table:
 ```graphql
-query GetGdprDisclosureReport {
+query GetTableAccessReport {
   gdprDataDisclosureReport(
     domain: "healthcare"
     schema: "dbo"
@@ -625,7 +625,7 @@ query GetGdprDisclosureReport {
   }
 }
 ```
-Export results to CSV/PDF for compliance documentation.
+`GET /api/v1/governance/gdpr/export-pdf` returns the same report as PDF.
 
 The report lists the table-level audit entries of the table. SQL reads (WebSQL, Trino, REST data, Arrow, Parquet, async jobs, saved queries, MCP `query_sql`, metrics) write one `TABLE_QUERY` entry per accessed table next to their statement entry; cross-source statements write one source-read entry per table. Statement entries written before table-level entries existed name only their data source: when the evaluated window contains one, the report is marked incomplete (`isComplete: false`) with the reason in `incompletenessReasons`. A caller without authority over the table receives a partial report of their own accesses without sensitivity categories (also marked incomplete). An unknown table and a table the caller may not see answer with the same `NOT_FOUND` error.
 
@@ -648,30 +648,19 @@ If any pod logs `INSECURE GETTING-STARTED CONFIGURATION DETECTED` (the banner al
 
 ---
 
-## 9. Performance Benchmarks, Sizing & Capacity Planning
+## 9. Sizing & Capacity Planning
 
-### 9.1 Sizing Guidelines & Node Baselines
+### 9.1 Before you size a deployment
 
-Based on production load tests (Hetzner Dedicated AX-series, AMD EPYC / Ryzen 9, NVMe, 10 Gbps uplinks), the following profiles represent recommended production baselines:
+The project publishes no throughput or latency figures for governed queries. Measure your own workload with the scripts in `benchmarks/load` (method: [Benchmark Protocol](../benchmarks/protocol/README.md)) on the hardware and data sources you will run, and size from that result.
 
-| Workload Tier | Concurrent Clients | Target RPS | Recommended Pod Resources | Replica Count |
-| :--- | :--- | :--- | :--- | :--- |
-| **Small / Edge** | 50 – 200 | 1,000 – 3,000 | 1 vCPU, 1 GB RAM | 2 (HA) |
-| **Standard Enterprise** | 500 – 2,000 | 5,000 – 15,000 | 2 – 4 vCPU, 2 – 4 GB RAM | 3 – 5 |
-| **High-Throughput Analytics** | 2,000 – 10,000 | 20,000 – 50,000+ | 8 vCPU, 8 – 16 GB RAM | 5 – 10 (HPA) |
+### 9.2 Requirements for more than one replica
 
-> **Replica count:** more than one replica requires `GovernanceDb:Provider = PostgreSql` (any other provider than PostgreSql or SqlServer fails startup) and, outside Development, `Caching:Redis:Enabled = true` for cluster-wide cache/epoch and token-revocation propagation. The PostgreSQL connection must use TLS with certificate verification (`SSL Mode=VerifyFull` or `VerifyCA`; DEP-7) and a dedicated account; apply the schema with `GovernanceDb:MigrationConnectionString` and give the runtime role only the rights it needs (INSERT/SELECT on `AUDIT_LOG_ENTRIES` plus `USAGE` on its sequence; no UPDATE/DELETE/TRUNCATE).
-
-### 9.2 Latency Budgets & SLA Targets
-
-* **L1 Cache Hit (In-Memory Policy):** P50 < 0.2 ms, P99 < 1.0 ms
-* **L2 Cache Hit (Redis Roundtrip):** P50 < 1.5 ms, P99 < 4.0 ms
-* **End-to-End GraphQL Request (with RLS Pushdown):** P50 < 4.0 ms, P95 < 9.0 ms, P99 < 15.0 ms
-* **Arrow IPC Stream (Chunk Egress):** 250 MB/s per core sustained zero-copy throughput
+More than one replica requires `GovernanceDb:Provider = PostgreSql` (any other provider than PostgreSql or SqlServer fails startup) and, outside Development, `Caching:Redis:Enabled = true` for cluster-wide cache/epoch and token-revocation propagation. The PostgreSQL connection must use TLS with certificate verification (`SSL Mode=VerifyFull` or `VerifyCA`; DEP-7) and a dedicated account; apply the schema with `GovernanceDb:MigrationConnectionString` and give the runtime role only the rights it needs (INSERT/SELECT on `AUDIT_LOG_ENTRIES` plus `USAGE` on its sequence; no UPDATE/DELETE/TRUNCATE).
 
 ### 9.3 Runtime & Kestrel Concurrency Configuration
 
-For high-throughput environments, configure ASP.NET Core Kestrel limits in `appsettings.json` under `Gateway:Hosting`:
+Configure ASP.NET Core Kestrel limits in `appsettings.json` under `Gateway:Hosting`:
 ```json
 "Gateway": {
   "Hosting": {
@@ -685,19 +674,19 @@ For high-throughput environments, configure ASP.NET Core Kestrel limits in `apps
 * **Host allow-list (`Gateway:Hosting:AllowedHosts`):** Required outside Development; the gateway refuses to start when the list is empty or contains the bare wildcard `*`. Entries are an exact host (`gateway.corp.example`), `host:port` (that port only) or `*.suffix` (sub-domains only). The `Host` header (the forwarded host when `Gateway:ReverseProxy:Enabled` is true) must match an entry, otherwise the request is answered with `400`. `/health*` is exempt so probes that send the pod IP as `Host` keep working. The CSRF `Origin`/`Referer` check uses the same list (in addition to `Gateway:GraphQL:TrustedOrigins`); `Origin == Host` alone is not trusted. In Development an empty list accepts loopback names only (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`); other host names such as a compose service name must be listed. Helm: `gateway.allowedHosts` (defaults to the ingress hosts); environment variable form: `Gateway__Hosting__AllowedHosts__0`.
 * **Garbage Collection:** Ensure Server GC is enabled in container runtime (`DOTNET_gcServer=1`).
 * **Connection Pooling:** Set upstream database `MaxPoolSize` according to pod replica count to avoid exhausting database connection pools (`MaxPoolSize=100` per pod on typical setups); see section 9.5 for the source settings.
-* **Redis Sizing:** Maintain an active connection pool with `abortConnect=false` and keep-alive pings enabled; L2 policy cache size rarely exceeds 200 MB even with 50,000 active consents.
+* **Redis Sizing:** Maintain an active connection pool with `abortConnect=false` and keep-alive pings enabled.
 
 
 ### 9.4 Sizing for 5,000 Named Users
 
-Reference workload: 5,000 named users (plus about 50 service principals), 10% concurrently active, 1 request per 10 seconds per active user (about 50 rps steady), a peak factor of 10 plus about 100 rps of agents, ETL and MCP, giving a **design peak of about 600 rps cluster-wide** with about 2.5 tables per request; 20 to 50 group SIDs per token; 2,000 to 10,000 governed tables.
+Reference workload for planning: 5,000 named users (plus about 50 service principals), 10% concurrently active, 1 request per 10 seconds per active user (about 50 rps steady), a peak factor of 10 plus about 100 rps of agents, ETL and MCP, so a design peak of about 600 rps cluster-wide with about 2.5 tables per request; 20 to 50 group SIDs per token; 2,000 to 10,000 governed tables. This is the load to test for, not a measured capacity.
 
-| Resource | Recommendation |
+| Resource | Setting |
 | :--- | :--- |
-| Gateway replicas | **3 × 4 vCPU / 8 GB** (2 would carry the load; 3 for HA). Expected hot-path CPU about 1.5 to 3 cores cluster-wide. |
-| Gateway memory | About 1.5 to 2.5 GB steady per replica with the bounded caches. Keep `Caching:L1MemoryCache:SizeLimitMb` at 512 (it bounds the shared memory cache and the consent decision cache separately); leave headroom for buffered exports. |
-| Governance database | PostgreSQL (or SQL Server) with the consent indexes of the baseline ([F-GOV-12](features/f-gov-12-multi-engine-governance-storage.md)). Default pool of 100 connections per replica; verify `replicas × pool ≤ max_connections − headroom`. Audit load is about 5 to 10 batch commits per second at peak instead of one round trip per row. |
-| Redis | Standalone or Redis Cluster (epoch reads are single-key and Cluster-safe). About 2,000 ops/s at peak; the 150 ms staleness budget saves one round trip per request for non-sensitive tables. Enable AOF persistence (F-OPS-02). |
+| Gateway replicas | At least 2 for availability, 3 to keep capacity during a rolling update. Start the load test with 4 vCPU / 8 GB per replica and adjust to the result. |
+| Gateway memory | Keep `Caching:L1MemoryCache:SizeLimitMb` at 512 (it bounds the shared memory cache and the consent decision cache separately); leave headroom for buffered exports. |
+| Governance database | PostgreSQL (or SQL Server) with the consent indexes of the baseline ([F-GOV-12](features/f-gov-12-multi-engine-governance-storage.md)). Default pool of 100 connections per replica; verify `replicas × pool ≤ max_connections − headroom`. Audit entries are written in batch commits instead of one round trip per row; measure the ceiling as described in section 4.aj.1. |
+| Redis | Standalone or Redis Cluster (epoch reads are single-key and Cluster-safe). The staleness budget of epoch reads saves one round trip per request for non-sensitive tables. Enable AOF persistence (F-OPS-02). |
 | Basic-auth clients | Set `Authentication:BasicAuth:MarkerKeyRef` so BI tools pay the password hash once per cluster, not once per replica. |
 | Source databases | Size `Max Pool Size` per source as source capacity divided by the replica count; concurrency per node is bounded by the Interactive resource group (50). |
 | Async jobs | Per-node limits apply (`MaxConcurrentJobs` etc., section 4.ag); raise them per node size and use a shared scratch volume when exports are common. |

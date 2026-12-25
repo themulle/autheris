@@ -36,6 +36,17 @@ public sealed class BorderlineRemovalTests : IClassFixture<BorderlineRemovalTest
         return _factory.CreateClient();
     }
 
+    [Fact]
+    public async Task Article10Certificate_route_returns_404()
+    {
+        const string route = "/api/v1/governance/eu-ai-act/article-10-certificate";
+        using var admin = CreateAdminClient();
+        using var anon = CreateAnonymousClient();
+
+        (await admin.GetAsync(route)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await anon.GetAsync(route)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     [Theory]
     [InlineData("GET", "/api/v1/governance/dp/budget")]
     [InlineData("POST", "/api/v1/governance/dp/budget/reset")]

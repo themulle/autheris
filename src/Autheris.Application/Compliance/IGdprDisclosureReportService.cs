@@ -8,8 +8,8 @@ using Autheris.Domain.Model;
 public interface IGdprDisclosureReportService
 {
     /// <summary>
-    /// Generates a GDPR Art. 15 disclosure report (Right of Access) listing all recipients and recipient categories
-    /// that queried data for a table or data subject through the gateway within the specified time window.
+    /// The table access report: the callers that queried a table through the gateway within the time window. It knows only accesses through
+    /// this gateway, so it is not a complete answer to a GDPR Art. 15 request.
     /// </summary>
     Task<GdprDisclosureReport> GetGdprDataDisclosureReportAsync(
         TableIdentifier? table,

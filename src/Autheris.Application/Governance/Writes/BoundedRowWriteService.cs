@@ -480,7 +480,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                         dbParam.ParameterName = p.ParameterName;
                     }
 
-                    dbParam.Value = p.Value ?? DBNull.Value;
+                    dbParam.Value = TrinoSqlEngine.Ast.Emit.ProviderInstant.ForBinding(p.Value, builtCommand.Dialect) ?? DBNull.Value;
                     command.Parameters.Add(dbParam);
                 }
 

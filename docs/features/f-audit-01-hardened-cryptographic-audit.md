@@ -2,9 +2,11 @@
 
 ## Executive Summary
 
-Autheris features an enterprise-grade, cryptographically verifiable audit subsystem designed for high throughput, tamper resistance, and regulatory compliance (SEC Rule 17a-4, GDPR Art. 17/30, HIPAA, and BaFin). 
+Autheris writes its audit log to an append-only table and links the entries in an HMAC-SHA256 hash chain. Signed anchors of the chain are stored outside the database, so a changed, removed or cut-off entry is found by the chain verification.
 
-The audit subsystem decouples in-memory high-throughput hash chaining from periodic, asymmetrically signed chain anchors. It enforces strict **fail-closed startup guarantees** in production, **transactional audit enrollment** to prevent phantom records upon database rollbacks, and **PII redaction** to reconcile the GDPR "Right to be Forgotten" with immutable audit logging.
+These are technical controls. Autheris is not certified or assessed against a law or a standard; whether a deployment meets one (for example a retention rule for records) depends on the storage of the database and the anchors, the retention settings and the processes of the operator.
+
+The audit subsystem decouples in-memory high-throughput hash chaining from periodic, asymmetrically signed chain anchors. It enforces strict **fail-closed startup guarantees** in production, **transactional audit enrollment** to prevent phantom records upon database rollbacks, and **redaction of literal values**, so that personal data in statements is not written to the append-only log.
 
 ---
 
@@ -24,9 +26,9 @@ The audit subsystem decouples in-memory high-throughput hash chaining from perio
 - If the outer transaction commits (`OnTransactionCommitted`), the audit sequence numbers and entry hashes are permanently finalized.
 - If the transaction is rolled back (`OnTransactionRolledBack`), the in-memory sequence numbers and chain hashes automatically revert to the committed state. This completely eliminates phantom audit records.
 
-### 4. GDPR Art. 17 Compliant PII Scrubbing (AU-06 & AU-07)
+### 4. Redaction of Literal Values (AU-06 & AU-07)
 - Raw SQL queries sent through WebSQL or Declarative SQL endpoints are canonicalized via [`AuditCanonicalizer`](../../src/Autheris.Domain/Audit/AuditCanonicalizer.cs).
-- Literal values (strings, numbers, timestamps) are scrubbed and parameterized (`@p_redacted`), preventing personal data from being immutably sealed into WORM storage while maintaining verifiable query structure integrity.
+- Literal values (strings, numbers, timestamps) are scrubbed and parameterized (`@p_redacted`), so personal data in a statement does not enter the append-only log while its structure stays verifiable.
 
 ### 5. Resilient Dead-Letter Channel & Backpressure (AU-05)
 - The audit ingestion pipeline uses bounded channel buffering with `BoundedChannelFullMode.Wait`.
@@ -101,7 +103,7 @@ Keyset-paged, newest-first listing of audit rows by chain sequence.
 
 Items carry `sequence`, `occurredAt`, `eventType`, `decision`, `actorSid`, `actorKind`, `targetTable`, `targetColumn` and `traceId`; the response carries `items`, `nextCursor` (null on the last page) and `scopeTruncated`. The grant list `GET /api/v1/grants` uses the same paging model ([F-GOV-11, section 7](f-gov-11-declarative-access-profiles.md#7-grant-listing-get-apiv1grants)).
 
-**Table-level entries of SQL reads.** A governed single-source SQL read writes its `WEBSQL_QUERY` statement entry (target: the data source, details: anonymized statement, digest, `tableEntries: true`) and, through the same audit path, one `TABLE_QUERY` entry per accessed table (target: the table; details: statement digest, channel, data source and the grants behind the decision, no statement text). Filters by table (`targetTable`, the GDPR disclosure report, impact analysis) therefore find these reads. Channels that write their own table entry (OData, GraphQL, aggregations) do not get a second one; cross-source statements write one source-read entry per table.
+**Table-level entries of SQL reads.** A governed single-source SQL read writes its `WEBSQL_QUERY` statement entry (target: the data source, details: anonymized statement, digest, `tableEntries: true`) and, through the same audit path, one `TABLE_QUERY` entry per accessed table (target: the table; details: statement digest, channel, data source and the grants behind the decision, no statement text). Filters by table (`targetTable`, the table access report, impact analysis) therefore find these reads. Channels that write their own table entry (OData, GraphQL, aggregations) do not get a second one; cross-source statements write one source-read entry per table.
 
 ---
 

@@ -567,7 +567,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(scope.ServiceProvider));
             metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
                 request.Sql, user, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
-                scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);
+                scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), request.TrinoSession, request.Parameters, sessionToken).ConfigureAwait(false);
         }
         if (metadataResult != null)
         {
@@ -583,7 +583,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             metadataBudget.EnsureWithinBudget(metadataResult);
-            return Retain(scope.ServiceProvider, PrepareStatementResult(metadataResult));
+            return Retain(scope.ServiceProvider, PrepareStatementResult(TrinoDescribeOutput.Apply(request, metadataResult)));
         }
 
         var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
@@ -592,7 +592,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
             var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             budget.EnsureWithinBudget(result);
-            return Retain(scope.ServiceProvider, PrepareStatementResult(result));
+            return Retain(scope.ServiceProvider, PrepareStatementResult(TrinoDescribeOutput.Apply(request, result)));
         }
         finally
         {
