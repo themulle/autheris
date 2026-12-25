@@ -56,6 +56,25 @@ public sealed partial class BenchmarkStackHardeningTests
         }
     }
 
+    /// <summary>What the gateway and PostgreSQL containers need to start: the opt-in, the settings of the stack and the sources of this checkout.</summary>
+    [Fact]
+    public void BenchmarkStack_StartsAsShipped()
+    {
+        string deploy = Path.Combine(FindRepoRoot(), "deploy");
+        string compose = File.ReadAllText(Path.Combine(deploy, "podman-compose.yaml"));
+        string gateway = ServiceBlock(compose, "gqlgateway-api");
+        gateway.ShouldContain("ASPNETCORE_ENVIRONMENT: Development");
+        gateway.ShouldContain("AUTHERIS_ALLOW_DEV_IN_CONTAINER: \"true\"");
+        gateway.ShouldContain("- ./containers/gqlgateway-api/appsettings.Benchmark.json:/app/appsettings.Development.json:ro");
+        ServiceBlock(compose, "postgres").ShouldContain("- postgres-data:/var/lib/postgresql:", customMessage: "PostgreSQL 18 and later refuse a mount on .../data");
+
+        File.ReadAllText(Path.Combine(deploy, "scripts", "stage_sources.sh")).ShouldContain("REPO_ROOT=\"$(cd \"${ROOT_DIR}/..\" && pwd)\"");
+        foreach (string script in new[] { Path.Combine(deploy, "run-benchmark.sh"), Path.Combine(deploy, "scripts", "smoke-compose.sh") })
+        {
+            File.ReadAllText(script).ShouldContain("scripts/stage_sources.sh");
+        }
+    }
+
     [Fact]
     public void ReverseProxy_RunsReadOnlyWithTmpfsWritablePaths()
     {

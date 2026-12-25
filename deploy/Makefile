@@ -42,12 +42,12 @@ test-ext:
 up:
 	@./scripts/generate-env.sh
 	@./scripts/stage_sources.sh
-	podman compose up -d --build postgres redis gqlgateway-api reverse-proxy prometheus grafana || \
-	podman-compose up -d --build postgres redis gqlgateway-api reverse-proxy prometheus grafana
+	podman compose -f podman-compose.yaml up -d --build postgres redis gqlgateway-api reverse-proxy prometheus grafana || \
+	podman-compose -f podman-compose.yaml up -d --build postgres redis gqlgateway-api reverse-proxy prometheus grafana
 
 # Tear down containers and networks
 down:
-	podman compose down || podman-compose down
+	podman compose -f podman-compose.yaml down || podman-compose -f podman-compose.yaml down
 
 # Execute Redis outage chaos test against running environment
 chaos:

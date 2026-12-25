@@ -109,8 +109,8 @@ if [[ ! -f .env ]]; then
     log_warn_env() { echo -e "\033[1;33m[GqlGateway Bench]\033[0m $1"; }
     log_warn_env "No .env found - generating random benchmark secrets via scripts/generate-env.sh"
     ./scripts/generate-env.sh
-elif [[ ! -f certs/sqlserver.crt ]]; then
-    # SR-D-08: existing .env but no SQL Server TLS certificate yet; the script keeps the .env untouched.
+elif [[ ! -f certs/sqlserver.crt ]] || ! grep -q '^ACCESS_PLAN_SIGNING_KEY=' .env; then
+    # SR-D-08: an existing .env without the SQL Server TLS certificate or a key added since; the script keeps the stored values.
     ./scripts/generate-env.sh
 fi
 set -a
@@ -171,7 +171,7 @@ log "Waiting for services to become healthy..."
 MAX_RETRIES=60
 READY=false
 for ((i=1; i<=MAX_RETRIES; i++)); do
-    if curl -fsS "http://localhost:${REVERSE_PROXY_PORT:-8082}/health/ready" 2>/dev/null | grep -q '"Ready"'; then
+    if curl -fsS "http://localhost:${REVERSE_PROXY_PORT:-8082}/health/ready" >/dev/null 2>&1; then
         READY=true
         break
     fi
