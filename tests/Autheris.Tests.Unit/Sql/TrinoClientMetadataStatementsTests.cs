@@ -306,14 +306,12 @@ public sealed class TrinoClientMetadataStatementsTests
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(Orders) with { Discovery = discovery };
         var options = new Autheris.Domain.Options.GatewayOptions { WebSql = new Autheris.Domain.Options.WebSqlOptions { ExecutionTimeoutSeconds = 1 } };
 
-        await Should.ThrowAsync<TimeoutException>(() => TrinoMetadataQueryHandler.TryExecuteAsync(
+        var refusal = await Should.ThrowAsync<TimeoutException>(() => TrinoMetadataQueryHandler.TryExecuteAsync(
             "SELECT table_name FROM information_schema.tables", Wp0.User("S-1-5-21-USER"), Wp0.Tables(Orders), Wp0.Consents(Wp0.Allow(Orders.Identifier, "S-1-5-21-USER", "id")),
-            options, null, visibility));
+            options, null, visibility).WaitAsync(TimeSpan.FromSeconds(20)));
+        refusal.Message.ShouldBe("The metadata statement exceeded the execution time limit.");
 
-        static async ValueTask<Autheris.Application.Catalog.Discovery.DiscoveryPage> Endless(System.Threading.CancellationToken ct)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(20), ct);
-            throw new InvalidOperationException("the read was not stopped");
-        }
+        static async ValueTask<Autheris.Application.Catalog.Discovery.DiscoveryPage> Endless(System.Threading.CancellationToken ct) =>
+            await new TaskCompletionSource<Autheris.Application.Catalog.Discovery.DiscoveryPage>().Task.WaitAsync(ct);
     }
 }
