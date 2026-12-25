@@ -463,8 +463,7 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
                     bool limitArgumentPresent = false;
                     foreach (var arg in field.Arguments)
                     {
-                        // The tree builder reads only 'first'; another argument of that kind is a parameter of the upstream HTTP operation.
-                        if (treeField ? arg.Name.Value == "first" : IsRowLimitArgument(arg.Name.Value))
+                        if (treeField ? arg.Name.Value == "first" : IsRowLimitArgument(arg.Name.Value)) // a tree field pages by 'first' only; any other name is an upstream HTTP parameter
                         {
                             limitArgumentPresent = true;
                             if (arg.Value is NullValueNode && treeField)

@@ -561,25 +561,15 @@ public sealed partial class AccessDecisionPoint
             }
         }
 
-        if (profiles.Count > 0 && !metadata.IsDelegatedSource)
-        {
-            if (profiles.Any(p => p.RowScope.Count > 0))
-            {
-                decision = await TableAccessPolicy.ApplyAccessProfileRowScopesAsync(
-                    decision,
-                    query,
-                    profiles,
-                    _rowScopeCompiler,
-                    _typedPolicies?.CallerAttributes,
-                    ct).ConfigureAwait(false);
-                if (!decision.IsAllowed)
-                {
-                    return decision;
-                }
-            }
-        }
-
-        return decision;
+        return !metadata.IsDelegatedSource && profiles.Any(p => p.RowScope.Count > 0)
+            ? await TableAccessPolicy.ApplyAccessProfileRowScopesAsync(
+                decision,
+                query,
+                profiles,
+                _rowScopeCompiler,
+                _typedPolicies?.CallerAttributes,
+                ct).ConfigureAwait(false)
+            : decision;
     }
 
     private async Task<TableAccessDecision> ApplyRowFilterRecipeAsync(
