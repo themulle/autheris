@@ -551,6 +551,8 @@ query CheckBreakingChangeRisk {
 }
 ```
 
+Owners and administrators see the exact numbers. Other callers get the day of the last access, and `activeReadersCount: 0` with `suppressedSmallGroups: true` when one or two readers used the table.
+
 ### 6.3 Risk Response Matrix
 - **`CRITICAL`**: Active dashboards/pipelines + high query volume. **Action:** Enforce minimum 14-day deprecation notice. Coordinate deployment windows with affected data owners. Provide temporary backward-compatibility views.
 - **`HIGH`**: Downstream pipelines or dashboards depend on the table, but recent query activity is low. **Action:** Notify team leads of affected downstream systems before release.
