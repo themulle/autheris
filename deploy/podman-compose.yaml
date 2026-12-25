@@ -39,7 +39,8 @@ services:
     volumes:
       - ./sql/01-init-schema.sql:/docker-entrypoint-initdb.d/01-init-schema.sql:ro,Z
       - ./sql/02-seed-data.sh:/docker-entrypoint-initdb.d/02-seed-data.sh:ro,Z
-      - postgres-data:/var/lib/postgresql/data:Z
+      # PostgreSQL 18 and later keep the data in a version directory below this path and refuse a mount on .../data.
+      - postgres-data:/var/lib/postgresql:Z
     ports:
       - "${BIND_ADDR:-127.0.0.1}:5432:5432"
     healthcheck:
@@ -209,6 +210,7 @@ services:
       # ASPNETCORE_ENVIRONMENT=Development disables production TLS, auth and secret enforcement (ConnectionTlsPolicy, SR-L-02).
       # Never copy this block into a shared, staging or production deployment; use PostgreSQL with SSL Mode=VerifyFull instead.
       ASPNETCORE_ENVIRONMENT: Development
+      AUTHERIS_ALLOW_DEV_IN_CONTAINER: "true"
       ASPNETCORE_URLS: http://+:5050
       # MISC-05: this service has no memory limit, so the OLAP memory budget is set explicitly (fail-closed validator).
       Gateway__DuckDbOlap__MemoryBudgetBytes: "2147483648"
@@ -233,6 +235,8 @@ services:
       # Extension feature flags toggled per scenario
       Gateway__Lakehouse__Enabled: "${ENABLE_LAKEHOUSE:-true}"
     volumes:
+      # The settings of this stack (ForwardAuth realm, trust lists, data sources) take the place of the development defaults.
+      - ./containers/gqlgateway-api/appsettings.Benchmark.json:/app/appsettings.Development.json:ro,z
       # SR-D-08: pinned SQL Server certificate (ServerCertificate in the crm connection string).
       - ./certs/sqlserver.crt:/certs/sqlserver.crt:ro,z
     ports:

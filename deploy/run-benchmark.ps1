@@ -105,39 +105,20 @@ Write-Success "Using compose orchestrator: $composeCmd"
 # SR-D-08: run ./scripts/generate-env.sh once (bash/openssl, e.g. WSL) to create deploy/.env and deploy/certs/ before the first run.
 $env:COMPOSE_FILE = "podman-compose.yaml"
 
-# 2. Stage Source Code if needed
+# 2. Stage the sources of this checkout (build context of the gateway image)
+$repoRoot = Split-Path -Parent $ScriptDir
 $srcBuild = Join-Path $ScriptDir "src_build"
-if (-not (Test-Path (Join-Path $srcBuild "src"))) {
-    Write-Info "Staging GqlGateway source code..."
-    $candidate = Join-Path (Split-Path -Parent $ScriptDir) "gql"
-    if (-not (Test-Path $candidate)) {
-        $candidate = "C:\root\gql"
-    }
-    if (Test-Path (Join-Path $candidate "src")) {
-        New-Item -ItemType Directory -Path $srcBuild -Force | Out-Null
-        Copy-Item -Path (Join-Path $candidate "Directory.Build.props") -Destination $srcBuild -Force
-        Copy-Item -Path (Join-Path $candidate "Autheris.sln") -Destination $srcBuild -Force
-        Copy-Item -Path (Join-Path $candidate "src") -Destination $srcBuild -Recurse -Force
-        Get-ChildItem -Path $srcBuild -Include "bin", "obj" -Recurse -Directory | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Success "Source code staged successfully."
-    } else {
-        Write-Warn "Could not find sibling 'gql' directory. Assuming build context is self-contained."
-    }
+if (-not (Test-Path (Join-Path $repoRoot "src/Autheris.Api"))) {
+    Write-Err "$repoRoot is not an Autheris checkout."
+    exit 1
 }
-$srcExt = Join-Path $srcBuild "gql_extensions"
-if (-not (Test-Path (Join-Path $srcExt "src"))) {
-    $candidateExt = Join-Path (Split-Path -Parent $ScriptDir) "gql_extensions"
-    if (-not (Test-Path $candidateExt)) {
-        $candidateExt = "C:\root\gql_extensions"
-    }
-    if (Test-Path (Join-Path $candidateExt "src")) {
-        New-Item -ItemType Directory -Path $srcExt -Force | Out-Null
-        Copy-Item -Path (Join-Path $candidateExt "Directory.Build.props") -Destination $srcExt -Force
-        Copy-Item -Path (Join-Path $candidateExt "src") -Destination $srcExt -Recurse -Force
-        Get-ChildItem -Path $srcExt -Include "bin", "obj" -Recurse -Directory | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Success "GqlGateway.Extensions staged successfully."
-    }
+if (Test-Path $srcBuild) { Remove-Item -Path $srcBuild -Recurse -Force }
+New-Item -ItemType Directory -Path $srcBuild -Force | Out-Null
+foreach ($item in @("src", "Directory.Build.props", "NuGet.config", "global.json")) {
+    Copy-Item -Path (Join-Path $repoRoot $item) -Destination $srcBuild -Recurse -Force
 }
+Get-ChildItem -Path $srcBuild -Include "bin", "obj" -Recurse -Directory | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+Write-Success "Sources staged."
 
 # Ensure results folder exists
 $resultsDir = Join-Path $ScriptDir "results"

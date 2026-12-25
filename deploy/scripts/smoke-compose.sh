@@ -36,6 +36,7 @@ fi
 if [ ! -f certs/sqlserver.crt ]; then GENERATED_CERTS=1; fi
 if [ ! -f .env ]; then GENERATED_ENV=1; fi
 bash scripts/generate-env.sh >/dev/null
+bash scripts/stage_sources.sh
 
 ENV_FILE="$(mktemp)"
 chmod 600 "$ENV_FILE"

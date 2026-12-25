@@ -5,30 +5,12 @@
 
 # --- Stage 1: Build & Publish ---
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
-WORKDIR /
-
-# Copy project files first for optimal docker layer caching
-COPY src_build/Autheris.sln src_build/Directory.Build.props /gql/
-COPY src_build/src/Autheris.Domain/Autheris.Domain.csproj src_build/src/Autheris.Domain/packages.lock.json /gql/src/Autheris.Domain/
-COPY src_build/src/Autheris.Application/Autheris.Application.csproj src_build/src/Autheris.Application/packages.lock.json /gql/src/Autheris.Application/
-COPY src_build/src/Autheris.GraphQL/Autheris.GraphQL.csproj src_build/src/Autheris.GraphQL/packages.lock.json /gql/src/Autheris.GraphQL/
-COPY src_build/src/Autheris.Infrastructure/Autheris.Infrastructure.csproj src_build/src/Autheris.Infrastructure/packages.lock.json /gql/src/Autheris.Infrastructure/
-COPY src_build/src/Autheris.Api/Autheris.Api.csproj src_build/src/Autheris.Api/packages.lock.json /gql/src/Autheris.Api/
-COPY src_build/NuGet.config /gql/
-
-COPY src_build/gql_extensions/Directory.Build.props /gql_extensions/
-COPY src_build/gql_extensions/src/Autheris.Extensions/Autheris.Extensions.csproj /gql_extensions/src/Autheris.Extensions/
-
 WORKDIR /gql
+
+# The sources are staged by scripts/stage_sources.sh
+COPY src_build/ ./
 RUN dotnet restore src/Autheris.Api/Autheris.Api.csproj --locked-mode
-
-# Copy remaining source code
-COPY src_build/src/ /gql/src/
-COPY src_build/gql_extensions/src/ /gql_extensions/src/
-
-# Build and publish
-WORKDIR /gql/src/Autheris.Api
-RUN dotnet publish -c Release -o /app/publish --no-restore -p:AutherisIncludeTestAuth=false
+RUN dotnet publish src/Autheris.Api/Autheris.Api.csproj -c Release -o /app/publish --no-restore -p:AutherisIncludeTestAuth=false
 
 # --- Stage 2: Runtime Image ---
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime

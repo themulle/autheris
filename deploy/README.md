@@ -15,7 +15,6 @@
 >   honoured by nginx for loopback only; other clients always get `FinanceUser`.
 > - Gateway trust lists (`TrustedNetworks`, `KnownNetworks`) are limited to the compose subnet `10.89.77.0/24`.
 > - No secrets are baked into the container images; they are injected at runtime from `.env`.
->   for the local mock server only.
 
 Reproducible load and latency benchmark environment for **Autheris** (a .NET 11 GraphQL gateway with consent, row-level security and column-masking governance), built on **Podman Compose**. The stack is defined in `podman-compose.yaml` and driven by `run-benchmark.sh` / `run-benchmark.ps1` or the `Makefile`.
 
@@ -50,9 +49,7 @@ Container and service names still carry the historical prefix `gqlgateway-`.
 | `load-generator` | k6 container running `containers/load-generator/k6-benchmark.js`. |
 | `prometheus`, `grafana` | Metrics scraping and the dashboard in `containers/monitoring/dashboards` (profile `monitoring`). |
 
-The stack needs a decision before it starts as shipped: with `ASPNETCORE_ENVIRONMENT=Development` in a container, startup is refused unless `AUTHERIS_ALLOW_DEV_IN_CONTAINER` is set, and the Development environment does not load `appsettings.Benchmark.json`, which holds the ForwardAuth settings described here. Either run the gateway with `ASPNETCORE_ENVIRONMENT=Benchmark` (TLS PostgreSQL), or set the opt-in and supply the ForwardAuth settings through environment variables.
-
-`ASPNETCORE_ENVIRONMENT=Development` is set for the gateway container; it disables production TLS, auth and secret enforcement (`ConnectionTlsPolicy`). Never copy this block into a shared, staging or production deployment; use PostgreSQL with `SSL Mode=VerifyFull` there.
+`ASPNETCORE_ENVIRONMENT=Development` is set for the gateway container; it disables production TLS, auth and secret enforcement (`ConnectionTlsPolicy`). The container opts in with `AUTHERIS_ALLOW_DEV_IN_CONTAINER=true` and mounts `containers/gqlgateway-api/appsettings.Benchmark.json` (ForwardAuth realm, trust lists, data sources) in place of the development defaults. The image is built from this checkout: `scripts/stage_sources.sh` copies the sources to `src_build/`. Never copy this block into a shared, staging or production deployment; use PostgreSQL with `SSL Mode=VerifyFull` there.
 
 ---
 
