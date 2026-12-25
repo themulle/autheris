@@ -68,6 +68,9 @@ public static class ApiErrorCodes
     public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";
     public const string ContractImportConflict = "CONTRACT_IMPORT_CONFLICT";
     public const string ContractImportBusy = "CONTRACT_IMPORT_BUSY";
+    public const string MetadataProposalConflict = "METADATA_PROPOSAL_CONFLICT";
+    public const string MetadataProposalSelectionChanged = "METADATA_PROPOSAL_SELECTION_CHANGED";
+    public const string MetadataProposalsInterrupted = "METADATA_PROPOSALS_INTERRUPTED";
     public const string CatalogReservedSourceName = "CATALOG_RESERVED_SOURCE_NAME";
     public const string OlapQueryFailed = "OLAP_QUERY_FAILED";
     public const string OlapResultTooLarge = "OLAP_RESULT_TOO_LARGE";

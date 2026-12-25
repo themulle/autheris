@@ -1,10 +1,10 @@
 # Data contract import (ODCS)
 
-The optional module `dataproducts` reads data contracts in the [Open Data Contract Standard](https://github.com/bitol-io/open-data-contract-standard) (ODCS, versions `v3.2.0` and `v3.1.0`), compares them with the catalog and returns a plan. An apply writes the contracts and stores every change that needs a second person as a proposal. An import never creates a table, a connection, an owner or a grant, and an imported contract has no effect on reads.
+The optional module `dataproducts` reads data contracts in the [Open Data Contract Standard](https://github.com/bitol-io/open-data-contract-standard) (ODCS, versions `v3.2.0` and `v3.1.0`), compares them with the catalog and returns a plan. An apply writes the contracts and stores every change that needs a second person as a proposal. An approved proposal is written to the catalog. An import never creates a table, a connection, an owner or a grant, and an imported contract has no effect on reads.
 
 Enable the module with `Gateway:Modules:Enabled = ["dataproducts"]`. Without it the route answers 404.
 
-## Route
+## Import route
 
 `POST /api/v1/integrations/data-products/contracts/import`
 
@@ -60,10 +60,83 @@ The apply sends the same body with the `planHash` of the plan. The gateway plans
 
 The last import counts: a proposal replaces the pending one of the same field, which expires, when its value or its reason differs. A proposal that is already pending with the same value and reason is not stored again. Proposals for relationships never replace each other.
 
+## Review of the proposals
+
+| Route | Purpose |
+|---|---|
+| `GET /api/v1/integrations/data-products/proposals` | Lists proposals, ordered by table |
+| `POST /api/v1/integrations/data-products/proposals/{proposalId}/decision` | Approves or rejects one proposal |
+| `POST /api/v1/integrations/data-products/proposals/decisions` | Previews (default) or decides all pending proposals of a filter |
+
+### Who may do what
+
+- A governance administrator (`GovernanceAdmin`) lists and decides proposals, but never one they submitted themselves. A read-only token cannot decide.
+- The owner of a table lists its proposals and cannot decide them. A relationship is listed only when the owner owns both tables. Of a changed quality rule an owner sees the severity and a digest; the text of the rule is shown to governance administrators.
+- A table the caller does not manage gives the same empty list as a table that does not exist.
+- Approving a control needs the same authority as the direct edit. Replacing a global classification or a global masking rule therefore also needs the gateway administrator role.
+
+### List
+
+With `status=APPROVED`, `inForce` says whether the catalog still holds the text this proposal set, and `sourceText` is a different text that a synchronization brought since. `sourceDiffers=true` lists only entries with such a text.
+
+The filters `table` (`source.schema.table`), `sourceDocument` (the `id` of the contract), `runId`, `kind` and `status` can be combined. `status` is `PENDING` (default), `APPROVED`, `REJECTED` or `EXPIRED`. `kind` is a plan field; `assertion` stands for all assertions. The list uses `limit` and `cursor`. A page can hold fewer rows than `limit` before the end, so follow `nextCursor` until it is `null`. It has no total count. On SQL Server a proposal that is being decided at that moment can be missing from a page.
+
+An entry holds the value the proposal was based on, the proposed value, the `justification` of the document (for `table.nonPersonal`), who submitted and decided it, and the repository and commit of the import. `status=APPROVED` with a `table` shows where an approved text came from.
+
+### Decide one proposal
+
+```json
+{ "decision": "approve", "reason": "checked with the department" }
+```
+
+`decision` is `approve` or `reject`. A rejection needs a `reason` (at most 512 characters on one line). A refused decision writes nothing and answers `409 METADATA_PROPOSAL_CONFLICT` with one of these reasons:
+
+| `reason` | Meaning |
+|---|---|
+| `STATE_CHANGED` | The catalog holds neither the value the proposal was based on nor the proposed one. Import the document again. |
+| `ALREADY_DECIDED` | The proposal is no longer pending |
+| `EXPIRED` | The proposal expired, or a later import replaced it with another value or reason |
+| `SELF_DECISION` | The caller submitted the proposal |
+| `TARGET_NOT_AVAILABLE` | The table, column or contract is not available |
+| `NOT_APPLICABLE` | A rule of the direct edit refuses the value |
+| `ALREADY_IN_FORCE` | A rejection, but the catalog already holds the proposed value. Approve the proposal, or change the value in the catalog first. |
+| `BUSY` | Another decision of the same proposal is running |
+
+A proposal is never stored as approved without its catalog change. When a change was written and the approval could not be stored, the proposal stays pending; approving it again completes it, as long as the catalog still holds exactly the proposed value.
+
+### Decide many proposals
+
+```json
+{ "decision": "approve", "filter": { "sourceDocument": "orders" }, "selectionHash": null, "reason": null }
+```
+
+`filter` takes `table`, `sourceDocument`, `runId` and `kind`; without a filter all pending proposals are meant. The preview returns the number of proposals, the number per kind and the `selectionHash`. The decision sends the same body with this hash and `dryRun=false`. The hash covers the proposals with their current and proposed values, so any change since the preview answers `409 METADATA_PROPOSAL_SELECTION_CHANGED` and decides nothing.
+
+- An approval covers names, descriptions, search terms, granularity and relationships. Changes of a control or a contract are approved one by one; `needSingleApproval` counts them. A rejection covers every kind.
+- Proposals the caller submitted are left out and counted in `ownProposals`.
+- Of several pending proposals for one text the latest one is approved. The older ones stay pending with `STATE_CHANGED`.
+- The set is worked through in parts of up to 1,000 proposals and 500 tables. The texts of a part and their approvals are stored together or not at all.
+- `complete` is `false` when a proposal could not be decided. `conflictCounts` counts these per reason, `conflicts` lists the first 100. They stay pending. A rejection leaves out proposals whose value is in force and reports them as `ALREADY_IN_FORCE`.
+- `503 METADATA_PROPOSALS_INTERRUPTED` means that the run stopped early. `decided` says how many decisions are stored. A new preview covers the rest.
+- One filter may match up to 250,000 proposals.
+
+Every table with a decision has an audit entry `METADATA_PROPOSAL_DECIDED` with counts, a hash of the proposal ids and no text. Every run and every preview has one entry `METADATA_PROPOSALS_BULK_DECIDED` with its counts and the `selectionHash`.
+
+### Approved texts and other sources
+
+An approved name, description, list of search terms or granularity stays whatever a synchronization brings: dbt, the HTTP API sync, OpenAPI imports and catalog imports follow the same rule. A different text of a source is not lost, the review shows it as `sourceText`. An empty value changes nothing. Texts nobody approved follow their source as before.
+
+Only a person replaces an approved text: by approving a proposal of a later import, or with a column description in a table definition sent to the catalog API. The description then no longer counts as approved.
+
+A record of approvals that a source brings itself has no effect. In a rolling upgrade, approve proposals only after every replica runs a version with this review: a synchronization on an older replica does not know the approvals and replaces approved texts.
+
+The granularity is stored with the table. The search and the dataset description do not show it.
+
 ## Tables and contracts
 
 - `servers[]` needs exactly one entry whose `environment` equals the configured one. Its `schema` setting names the schema of the tables. The entry never creates a connection.
-- A table is found by schema and `physicalName` (or `name`). A table that is not in the catalog is reported as `UNKNOWN_TABLE`. A name that several data sources share rejects the import (`AMBIGUOUS_TABLE`).
+- A table is found by schema and `physicalName` (or `name`). A table that is not in the catalog is reported as `UNKNOWN_TABLE`. A name that several data sources share rejects the import (`AMBIGUOUS_TABLE`), unless `ServerDataSources` maps the server to one of them.
+- `ServerDataSources` is read with the `id` of the `servers[]` entry, then its `server` name, then its `database` or `catalog`; the first match counts. A mapped document finds only tables of that data source. Similar names are never guessed.
 - Each table has one contract. Several documents may describe different tables of the same schema, in one request or in several.
 - A table named twice in a request rejects it (`DUPLICATE_TABLE`), and so does a table that has an active contract from a document with another `id` (`TABLE_HAS_ACTIVE_CONTRACT`). To move tables to another document, first import the old document with `status: deprecated`.
 - A table or column that is missing from a document is never removed. Assertions are added and changed, not removed.
@@ -72,7 +145,7 @@ The last import counts: a proposal replaces the pending one of the same field, w
 
 | Document field | Plan field | Treatment |
 |---|---|---|
-| `version`, `status`, `id` | `contract.*` | Applied. `retired` and going back to a draft are proposals. |
+| `version`, `status`, `id` | `contract.*` | Applied. `retired` (kept as deprecated) and going back to a draft are proposals. A `retired` document does not create a contract. |
 | `quality[]` | `assertion.<id>` | New rules and changes of other rules are applied. Every change of a stored critical rule is a proposal (see below). SQL text is documentation and never executed. |
 | `businessName` | `table.displayName`, `column.displayName` | Proposal, at most 200 characters |
 | `description` of a table or column | `table.description`, `column.description` | Proposal, at most 2,000 characters |
@@ -147,6 +220,7 @@ Section `Gateway:DataProducts`. A value outside its range stops the start of the
 | Key | Default | Range | Description |
 |---|---|---|---|
 | `Environment` | empty | 64 characters | The `servers[].environment` to match. While it is empty every import is rejected. |
+| `ServerDataSources` | empty | 200 entries, 256 characters | Data source name per contract server, for example `ServerDataSources:erp-prod = erp` |
 | `MaxRequestBytes` | 67108864 | `MaxDocumentBytes` to 268435456 | Size of one import request |
 | `MaxDocumentsPerRequest` | 50 | 1 to 50 | Documents in one request |
 | `MaxDocumentBytes` | 8388608 | 1 to 33554432 | Size of one document |

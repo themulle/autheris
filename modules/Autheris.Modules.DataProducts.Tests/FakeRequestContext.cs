@@ -2,6 +2,7 @@ namespace Autheris.Modules.DataProducts.Tests;
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,8 +30,11 @@ internal sealed class FakeRequestContext : IModuleRequestContext
 
     public IResult? TryApplyBodyLimit(HttpRequest request, long maxBytes, string tooLargeMessage) => null;
 
-    public Task<(string? Body, IResult? Error)> TryReadBodyAsync(HttpRequest request, long maxBytes, string tooLargeMessage, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public async Task<(string? Body, IResult? Error)> TryReadBodyAsync(HttpRequest request, long maxBytes, string tooLargeMessage, CancellationToken ct)
+    {
+        using var reader = new StreamReader(request.Body);
+        return (await reader.ReadToEndAsync(ct), null);
+    }
 
     public Task<IResult> WithBodyLimitAsync(Func<Task<IResult>> action, string tooLargeMessage) => action();
 
@@ -48,7 +52,15 @@ internal sealed class FakeRequestContext : IModuleRequestContext
         return HttpResults.StatusCode(status);
     }
 
-    public bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem) => throw new NotSupportedException();
+    public ModuleListPage? Page { get; init; }
+
+    public bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem)
+    {
+        (page, problem) = (Page, null);
+        return Page is not null;
+    }
+
+    public IResult OkStorePage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> rows, string? nextPosition) => HttpResults.Ok(new { items = rows, next = nextPosition });
 
     public IResult OkListPage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> authorizedRows, Func<T, string> key) => throw new NotSupportedException();
 }

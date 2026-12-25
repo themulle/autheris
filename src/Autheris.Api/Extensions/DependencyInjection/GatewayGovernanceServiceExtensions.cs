@@ -331,6 +331,8 @@ public static partial class GatewayGovernanceServiceExtensions
         // Issue #1971: metadata imports and reviewable proposals.
         services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalStore>(sp =>
             new MetadataProposalStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        services.AddSingleton<Autheris.Application.Governance.Metadata.IMetadataProposalSetWriter>(sp =>
+            new MetadataProposalSetWriter(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<ITableMetadataRepository>()));
         // Issue #1122: Unity Catalog provisioning ledger and feedback (writes carry their audit in the governance transaction).
         services.AddSingleton<Autheris.Application.Governance.Provisioning.IUcProvisioningStore>(sp =>
             new UcProvisioningStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>(), timeProvider: sp.GetService<TimeProvider>()));

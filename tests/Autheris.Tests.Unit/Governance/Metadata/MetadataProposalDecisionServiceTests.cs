@@ -1,7 +1,9 @@
 namespace Autheris.Tests.Unit.Governance.Metadata;
 
 using System.Security.Claims;
+using Autheris.Application.Catalog;
 using Autheris.Application.Governance.Metadata;
+using Autheris.Application.Governance.Ownership;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
@@ -19,7 +21,6 @@ public sealed class MetadataProposalDecisionServiceTests
     private const string Approver = "S-1-5-21-2000";
     private static readonly DateTimeOffset T0 = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
     private static readonly string Hash = MetadataStateHash.Compute("PUBLIC", "orders");
-    private static readonly string OtherHash = MetadataStateHash.Compute("INTERNAL", "orders");
 
     private static ClaimsPrincipal User(string sid, params string[] roles)
     {
@@ -31,12 +32,15 @@ public sealed class MetadataProposalDecisionServiceTests
     private static MetadataProposal Proposal(string id = "p1", DateTimeOffset? expires = null, string submittedBy = Submitter) =>
         new(id, null, "acme.sales.orders", "email", "PROTECTION_CLASS_LOWERED", "CONFIDENTIAL", "INTERNAL", Hash, MetadataProposalStatus.Pending, submittedBy, T0, expires ?? T0.AddDays(14));
 
-    private static (InMemoryMetadataProposalStore Store, InMemoryAuditWriter Audit, FakeTimeProvider Time, MetadataProposalDecisionService Service) Create(Exception? auditFailure = null)
+    private static (InMemoryMetadataProposalStore Store, InMemoryAuditWriter Audit, FakeTimeProvider Time, MetadataProposalDecisionService Service) Create(
+        Exception? auditFailure = null, FakeProposalWrites? writes = null, IContainerOwnership? owners = null)
     {
         var store = new InMemoryMetadataProposalStore();
         var audit = new InMemoryAuditWriter(auditFailure);
         var time = new FakeTimeProvider(T0.AddHours(1));
-        return (store, audit, time, new MetadataProposalDecisionService(store, audit, time));
+        writes ??= new FakeProposalWrites();
+        writes.Store = store;
+        return (store, audit, time, new MetadataProposalDecisionService(store, writes, writes, owners ?? new InMemoryContainerOwnership(), new CatalogWriteScopeFactory(InertDependency.Of<ICatalogVersionFlusher>(), new CatalogDirtyFlag()), audit, time));
     }
 
     [Fact]
@@ -45,7 +49,7 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, audit, _, service) = Create();
         await store.AddAsync(Proposal());
 
-        var result = await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", approve: true, Hash, "reviewed");
+        var result = await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", approve: true, "reviewed");
 
         result.Status.ShouldBe(MetadataDecisionStatus.Decided);
         result.Proposal!.Status.ShouldBe(MetadataProposalStatus.Approved);
@@ -55,12 +59,12 @@ public sealed class MetadataProposalDecisionServiceTests
     }
 
     [Fact]
-    public async Task A_rejection_needs_no_state_hash()
+    public async Task A_governance_admin_rejects()
     {
         var (store, _, _, service) = Create();
         await store.AddAsync(Proposal());
 
-        var result = await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", approve: false, null, null);
+        var result = await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", approve: false, "not needed");
 
         result.Status.ShouldBe(MetadataDecisionStatus.Decided);
         (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Rejected);
@@ -75,9 +79,9 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, audit, _, service) = Create();
         await store.AddAsync(Proposal());
 
-        (await service.DecideAsync(User(Approver, role), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
-        (await service.DecideAsync(User(Approver), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
-        (await service.DecideAsync(new ClaimsPrincipal(new ClaimsIdentity()), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
+        (await service.DecideAsync(User(Approver, role), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
+        (await service.DecideAsync(User(Approver), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
+        (await service.DecideAsync(new ClaimsPrincipal(new ClaimsIdentity()), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
 
         (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
         audit.Entries.ShouldBeEmpty();
@@ -89,8 +93,8 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, audit, _, service) = Create();
         await store.AddAsync(Proposal());
 
-        (await service.DecideAsync(User(Submitter, "GovernanceAdmin"), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.SelfDecision);
-        (await service.DecideAsync(User(Submitter, "GovernanceAdmin"), "p1", false, null, null)).Status.ShouldBe(MetadataDecisionStatus.SelfDecision);
+        (await service.DecideAsync(User(Submitter, "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.SelfDecision);
+        (await service.DecideAsync(User(Submitter, "GovernanceAdmin"), "p1", false, "no")).Status.ShouldBe(MetadataDecisionStatus.SelfDecision);
 
         (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
         audit.Entries.ShouldBeEmpty();
@@ -105,7 +109,7 @@ public sealed class MetadataProposalDecisionServiceTests
             [new Claim(ClaimTypes.NameIdentifier, Approver), new Claim("user_sid", Approver), new Claim(ClaimTypes.Email, "ALICE@example.org"), new Claim("preferred_username", "alice@example.org"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
             "TestAuth"));
 
-        (await service.DecideAsync(alice, "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.SelfDecision);
+        (await service.DecideAsync(alice, "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.SelfDecision);
     }
 
     [Fact]
@@ -117,18 +121,74 @@ public sealed class MetadataProposalDecisionServiceTests
         (await store.TryRecordDecisionAsync("p1", MetadataProposalStatus.Approved, Submitter.ToLowerInvariant(), T0, null, Hash)).ShouldBe(MetadataTransitionOutcome.SelfDecision);
     }
 
-    [Fact]
-    public async Task An_approval_against_a_changed_state_is_refused()
+    [Theory]
+    [InlineData(MetadataDecisionStatus.StateChanged)]
+    [InlineData(MetadataDecisionStatus.Forbidden)]
+    [InlineData(MetadataDecisionStatus.TargetNotAvailable)]
+    [InlineData(MetadataDecisionStatus.NotApplicable)]
+    public async Task An_approval_whose_write_is_refused_leaves_the_proposal_pending(MetadataDecisionStatus refusal)
     {
-        var (store, audit, _, service) = Create();
+        var writes = new FakeProposalWrites { Outcome = _ => refusal };
+        var (store, audit, _, service) = Create(writes: writes);
         await store.AddAsync(Proposal());
 
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, OtherHash, null)).Status.ShouldBe(MetadataDecisionStatus.StateChanged);
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null, null)).Status.ShouldBe(MetadataDecisionStatus.StateChanged);
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, " ", null)).Status.ShouldBe(MetadataDecisionStatus.StateChanged);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(refusal);
 
         (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
         audit.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_approval_whose_write_fails_leaves_the_proposal_pending()
+    {
+        var writes = new FakeProposalWrites { Outcome = _ => throw new InvalidOperationException("store down") };
+        var (store, audit, _, service) = Create(writes: writes);
+        await store.AddAsync(Proposal());
+
+        await Should.ThrowAsync<InvalidOperationException>(() => service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null));
+
+        (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+        audit.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rejection_writes_nothing_and_needs_a_reason()
+    {
+        var writes = new FakeProposalWrites();
+        var (store, _, _, service) = Create(writes: writes);
+        await store.AddAsync(Proposal());
+
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, " ")).Status.ShouldBe(MetadataDecisionStatus.InvalidReason);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, "wrong name")).Status.ShouldBe(MetadataDecisionStatus.Decided);
+
+        writes.Applied.ShouldBeEmpty();
+        (await store.FindAsync("p1"))!.Reason.ShouldBe("wrong name");
+    }
+
+    [Fact]
+    public async Task A_proposal_whose_value_is_in_force_cannot_be_rejected()
+    {
+        var writes = new FakeProposalWrites { InForce = { "p1" } };
+        var (store, audit, _, service) = Create(writes: writes);
+        await store.AddAsync(Proposal());
+
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, "no")).Status.ShouldBe(MetadataDecisionStatus.AlreadyInForce);
+
+        (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+        audit.Entries.ShouldBeEmpty();
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+    }
+
+    [Fact]
+    public async Task A_read_only_token_never_decides()
+    {
+        var (store, _, _, service) = Create();
+        await store.AddAsync(Proposal());
+        var user = User(Approver, "GovernanceAdmin");
+        ((ClaimsIdentity)user.Identity!).AddClaim(new Claim(TokenAccessScope.ClaimType, TokenAccessScope.ReadOnlyValue, ClaimValueTypes.String, TokenAccessScope.Issuer));
+
+        (await service.DecideAsync(user, "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Forbidden);
+        (await service.PreviewAsync(user, new MetadataProposalFilter(), true)).Status.ShouldBe(MetadataBulkStatus.Forbidden);
     }
 
     [Fact]
@@ -138,10 +198,10 @@ public sealed class MetadataProposalDecisionServiceTests
         await store.AddAsync(Proposal(expires: T0.AddDays(1)));
         time.Advance(TimeSpan.FromDays(2));
 
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.Expired);
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, null, null)).Status.ShouldBe(MetadataDecisionStatus.Expired);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Expired);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, "no")).Status.ShouldBe(MetadataDecisionStatus.Expired);
 
-        (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Pending);
+        (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Expired);
     }
 
     [Fact]
@@ -150,7 +210,7 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, _, _, service) = Create();
         await store.AddAsync(Proposal(expires: T0.AddHours(1)));
 
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.Expired);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.Expired);
     }
 
     [Fact]
@@ -159,9 +219,9 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, audit, _, service) = Create();
         await store.AddAsync(Proposal());
 
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, null, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", false, "no")).Status.ShouldBe(MetadataDecisionStatus.Decided);
 
-        (await service.DecideAsync(User("S-1-5-21-3000", "GovernanceAdmin"), "p1", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.AlreadyDecided);
+        (await service.DecideAsync(User("S-1-5-21-3000", "GovernanceAdmin"), "p1", true, null)).Status.ShouldBe(MetadataDecisionStatus.AlreadyDecided);
         (await store.FindAsync("p1"))!.Status.ShouldBe(MetadataProposalStatus.Rejected);
         audit.Entries.Count.ShouldBe(1);
     }
@@ -173,7 +233,7 @@ public sealed class MetadataProposalDecisionServiceTests
         await store.AddAsync(Proposal());
 
         var results = await Task.WhenAll(Enumerable.Range(0, 24).Select(i =>
-            Task.Run(() => service.DecideAsync(User($"S-1-5-21-{3000 + i}", "GovernanceAdmin"), "p1", approve: i % 2 == 0, i % 2 == 0 ? Hash : null, null))));
+            Task.Run(() => service.DecideAsync(User($"S-1-5-21-{3000 + i}", "GovernanceAdmin"), "p1", approve: i % 2 == 0, "reviewed"))));
 
         results.Count(r => r.Status == MetadataDecisionStatus.Decided).ShouldBe(1);
         results.Count(r => r.Status == MetadataDecisionStatus.AlreadyDecided).ShouldBe(23);
@@ -185,7 +245,7 @@ public sealed class MetadataProposalDecisionServiceTests
     {
         var (_, _, _, service) = Create();
 
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "missing", true, Hash, null)).Status.ShouldBe(MetadataDecisionStatus.NotFound);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "missing", true, null)).Status.ShouldBe(MetadataDecisionStatus.NotFound);
     }
 
     [Fact]
@@ -194,7 +254,7 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, _, _, service) = Create(auditFailure: new InvalidOperationException("audit down"));
         await store.AddAsync(Proposal());
 
-        await Should.ThrowAsync<InvalidOperationException>(() => service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, Hash, null));
+        await Should.ThrowAsync<InvalidOperationException>(() => service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, null));
 
         var stored = (await store.FindAsync("p1"))!;
         stored.Status.ShouldBe(MetadataProposalStatus.Pending);
@@ -207,7 +267,7 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, audit, _, service) = Create();
         await store.AddAsync(Proposal() with { CurrentValue = "SECRETCURRENT", ProposedValue = "SECRETPROPOSED" });
 
-        await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, Hash, "SECRETREASON");
+        await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, "SECRETREASON");
 
         var entry = audit.Entries.Single();
         entry.Decision.ShouldBe("APPROVED");
@@ -221,8 +281,8 @@ public sealed class MetadataProposalDecisionServiceTests
         var (store, _, _, service) = Create();
         await store.AddAsync(Proposal());
 
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, Hash, "bad‮reason")).Status.ShouldBe(MetadataDecisionStatus.InvalidReason);
-        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, Hash, new string('x', 600))).Status.ShouldBe(MetadataDecisionStatus.InvalidReason);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, "bad‮reason")).Status.ShouldBe(MetadataDecisionStatus.InvalidReason);
+        (await service.DecideAsync(User(Approver, "GovernanceAdmin"), "p1", true, new string('x', 600))).Status.ShouldBe(MetadataDecisionStatus.InvalidReason);
     }
 
     [Fact]
@@ -232,18 +292,5 @@ public sealed class MetadataProposalDecisionServiceTests
         MetadataStateHash.Compute("a", null).ShouldNotBe(MetadataStateHash.Compute("a", string.Empty));
         MetadataStateHash.Compute("a", "b").ShouldBe(MetadataStateHash.Compute("a", "b"));
         MetadataStateHash.Compute("a").Length.ShouldBe(64);
-    }
-
-    [Fact]
-    public async Task Pending_proposals_list_newest_first_without_the_expired()
-    {
-        var store = new InMemoryMetadataProposalStore();
-        await store.AddAsync(Proposal("old") with { SubmittedAt = T0 });
-        await store.AddAsync(Proposal("new") with { SubmittedAt = T0.AddHours(1) });
-        await store.AddAsync(Proposal("gone", expires: T0.AddMinutes(1)));
-
-        (await store.ListPendingAsync(T0.AddHours(2), 10)).Select(p => p.Id).ShouldBe(["new", "old"]);
-        (await store.ExpireDueAsync(T0.AddHours(2))).ShouldBe(1);
-        (await store.FindAsync("gone"))!.Status.ShouldBe(MetadataProposalStatus.Expired);
     }
 }

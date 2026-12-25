@@ -707,6 +707,56 @@ public sealed class ContractPlanBuilderTests
     }
 
     [Fact]
+    public async Task A_retired_document_neither_creates_a_contract_nor_retires_a_deprecated_one_again()
+    {
+        var created = await Plan(new FakeState(Orders), Document(status: "retired"));
+        var again = await Plan(new FakeState(Orders).WithContract(Stored(ContractEnforcement.Warn) with { Status = DataContractStatus.Deprecated }), Document(status: "retired"));
+
+        (Item(created, "contract.create").Action, Item(created, "contract.create").ReasonCode).ShouldBe((PlanAction.Ignored, PlanReasons.RetiredNotCreated));
+        created.Items.ShouldNotContain(i => i.Field.StartsWith("contract.") && i.Action == PlanAction.Apply);
+        Item(again, "contract.status").Action.ShouldBe(PlanAction.Unchanged);
+    }
+
+    [Fact]
+    public async Task A_text_that_was_approved_before_is_proposed_again_when_the_contract_changes_it()
+    {
+        var table = Orders with { Texts = new CatalogTexts("Orders", null, null, "One row per order") };
+        const string body = "  businessName: Orders\n  dataGranularityDescription: ";
+
+        var same = await Plan(new FakeState(table), Document(body + "One row per order"));
+        var changed = await Plan(new FakeState(table), Document(body + "One row per order line"));
+
+        Item(same, PlanFields.TableGranularity).Action.ShouldBe(PlanAction.Unchanged);
+        var item = Item(changed, PlanFields.TableGranularity);
+        (item.Action, item.OldValue, item.NewValue).ShouldBe((PlanAction.Propose, "One row per order", "One row per order line"));
+        item.HasCatalogText.ShouldBeTrue("the stored text is not shown to the caller of the import");
+    }
+
+    [Theory]
+    [InlineData("prod-db", "warehouse")]
+    [InlineData("d", "archive")]
+    [InlineData("other", null)]
+    public async Task The_server_of_a_document_selects_the_data_source_only_through_the_mapping(string key, string? expected)
+    {
+        var state = new FakeState(Orders);
+        var environment = new PlanEnvironment("prod") { DataSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [key.ToUpperInvariant()] = expected ?? "unrelated" } };
+
+        await new ContractPlanBuilder(state).BuildAsync([new PlanDocument(0, Read(Document()))], environment, null);
+
+        state.DataSources.ShouldBe([expected]);
+    }
+
+    [Fact]
+    public void The_most_specific_name_of_a_server_decides()
+    {
+        var server = Read(Document()).Servers[0];
+        var environment = new PlanEnvironment("prod") { DataSources = new Dictionary<string, string> { ["d"] = "by-database", ["prod-db"] = "by-name" } };
+
+        environment.DataSourceOf(server).ShouldBe("by-name");
+        new PlanEnvironment("prod").DataSourceOf(server).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Building_a_plan_writes_nothing()
     {
         var state = new FakeState(Orders);
@@ -812,10 +862,15 @@ public sealed class ContractPlanBuilderTests
 
         public List<TableRelation> Relations { get; } = [];
 
-        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames
+        public List<string?> DataSources { get; } = [];
+
+        public Task<IReadOnlyDictionary<string, TableLookup>> ResolveTablesAsync(string? dataSource, string? schemaName, IReadOnlySet<string> tableNames, CancellationToken ct)
+        {
+            DataSources.Add(dataSource);
+            return Task.FromResult<IReadOnlyDictionary<string, TableLookup>>(tableNames
                 .Where(n => Ambiguous || _tables.ContainsKey(n))
                 .ToDictionary(n => n, n => Ambiguous ? TableLookup.Many : new TableLookup(_tables[n], false), StringComparer.OrdinalIgnoreCase));
+        }
 
         public Task<IReadOnlyDictionary<string, StoredContract>> FindContractsAsync(IReadOnlyCollection<string> tableKeys, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<string, StoredContract>>(_contracts.Where(c => tableKeys.Contains(c.Key)).ToDictionary());

@@ -166,6 +166,17 @@ public sealed class DataProductsModuleTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void Server_data_sources_bind_without_letter_case_and_refuse_an_empty_name()
+    {
+        var options = Build(new Dictionary<string, string?> { ["Gateway:DataProducts:ServerDataSources:ERP-prod"] = "erp" }).GetRequiredService<IOptions<DataProductsModuleOptions>>().Value;
+        options.ServerDataSources["erp-PROD"].ShouldBe("erp");
+
+        var empty = Build(new Dictionary<string, string?> { ["Gateway:DataProducts:ServerDataSources:erp"] = " " });
+        Should.Throw<OptionsValidationException>(() => empty.GetRequiredService<IOptions<DataProductsModuleOptions>>().Value);
+    }
+
+    [Fact]
     public void Options_summary_reports_counts_and_no_configured_text()
     {
         var text = new DataProductsModuleOptions { Environment = "secret-env", InformationalCustomProperties = ["lwe_secret"] }.ToString();

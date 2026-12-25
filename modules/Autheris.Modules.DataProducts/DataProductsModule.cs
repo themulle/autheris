@@ -43,6 +43,7 @@ public sealed class DataProductsModule : IAutherisModule
 
         var group = endpoints.MapGroup(RouteGroupPrefix);
         Endpoints.ContractImportEndpoints.Map(group, _maxRequestBytes);
+        Endpoints.ProposalEndpoints.Map(group);
         Endpoints.ContractResultEndpoints.Map(group);
         Endpoints.ContractExportEndpoints.Map(group);
         Endpoints.ProductKpiEndpoints.Map(group);

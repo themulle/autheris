@@ -3,9 +3,12 @@ using Autheris.Application.Governance.Metadata;
 namespace Autheris.Tests.Common.Governance;
 
 /// <summary>Atomic in-memory <see cref="IMetadataProposalStore"/> with the decision rules of the SQL store (one lock stands for the conditional update).</summary>
+#pragma warning disable CA1001 // The semaphore never creates a wait handle, so there is nothing to dispose.
 public sealed class InMemoryMetadataProposalStore : IMetadataProposalStore
+#pragma warning restore CA1001
 {
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _held = new(1, 1);
     private readonly Dictionary<string, MetadataProposal> _proposals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MetadataImportRun> _runs = new(StringComparer.Ordinal);
 
@@ -94,26 +97,104 @@ public sealed class InMemoryMetadataProposalStore : IMetadataProposalStore
         }
     }
 
-    public Task<IReadOnlyList<MetadataProposal>> ListPendingAsync(DateTimeOffset now, int limit, CancellationToken ct = default)
+    /// <summary>The contract id per table key, for the source document filter.</summary>
+    public Dictionary<string, string> SourceDocuments { get; } = new(StringComparer.Ordinal);
+
+    private List<MetadataProposal> Matching(MetadataProposalQuery query)
     {
         lock (_gate)
         {
-            return Task.FromResult<IReadOnlyList<MetadataProposal>>([.. _proposals.Values
-                .Where(p => p.Status == MetadataProposalStatus.Pending && p.ExpiresAt > now)
-                .OrderByDescending(p => p.SubmittedAt)
-                .ThenBy(p => p.Id, StringComparer.Ordinal)
-                .Take(limit)]);
+            return [.. _proposals.Values
+                .Where(p => (p.Status == MetadataProposalStatus.Pending && p.ExpiresAt <= query.Now ? MetadataProposalStatus.Expired : p.Status) == query.Status)
+                .Where(p => query.Tables is null || query.Tables.Contains(p.TableKey))
+                .Where(p => query.SourceDocument is null || SourceDocuments.GetValueOrDefault(p.TableKey) == query.SourceDocument)
+                .Where(p => query.RunId is null || p.RunId == query.RunId)
+                .Where(p => query.ChangeKind is null || p.ChangeKind == query.ChangeKind || (query.ChangeKind == "assertion" && p.ChangeKind.StartsWith("assertion.", StringComparison.Ordinal)))
+                .OrderBy(p => p.TableKey, StringComparer.Ordinal)
+                .ThenBy(p => p.Id, StringComparer.Ordinal)];
         }
     }
 
-    public Task<MetadataTransitionOutcome> TryRecordDecisionAsync(
+    public Task<IReadOnlyList<MetadataProposal>> FindManyAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IReadOnlyList<MetadataProposal>>([.. ids.Where(_proposals.ContainsKey).Select(i => _proposals[i])]);
+        }
+    }
+
+    public Task<IReadOnlyList<MetadataProposal>> QueryAsync(MetadataProposalQuery query, MetadataProposalPosition? after, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<MetadataProposal>>([.. Matching(query)
+            .Where(p => after is null || string.CompareOrdinal(p.TableKey, after.TableKey) > 0 || (p.TableKey == after.TableKey && string.CompareOrdinal(p.Id, after.Id) > 0))
+            .Take(limit)]);
+
+    public Task<IReadOnlyList<string>> ListTablesAsync(MetadataProposalQuery query, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<string>>([.. Matching(query).Select(p => p.TableKey).Distinct().Take(limit)]);
+
+    public async IAsyncEnumerable<MetadataProposal> StreamAsync(MetadataProposalQuery query, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        foreach (var proposal in Matching(query))
+        {
+            yield return proposal;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<MetadataImportRun>> FindRunsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<MetadataImportRun>>([.. Runs.Where(r => ids.Contains(r.Id))]);
+
+    public async Task<MetadataTransitionOutcome> TryRecordDecisionAsync(
         string id,
         MetadataProposalStatus status,
         string decidedBy,
         DateTimeOffset decidedAt,
         string? reason,
         string? expectedStateHash,
+        Func<CancellationToken, Task<bool>>? whileHeld = null,
         CancellationToken ct = default)
+    {
+        // One decision at a time stands for the row lock the store holds while the work of the decision runs.
+        await _held.WaitAsync(ct);
+        try
+        {
+            var before = await FindAsync(id, ct);
+            var outcome = await RecordAsync(id, status, decidedBy, decidedAt, reason, expectedStateHash);
+            if (outcome != MetadataTransitionOutcome.Decided || whileHeld is null)
+            {
+                return outcome;
+            }
+
+            var done = false;
+            try
+            {
+                done = await whileHeld(ct);
+                return done ? outcome : MetadataTransitionOutcome.Refused;
+            }
+            finally
+            {
+                if (!done)
+                {
+                    lock (_gate)
+                    {
+                        _proposals[id] = before!;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _held.Release();
+        }
+    }
+
+    private Task<MetadataTransitionOutcome> RecordAsync(
+        string id,
+        MetadataProposalStatus status,
+        string decidedBy,
+        DateTimeOffset decidedAt,
+        string? reason,
+        string? expectedStateHash)
     {
         lock (_gate)
         {
@@ -144,20 +225,6 @@ public sealed class InMemoryMetadataProposalStore : IMetadataProposalStore
 
             _proposals[id] = p with { Status = status, DecidedBy = decidedBy, DecidedAt = decidedAt, Reason = reason };
             return Task.FromResult(MetadataTransitionOutcome.Decided);
-        }
-    }
-
-    public Task<bool> TryRevertAsync(string id, MetadataProposalStatus from, CancellationToken ct = default)
-    {
-        lock (_gate)
-        {
-            if (!_proposals.TryGetValue(id, out var p) || p.Status != from)
-            {
-                return Task.FromResult(false);
-            }
-
-            _proposals[id] = p with { Status = MetadataProposalStatus.Pending, DecidedBy = null, DecidedAt = null, Reason = null };
-            return Task.FromResult(true);
         }
     }
 

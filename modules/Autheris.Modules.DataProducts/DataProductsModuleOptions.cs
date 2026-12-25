@@ -3,6 +3,7 @@ namespace Autheris.Modules.DataProducts;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -29,12 +30,20 @@ public sealed class DataProductsModuleOptions
     public const int MaxEnvironmentLength = 64;
     public const int MaxInformationalCustomProperties = 200;
     public const int MaxCustomPropertyKeyLength = 128;
+    public const int MaxServerDataSources = 200;
+    public const int MaxServerDataSourceLength = 256;
 
     /// <summary>
     /// Environment name that selects the matching <c>servers[]</c> entry of a document. Empty means that no document can be
     /// matched, so imports are refused until it is set.
     /// </summary>
     public string Environment { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Data source of a contract server: the key is the <c>id</c>, the <c>server</c> name or the <c>database</c> (or <c>catalog</c>) of the matching
+    /// <c>servers[]</c> entry, the value the name of a data source. Needed when a schema and table name exists in several data sources.
+    /// </summary>
+    public Dictionary<string, string> ServerDataSources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Largest accepted document in bytes (1 to 32 MiB).</summary>
     public int MaxDocumentBytes { get; set; } = DefaultMaxDocumentBytes;
@@ -67,7 +76,7 @@ public sealed class DataProductsModuleOptions
     public override string ToString() =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"DataProductsModuleOptions {{ HasEnvironment = {!string.IsNullOrEmpty(Environment)}, MaxDocumentBytes = {MaxDocumentBytes}, MaxDocumentsPerRequest = {MaxDocumentsPerRequest}, MaxTablesPerDocument = {MaxTablesPerDocument}, MaxYamlNodesPerDocument = {MaxYamlNodesPerDocument}, MaxRequestBytes = {MaxRequestBytes}, InformationalCustomProperties = {InformationalCustomProperties.Count}, ProposalLifetimeDays = {ProposalLifetimeDays} }}");
+            $"DataProductsModuleOptions {{ HasEnvironment = {!string.IsNullOrEmpty(Environment)}, ServerDataSources = {ServerDataSources.Count}, MaxDocumentBytes = {MaxDocumentBytes}, MaxDocumentsPerRequest = {MaxDocumentsPerRequest}, MaxTablesPerDocument = {MaxTablesPerDocument}, MaxYamlNodesPerDocument = {MaxYamlNodesPerDocument}, MaxRequestBytes = {MaxRequestBytes}, InformationalCustomProperties = {InformationalCustomProperties.Count}, ProposalLifetimeDays = {ProposalLifetimeDays} }}");
 }
 
 internal sealed class DataProductsModuleOptionsValidator : IValidateOptions<DataProductsModuleOptions>
@@ -121,8 +130,18 @@ internal sealed class DataProductsModuleOptionsValidator : IValidateOptions<Data
                 $"{section}:{nameof(DataProductsModuleOptions.Environment)} must be empty or at most {DataProductsModuleOptions.MaxEnvironmentLength} characters of letters, digits, '.', '_' and '-'.");
         }
 
+        if (options.ServerDataSources is not { Count: <= DataProductsModuleOptions.MaxServerDataSources }
+            || options.ServerDataSources.Any(e => !IsMappingText(e.Key) || !IsMappingText(e.Value)))
+        {
+            return ValidateOptionsResult.Fail(
+                $"{section}:{nameof(DataProductsModuleOptions.ServerDataSources)} must map at most {DataProductsModuleOptions.MaxServerDataSources} server names to data source names of 1 to {DataProductsModuleOptions.MaxServerDataSourceLength} characters.");
+        }
+
         return ValidateKeys(options.InformationalCustomProperties);
     }
+
+    private static bool IsMappingText(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= DataProductsModuleOptions.MaxServerDataSourceLength && !value.Any(char.IsControl);
 
     private static ValidateOptionsResult ValidateKeys(List<string>? keys)
     {

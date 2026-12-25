@@ -28,16 +28,19 @@ using Microsoft.Extensions.Options;
 /// </summary>
 internal static partial class ContractImportEndpoints
 {
-    /// <summary>Imports that run at the same time on this node; a further one is asked to retry instead of being held in memory.</summary>
+    /// <summary>Imports and bulk decisions that run at the same time on this node; a further one is asked to retry instead of being held in memory.</summary>
     internal const int MaxConcurrentImports = 2;
 
     /// <summary>Why a planned control is not written.</summary>
     internal const string NoWritePath = "WRITE_PATH_NOT_AVAILABLE";
 
+    private const string AmbiguousTable = "The schema and table name exists in several data sources. Name the data source of the contract server in " +
+        DataProductsModuleOptions.SectionName + ":" + nameof(DataProductsModuleOptions.ServerDataSources) + ".";
+
     private const string TooLarge = "The import request is too large.";
     private const int MaxTextLength = 256;
 
-    private static readonly SemaphoreSlim Gate = new(MaxConcurrentImports, MaxConcurrentImports);
+    internal static readonly SemaphoreSlim Gate = new(MaxConcurrentImports, MaxConcurrentImports);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 8 };
 
     public static void Map(RouteGroupBuilder group, long maxRequestBytes)
@@ -164,7 +167,7 @@ internal static partial class ContractImportEndpoints
     }
 
     /// <summary>A missing value plans. Only a single <c>true</c> or <c>false</c> is accepted, so a typo never applies.</summary>
-    private static bool TryReadDryRun(HttpRequest request, out bool dryRun)
+    internal static bool TryReadDryRun(HttpRequest request, out bool dryRun)
     {
         dryRun = true;
         var values = request.Query["dryRun"];
@@ -307,6 +310,7 @@ internal static partial class ContractImportEndpoints
             documentPath = outcome.Documents[i.Document].Path,
             path = i.Path,
             code = i.ReasonCode,
+            detail = i.ReasonCode == PlanReasons.AmbiguousTable ? AmbiguousTable : null,
             table = i.Table,
             field = i.Field,
             oldValue = i.OldValue,
@@ -314,7 +318,7 @@ internal static partial class ContractImportEndpoints
         }),
     ];
 
-    private static string Code<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseUpper.ConvertName(value.ToString());
+    internal static string Code<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseUpper.ConvertName(value.ToString());
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex Commit();

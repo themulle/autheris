@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Metadata;
 using Autheris.Tests.Common;
@@ -9,10 +11,10 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IMetadataProposalStore</c> across PostgreSQL and SQL Server (governance step 0010): a proposal leaves pending exactly once,
+/// Contract suite for <c>IMetadataProposalStore</c> and <c>IMetadataProposalSetWriter</c> across PostgreSQL and SQL Server (governance step 0010): a proposal leaves pending exactly once,
 /// never after it expired, never for its submitter and, for an approval, only against the state hash it was computed against.
 /// </summary>
-public abstract class MetadataProposalStoreContract : GovernanceContractBase
+public abstract partial class MetadataProposalStoreContract : GovernanceContractBase
 {
     private static readonly DateTimeOffset T0 = DateTimeOffset.FromUnixTimeMilliseconds(1_760_000_000_000);
     private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -252,51 +254,111 @@ public abstract class MetadataProposalStoreContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task A_decision_can_be_taken_back_and_decided_again()
+    [Trait("Category", "Security")]
+    public async Task A_decision_is_stored_only_with_the_work_it_stands_for()
     {
         if (!Store.IsAvailable) return;
 
         var proposal = Proposal();
         await Store.MetadataProposals.AddAsync(proposal);
-        await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), "ok", Hash);
+        Task<MetadataTransitionOutcome> Decide(Func<CancellationToken, Task<bool>> work) =>
+            Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), "ok", Hash, work);
 
-        (await Store.MetadataProposals.TryRevertAsync(proposal.Id, MetadataProposalStatus.Rejected)).ShouldBeFalse("only the decision that was taken is reverted");
-        (await Store.MetadataProposals.TryRevertAsync(proposal.Id, MetadataProposalStatus.Approved)).ShouldBeTrue();
+        (await Decide(_ => Task.FromResult(false))).ShouldBe(MetadataTransitionOutcome.Refused);
+        await Should.ThrowAsync<InvalidOperationException>(() => Decide(_ => throw new InvalidOperationException("write failed")));
 
         var stored = (await Store.MetadataProposals.FindAsync(proposal.Id))!;
-        stored.Status.ShouldBe(MetadataProposalStatus.Pending);
-        stored.DecidedBy.ShouldBeNull();
-        stored.DecidedAt.ShouldBeNull();
-        stored.Reason.ShouldBeNull();
-        (await Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Rejected, "S-1-5-21-3000", T0.AddHours(2), null, null)).ShouldBe(MetadataTransitionOutcome.Decided);
+        (stored.Status, stored.DecidedBy, stored.DecidedAt, stored.Reason).ShouldBe((MetadataProposalStatus.Pending, null, null, null));
+        (await Decide(_ => Task.FromResult(true))).ShouldBe(MetadataTransitionOutcome.Decided);
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task Pending_proposals_list_newest_first_and_expiry_is_marked()
+    [Trait("Category", "Security")]
+    public async Task Two_deciders_of_one_proposal_give_one_write_and_other_proposals_stay_free()
     {
         if (!Store.IsAvailable) return;
 
-        var far = T0.AddYears(31);
-        var older = Proposal(expires: far) with { SubmittedAt = T0.AddYears(30) };
-        var newer = Proposal(expires: far) with { SubmittedAt = T0.AddYears(30).AddHours(1) };
-        var lapsed = Proposal(expires: T0.AddYears(30).AddMinutes(5)) with { SubmittedAt = T0.AddYears(30) };
-        foreach (var p in new[] { older, newer, lapsed })
+        var proposal = Proposal();
+        var other = Proposal() with { TableKey = proposal.TableKey };
+        await Store.MetadataProposals.AddAsync(proposal);
+        await Store.MetadataProposals.AddAsync(other);
+        var writes = 0;
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddHours(1), null, Hash, async _ =>
         {
-            await Store.MetadataProposals.AddAsync(p);
-        }
+            Interlocked.Increment(ref writes);
+            held.SetResult();
+            await release.Task;
+            return true;
+        });
+        await held.Task;
+        var second = Store.MetadataProposals.TryRecordDecisionAsync(proposal.Id, MetadataProposalStatus.Approved, "S-1-5-21-3000", T0.AddHours(1), null, Hash, _ =>
+        {
+            Interlocked.Increment(ref writes);
+            return Task.FromResult(true);
+        });
 
-        var now = T0.AddYears(30).AddHours(2);
-        var pending = (await Store.MetadataProposals.ListPendingAsync(now, 1000)).Select(p => p.Id).ToList();
+        // A decision of another proposal of the same table does not wait for the held one.
+        (await Store.MetadataProposals.TryRecordDecisionAsync(other.Id, MetadataProposalStatus.Rejected, "S-1-5-21-3000", T0.AddHours(1), "no", null)).ShouldBe(MetadataTransitionOutcome.Decided);
+        second.IsCompleted.ShouldBeFalse();
+        release.SetResult();
 
-        pending.ShouldContain(newer.Id);
-        pending.ShouldContain(older.Id);
-        pending.ShouldNotContain(lapsed.Id);
-        pending.IndexOf(newer.Id).ShouldBeLessThan(pending.IndexOf(older.Id));
-        (await Store.MetadataProposals.ExpireDueAsync(now)).ShouldBeGreaterThanOrEqualTo(1);
-        (await Store.MetadataProposals.FindAsync(lapsed.Id))!.Status.ShouldBe(MetadataProposalStatus.Expired);
+        (await first).ShouldBe(MetadataTransitionOutcome.Decided);
+        (await second).ShouldBe(MetadataTransitionOutcome.AlreadyDecided);
+        writes.ShouldBe(1);
     }
 
-    // The store lists with a fixed upper bound and has no paging beyond it or soft deletion, so these contract cases hold trivially.
+    [RequiresContainerRuntimeFact]
+    public async Task The_query_filters_pages_and_streams_in_one_order()
+    {
+        if (!Store.IsAvailable) return;
+
+        var prefix = "acme.q" + Guid.NewGuid().ToString("N")[..8];
+        var run = new MetadataImportRun(Guid.NewGuid().ToString("D"), "odcs", "abc1234", "repo", Hash, 1, "S-1-5-21-1000");
+        await Store.MetadataProposals.RecordRunAsync(run);
+        var seeded = Enumerable.Range(0, 7).Select(i => Proposal(runId: i < 3 ? run.Id : null) with
+        {
+            TableKey = $"{prefix}.t{i / 2}",
+            ColumnName = $"c{i}",
+            ChangeKind = i == 6 ? "assertion.orders-not-empty" : "table.description",
+            ExpiresAt = i == 5 ? T0.AddMinutes(1) : T0.AddDays(14),
+        }).ToList();
+        (await Store.MetadataProposals.AddMissingAsync([.. seeded.Select((p, i) => p with { StateHash = MetadataStateHash.Compute(i.ToString()) })])).ShouldBe(7);
+        var tables = seeded.Select(p => p.TableKey).Distinct().ToList();
+        var query = new MetadataProposalQuery(T0.AddHours(1)) { Tables = tables };
+
+        var expected = seeded.Where((_, i) => i != 5).Select(p => p.Id).ToHashSet();
+        var paged = new List<MetadataProposal>();
+        MetadataProposalPosition? after = null;
+        while (await Store.MetadataProposals.QueryAsync(query, after, 2) is { Count: > 0 } page)
+        {
+            paged.AddRange(page);
+            after = new MetadataProposalPosition(page[^1].TableKey, page[^1].Id);
+        }
+
+        paged.Select(p => p.Id).ToHashSet().ShouldBe(expected, ignoreOrder: true);
+        paged.Count.ShouldBe(6);
+        var streamed = new List<string>();
+        await foreach (var p in Store.MetadataProposals.StreamAsync(query))
+        {
+            streamed.Add(p.Id);
+        }
+
+        streamed.ShouldBe(paged.Select(p => p.Id));
+        (await Store.MetadataProposals.ListTablesAsync(query, 10)).ShouldBe(tables);
+        (await Store.MetadataProposals.QueryAsync(query with { RunId = run.Id }, null, 10)).Count.ShouldBe(3);
+        (await Store.MetadataProposals.QueryAsync(query with { ChangeKind = "assertion" }, null, 10)).Single().ChangeKind.ShouldBe("assertion.orders-not-empty");
+        (await Store.MetadataProposals.QueryAsync(query with { Status = MetadataProposalStatus.Expired }, null, 10)).Single().Id.ShouldBe(seeded[5].Id);
+        (await Store.MetadataProposals.QueryAsync(query with { Tables = [] }, null, 10)).ShouldBeEmpty();
+        (await Store.MetadataProposals.QueryAsync(query with { SourceDocument = "unknown-contract" }, null, 10)).ShouldBeEmpty();
+        (await Store.MetadataProposals.FindRunsAsync([run.Id, "missing"])).Single().CommitId.ShouldBe("abc1234");
+        (await Store.MetadataProposals.FindManyAsync([seeded[0].Id, "missing"])).Single().Id.ShouldBe(seeded[0].Id);
+        (await Store.MetadataProposals.ExpireDueAsync(T0.AddHours(1))).ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    // The paging case is The_query_filters_pages_and_streams_in_one_order. The caller chooses the page size and there is no soft deletion, so these hold trivially.
     [RequiresContainerRuntimeFact]
     public override Task Paging_is_stable_and_ordered() => Task.CompletedTask;
 

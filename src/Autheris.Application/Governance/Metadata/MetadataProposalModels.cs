@@ -68,8 +68,49 @@ public enum MetadataTransitionOutcome
     AlreadyDecided,
     Expired,
     SelfDecision,
-    StateChanged
+    StateChanged,
+
+    /// <summary>The work inside the decision refused, so nothing was decided.</summary>
+    Refused,
+
+    /// <summary>Another decision holds the proposal and did not finish in time.</summary>
+    Busy
 }
+
+/// <summary>A proposal could not be read in time, because a decision holds it.</summary>
+public sealed class MetadataProposalBusyException(Exception inner) : Exception("Another decision holds the proposal.", inner);
+
+/// <summary>Bounds of the proposal store and the review.</summary>
+public static class MetadataProposalLimits
+{
+    /// <summary>
+    /// Proposals written or decided by one statement and one transaction. It keeps the row locks of a statement below the number at which SQL Server
+    /// takes a table lock.
+    /// </summary>
+    public const int ChunkSize = 1000;
+
+    /// <summary>Most proposals one bulk decision selects.</summary>
+    public const int MaxSelection = 250_000;
+}
+
+/// <summary>
+/// Which proposals a list or a bulk decision means.
+/// <paramref name="SourceDocument"/> is the id of the data contract the table belongs to. A pending proposal that has expired at
+/// <paramref name="Now"/> counts as expired.
+/// </summary>
+public sealed record MetadataProposalQuery(
+    DateTimeOffset Now,
+    MetadataProposalStatus Status = MetadataProposalStatus.Pending,
+    string? SourceDocument = null,
+    string? RunId = null,
+    string? ChangeKind = null)
+{
+    /// <summary>The tables the query is limited to: null means every table, an empty list none.</summary>
+    public IReadOnlyCollection<string>? Tables { get; init; }
+}
+
+/// <summary>The last row of a page.</summary>
+public sealed record MetadataProposalPosition(string TableKey, string Id);
 
 /// <summary>
 /// Persistence of metadata imports and proposals. The decision is one conditional update, so the store is the authority for the rules: a proposal
@@ -94,14 +135,29 @@ public interface IMetadataProposalStore
     /// </summary>
     Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default);
 
+    /// <summary>Throws <see cref="MetadataProposalBusyException"/> when a running decision holds the proposal for too long.</summary>
     Task<MetadataProposal?> FindAsync(string id, CancellationToken ct = default);
 
-    /// <summary>Pending proposals that have not expired at <paramref name="now"/>, newest first, at most <paramref name="limit"/>.</summary>
-    Task<IReadOnlyList<MetadataProposal>> ListPendingAsync(DateTimeOffset now, int limit, CancellationToken ct = default);
+    /// <summary>The proposals with the ids (an unknown id is absent), in no particular order. At most <see cref="MetadataProposalLimits.ChunkSize"/> ids.</summary>
+    Task<IReadOnlyList<MetadataProposal>> FindManyAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>One page of the proposals that match, ordered by table and id. A proposal that is being decided at that moment can be missing.</summary>
+    Task<IReadOnlyList<MetadataProposal>> QueryAsync(MetadataProposalQuery query, MetadataProposalPosition? after, int limit, CancellationToken ct = default);
+
+    /// <summary>The table keys of the proposals that match, each once, at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<string>> ListTablesAsync(MetadataProposalQuery query, int limit, CancellationToken ct = default);
+
+    /// <summary>Streams the proposals that match, ordered by table and id, without holding their texts.</summary>
+    IAsyncEnumerable<MetadataProposal> StreamAsync(MetadataProposalQuery query, CancellationToken ct = default);
+
+    /// <summary>The runs with the ids (an unknown id is absent).</summary>
+    Task<IReadOnlyList<MetadataImportRun>> FindRunsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// Moves a pending proposal to <paramref name="status"/> (approved or rejected). <paramref name="expectedStateHash"/> null skips the hash
-    /// check (a rejection); an approval always passes it.
+    /// check (a rejection); an approval always passes it. <paramref name="whileHeld"/> runs after the update and before its commit, while the row is
+    /// locked: false, or an exception, takes the update back, so an approval is never stored without the write it stands for. It must not read or
+    /// write proposals. A second decision of the same proposal waits for the first one for a short time and then learns the outcome.
     /// </summary>
     Task<MetadataTransitionOutcome> TryRecordDecisionAsync(
         string id,
@@ -110,10 +166,8 @@ public interface IMetadataProposalStore
         DateTimeOffset decidedAt,
         string? reason,
         string? expectedStateHash,
+        Func<CancellationToken, Task<bool>>? whileHeld = null,
         CancellationToken ct = default);
-
-    /// <summary>Compensation for a decision whose audit entry could not be written: returns a decided proposal to pending. False when it was not in <paramref name="from"/>.</summary>
-    Task<bool> TryRevertAsync(string id, MetadataProposalStatus from, CancellationToken ct = default);
 
     /// <summary>Marks pending proposals that expired at <paramref name="now"/> as expired. Returns how many.</summary>
     Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct = default);
