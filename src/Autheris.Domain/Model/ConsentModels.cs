@@ -6,20 +6,17 @@ namespace Autheris.Domain.Model;
 /// </summary>
 public enum ColumnRuleOrigin
 {
-    /// <summary>The rule was stored without an origin; it counts as a snapshot.</summary>
-    NotRecorded = 0,
-
-    /// <summary>The column was not protected when the rule was written.</summary>
-    Snapshot = 1,
-
-    /// <summary>The author stated the column in clear while it was protected.</summary>
-    Release = 2,
-
     /// <summary>
     /// The author stated the level. Never stored: the store records <see cref="Release"/> when the column is protected at that moment,
     /// otherwise <see cref="Snapshot"/>. Until then the rule releases nothing.
     /// </summary>
-    Stated = 3
+    Stated = -1,
+
+    /// <summary>The column was not protected when the rule was written.</summary>
+    Snapshot = 0,
+
+    /// <summary>The author stated the column in clear while it was protected.</summary>
+    Release = 1
 }
 
 public sealed class ConsentColumnRule
@@ -39,8 +36,8 @@ public sealed class ConsentColumnRule
     }
     public IReadOnlyList<string> ApplicableScopes { get; init; } = Array.Empty<string>();
 
-    /// <summary>Why the rule says Clear; only read through <see cref="IsRelease"/>.</summary>
-    public ColumnRuleOrigin Origin { get; init; }
+    /// <summary>Why the rule says Clear; <c>null</c> = stored without an origin, which counts as a snapshot. Only read through <see cref="IsRelease"/>.</summary>
+    public ColumnRuleOrigin? Origin { get; init; }
 
     /// <summary>True when the rule deliberately releases a protected column in clear.</summary>
     public bool IsRelease => AccessLevel == ColumnAccessLevel.Clear && Origin == ColumnRuleOrigin.Release;

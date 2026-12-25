@@ -67,9 +67,9 @@ internal static class ColumnReleaseRule
     /// classified columns are decided by the classification stage) the covered ones are no longer unreleased. A <c>DENY</c> rule is never lifted.
     /// </summary>
     internal static async ValueTask<TableAccessDecision> ReleaseUnmaskedAsync(
-        TableAccessDecision decision, TableMetadata metadata, Func<CancellationToken, ValueTask<UnmaskCoverage>> coverage, CancellationToken ct)
+        TableAccessDecision decision, TableAccessQuery query, Func<CancellationToken, ValueTask<UnmaskCoverage>> coverage, CancellationToken ct)
     {
-        if (decision.UnreleasedClearColumns is not { Count: > 0 } unreleased || !unreleased.Any(c => IsLiftable(metadata, c)))
+        if (decision.UnreleasedClearColumns is not { Count: > 0 } unreleased || !unreleased.Any(c => IsLiftable(query, c)))
         {
             return decision;
         }
@@ -79,7 +79,7 @@ internal static class ColumnReleaseRule
             ? decision
             : decision with
             {
-                UnreleasedClearColumns = unreleased.Where(c => !(covered.Covers(c) && IsLiftable(metadata, c))).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                UnreleasedClearColumns = unreleased.Where(c => !(covered.Covers(c) && IsLiftable(query, c))).ToHashSet(StringComparer.OrdinalIgnoreCase)
             };
     }
 
@@ -88,25 +88,25 @@ internal static class ColumnReleaseRule
     /// unmask grant, which releases it.
     /// </summary>
     internal static IReadOnlySet<string>? WithoutUnmaskedClassified(
-        IReadOnlySet<string>? unreleased, IReadOnlyDictionary<string, ColumnAccessLevel> resolved, TableMetadata metadata) =>
+        IReadOnlySet<string>? unreleased, IReadOnlyDictionary<string, ColumnAccessLevel> resolved, TableAccessQuery query) =>
         unreleased?
             .Where(c => !(resolved.TryGetValue(c, out var level) && level == ColumnAccessLevel.Clear
-                && metadata.ColumnClassifications.TryGetValue(c, out var classes)
+                && Facts(query).Classifications.TryGetValue(c, out var classes)
                 && classes.Any(static row => ClassificationAccessResolver.IsMaskingClassification(row.Code))))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The unmask coverage a per-cell compilation needs: resolved only when a recorded column is protected by a masking rule alone.</summary>
     internal static ValueTask<UnmaskCoverage> CoverageForRulesAsync(
-        IReadOnlyList<Consent> allows, TableMetadata metadata, UnmaskCoverageSource? unmask, CancellationToken ct) =>
-        unmask is not null && allows.Any(a => a.ColumnRules.Any(r => r.AccessLevel == ColumnAccessLevel.Clear && !r.IsRelease && IsLiftable(metadata, r.ColumnName)))
+        IReadOnlyList<Consent> allows, TableAccessQuery query, CancellationToken ct) =>
+        query.Unmask is { } unmask && allows.Any(a => a.ColumnRules.Any(r => r.AccessLevel == ColumnAccessLevel.Clear && !r.IsRelease && IsLiftable(query, r.ColumnName)))
             ? unmask.GetAsync(ct)
             : ValueTask.FromResult(UnmaskCoverage.None);
 
     /// <summary>True when <paramref name="consent"/> names the column in clear and it stays clear: released by its rule or by an unmask grant.</summary>
-    internal static bool ReleasesOrUnmasked(Consent consent, string column, IReadOnlySet<string>? callerScopes, TableMetadata metadata, UnmaskCoverage coverage) =>
+    internal static bool ReleasesOrUnmasked(Consent consent, string column, IReadOnlySet<string>? callerScopes, TableAccessQuery query, UnmaskCoverage coverage) =>
         Releases(consent, column, callerScopes)
         || (coverage.Covers(column)
-            && IsLiftable(metadata, column)
+            && IsLiftable(query, column)
             && consent.ColumnRules.Any(r => r.AccessLevel == ColumnAccessLevel.Clear
                 && string.Equals(r.ColumnName, column, StringComparison.OrdinalIgnoreCase)
                 && ConsentResolutionService.RuleAppliesToScopes(r, callerScopes)));
@@ -129,8 +129,14 @@ internal static class ColumnReleaseRule
         return compiled with { ColumnAccess = access, UnreleasedClearColumns = recorded };
     }
 
-    private static bool IsLiftable(TableMetadata metadata, string column) =>
-        !(metadata.ColumnClassifications.TryGetValue(column, out var classes) && classes.Count > 0)
-        && metadata.ColumnMaskingRules.TryGetValue(column, out var rule)
-        && !string.Equals(rule.RuleType, "DENY", StringComparison.OrdinalIgnoreCase);
+    private static bool IsLiftable(TableAccessQuery query, string column)
+    {
+        var facts = Facts(query);
+        return !(facts.Classifications.TryGetValue(column, out var classes) && classes.Count > 0)
+            && facts.MaskingRules.TryGetValue(column, out var rule)
+            && !string.Equals(rule.RuleType, "DENY", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The protection facts the decision point resolved for the query; a query without them carries them in its metadata.</summary>
+    private static EffectiveColumnPolicy Facts(TableAccessQuery query) => query.ColumnPolicy ?? EffectiveColumnPolicy.Of(query.Metadata);
 }

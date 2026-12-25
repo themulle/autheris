@@ -57,7 +57,7 @@ public sealed partial class RowScopeCompiler
         var hardDenied = restrictions.DeniedColumns;
         var hardMasked = restrictions.MaskedColumns;
         var denyRowFilters = restrictions.DenyRowFilters;
-        var unmasked = await ColumnReleaseRule.CoverageForRulesAsync(contributingAllows, metadata, query.Unmask, ct).ConfigureAwait(false);
+        var unmasked = await ColumnReleaseRule.CoverageForRulesAsync(contributingAllows, query, ct).ConfigureAwait(false);
         var columnUniverse = CollectColumnUniverse(metadata, contributingAllows);
         var groups = new Dictionary<string, SignatureGroup>(StringComparer.Ordinal);
         var orderedKeys = new List<string>();
@@ -67,7 +67,7 @@ public sealed partial class RowScopeCompiler
             IReadOnlyDictionary<string, Autheris.Application.Policy.Classification.ColumnClassificationGrantOutcome>? grantClassOutcomes = null;
             perGrantOutcomes?.TryGetValue(allow.Id, out grantClassOutcomes);
             var (colMap, implicitMasked) = ComputeGrantEffectiveColumns(
-                allow, metadata, columnUniverse, callerScopes, hardDenied, hardMasked, baseDecision.ScopeClearance, unmasked, grantClassOutcomes);
+                allow, metadata, columnUniverse, callerScopes, hardDenied, hardMasked, baseDecision.ScopeClearance, query, unmasked, grantClassOutcomes);
 
             string sigKey = PerCellColumnPolicy.BuildSignatureKey(colMap);
             if (!groups.TryGetValue(sigKey, out var group))
@@ -328,6 +328,7 @@ public sealed partial class RowScopeCompiler
         IReadOnlySet<string> hardDenied,
         IReadOnlySet<string> hardMasked,
         RestrictedScopeClearance? clearance,
+        TableAccessQuery query,
         Autheris.Application.Policy.Protection.UnmaskCoverage unmasked,
         IReadOnlyDictionary<string, Autheris.Application.Policy.Classification.ColumnClassificationGrantOutcome>? classOutcomes = null)
     {
@@ -379,7 +380,7 @@ public sealed partial class RowScopeCompiler
 
             bool classified = ClassificationMetadata.IsColumnSensitive(metadata, metaCol, colName);
             bool hasExplicitClear = raw == ColumnAccessLevel.Clear &&
-                (classOutcome?.AccessLevel == ColumnAccessLevel.Clear || ColumnReleaseRule.ReleasesOrUnmasked(allow, colName, callerScopes, metadata, unmasked));
+                (classOutcome?.AccessLevel == ColumnAccessLevel.Clear || ColumnReleaseRule.ReleasesOrUnmasked(allow, colName, callerScopes, query, unmasked));
 
             bool clearancePermits = clearance is null || clearance.Permits(colName);
             if (classified && (!hasExplicitClear || !clearancePermits))

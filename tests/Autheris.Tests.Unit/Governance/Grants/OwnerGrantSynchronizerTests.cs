@@ -265,9 +265,9 @@ public sealed partial class OwnerGrantSynchronizerTests
             GrantKind = PermissionGrantKind.Data,
             ColumnRules =
             [
-                new ConsentColumnRule { ColumnName = "order_id", AccessLevel = ColumnAccessLevel.Clear },
-                new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Clear },
-                new ConsentColumnRule { ColumnName = "note", AccessLevel = ColumnAccessLevel.Clear }
+                new ConsentColumnRule { ColumnName = "order_id", AccessLevel = ColumnAccessLevel.Clear, Origin = ColumnRuleOrigin.Release },
+                new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Clear, Origin = ColumnRuleOrigin.Release },
+                new ConsentColumnRule { ColumnName = "note", AccessLevel = ColumnAccessLevel.Clear, Origin = ColumnRuleOrigin.Release }
             ]
         });
         var nonOwnerCtx = MakeSecurityContext(OtherUserSid, []);

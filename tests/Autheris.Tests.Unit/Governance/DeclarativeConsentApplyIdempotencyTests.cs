@@ -397,9 +397,9 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     [Theory]
     [Trait("Category", "Security")]
     [InlineData(ColumnRuleOrigin.Snapshot, ColumnRuleOrigin.Snapshot)]
-    [InlineData(ColumnRuleOrigin.NotRecorded, ColumnRuleOrigin.Snapshot)]
+    [InlineData(null, ColumnRuleOrigin.Snapshot)]
     [InlineData(ColumnRuleOrigin.Release, ColumnRuleOrigin.Release)]
-    public async Task AChangeElsewhere_KeepsTheOriginOfAClearColumn(ColumnRuleOrigin stored, ColumnRuleOrigin expected)
+    public async Task AChangeElsewhere_KeepsTheOriginOfAClearColumn(ColumnRuleOrigin? stored, ColumnRuleOrigin expected)
     {
         var h = new Harness();
         await h.ApplyAsync(Policy([Rule("email", "Clear")]));

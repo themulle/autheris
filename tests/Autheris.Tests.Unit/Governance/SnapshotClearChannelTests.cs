@@ -111,7 +111,7 @@ public sealed class SnapshotClearChannelTests
     [Fact]
     public void The_grant_list_names_the_origin_of_each_clear_column_to_owners_and_not_to_the_grantee()
     {
-        var consent = Consent(ColumnRuleOrigin.NotRecorded);
+        var consent = Consent(ColumnRuleOrigin.Snapshot);
         consent.ColumnRules =
         [
             new ConsentColumnRule { ColumnName = "b", AccessLevel = ColumnAccessLevel.Clear, Origin = ColumnRuleOrigin.Release },

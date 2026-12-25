@@ -45,7 +45,7 @@ public sealed partial class TableAccessPolicy
 
         var metadata = query.Metadata;
         ValueTask<UnmaskCoverage> CoverageAsync(CancellationToken token) => query.Unmask is { } source ? source.GetAsync(token) : ResolveUnmaskCoverageCoreAsync(query, groupsComplete, unmaskResolver, token);
-        decision = await ColumnReleaseRule.ReleaseUnmaskedAsync(decision, metadata, CoverageAsync, ct).ConfigureAwait(false);
+        decision = await ColumnReleaseRule.ReleaseUnmaskedAsync(decision, query, CoverageAsync, ct).ConfigureAwait(false);
         List<(string Column, string? DataType, string Category)>? candidates = null;
         foreach (var col in metadata.Columns)
         {

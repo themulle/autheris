@@ -27,69 +27,6 @@ public sealed class SnapshotClearHostPathTests(SnapshotClearHostPathTests.Origin
     private const string Value = "PLAINVALUE2042";
     private static readonly TableIdentifier Staff = new("default", "main", "staff");
 
-    public sealed class OriginFixture : RowFilterChannelParityTests.Fixture
-    {
-        public const string SnapshotSid = "S-1-5-21-2042-SNAPSHOT";
-        public const string ReleaseSid = "S-1-5-21-2042-RELEASE";
-
-        protected override IReadOnlyCollection<string> RequiredGraphQlFields => [.. base.RequiredGraphQlFields, "default_main_staff"];
-
-        protected override void SeedExtraData(NpgsqlConnection connection)
-        {
-            using var cmd = connection.CreateCommand();
-            cmd.CommandText = $"CREATE TABLE staff (id INTEGER PRIMARY KEY, note TEXT); INSERT INTO staff VALUES (1, '{Value}');";
-            cmd.ExecuteNonQuery();
-        }
-
-        protected override async Task SeedExtraGovernanceAsync(IGovernanceRepository repo)
-        {
-            await repo.UpsertTableMetadataAsync(new TableMetadata
-            {
-                Table = new Table { Id = Guid.NewGuid(), DisplayName = "staff", TableName = "staff", SchemaName = "main", SourceType = "PostgreSql", SourceName = "default" },
-                Identifier = Staff,
-                PrimaryKeyColumns = ["id"],
-                ReplaceKeyDefinition = true,
-                Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = "note", DataType = "varchar" }]
-            });
-            var staff = (await repo.GetTableMetadataAsync(Staff))!;
-            foreach (var (sid, origin) in new[] { (SnapshotSid, ColumnRuleOrigin.Snapshot), (ReleaseSid, ColumnRuleOrigin.Release) })
-            {
-                await repo.CreateConsentAsync(new Consent
-                {
-                    TableId = staff.Table.Id,
-                    TableIdentifier = Staff,
-                    GranteeSid = new Sid(sid),
-                    ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-                    ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-                    ColumnRules = staff.Columns
-                        .Select(c => new ConsentColumnRule { TableColumnId = c.Id, ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear, Origin = origin })
-                        .ToList()
-                });
-            }
-        }
-
-        /// <summary>Adds or removes the override through the store, which publishes the catalog change like the admin route does.</summary>
-        public async Task SetOverrideAsync(bool present)
-        {
-            using var scope = Services.CreateScope();
-            var staff = (await scope.ServiceProvider.GetRequiredService<IGovernanceRepository>().GetTableMetadataAsync(Staff))!;
-            var repository = scope.ServiceProvider.GetRequiredService<IClassificationRepository>();
-            var column = staff.GetColumn("note")!.Id.ToString();
-            if (present)
-            {
-                await repository.UpsertColumnMaskOverrideAsync(new ColumnMaskOverride
-                {
-                    Id = Guid.NewGuid(), Scope = ClassificationScopes.Local, TableColumnId = column, Code = null, MaskFunction = MaskFunction.Nullify,
-                    UpdatedBy = "steward", UpdatedAt = DateTimeOffset.UtcNow
-                });
-            }
-            else
-            {
-                await repository.DeleteColumnMaskOverrideAsync(ClassificationScopes.Local, column, null);
-            }
-        }
-    }
-
     [Theory]
     [InlineData("websql")]
     [InlineData("rest")]
@@ -164,5 +101,68 @@ public sealed class SnapshotClearHostPathTests(SnapshotClearHostPathTests.Origin
         var body = System.Text.Encoding.UTF8.GetString(bytes);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
         return body;
+    }
+
+    public sealed class OriginFixture : RowFilterChannelParityTests.Fixture
+    {
+        public const string SnapshotSid = "S-1-5-21-2042-SNAPSHOT";
+        public const string ReleaseSid = "S-1-5-21-2042-RELEASE";
+
+        protected override IReadOnlyCollection<string> RequiredGraphQlFields => [.. base.RequiredGraphQlFields, "default_main_staff"];
+
+        protected override void SeedExtraData(NpgsqlConnection connection)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"CREATE TABLE staff (id INTEGER PRIMARY KEY, note TEXT); INSERT INTO staff VALUES (1, '{Value}');";
+            cmd.ExecuteNonQuery();
+        }
+
+        protected override async Task SeedExtraGovernanceAsync(IGovernanceRepository repo)
+        {
+            await repo.UpsertTableMetadataAsync(new TableMetadata
+            {
+                Table = new Table { Id = Guid.NewGuid(), DisplayName = "staff", TableName = "staff", SchemaName = "main", SourceType = "PostgreSql", SourceName = "default" },
+                Identifier = Staff,
+                PrimaryKeyColumns = ["id"],
+                ReplaceKeyDefinition = true,
+                Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = "note", DataType = "varchar" }]
+            });
+            var staff = (await repo.GetTableMetadataAsync(Staff))!;
+            foreach (var (sid, origin) in new[] { (SnapshotSid, ColumnRuleOrigin.Snapshot), (ReleaseSid, ColumnRuleOrigin.Release) })
+            {
+                await repo.CreateConsentAsync(new Consent
+                {
+                    TableId = staff.Table.Id,
+                    TableIdentifier = Staff,
+                    GranteeSid = new Sid(sid),
+                    ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
+                    ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+                    ColumnRules = staff.Columns
+                        .Select(c => new ConsentColumnRule { TableColumnId = c.Id, ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear, Origin = origin })
+                        .ToList()
+                });
+            }
+        }
+
+        /// <summary>Adds or removes the override through the store, which publishes the catalog change like the admin route does.</summary>
+        public async Task SetOverrideAsync(bool present)
+        {
+            using var scope = Services.CreateScope();
+            var staff = (await scope.ServiceProvider.GetRequiredService<IGovernanceRepository>().GetTableMetadataAsync(Staff))!;
+            var repository = scope.ServiceProvider.GetRequiredService<IClassificationRepository>();
+            var column = staff.GetColumn("note")!.Id.ToString();
+            if (present)
+            {
+                await repository.UpsertColumnMaskOverrideAsync(new ColumnMaskOverride
+                {
+                    Id = Guid.NewGuid(), Scope = ClassificationScopes.Local, TableColumnId = column, Code = null, MaskFunction = MaskFunction.Nullify,
+                    UpdatedBy = "steward", UpdatedAt = DateTimeOffset.UtcNow
+                });
+            }
+            else
+            {
+                await repository.DeleteColumnMaskOverrideAsync(ClassificationScopes.Local, column, null);
+            }
+        }
     }
 }

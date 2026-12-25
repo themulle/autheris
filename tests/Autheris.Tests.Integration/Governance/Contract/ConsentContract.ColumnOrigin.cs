@@ -57,7 +57,7 @@ public abstract partial class ConsentContract
         ]
     };
 
-    private async Task<(ColumnRuleOrigin Salary, ColumnRuleOrigin Region)> StoreOriginAsync(Consent consent, params Guid[] replaces)
+    private async Task<(ColumnRuleOrigin? Salary, ColumnRuleOrigin? Region)> StoreOriginAsync(Consent consent, params Guid[] replaces)
     {
         await Store.Consents.ReplaceConsentsAsync(replaces, [consent], OriginAdmin, "test", ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner"));
         var stored = (await Store.Consents.GetConsentByIdAsync(consent.Id))!;
@@ -78,7 +78,7 @@ public abstract partial class ConsentContract
         (await StoreOriginAsync(OriginGrant(table, ColumnRuleOrigin.Release, ConsentGrantSource.ConsentRequest, DateTimeOffset.UtcNow)))
             .ShouldBe((ColumnRuleOrigin.Release, ColumnRuleOrigin.Release));
         (await StoreOriginAsync(OriginGrant(table, ColumnRuleOrigin.Stated, ConsentGrantSource.AccessPlan, DateTimeOffset.UtcNow, ColumnAccessLevel.Mask)))
-            .Salary.ShouldBe(ColumnRuleOrigin.NotRecorded, "only a clear rule has an origin");
+            .Salary.ShouldBeNull( "only a clear rule has an origin");
     }
 
     /// <summary>The earlier manifest grant is ended here, so the service that replaces grants no longer sees it.</summary>

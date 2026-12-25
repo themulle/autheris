@@ -34,11 +34,11 @@ public sealed class SnapshotClearDecisionTests
     private static readonly Sid User = new("S-1-5-21-2042-1");
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
-    public static TheoryData<ColumnRuleOrigin> NotReleased => [ColumnRuleOrigin.NotRecorded, ColumnRuleOrigin.Snapshot, ColumnRuleOrigin.Stated];
+    public static TheoryData<ColumnRuleOrigin?> NotReleased => [null, ColumnRuleOrigin.Snapshot, ColumnRuleOrigin.Stated];
 
     [Theory]
     [MemberData(nameof(NotReleased))]
-    public async Task A_mask_override_added_after_the_approval_masks_a_recorded_clear_column(ColumnRuleOrigin origin)
+    public async Task A_mask_override_added_after_the_approval_masks_a_recorded_clear_column(ColumnRuleOrigin? origin)
     {
         var f = new Fixture();
         f.Add(Grant(Rule("salary", origin), Rule("region", origin)));
@@ -261,7 +261,7 @@ public sealed class SnapshotClearDecisionTests
         decision.GetEffectiveColumnAccess("salary", f.Table).ShouldBe(origin == ColumnRuleOrigin.Release ? ColumnAccessLevel.Clear : ColumnAccessLevel.Mask);
     }
 
-    private static ConsentColumnRule Rule(string column, ColumnRuleOrigin origin) =>
+    private static ConsentColumnRule Rule(string column, ColumnRuleOrigin? origin) =>
         new() { ColumnName = column, AccessLevel = ColumnAccessLevel.Clear, Origin = origin };
 
     private static ConsentRowFilter Region(string value) =>

@@ -64,8 +64,9 @@ internal static class ScopeLevelTestKit
         EstimatedRowCount = 5000
     };
 
+    /// <summary>A clear rule of these scenarios deliberately releases the sensitive column (they vary the caller's scopes, not the release).</summary>
     public static ConsentColumnRule Rule(string column, ColumnAccessLevel level, params string[] scopes) =>
-        new() { ColumnName = column, AccessLevel = level, ApplicableScopes = scopes };
+        new() { ColumnName = column, AccessLevel = level, ApplicableScopes = scopes, Origin = level == ColumnAccessLevel.Clear ? ColumnRuleOrigin.Release : null };
 
     public static Consent Allow(params ConsentColumnRule[] rules) => new()
     {

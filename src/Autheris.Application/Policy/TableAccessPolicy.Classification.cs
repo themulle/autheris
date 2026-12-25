@@ -346,7 +346,7 @@ public sealed partial class TableAccessPolicy
         return decision with
         {
             ColumnAccess = updatedColumns,
-            UnreleasedClearColumns = ColumnReleaseRule.WithoutUnmaskedClassified(decision.UnreleasedClearColumns, updatedColumns, query.Metadata),
+            UnreleasedClearColumns = ColumnReleaseRule.WithoutUnmaskedClassified(decision.UnreleasedClearColumns, updatedColumns, query),
             ColumnMasks = specs.Count > 0 ? new ColumnMaskPolicy(specs) : decision.ColumnMasks,
             MaskedColumnsAudit = maskedAudit,
             HiddenCatalogTextColumns = hiddenText

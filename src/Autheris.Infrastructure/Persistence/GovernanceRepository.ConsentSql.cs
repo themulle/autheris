@@ -395,7 +395,7 @@ internal static class ConsentSqlCore
                 ? parsedLevel
                 : ColumnAccessLevel.Deny,
             ApplicableScopes = scopes,
-            Origin = PersistedVocabularies.ClearOrigin.TryFromStored(reader.FieldCount <= 6 || reader.IsDBNull(6) ? null : reader.GetString(6), out var origin) ? origin : ColumnRuleOrigin.NotRecorded
+            Origin = PersistedVocabularies.ClearOrigin.TryFromStored(reader.FieldCount <= 6 || reader.IsDBNull(6) ? null : reader.GetString(6), out var origin) ? origin : null
         };
     }
 

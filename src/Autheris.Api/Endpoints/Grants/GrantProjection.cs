@@ -154,7 +154,7 @@ internal static class GrantProjection
         var columns = c.ColumnRules
             .Where(static r => r.AccessLevel == ColumnAccessLevel.Clear)
             .OrderBy(static r => r.ColumnName, StringComparer.OrdinalIgnoreCase)
-            .Select(static r => new GrantClearColumnDto(r.ColumnName, r.IsRelease ? "RELEASE" : r.Origin == ColumnRuleOrigin.NotRecorded ? "NOT_RECORDED" : "SNAPSHOT"))
+            .Select(static r => new GrantClearColumnDto(r.ColumnName, r.IsRelease ? "RELEASE" : r.Origin is null ? "NOT_RECORDED" : "SNAPSHOT"))
             .ToArray();
         return columns.Length == 0 ? null : columns;
     }

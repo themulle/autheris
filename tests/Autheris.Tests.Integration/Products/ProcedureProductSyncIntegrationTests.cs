@@ -310,7 +310,8 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             ConsentId = consentId,
             TableColumnId = c.Id,
             ColumnName = c.ColumnName,
-            AccessLevel = ColumnAccessLevel.Clear
+            AccessLevel = ColumnAccessLevel.Clear,
+            Origin = ColumnRuleOrigin.Stated // the outputs are protected (clear-eligible, not public), so the store records a release
         }).ToList();
 
         await Store.Consents.CreateConsentAsync(new Consent
