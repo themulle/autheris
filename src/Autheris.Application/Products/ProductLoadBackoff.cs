@@ -11,7 +11,7 @@ using Autheris.Domain.Model;
 /// The failed loads of <c>live</c> and <c>onDemand</c> products on this node: how long reads wait before one of them loads again. The pause
 /// doubles with every failure in a row, up to a maximum. A failure that only a change of the definition, the source or its rights can repair
 /// (and a load that hits its limits, which costs the source the full limit every time) starts higher and has a higher maximum. A successful
-/// load and a changed definition start over.
+/// load, a changed definition, changed limits and changed load settings start over.
 /// <para>
 /// The state is per node on purpose: results are cached per node, and a cause such as the network path of one node must not stop healthy
 /// nodes from loading. Loads of one product never run at the same time (cluster lease), so N nodes cost the source at most N short attempts
@@ -28,26 +28,27 @@ internal sealed class ProductLoadBackoff(TimeProvider time)
     /// <summary>A transient failure is recorded at the product (status, catalog) once it repeated this often; the reads of one bad moment are not.</summary>
     internal const int FailuresBeforeStatus = 3;
 
-    private sealed record Failure(DateTimeOffset At, string Binding, string Code, int Count, bool Lasting, bool Recorded);
+    private sealed record Failure(DateTimeOffset At, string Attempt, string Code, int Count, bool Lasting, bool Recorded);
 
     private readonly ConcurrentDictionary<TableIdentifier, Failure> _failures = new();
 
     /// <summary>Counts a failed load. True when the product's status is to be written now: at most once per row of failures.</summary>
-    public bool Failed(TableIdentifier key, string binding, string code, bool lasting)
+    public bool Failed(DataProduct product, TableIdentifier key, string code, bool lasting)
     {
-        var previous = _failures.TryGetValue(key, out var known) && string.Equals(known.Binding, binding, StringComparison.Ordinal) ? known : null;
+        var attempt = ProductResultBinding.OfAttempt(product);
+        var previous = _failures.TryGetValue(key, out var known) && string.Equals(known.Attempt, attempt, StringComparison.Ordinal) ? known : null;
         var count = (previous?.Count ?? 0) + 1;
         var record = previous is not { Recorded: true } && (lasting || count >= FailuresBeforeStatus);
-        _failures[key] = new Failure(time.GetUtcNow(), binding, code, count, lasting, record || previous is { Recorded: true });
+        _failures[key] = new Failure(time.GetUtcNow(), attempt, code, count, lasting, record || previous is { Recorded: true });
         return record;
     }
 
     public void Succeeded(TableIdentifier key) => _failures.TryRemove(key, out _);
 
-    /// <summary>The code of the last failed load of this definition while its pause lasts, otherwise null.</summary>
+    /// <summary>The code of the last failed load of this definition, with these limits and load settings, while its pause lasts, otherwise null.</summary>
     public string? Active(DataProduct product, TableIdentifier key) =>
         _failures.TryGetValue(key, out var failure)
-        && ProductResultBinding.Matches(product, failure.Binding)
+        && string.Equals(failure.Attempt, ProductResultBinding.OfAttempt(product), StringComparison.Ordinal)
         && time.GetUtcNow() - failure.At < Pause(failure.Count, failure.Lasting)
             ? failure.Code
             : null;

@@ -51,6 +51,15 @@ public sealed class ProductResultRouter(IDataProductRepository products, Product
 
     public async Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default)
     {
+        // A load of another state removes the entry of the previous one before it stages its rows, so an entry that still has the decided
+        // state proves the rows. Only a missing or other entry needs the stored product, for the exact error.
+        if (decidedBinding is not null && ProductSource.TryParse(table, out var schema, out var name)
+            && catalog.TryGet(ProductSource.CacheKey(schema, name), out var metadata) && metadata is { IsHealthy: true }
+            && string.Equals(metadata.DefinitionBinding, decidedBinding, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         var product = await RequireDecidedAsync(table, decidedBinding, ct).ConfigureAwait(false);
         RequireResult(ProductSource.CacheKey(product.Schema, product.Name), decidedBinding);
     }

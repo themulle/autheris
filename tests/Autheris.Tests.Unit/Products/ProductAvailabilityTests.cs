@@ -153,6 +153,59 @@ public sealed class ProductAvailabilityTests : IDisposable
     }
 
     [Theory]
+    [InlineData("limits")]
+    [InlineData("load settings")]
+    public async Task Changed_limits_or_load_settings_end_the_pause_at_once(string change)
+    {
+        await PutAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10), new ProductLimits(MaxRows: 1));
+        (await ReadAsync()).ShouldBe(ProductErrorCodes.LimitExceeded);
+        (await ReadAsync()).ShouldBe(ProductErrorCodes.LimitExceeded);
+        _runner.Calls.ShouldBe(1);
+
+        await (change == "limits"
+            ? PutAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10), new ProductLimits(MaxRows: 1000))
+            : PutAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 20), new ProductLimits(MaxRows: 1)));
+
+        (await ReadAsync()).ShouldBe(change == "limits" ? "1,2" : ProductErrorCodes.LimitExceeded);
+        _runner.Calls.ShouldBe(2);
+        (await ReadAsync()).ShouldBe(change == "limits" ? "1,2" : ProductErrorCodes.LimitExceeded);
+        _runner.Calls.ShouldBe(2, "the pause is only over once per change");
+
+        Task PutAsync(LoadSettings load, ProductLimits limits) => _h.Service.PutAsync(new ProductPutRequest(
+            _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob, load, limits));
+    }
+
+    [Fact]
+    public async Task Read_of_a_current_result_looks_the_product_up_once_after_the_decision()
+    {
+        await CreateAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10));
+        (await ReadAsync()).ShouldBe("1,2");
+        var decision = await DecideAsync();
+        var before = _h.Store.GetProductCalls;
+
+        (await ReadDecidedAsync(decision)).ShouldBe("1,2");
+
+        (_h.Store.GetProductCalls - before).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Cache_entry_is_replaced_only_while_it_is_the_one_that_was_read()
+    {
+        await CreateAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10));
+        (await ReadAsync()).ShouldBe("1,2");
+        _catalog.TryGet(ProductObject, out var seen).ShouldBeTrue();
+        var newer = seen! with { ActiveViewName = "newer" };
+
+        _catalog.Upsert(newer);
+        _catalog.TryReplace(seen, seen with { DefinitionBinding = "older" }).ShouldBeFalse();
+        _catalog.TryGet(ProductObject, out var kept).ShouldBeTrue();
+        kept.ShouldBeSameAs(newer);
+        _catalog.TryReplace(newer, newer with { DefinitionBinding = "same" }).ShouldBeTrue();
+        _catalog.Remove(ProductObject);
+        _catalog.TryReplace(newer, newer).ShouldBeFalse("a removed entry does not come back");
+    }
+
+    [Theory]
     [InlineData(false, 10, 7)] // 10 s, 20 s, 40 s, ... up to 5 minutes
     [InlineData(true, 60, 8)] // 1 minute, 2 minutes, ... up to 15 minutes
     public async Task Pause_after_a_failed_load_grows_with_every_failure(bool lasting, int minutes, int maxLoads)

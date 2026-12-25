@@ -22,11 +22,7 @@ public sealed class ProductColumnClassEscalator(IProductCatalogColumns catalog)
             return columns;
         }
 
-        var infos = new Dictionary<TableIdentifier, IReadOnlyList<CatalogColumnInfo>?>();
-        foreach (var table in columns.SelectMany(static c => c.Lineage).Select(static l => l.Table).Distinct())
-        {
-            infos[table] = await catalog.GetColumnsAsync(table, ct).ConfigureAwait(false);
-        }
+        var infos = await catalog.GetColumnsBatchAsync([.. columns.SelectMany(static c => c.Lineage).Select(static l => l.Table).Distinct()], ct).ConfigureAwait(false);
 
         return ProductColumnClassifier.Escalate(
             columns,

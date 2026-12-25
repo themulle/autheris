@@ -33,6 +33,22 @@ public sealed class TableCacheCatalog : ITableCacheCatalog
         }
     }
 
+    public bool TryReplace(TableCacheEntryMetadata seen, TableCacheEntryMetadata next)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(next);
+        lock (_syncLock)
+        {
+            if (!_entries.TryGetValue(seen.Table, out var current) || !ReferenceEquals(current, seen))
+            {
+                return false;
+            }
+
+            Upsert(next);
+            return true;
+        }
+    }
+
     public bool Remove(TableIdentifier table)
     {
         lock (_syncLock)
