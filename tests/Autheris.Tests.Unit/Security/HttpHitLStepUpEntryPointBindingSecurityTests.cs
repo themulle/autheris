@@ -70,6 +70,68 @@ public sealed class HttpHitLStepUpEntryPointBindingSecurityTests
         ctx.OperationSurface.ShouldBeNull();
     }
 
+    private static async Task<(HttpContext Context, byte[] Seen)> RunChunkedAsync(Stream body)
+    {
+        var services = new ServiceCollection()
+            .AddScoped<IHitLStepUpTicketContext, HitLStepUpTicketContext>()
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { HitLStepUp = new() { Enabled = true } }))
+            .BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services.CreateScope().ServiceProvider };
+        context.Request.Method = "POST";
+        context.Request.Body = body;
+        var seen = new MemoryStream();
+        await HttpStepUpOperationBindingMiddleware.BindAsync(context, c => c.Request.Body.CopyToAsync(seen));
+        return (context, seen.ToArray());
+    }
+
+    [Theory]
+    [InlineData(HttpStepUpOperationBindingMiddleware.MaxBodyBytes + 1)]
+    [InlineData((3 * HttpStepUpOperationBindingMiddleware.MaxBodyBytes) + 17)]
+    public async Task ChunkedBodyTooLargeToDigest_IsPassedOnCompletely_AndNotBufferedFurther(int length)
+    {
+        var content = new byte[length];
+        new Random(5).NextBytes(content);
+        using var chunked = new ForwardOnlyStream(content);
+
+        var (context, seen) = await RunChunkedAsync(chunked);
+
+        seen.AsSpan().SequenceEqual(content).ShouldBeTrue();
+        context.Request.Body.CanSeek.ShouldBeFalse();
+        context.RequestServices.GetRequiredService<IHitLStepUpTicketContext>().OperationSurface.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(HttpStepUpOperationBindingMiddleware.MemoryThresholdBytes, true)]
+    [InlineData(HttpStepUpOperationBindingMiddleware.MemoryThresholdBytes + 1, false)]
+    public async Task SmallBody_IsNotWrittenToTheTemporaryDirectory(int length, bool inMemory)
+    {
+        var content = Enumerable.Repeat((byte)7, length).ToArray();
+
+        var (context, seen) = await RunChunkedAsync(new ForwardOnlyStream(content));
+
+        seen.ShouldBe(content);
+        context.Request.Body.ShouldBeOfType<Microsoft.AspNetCore.WebUtilities.FileBufferingReadStream>().InMemory.ShouldBe(inMemory);
+        context.RequestServices.GetRequiredService<IHitLStepUpTicketContext>().OperationSurface.ShouldNotBeNull();
+        await context.Request.Body.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task BodyThatBreaksOffWhileItIsRead_EndsTheRequest()
+    {
+        await Should.ThrowAsync<IOException>(() => RunChunkedAsync(new ForwardOnlyStream(new byte[40_000], failAt: 20_000)));
+    }
+
+    /// <summary>A request body without a declared length, as the server hands it out.</summary>
+    private sealed class ForwardOnlyStream(byte[] content, int failAt = int.MaxValue) : MemoryStream(content)
+    {
+        public override bool CanSeek => false;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            base.Position >= failAt
+                ? throw new IOException("connection reset")
+                : base.ReadAsync(buffer[..Math.Min(buffer.Length, 5000)], cancellationToken);
+    }
+
     [Fact]
     public async Task ARequestThatHostsTwoReads_NeedsOneApprovalForTheWholeOperation_AndOtherRequestsNeedTheirOwn()
     {

@@ -80,7 +80,9 @@ public static class McpEndpoints
         var endpoint = app.MapMcp(mcpBasePath)
             .WithIngressTransport(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp) // Issue #447
             .WithReadOnlyTokenAccess(HttpMethods.Post)
-            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery);
+            .WithAudit(AuditLevel.Full, AuditEventTypes.TableQuery)
+            // Applied by the routing middleware, before any middleware reads the body (the step-up binding digests it).
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxMcpMessageBytes));
 
         // SEC M-09: hard body limit for JSON-RPC messages and MCP >= 2025-06-18 batch rejection.
         endpoint.Add(builder =>
