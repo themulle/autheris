@@ -16,6 +16,8 @@ public static class EnforcementCases
 
     private static Atom Where(string column, Op op, params string[] values) => new(column, op, values);
 
+    private static Atom Number(string column, Op op, params string[] values) => new(column, op, values) { Numbers = true };
+
     private static FactRequest Filtered(string column, Op op, params string[] values) => new(["id", column], [Where(column, op, values)], "id");
 
     private static readonly FactRequest Groups = new(GroupBy: "cat");
@@ -36,6 +38,10 @@ public static class EnforcementCases
         new("scope-date", FactPolicy.Of(Scoped(Where("day", Op.Ge, "2024-10-01"))), new(), Writes: true),
         new("scope-timestamp", FactPolicy.Of(Scoped(Where("at", Op.Lt, "2025-02-01T00:00:00"))), new(), Writes: true),
         new("scope-uuid", FactPolicy.Of(Scoped(Where("ref", Op.In, "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000003"))), new(), Writes: true),
+        new("scope-number-in-text", FactPolicy.Of(Scoped(Number("code", Op.Eq, "5"))), new(), Writes: true),
+        new("scope-number-list-in-text", FactPolicy.Of(Scoped(Number("code", Op.In, "15", "10000"))), new(), Writes: true),
+        new("scope-number-range-in-text", FactPolicy.Of(Scoped(Number("code", Op.Ge, "1000"))), new()),
+        new("scope-number-not-equal-in-text", FactPolicy.Of(Scoped(Number("code", Op.Ne, "5"))), new()),
         new("scope-two-conditions", FactPolicy.Of(Scoped(Where("cat", Op.In, "a", "b"), Where("lvl", Op.Lt, "6"))), new(), Writes: true),
         new("scope-two-grants", FactPolicy.Of(Scoped(Where("cat", Op.Eq, "a")), Scoped(Where("lvl", Op.Ge, "7"))), new(), Writes: true),
         new("scope-empty", FactPolicy.Of(Scoped(Where("cat", Op.Eq, "nothing"))), new(), Writes: true),

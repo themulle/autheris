@@ -38,7 +38,7 @@ public static class EnforcementRecords
 
     private static string GrantValue(Atom atom)
     {
-        var numeric = Facts.Column(atom.Column).Type is FactType.Whole or FactType.Number;
+        var numeric = atom.Numbers || Facts.Column(atom.Column).Type is FactType.Whole or FactType.Number;
         var values = atom.Values.Select(v => numeric ? v : JsonSerializer.Serialize(v)).ToList();
         return atom.Op == Op.In ? $"[{string.Join(",", values)}]" : values[0];
     }

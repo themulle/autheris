@@ -101,7 +101,7 @@ public sealed class EnforcementEngineTests : IDisposable
 
     /// <summary>The differences that <see cref="KnownDifferences"/> does not list for the channels which use the engine or the applier.</summary>
     private IEnumerable<string> Unlisted(EnforcementCase c, SourceKind kind, Observation expected, Observation actual) => EnforcementComparer.Compare(expected, actual, c)
-        .Concat(EnforcementComparer.ClearValues(actual, c, _rows))
+        .Concat(EnforcementComparer.Leaks(expected, actual, c, _rows))
         .Select(d => new Difference(c, new FactSource("duckdb", kind, "pg", _rows), "engine", d.Aspect, d.Subject, d.Detail))
         .Where(d => KnownDifferences.Find(d) is null)
         .Select(d => d.ToString());

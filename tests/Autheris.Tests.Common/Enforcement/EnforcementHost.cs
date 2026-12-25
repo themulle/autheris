@@ -147,7 +147,7 @@ public sealed class EnforcementHost : IAsyncDisposable
             var metadata = await repository.GetTableMetadataAsync(id) ?? throw new InvalidOperationException($"{id} is not in the catalog.");
             foreach (var grant in policy.Grants)
             {
-                await repository.CreateConsentAsync(EnforcementRecords.Grant(metadata, sid, grant));
+                await CreateGrantAsync(scope.ServiceProvider, repository, metadata, sid, grant);
             }
 
             // A classified column that a grant shows in clear needs the separate permission to see it unmasked.
@@ -183,6 +183,33 @@ public sealed class EnforcementHost : IAsyncDisposable
         }
 
         return new EnforcementCaller(this, sid);
+    }
+
+    /// <summary>A value that does not fit its column is refused today, so such a grant is stored as an earlier version stored it.</summary>
+    private static async Task CreateGrantAsync(IServiceProvider services, IGovernanceRepository repository, TableMetadata metadata, Sid sid, FactGrant grant)
+    {
+        var consent = EnforcementRecords.Grant(metadata, sid, grant);
+        var stored = consent.RowFilters.Zip(grant.Scope).Where(x => !x.Second.Fits).Select(x => (x.First.ColumnName, x.First.ValueJson)).ToList();
+        if (stored.Count > 0)
+        {
+            consent.RowFilters = [.. EnforcementRecords.Grant(metadata, sid, grant with { Scope = [.. grant.Scope.Select(a => a.Fits ? a : a with { Numbers = false })] }).RowFilters];
+        }
+
+        var created = await repository.CreateConsentAsync(consent);
+        foreach (var (column, json) in stored)
+        {
+            await using var connection = await services.GetRequiredService<Autheris.Infrastructure.Persistence.IGovernanceDbSession>().OpenConnectionAsync(CancellationToken.None);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE CONSENT_ROW_FILTERS SET value_json = @json WHERE consent_id = @id AND column_name = @column";
+            foreach (var (name, value) in new[] { ("@json", json), ("@id", created.Id.ToString()), ("@column", column) })
+            {
+                var parameter = command.CreateParameter();
+                (parameter.ParameterName, parameter.Value) = (name, value);
+                command.Parameters.Add(parameter);
+            }
+
+            await command.ExecuteNonQueryAsync();
+        }
     }
 
     /// <summary>One profile at a time, because a save is refused when another one came first; returns when the gateway serves the profile.</summary>

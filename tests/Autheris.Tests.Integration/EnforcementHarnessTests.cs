@@ -75,6 +75,66 @@ public sealed class EnforcementHarnessTests
         Compare(Read, Observation.Refused(RefusalKind.AccessDenied, null)).ShouldBe([Aspect.Refused]);
     }
 
+    /// <summary>An answer instead of a refusal is not only another answer: rows outside of the scope and rows that match by a clear value are found in it.</summary>
+    [Theory]
+    [InlineData("filter-masked", "salary", 5000)]
+    [InlineData("filter-hidden", "lvl", 5)]
+    public void Filter_on_the_clear_value_of_a_column_that_is_not_clear_is_reported(string name, string column, int from)
+    {
+        var filtered = EnforcementCases.Fixed.Single(c => c.Name == name);
+
+        Leaks(filtered, new Observation([.. Rows.Where(r => r[column] is { } value && int.Parse(value, System.Globalization.CultureInfo.InvariantCulture) >= from).Select(r => Keyed(r["id"]))]))
+            .ShouldBe([Aspect.ClearValue]);
+        Leaks(filtered, new Observation([])).ShouldBeEmpty();
+        var shown = new EnforcementOracle(foldText: false).KeysOverShownValues(filtered, Rows)!;
+        Leaks(filtered, new Observation([.. shown.Select(Keyed)])).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Row_outside_of_the_scope_is_reported_whatever_was_expected()
+    {
+        var all = new Observation([.. Rows.Select(r => Keyed(r["id"]))]);
+        var refused = Read with { Request = new FactRequest(["id"], [new Atom("salary", Op.Ge, "0")]) };
+
+        Leaks(Read, all).ShouldBe([Aspect.OutOfScope]);
+        Leaks(refused, all).ShouldContain(Aspect.OutOfScope);
+        Leaks(Groups with { Policy = Read.Policy }, new Observation([new Dictionary<string, string?> { ["cat"] = "b", ["n"] = "33" }])).ShouldBe([Aspect.OutOfScope]);
+        Leaks(EnforcementCases.Fixed.Single(c => c.Name == "scope-number-range-in-text"), all).ShouldBe([Aspect.OutOfScope]);
+    }
+
+    /// <summary>No entry of the list accepts a leak, whatever the channel, the source and the case, and none a filter on a column that is not clear.</summary>
+    [Fact]
+    public void No_listed_difference_accepts_a_leak()
+    {
+        FactSource[] sources =
+        [
+            new("pg", SourceKind.Sql, "pg", Rows), new("ms", SourceKind.Sql, "ms", Rows, FoldsText: true), new("web", SourceKind.Http, "web", Rows),
+            new("plug", SourceKind.Plugin, "plug", Rows), new("prod", SourceKind.Product, "prod", Rows),
+        ];
+        var masked = EnforcementCases.Fixed.Single(c => c.Name == "filter-masked");
+        var notEqual = EnforcementCases.Fixed.Single(c => c.Name == "scope-not-equal-spelling");
+        foreach (var source in sources)
+        {
+            foreach (var channel in EnforcementChannels.Channels.Select(c => c.Name))
+            {
+                foreach (var c in EnforcementCases.Fixed)
+                {
+                    foreach (var aspect in new[] { Aspect.ClearValue, Aspect.OutOfScope })
+                    {
+                        KnownDifferences.Find(new Difference(c, source, channel, aspect, "salary", "'***'")).ShouldBeNull();
+                    }
+                }
+
+                KnownDifferences.Find(new Difference(masked, source, channel, Aspect.Answered, "MaskedColumn", string.Empty)).ShouldBeNull();
+                KnownDifferences.Find(new Difference(notEqual, source, channel, Aspect.ExtraRows, "3", string.Empty)).ShouldBeNull();
+            }
+        }
+    }
+
+    private static Dictionary<string, string?> Keyed(string? id) => new() { ["id"] = id };
+
+    private static IReadOnlyList<Aspect> Leaks(EnforcementCase c, Observation answer) => [.. EnforcementComparer.Leaks(Expected(c), answer, c, Rows).Select(d => d.Aspect).Distinct()];
+
     /// <summary>A new ingress channel needs an adapter or a stated reason.</summary>
     [Fact]
     public void Every_ingress_channel_is_covered()

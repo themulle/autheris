@@ -26,8 +26,10 @@ public static class KnownDifferences
         new("text-scope-in-memory", "A row scope on text of a SQL Server source compares exactly on relations and change events; the database ignores case and trailing spaces",
             d => InMemory(d) && d.Source.FoldsText && d.Aspect == Aspect.MissingRows && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => Facts.Column(a.Column).Type == FactType.Text), Source: "ms"),
         new("not-equal-spelling-in-memory", "A row scope with 'not equal' also leaves out values that differ only in case or trailing spaces where rows are filtered in memory",
-            d => InMemory(d) && (d.Aspect is Aspect.MissingRows or Aspect.ExtraRows || d is { Aspect: Aspect.Cell, Subject: "n" or "total" })
+            d => InMemory(d) && (d.Aspect == Aspect.MissingRows || (d.Case.Request.GroupBy is not null && d.Aspect == Aspect.ExtraRows) || d is { Aspect: Aspect.Cell, Subject: "n" or "total" })
                 && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => a.Op == Op.Ne && Facts.Column(a.Column).Type == FactType.Text)),
+        new("number-scope-of-event", "A row scope with a number on a text column lets no change event pass; the other channels return the rows with that text",
+            d => d is { Channel: "change-event", Aspect: Aspect.MissingRows } && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => a.Numbers)),
         new("sample-count", "The number of sample rows has no effect on HTTP and plugin tables",
             d => d is { Channel: "mcp-sample", Aspect: Aspect.ExtraRows, Source.Kind: SourceKind.Http or SourceKind.Plugin } && d.Case.Request.Limit is not null),
         new("page-offset", "The offset of a page has no effect on HTTP and plugin tables over OData",
@@ -59,16 +61,17 @@ public static class KnownDifferences
         new("hidden-column-in-duckdb", "A statement that runs over staged data answers a query that names a hidden column with NULL instead of refusing it",
             d => d is { Aspect: Aspect.Answered, Subject: "HiddenColumn" } && Staged(d)),
         new("masked-column-in-duckdb", "A statement that runs over staged data groups by a masked column instead of refusing it; OLAP over one source also sorts by it",
-            d => d is { Aspect: Aspect.Answered, Subject: "MaskedColumn" } && Staged(d)),
-        new("masked-sum-in-duckdb", "The sum of a masked column over staged data is a server error instead of a refusal",
-            d => d is { Aspect: Aspect.RefusalKind, Subject: "MaskedColumn" } && Staged(d) && d.Case.Request.GroupBy is not null),
+            d => d is { Aspect: Aspect.Answered, Subject: "MaskedColumn" } && Staged(d) && (d.Case.Request.GroupBy is not null || (d.Channel == "olap" && d.Case.Request.OrderBy is not null))),
+        new("masked-sum-in-duckdb", "The sum of a column that a grant masks, over staged data, is a server error instead of a refusal or of an answer when another grant clears the column in every row",
+            d => Staged(d) && d.Case.Request.GroupBy is not null && !EnforcementOracle.ClearInEveryGrant(d.Case.Policy, "amount")
+                && (d is { Aspect: Aspect.RefusalKind, Subject: "MaskedColumn" } or { Aspect: Aspect.Refused, Subject: "ServerError" } or { Aspect: Aspect.Refused, Subject: "Other", Channel: "async-job" })),
 
         new("cell-levels-in-request", "A column cannot be used in a filter, order or group when a grant for some rows does not clear it, although a grant for all rows does",
             d => d is { Aspect: Aspect.Refused, Subject: "MaskedColumn" or "HiddenColumn" or "AccessDenied" or "InvalidRequest" } or { Aspect: Aspect.RefusalKind, Subject: "NegatedFilter" }
                 && d.Case.Request.UsedColumns.Any(column => !EnforcementOracle.ClearInEveryGrant(d.Case.Policy, column))),
 
         // required filter column
-        new("required-filter-ignored", "OData, sample rows and analytics read HTTP and plugin tables without the required filter column",
+        new("required-filter-ignored", "The required filter column of HTTP and plugin tables is an argument of the request on some channels and not on others",
             d => d is { Aspect: Aspect.Answered, Subject: "RequiredFilter", Source.Kind: SourceKind.Http or SourceKind.Plugin }),
         new("required-filter-not-seen", "A statement over staged data is refused although it filters the required column",
             d => d is { Aspect: Aspect.Refused, Subject: "RequiredFilter" } && Staged(d)),
@@ -90,9 +93,6 @@ public static class KnownDifferences
     ];
 
     public static KnownDifference? Find(Difference difference) => All.FirstOrDefault(k => k.Matches(difference));
-
-    /// <summary>The channel answered with a server error, where rows or another refusal were expected.</summary>
-    private static bool Fails(Difference d) => d is { Aspect: Aspect.Refused, Subject: "ServerError" } || (d.Aspect == Aspect.RefusalKind && d.Detail.StartsWith("ServerError", StringComparison.Ordinal));
 
     /// <summary>The row policy is evaluated by .NET code and not by the database of the source.</summary>
     private static bool InMemory(Difference d) => d.Source.Kind != SourceKind.Sql || d.Channel is "graphql-relation" or "change-event";

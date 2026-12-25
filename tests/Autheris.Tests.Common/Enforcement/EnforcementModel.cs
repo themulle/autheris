@@ -56,6 +56,8 @@ public static class Facts
         new("at", FactType.Timestamp),
         new("ref", FactType.Uuid),
         new("note", FactType.Text),
+        // Numbers kept as text, some with leading zeros: a row scope with a number must not order or reinterpret them.
+        new("code", FactType.Text),
         new("secret", FactType.Text, MaskFunction.Redact, "{}", static _ => Redacted),
         new("secret_no", FactType.Whole, MaskFunction.TypeSafeRedact, "{}", static _ => null),
         new("gone", FactType.Text, MaskFunction.Nullify, "{}", static _ => null),
@@ -88,6 +90,7 @@ public static class Facts
         var random = new Random(seed);
         string[] cats = [.. Enumerable.Repeat("a", 14), .. Enumerable.Repeat("b", 9), .. Enumerable.Repeat("c", 7), .. Enumerable.Repeat("d", 3)];
         string?[] regions = ["EU", "US", "CH", "EU", "eu", "EU ", null, "US"];
+        string?[] codes = ["10000", "15", "005", "5", "1500", "x5", null];
         var rows = new List<FactRow>();
         for (var i = 0; i < cats.Length; i++)
         {
@@ -105,6 +108,7 @@ public static class Facts
                 ["at"] = Maybe(Canon.Timestamp(day.ToDateTime(new TimeOnly(random.Next(0, 24), random.Next(0, 60), 7))), 9),
                 ["ref"] = Maybe($"00000000-0000-4000-8000-{random.Next(0, 6):D12}", 9),
                 ["note"] = Maybe($"{source} note {random.Next(0, 5)}", 5),
+                ["code"] = codes[i % codes.Length],
                 ["secret"] = Maybe("secret-" + Canon.Number(id), 6),
                 ["secret_no"] = Maybe(Canon.Number(70_000 + id), 6),
                 ["gone"] = Maybe("gone-" + Canon.Number(id), 6),
@@ -174,7 +178,13 @@ public enum Op { Eq, Ne, Lt, Ge, In, IsNull }
 /// <summary>One comparison of a column with constants (canonical texts). Used for row scopes of grants and for the filter of a request.</summary>
 public sealed record Atom(string Column, Op Op, params string[] Values)
 {
-    public override string ToString() => $"{Column} {Op} [{string.Join(",", Values)}]";
+    /// <summary>For a row scope on a text column: the grant holds the values as JSON numbers.</summary>
+    public bool Numbers { get; init; }
+
+    /// <summary>A number selects the rows of a text column that hold exactly its text; no other comparison with it has a meaning.</summary>
+    public bool Fits => !Numbers || Op is Op.Eq or Op.In;
+
+    public override string ToString() => $"{Column} {Op} [{string.Join(",", Values)}]{(Numbers ? " as numbers" : null)}";
 }
 
 /// <summary>A grant of the caller: rows (all atoms must hold, none means all rows) and the level of every column; <see cref="Policy"/> names a shared row policy with a key source.</summary>

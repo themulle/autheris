@@ -30,11 +30,14 @@ public sealed record ChannelCall(EnforcementCaller Caller, FactSource Source, Fa
 /// <summary>
 /// A way to read the facts. <paramref name="Expresses"/>: whether the channel has a syntax for the request on that source; a request it cannot
 /// state is not sent. <paramref name="ProtectsGroups"/>: small groups are withheld on this channel. <paramref name="RowCap"/>: the most rows a request can ask for.
-/// <paramref name="KeySourceScopes"/>: a grant whose scope reads its keys from another table is compared on this channel.
+/// <paramref name="OneRow"/>: the channel is given one row at a time and no other table, so a policy that reads a key table is not stated on it.
 /// <paramref name="MasksInGateway"/>: masks of a SQL source are applied by the gateway and not by the database.
 /// </summary>
 public sealed record EnforcementChannel(
-    string Name, IngressChannel? Ingress, Func<FactSource, FactRequest, bool> Expresses, Func<ChannelCall, Task<Observation>> RunAsync, bool ProtectsGroups = false, int? RowCap = null, bool KeySourceScopes = true, bool MasksInGateway = false);
+    string Name, IngressChannel? Ingress, Func<FactSource, FactRequest, bool> Expresses, Func<ChannelCall, Task<Observation>> RunAsync, bool ProtectsGroups = false, int? RowCap = null, bool OneRow = false, bool MasksInGateway = false)
+{
+    public bool States(FactPolicy policy) => !OneRow || !policy.Grants.Any(g => g.Policy);
+}
 
 /// <summary>The channels of the harness. Every adapter sends the request in the syntax of its channel through the public entry point of the gateway.</summary>
 public static class EnforcementChannels
@@ -66,7 +69,7 @@ public static class EnforcementChannels
         new("mcp-dataset", IngressChannel.Mcp, IsRows, McpDatasetAsync),
         new("mcp-sample", IngressChannel.Mcp, (_, r) => IsWholeTable(r with { Limit = null, OrderBy = r.OrderBy == "id" && !r.Descending ? null : r.OrderBy }), c => McpAsync(c, "sample_rows", new { dataset = c.Name, count = c.Request.Limit }, "rows"), RowCap: 20),
         new("stream", IngressChannel.Rest, (s, r) => s.Kind == SourceKind.Sql && r is { GroupBy: null, OrderBy: null, Limit: null, Offset: 0 }, StreamAsync),
-        new("change-event", null, (s, r) => s.Kind == SourceKind.Sql && IsWholeTable(r) && r.Table == Facts.Table, ChangeEventAsync, KeySourceScopes: false, MasksInGateway: true),
+        new("change-event", null, (s, r) => s.Kind == SourceKind.Sql && IsWholeTable(r) && r.Table == Facts.Table, ChangeEventAsync, OneRow: true, MasksInGateway: true),
         new("analytics", IngressChannel.Rest, (_, r) => r.GroupBy is not null, AnalyticsAsync, ProtectsGroups: true),
         new("metrics", IngressChannel.Rest, (s, r) => s.Kind == SourceKind.Sql && r is { GroupBy: not null, Table: Facts.Table }, MetricsAsync, ProtectsGroups: true),
         new("graphql-aggregate", IngressChannel.GraphQl, (s, r) => s.Kind is SourceKind.Sql or SourceKind.Product && r.GroupBy is not null, GraphQlAggregateAsync, ProtectsGroups: true),

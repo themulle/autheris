@@ -73,9 +73,64 @@ public static class EnforcementComparer
     }
 
     /// <summary>
-    /// The cells of an answer that show a clear value without permission, in the rows the caller may see (<see cref="Compare"/> reports the others). It looks at the answer alone, so it also covers an answer that should have
-    /// been a refusal.
+    /// What an answer may never do, whether rows were expected or a refusal: show or count a row outside of the row scope, show a clear value
+    /// without permission, or select rows by the clear value of a column that is not clear.
     /// </summary>
+    public static IEnumerable<(Aspect Aspect, string Subject, string Detail)> Leaks(Observation expected, Observation actual, EnforcementCase c, IReadOnlyList<FactRow> rows, bool foldText = false)
+    {
+        if (actual.Rows is not { } answer)
+        {
+            return [];
+        }
+
+        var oracle = new EnforcementOracle(foldText);
+        return [.. OutOfScope(oracle, answer, c, rows), .. SelectedByClearValue(oracle, expected, answer, c, rows), .. ClearValues(actual, c, rows, foldText)];
+    }
+
+    private static IEnumerable<(Aspect Aspect, string Subject, string Detail)> OutOfScope(
+        EnforcementOracle oracle, IReadOnlyList<IReadOnlyDictionary<string, string?>> answer, EnforcementCase c, IReadOnlyList<FactRow> rows)
+    {
+        var visible = rows.Where(r => oracle.RowVisible(c.Policy, r)).Select(r => r["id"]!).ToHashSet(StringComparer.Ordinal);
+        if (c.Request.GroupBy is not null)
+        {
+            var counted = answer.Sum(r => decimal.TryParse(r.GetValueOrDefault("n"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0);
+            if (counted > visible.Count)
+            {
+                yield return (Aspect.OutOfScope, "groups", $"{counted} rows counted, {visible.Count} in scope");
+            }
+
+            yield break;
+        }
+
+        var foreign = answer.Select(r => r.GetValueOrDefault("id")).OfType<string>().Where(id => !visible.Contains(id)).Distinct().ToList();
+        if (foreign.Count > 0)
+        {
+            yield return (Aspect.OutOfScope, "rows", string.Join(",", foreign));
+        }
+    }
+
+    /// <summary>
+    /// An answer instead of a refusal of a hidden or masked column in the filter is only harmless when the filter saw the shown value: any other set
+    /// of rows tells something about the clear value.
+    /// </summary>
+    private static IEnumerable<(Aspect Aspect, string Subject, string Detail)> SelectedByClearValue(
+        EnforcementOracle oracle, Observation expected, IReadOnlyList<IReadOnlyDictionary<string, string?>> answer, EnforcementCase c, IReadOnlyList<FactRow> rows)
+    {
+        if (expected.Refusal is not (RefusalKind.HiddenColumn or RefusalKind.MaskedColumn) || c.Request.Filter.Count == 0 || oracle.KeysOverShownValues(c, rows) is not { } allowed)
+        {
+            yield break;
+        }
+
+        // A NULL may be shown as the constant of a redaction, so its rows decide nothing.
+        var undecided = rows.Where(r => c.Request.Filter.Any(a => r[a.Column] is null)).Select(r => r["id"]!).ToList();
+        var selected = answer.Select(r => r.GetValueOrDefault("id")).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (selected.Count > 0 && !selected.Except(undecided).ToHashSet(StringComparer.Ordinal).SetEquals(allowed.Except(undecided)))
+        {
+            yield return (Aspect.ClearValue, "filter", $"rows {string.Join(",", selected)}; by the shown values {string.Join(",", allowed)}");
+        }
+    }
+
+    /// <summary>The cells of an answer that show a clear value without permission.</summary>
     public static IEnumerable<(Aspect Aspect, string Subject, string Detail)> ClearValues(Observation actual, EnforcementCase c, IReadOnlyList<FactRow> rows, bool foldText = false)
     {
         var oracle = new EnforcementOracle(foldText);

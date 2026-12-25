@@ -36,7 +36,10 @@ public sealed class EnforcementOracle(bool foldText)
         grant.Scope.All(a => Holds(a, row)) && (!grant.Policy || PolicyKeys.Cats.Contains(row["cat"]!));
 
     public bool RowVisible(FactPolicy policy, FactRow row) =>
-        policy.Grants.Any(g => Covers(g, row)) && (policy.Hard == HardPolicy.None || PolicyKeys.Cats.Contains(row["cat"]!));
+        Fits(policy) && policy.Grants.Any(g => Covers(g, row)) && (policy.Hard == HardPolicy.None || PolicyKeys.Cats.Contains(row["cat"]!));
+
+    /// <summary>One scope value that cannot be compared with its column denies the table.</summary>
+    private static bool Fits(FactPolicy policy) => policy.Grants.SelectMany(g => g.Scope).All(a => a.Fits);
 
     /// <summary>The level of one cell: the highest level of the grants that cover the row; a denied column is hidden in every row.</summary>
     public CellLevel Level(FactPolicy policy, FactRow row, string column) =>
@@ -83,7 +86,7 @@ public sealed class EnforcementOracle(bool foldText)
     public Observation Expected(EnforcementCase c, IReadOnlyList<FactRow> rows, bool protectGroups)
     {
         var (policy, request) = (c.Policy, c.Request);
-        if (policy.Grants.Count == 0)
+        if (policy.Grants.Count == 0 || !Fits(policy))
         {
             return Observation.Refused(RefusalKind.AccessDenied, null);
         }
@@ -137,6 +140,31 @@ public sealed class EnforcementOracle(bool foldText)
         var page = ordered.Skip(request.Offset).Take(request.Limit ?? int.MaxValue);
         var columns = request.Columns ?? VisibleColumns(policy);
         return new Observation([.. page.Select(r => (IReadOnlyDictionary<string, string?>)columns.ToDictionary(column => column, column => Cell(policy, r, column, request.Table), StringComparer.Ordinal))]);
+    }
+
+    /// <summary>
+    /// The keys an answer may have when the channel runs the filter of <paramref name="c"/> on what the caller may see of the cells instead of
+    /// refusing it; null when that is not defined (groups, pages, a filter that asks for NULL, and a pseudonym).
+    /// </summary>
+    public IReadOnlySet<string>? KeysOverShownValues(EnforcementCase c, IReadOnlyList<FactRow> rows)
+    {
+        var request = c.Request;
+        if (request.GroupBy is not null || request.Limit is not null || request.Offset > 0 || request.Filter.Any(a => a.Op == Op.IsNull || Facts.Column(a.Column).Keyed))
+        {
+            return null;
+        }
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows.Where(r => RowVisible(c.Policy, r)))
+        {
+            var shown = new FactRow(Facts.Columns.ToDictionary(column => column.Name, column => row[column.Name] is null ? null : Cell(c.Policy, row, column.Name, request.Table)));
+            if (request.Filter.All(a => Holds(a, shown)))
+            {
+                keys.Add(row["id"]!);
+            }
+        }
+
+        return keys;
     }
 
     private int Compare(string column, string left, string right) => Facts.Column(column).Type switch
