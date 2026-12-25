@@ -65,13 +65,16 @@ internal static class TrinoJdbcMetadataShapes
     private const int MaxConjuncts = 8;
     private const int MaxInValues = 64;
 
-    /// <summary>Longest clause text the hand-written metadata parsers read (<c>system.jdbc</c> clause, <c>information_schema</c> statement).</summary>
-    internal const int MaxClauseLength = 4096;
+    /// <summary>
+    /// Longest metadata statement (<c>system.jdbc</c>, <c>information_schema</c>), without comments: room for an IN list of a few thousand names.
+    /// The parsers read it in time proportional to its length.
+    /// </summary>
+    internal const int MaxStatementLength = 64 * 1024;
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
 
     internal static readonly Regex JdbcStatementRegex = new(
-        @"^SELECT\s+(?<cols>.+?)\s+FROM\s+system\.jdbc\.(?<view>catalogs|schemas|tables|table_types|columns)\b(?<rest>.*)$",
+        @"^SELECT\s+(?<cols>.+?)(?<=\S)\s+FROM\s+system\.jdbc\.(?<view>catalogs|schemas|tables|table_types|columns)\b(?<rest>.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled,
         RegexTimeout);
 
@@ -109,6 +112,24 @@ internal static class TrinoJdbcMetadataShapes
     internal const string AccessNotAccessible = "access: not accessible";
 
     internal static NotSupportedException NotSupported() => new(NotSupportedMessage);
+
+    /// <summary>
+    /// True for a statement above <see cref="MaxStatementLength"/>, which no pattern or parser of the metadata handler reads. A linear scan
+    /// finds out whether it reads a metadata relation; then it is refused with the limit.
+    /// </summary>
+    internal static bool IsLongerThanAnyMetadataStatement(string rawSql, string normalizedSql)
+    {
+        if (normalizedSql.Length <= MaxStatementLength)
+        {
+            return false;
+        }
+
+        return ReferencesMetadataRelation(rawSql)
+            ? throw new WebSqlStatementShapeException(
+                TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded,
+                FormattableString.Invariant($"A statement on information_schema or system.jdbc may have at most {MaxStatementLength} characters."))
+            : true;
+    }
 
     internal static string[] ColumnNames(TrinoJdbcView view) => view switch
     {
@@ -274,11 +295,6 @@ internal static class TrinoJdbcMetadataShapes
         var projection = ParseProjection(match.Groups["cols"].Value, names);
 
         var rest = match.Groups["rest"].Value;
-        if (rest.Length > MaxClauseLength)
-        {
-            throw NotSupported();
-        }
-
         var tokens = Tokenize(rest);
         var projected = new HashSet<int>(projection);
         var pos = 0;

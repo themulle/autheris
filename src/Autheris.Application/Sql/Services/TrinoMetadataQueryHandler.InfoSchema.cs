@@ -4,13 +4,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 public static partial class TrinoMetadataQueryHandler
 {
     private static readonly Regex InfoSchemaTokenRegex = new(
-        @"\G\s*(?:(?<str>'(?:[^']|'')*')|(?<qid>""[^""]+"")|(?<num>\d+)|(?<id>[A-Za-z_][A-Za-z0-9_]*)|(?<op><>|!=|<=|>=|=|<|>|,|\(|\)|\*))",
+        @"\G\s*(?:(?<str>'[^']*(?:''[^']*)*')|(?<qid>""[^""]+"")|(?<num>\d+)|(?<id>[A-Za-z_][A-Za-z0-9_]*)|(?<op><>|!=|<=|>=|=|<|>|,|\(|\)|\*))",
         RegexOptions.CultureInvariant, RegexTimeout);
 
     private readonly record struct InfoToken(char Kind, string Text);
@@ -25,6 +25,9 @@ public static partial class TrinoMetadataQueryHandler
         /// <summary>Levels of parentheses and NOT in a WHERE clause. The parser and the evaluation use one stack frame group per level.</summary>
         private const int MaxNestingDepth = 32;
 
+        /// <summary>Items of a select list; each one is a value in every result row.</summary>
+        private const int MaxSelectItems = 64;
+
         private readonly string[] _outputs;
         private readonly List<(string Source, string Alias)>? _items;
         private readonly Func<IReadOnlyDictionary<string, object?>, bool?>? _where;
@@ -32,10 +35,12 @@ public static partial class TrinoMetadataQueryHandler
         private readonly int? _limit;
         private int _depth;
 
-        private InfoSchemaShape(string[] outputs, string selectList, string trailing, Dictionary<string, string> filters)
+        /// <summary>False while the parser is inside an OR, a NOT or parentheses, where an equality does not hold for every result row.</summary>
+        private bool _topLevelAnd = true;
+
+        private InfoSchemaShape(string[] outputs, string selectList, string trailing)
         {
             _outputs = outputs;
-            Filters = filters;
             var select = selectList.Trim();
             if (select != "*")
             {
@@ -57,6 +62,7 @@ public static partial class TrinoMetadataQueryHandler
                     }
 
                     _items.Add((source, alias));
+                    if (_items.Count > MaxSelectItems) throw TrinoJdbcMetadataShapes.NotSupported();
                     if (i == tokens.Count) break;
                     Expect(tokens, ref i, ",");
                 }
@@ -111,11 +117,10 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         /// <summary>Equalities of the top-level AND chain on the catalog columns; they narrow the tables read before the full expression runs.</summary>
-        public Dictionary<string, string> Filters { get; }
+        public Dictionary<string, string> Filters { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public static InfoSchemaShape Parse(Match match, string normalizedSql)
         {
-            if (normalizedSql.Length > TrinoJdbcMetadataShapes.MaxClauseLength) throw TrinoJdbcMetadataShapes.NotSupported();
             TrinoJdbcMetadataShapes.EnsureNotMixed(normalizedSql[6..]);
             var view = match.Groups[2].Value.ToLowerInvariant();
             var selectList = match.Groups[1].Value;
@@ -126,27 +131,20 @@ public static partial class TrinoMetadataQueryHandler
                 "tables" => ["table_catalog", "table_schema", "table_name", "table_type"],
                 _ => ["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"]
             };
-            var filters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var part in Regex.Split(trailing, @"\s+AND\s+", RegexOptions.IgnoreCase, RegexTimeout))
-            {
-                var m = Regex.Match(part.Trim(), @"^(?:WHERE\s+)?(table_catalog|table_schema|table_name|catalog_name|schema_name|column_name)\s*=\s*'([^']*)'(?:\s+(?:ORDER|LIMIT)\b.*)?$",
-                    RegexOptions.IgnoreCase | RegexOptions.Singleline, RegexTimeout);
-                if (m.Success && trailing.IndexOf(" OR ", StringComparison.OrdinalIgnoreCase) < 0 && trailing.IndexOf("NOT", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    filters[m.Groups[1].Value] = m.Groups[2].Value;
-                }
-            }
-
-            var shape = new InfoSchemaShape(outputs, selectList, trailing, filters);
-            // Filters are only a narrowing hint when two equalities on one column agree.
-            return shape;
+            return new InfoSchemaShape(outputs, selectList, trailing);
         }
 
         public IReadOnlyList<string> Columns(IReadOnlyList<string> all) => _items is null ? all : _items.Select(static x => x.Alias).ToList();
 
-        public IReadOnlyList<IReadOnlyDictionary<string, object?>> Apply(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+        public IReadOnlyList<IReadOnlyDictionary<string, object?>> Apply(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, CancellationToken ct)
         {
-            IEnumerable<IReadOnlyDictionary<string, object?>> result = _where is null ? rows : rows.Where(r => _where(r) == true);
+            IEnumerable<IReadOnlyDictionary<string, object?>> result = _where is null
+                ? rows
+                : rows.Where(r =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return _where(r) == true;
+                });
             if (_order.Count > 0)
             {
                 IOrderedEnumerable<IReadOnlyDictionary<string, object?>>? ordered = null;
@@ -239,49 +237,74 @@ public static partial class TrinoMetadataQueryHandler
 
         private Func<IReadOnlyDictionary<string, object?>, bool?> ParseOr(List<InfoToken> t, ref int i)
         {
-            var left = ParseAnd(t, ref i);
+            var terms = new List<Func<IReadOnlyDictionary<string, object?>, bool?>>();
+            var outer = new Dictionary<string, string>(Filters, StringComparer.OrdinalIgnoreCase);
+            terms.Add(ParseAnd(t, ref i));
+            if (i < t.Count && IsWord(t[i], "OR"))
+            {
+                // The equalities read so far belong to one alternative only.
+                Filters.Clear();
+                foreach (var (column, value) in outer) Filters[column] = value;
+                _topLevelAnd = false;
+            }
+
             while (i < t.Count && IsWord(t[i], "OR"))
             {
                 i++;
-                var l = left;
-                var r = ParseAnd(t, ref i);
-                left = row => { var a = l(row); var b = r(row); return a == true || b == true ? true : (a is null || b is null ? null : false); };
+                terms.Add(ParseAnd(t, ref i));
             }
 
-            return left;
+            return Chain(terms, decides: true);
         }
 
         private Func<IReadOnlyDictionary<string, object?>, bool?> ParseAnd(List<InfoToken> t, ref int i)
         {
-            var left = ParseNot(t, ref i);
+            var terms = new List<Func<IReadOnlyDictionary<string, object?>, bool?>> { ParseNot(t, ref i) };
             while (i < t.Count && IsWord(t[i], "AND"))
             {
                 i++;
-                var l = left;
-                var r = ParseNot(t, ref i);
-                left = row => { var a = l(row); var b = r(row); return a == false || b == false ? false : (a is null || b is null ? null : true); };
+                terms.Add(ParseNot(t, ref i));
             }
 
-            return left;
+            return Chain(terms, decides: false);
         }
+
+        /// <summary>A flat chain (three-valued logic): <paramref name="decides"/> is the value that settles it, true for OR and false for AND.</summary>
+        private static Func<IReadOnlyDictionary<string, object?>, bool?> Chain(List<Func<IReadOnlyDictionary<string, object?>, bool?>> terms, bool decides) =>
+            terms.Count == 1
+                ? terms[0]
+                : row =>
+                {
+                    bool? result = !decides;
+                    foreach (var term in terms)
+                    {
+                        var value = term(row);
+                        if (value == decides) return decides;
+                        if (value is null) result = null;
+                    }
+
+                    return result;
+                };
 
         private Func<IReadOnlyDictionary<string, object?>, bool?> ParseNot(List<InfoToken> t, ref int i)
         {
             if (i < t.Count && IsWord(t[i], "NOT"))
             {
                 i++;
+                var topLevelAnd = _topLevelAnd;
                 EnterLevel();
                 var inner = ParseNot(t, ref i);
-                _depth--;
+                LeaveLevel(topLevelAnd);
                 return row => !inner(row);
             }
 
             if (i < t.Count && t[i].Text == "(" && t[i].Kind == 'o')
             {
                 i++;
+                var topLevelAnd = _topLevelAnd;
                 EnterLevel();
                 var inner = ParseOr(t, ref i);
-                _depth--;
+                LeaveLevel(topLevelAnd);
                 Expect(t, ref i, ")");
                 return inner;
             }
@@ -292,6 +315,13 @@ public static partial class TrinoMetadataQueryHandler
         private void EnterLevel()
         {
             if (++_depth > MaxNestingDepth) throw TrinoJdbcMetadataShapes.NotSupported();
+            _topLevelAnd = false;
+        }
+
+        private void LeaveLevel(bool topLevelAnd)
+        {
+            _depth--;
+            _topLevelAnd = topLevelAnd;
         }
 
         private Func<IReadOnlyDictionary<string, object?>, bool?> ParsePredicate(List<InfoToken> t, ref int i)
@@ -316,16 +346,17 @@ public static partial class TrinoMetadataQueryHandler
             {
                 i++;
                 Expect(t, ref i, "(");
-                var values = new List<object>();
+                // A value compares by its text, numbers included (the literals and the catalog values are whole numbers).
+                var values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 while (true)
                 {
-                    values.Add(Literal(t, ref i));
+                    values.Add(Convert.ToString(Literal(t, ref i), CultureInfo.InvariantCulture)!);
                     if (i < t.Count && t[i].Text == ",") { i++; continue; }
                     break;
                 }
 
                 Expect(t, ref i, ")");
-                return row => Get(row) is { } v ? values.Any(x => ValueComparer.Compare(v, x, out _) == 0) != not : null;
+                return row => Get(row) is { } v ? values.Contains(Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty) != not : null;
             }
 
             if (i < t.Count && IsWord(t[i], "LIKE"))
@@ -341,13 +372,14 @@ public static partial class TrinoMetadataQueryHandler
                     escape = e[0];
                 }
 
-                var regex = new Regex(LikeToRegex(pattern, escape), RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, RegexTimeout);
-                return row => Get(row) is { } v ? regex.IsMatch(Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty) != not : null;
+                var like = TrinoLikePattern.Compile(pattern, escape);
+                return row => Get(row) is { } v ? like.IsMatch(Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty) != not : null;
             }
 
             if (not || i >= t.Count || t[i].Kind != 'o') throw TrinoJdbcMetadataShapes.NotSupported();
             var op = t[i++].Text;
             var literal = Literal(t, ref i);
+            if (op == "=" && _topLevelAnd && literal is string expected) Filters.TryAdd(column, expected);
             return op switch
             {
                 "=" => row => Get(row) is { } v ? ValueComparer.Compare(v, literal, out _) == 0 : null,
@@ -370,21 +402,6 @@ public static partial class TrinoMetadataQueryHandler
                 'n' when long.TryParse(token.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) => n,
                 _ => throw TrinoJdbcMetadataShapes.NotSupported()
             };
-        }
-
-        private static string LikeToRegex(string pattern, char? escape)
-        {
-            var sb = new StringBuilder("^");
-            for (int k = 0; k < pattern.Length; k++)
-            {
-                var c = pattern[k];
-                if (escape is { } e && c == e && k + 1 < pattern.Length) sb.Append(Regex.Escape(pattern[++k].ToString()));
-                else if (c == '%') sb.Append(".*");
-                else if (c == '_') sb.Append('.');
-                else sb.Append(Regex.Escape(c.ToString()));
-            }
-
-            return sb.Append('$').ToString();
         }
     }
 }

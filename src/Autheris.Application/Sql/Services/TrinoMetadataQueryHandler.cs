@@ -45,7 +45,7 @@ public static partial class TrinoMetadataQueryHandler
         RegexTimeout);
 
     private static readonly Regex InfoSchemaRegex = new(
-        @"^SELECT\s+(.+?)\s+FROM\s+(?:[A-Za-z0-9_""]+\.)?information_schema\.(columns|tables|schemata)\b(.*)$",
+        @"^SELECT\s+(.+?)(?<=\S)\s+FROM\s+(?:[A-Za-z0-9_""]+\.)?information_schema\.(columns|tables|schemata)\b(.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled,
         RegexTimeout);
 
@@ -76,7 +76,7 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         var normalized = NormalizeSql(rawSql);
-        if (string.IsNullOrWhiteSpace(normalized))
+        if (string.IsNullOrWhiteSpace(normalized) || TrinoJdbcMetadataShapes.IsLongerThanAnyMetadataStatement(rawSql, normalized))
         {
             return null;
         }
@@ -224,7 +224,7 @@ public static partial class TrinoMetadataQueryHandler
                 })
                 .ToList();
 
-            return BuildResult(rawSql, infoShape.Columns(["catalog_name", "schema_name"]), infoShape.Apply(rows), sw.ElapsedMilliseconds, rowLimit);
+            return BuildResult(rawSql, infoShape.Columns(["catalog_name", "schema_name"]), infoShape.Apply(rows, ct), sw.ElapsedMilliseconds, rowLimit);
         }
 
         if (viewName == "tables")
@@ -249,7 +249,7 @@ public static partial class TrinoMetadataQueryHandler
                 })
                 .ToList();
 
-            return BuildResult(rawSql, infoShape.Columns(["table_catalog", "table_schema", "table_name", "table_type"]), infoShape.Apply(rows), sw.ElapsedMilliseconds, rowLimit);
+            return BuildResult(rawSql, infoShape.Columns(["table_catalog", "table_schema", "table_name", "table_type"]), infoShape.Apply(rows, ct), sw.ElapsedMilliseconds, rowLimit);
         }
 
         // information_schema.columns
@@ -326,7 +326,7 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         string[] colNames = ["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"];
-        return BuildResult(rawSql, infoShape.Columns(colNames), infoShape.Apply(colRows), sw.ElapsedMilliseconds, rowLimit);
+        return BuildResult(rawSql, infoShape.Columns(colNames), infoShape.Apply(colRows, ct), sw.ElapsedMilliseconds, rowLimit);
     }
 
     /// <summary>
