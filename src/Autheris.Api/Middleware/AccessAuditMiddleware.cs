@@ -287,29 +287,7 @@ public sealed class AccessAuditMiddleware
         };
 
         var anonymousRefusal = anonymous && statusCode is >= StatusCodes.Status400BadRequest and < StatusCodes.Status500InternalServerError;
-        if (statusCode == StatusCodes.Status401Unauthorized && _authFailureAggregator != null)
-        {
-            await _authFailureAggregator.RecordFailureAsync(
-                auditContext.SourceIp ?? "unknown",
-                auditContext.ReasonCode ?? "AUTH_FAILED",
-                auditContext.ActorSid.Value).ConfigureAwait(false);
-        }
-        else if (statusCode == StatusCodes.Status429TooManyRequests && _authFailureAggregator != null)
-        {
-            await _authFailureAggregator.RecordRateLimitAsync(
-                auditContext.SourceIp ?? "unknown",
-                auditContext.ActorSid.Value).ConfigureAwait(false);
-        }
-        else if ((statusCode == StatusCodes.Status403Forbidden || anonymousRefusal) && _authFailureAggregator != null)
-        {
-            // One row per actor, path and minute plus a summary. Anonymous callers are counted per route, whatever path they chose, so they
-            // cannot fill the audit queue that governed reads need.
-            await _authFailureAggregator.RecordForbiddenAsync(
-                entry,
-                anonymous ? (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted" : context.Request.Path.Value ?? "/",
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        else
+        if (!await TryAggregateDenialAsync(context, auditContext, entry, statusCode, anonymousRefusal).ConfigureAwait(false))
         {
             // Denials never depend on the audit outcome: a DENY is written best-effort (failures are logged and counted by
             // the writer), whereas non-denial outcomes use required audit and fail closed via AuditUnavailableException.
@@ -353,6 +331,42 @@ public sealed class AccessAuditMiddleware
         }
 
         auditContext.MarkHandled();
+        return true;
+    }
+
+    /// <summary>
+    /// Counts a denial in the aggregator, which writes the first one of a key and a summary: failed authentication and rate limits per source,
+    /// 403 per actor, path and minute. Every other client error of an anonymous caller (<paramref name="anonymousRefusal"/>) is counted per
+    /// route and minute, whatever path the client chose, so it cannot fill the audit queue that governed reads need. False: not aggregated.
+    /// </summary>
+    private async Task<bool> TryAggregateDenialAsync(HttpContext context, AuditContext auditContext, AuditLogEntry entry, int statusCode, bool anonymousRefusal)
+    {
+        if (_authFailureAggregator is null)
+        {
+            return false;
+        }
+
+        var sourceIp = auditContext.SourceIp ?? "unknown";
+        if (statusCode == StatusCodes.Status401Unauthorized)
+        {
+            await _authFailureAggregator.RecordFailureAsync(sourceIp, auditContext.ReasonCode ?? "AUTH_FAILED", auditContext.ActorSid.Value).ConfigureAwait(false);
+        }
+        else if (statusCode == StatusCodes.Status429TooManyRequests)
+        {
+            await _authFailureAggregator.RecordRateLimitAsync(sourceIp, auditContext.ActorSid.Value).ConfigureAwait(false);
+        }
+        else if (statusCode == StatusCodes.Status403Forbidden || anonymousRefusal)
+        {
+            var path = anonymousRefusal
+                ? (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted"
+                : context.Request.Path.Value ?? "/";
+            await _authFailureAggregator.RecordForbiddenAsync(entry, path, CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            return false;
+        }
+
         return true;
     }
 
