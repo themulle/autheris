@@ -41,8 +41,8 @@ public sealed class AccessPlanStoreTests
 
     private static IKeyVaultSecretProvider SigningProvider()
     {
-        var provider = Substitute.For<IKeyVaultSecretProvider>();
-        provider.GetSecretBytes("accessplan-signing").Returns(Encoding.UTF8.GetBytes("shared-signing-secret-of-the-cluster"));
+        var provider = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider();
+        provider.SetSecret("accessplan-signing", Encoding.UTF8.GetBytes("shared-signing-secret-of-the-cluster"));
         return provider;
     }
 
@@ -114,8 +114,8 @@ public sealed class AccessPlanStoreTests
     public async Task NodesWithDifferentSigningKeys_RejectEachOthersTokens()
     {
         var state = new InMemoryClusterStateProvider();
-        var otherProvider = Substitute.For<IKeyVaultSecretProvider>();
-        otherProvider.GetSecretBytes("accessplan-signing").Returns(Encoding.UTF8.GetBytes("a-different-secret"));
+        var otherProvider = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider();
+        otherProvider.SetSecret("accessplan-signing", Encoding.UTF8.GetBytes("a-different-secret"));
         var nodeA = Node(new ClusterAccessPlanStore(state));
         var nodeB = Node(new ClusterAccessPlanStore(state), otherProvider);
 
@@ -213,8 +213,8 @@ public sealed class AccessPlanStoreTests
     [InlineData("Development", false)]
     public void ShortSigningKey_IsRefusedOutsideDevelopment(string environment, bool refused)
     {
-        var provider = Substitute.For<IKeyVaultSecretProvider>();
-        provider.GetSecretBytes("accessplan-signing").Returns(Encoding.UTF8.GetBytes("short-key"));
+        var provider = new Autheris.Tests.Common.Fakes.InMemoryKeyVaultSecretProvider();
+        provider.SetSecret("accessplan-signing", Encoding.UTF8.GetBytes("short-key"));
 
         Func<AccessPlanningService> create = () => new AccessPlanningService(
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_audit),
