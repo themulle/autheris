@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- An access plan with a `rowFilter`, or with a grant that names no column, is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`,
+  `ACCESS_PLAN_COLUMNS_REQUIRED`), when it is made and when a stored plan is applied. Earlier versions accepted the filter without applying
+  it: list the grants that access plans created and review them (runbook, section 4.ak5).
+- `POST /api/v1/governance/plans` answers a refused grant with the code of the violated rule and a refused self-grant with 403 instead
+  of 500.
 - A mask override or classification that is added after a grant was approved also masks columns that the grant only recorded as clear
   because they were unprotected (#2042). Filters, sorting, grouping and aggregates on such a column are then refused as on any masked
   column. A column released on purpose stays in clear. Existing grants count as recorded unless the stored data proves a release: run the
@@ -129,6 +134,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Startup warnings appear in the log, also for settings without effect.
 
 ### Fixed
+- MCP access plans check self-grants with the groups of the session, like REST; with unknown groups a group grant is refused.
+- Row scopes of grants, access profiles, write rules and hard policies apply together to one table, and to joined tables, also when they
+  use different values. Row policies that cannot be combined deny their own table only.
+- A grant whose row scope does not cover a table no longer removes the access that other grants give there.
+- Catalog and profile requests can be decided and time out when a workflow route for a domain exists. A request that cannot be handled no
+  longer stops the timeout sweep.
+- `live` and `onDemand` data products recover from a failed load: a later read loads them again, after a pause of 10 seconds. A product
+  whose base object was inactive for a while is readable again within about a minute after the base object is active.
+- The last result of a `live` or `onDemand` product stays available as the fallback of a failed reload until `maxStaleness`, or for 15
+  minutes after its ttl without one. A data product whose new result is empty no longer keeps serving the previous rows.
+- With `GovernanceDb:Migrations:AllowNewerSchema=true` a replica stays ready next to a newer governance schema and reports it as degraded.
+  The runbook (4.ac) describes rolling upgrades; the upgrade from 3.4.0 to a release with schema steps needs a short maintenance window.
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
 - Oracle results with more than 28 digits (`AVG`, `STDDEV`, divisions, wide `NUMBER` columns) arrive rounded to 28 digits instead of failing

@@ -231,7 +231,7 @@ Readiness answers one question: can **this replica** serve while other replicas 
 | Endpoint | Meaning | Fails when |
 |---|---|---|
 | `/health/live` | The process answers. Cheap, no I/O. | Never while the process serves HTTP; the kubelet restarts the pod only when it stops answering. |
-| `/health/ready` (anonymous) | This replica can serve. | Draining after SIGTERM; GraphQL executor not built yet or failed; MCP schema discovery pending or failed; warm-up pending; governance store not initialized in this process (schema verification and initialization pending); governance schema newer than this binary, or never verified since start; DANGER switches active outside Development; the local checks do not finish within 5 s (starved or hung process); opt-in: a detected audit chain violation (`Audit:FailReadinessOnChainViolation=true`). |
+| `/health/ready` (anonymous) | This replica can serve. | Draining after SIGTERM; GraphQL executor not built yet or failed; MCP schema discovery pending or failed; warm-up pending; governance store not initialized in this process (schema verification and initialization pending); governance schema newer than this binary without `Migrations:AllowNewerSchema=true` ([4.ac](#4ac-governance-schema-upgrades-wp-arc-b-12-issue-388)), or never verified since start; DANGER switches active outside Development; the local checks do not finish within 5 s (starved or hung process); opt-in: a detected audit chain violation (`Audit:FailReadinessOnChainViolation=true`). |
 | `/api/v1/governance/system/health` (authenticated, `SystemMetrics` roles) | Full report: the readiness components plus the shared dependencies. Status `Unhealthy` for a failing pod-local component, `Degraded` for a shared one. | Answers `503` with `"status":"Degraded"` while any component is not healthy; it is not a probe endpoint. |
 
 The governance schema version is re-read on every readiness evaluation with a 2 s limit. A failed or timed-out re-read keeps the last verdict (detail `degraded: governance schema version could not be re-read ...`). Before the first successful read the replica is not ready.
@@ -298,6 +298,10 @@ A retired key cannot authenticate entries after the rotation point, but whoever 
 - Separate pipelines: set `GovernanceDb:Migrations:Mode=Verify` on the application and run `Autheris.Api --migrate-governance` as a pre-deployment job (with `GovernanceDb:MigrationConnectionString` for a DDL-capable role that owns the governance objects). The command exits `0` on success and `1` on failure; it applies whatever `Mode` is set to.
 - Helm: `governanceMigrationJob.enabled=true` renders this as a `pre-install,pre-upgrade` hook Job (`<release>-autheris-migrate`, `Migrations:Mode=Apply`) and sets the application to `Migrations:Mode=Verify`. The job runs with the same configuration and secrets as the application (governance connection string, audit and masking keys, Redis); set `governanceMigrationJob.migrationConnectionStringSecretKey` to a key of `gateway.governanceDb.existingSecret` that holds a DDL-capable connection string. A failed job (`backoffLimit: 0`) aborts the release before any application pod is replaced; read the job pod log for the migration error.
 - Migrations are forward-only. Rolling back to an older build means restoring a database backup taken before the upgrade. An older build refuses to start against a newer schema (`GOVERNANCE_SCHEMA_NEWER_THAN_BUILD`) unless `GovernanceDb:Migrations:AllowNewerSchema=true`, which is only safe after purely additive steps: it logs `GOVERNANCE_SCHEMA_NEWER_ALLOWED` per start, runs no DDL and still verifies the history, checksums and shape of every step the older build knows.
+- **Running replicas during an upgrade with schema steps.** A replica whose build does not know the newest applied step is not ready (component `GovernanceSchemaVersion`), because it cannot tell whether the step is additive. Without further settings all replicas of the old build therefore leave the load balancer as soon as the first step commits, and the service is interrupted until the first replica of the new build is ready. With `governanceMigrationJob.enabled=true` the job commits the steps before the first new pod is scheduled, so the interruption is longer. Two ways to upgrade:
+  - *Every step of the release is additive* (the release notes flag a step that is not): set `GovernanceDb:Migrations:AllowNewerSchema=true` on the running release and wait until its rollout has finished, then upgrade. The old replicas stay ready beside the newer schema and report `degraded: ...` for the component. Remove the setting after the upgrade: while it is set, a build that is too old for the schema starts and serves too.
+  - *A step is not additive, or the running release is 3.4.0 or older:* plan a short maintenance window. Stop the old replicas, or accept that they stop receiving traffic, apply the steps and start the new build. **Version 3.4.0 does not take the setting into account for readiness**, so the upgrade from 3.4.0 to a release with schema steps always needs this window.
+- **Rolling back to a build that does not know the newest step.** After purely additive steps set `AllowNewerSchema=true` with the rollback: the older build starts and becomes ready (from the first release after 3.4.0 on; 3.4.0 itself starts but never becomes ready). In every other case restore the database backup taken before the upgrade.
 
 ### 4.ad State directory (WP-ARC-B-13)
 
@@ -503,6 +507,35 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 **Finding the reason of a masked column.** The access explanation of the caller lists the reason `SNAPSHOT_CLEAR_MASKED` with the column. The grant list (`GET /api/v1/grants`) shows owners, reviewers, auditors and administrators `clearColumns` with the origin `RELEASE`, `SNAPSHOT` or `NOT_RECORDED` per column.
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
+
+### 4.ak5 Grants created by access plans
+
+An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
+
+Earlier versions accepted a `rowFilter` in a plan and did not apply it: the grant covers all rows of the table. An empty column map created a grant on all columns. The filter text is not stored with the grant or in the audit entry, so review the grants that came from plans and compare them with the request that led to the plan.
+
+Such a grant has no grant source of its own: it is stored as `CONSENT_REQUEST` without a request id. List the active ones (PostgreSQL and SQL Server); `column_rules = 0` means all columns:
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, t.source_name, t.schema_name, t.table_name, c.valid_from, c.valid_to, c.renewal_count,
+       (SELECT COUNT(*) FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id) AS column_rules
+FROM CONSENTS c
+JOIN TABLES t ON t.id = c.table_id
+WHERE c.grant_source = 'CONSENT_REQUEST' AND c.consent_request_id IS NULL AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'
+  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+ORDER BY c.valid_from;
+```
+
+Each applied plan also has one audit event. Its `details_json` names the plan (`planId`), the reason and, per principal, the planned columns; `occurred_at` equals `valid_from` of the grants of that plan (a renewed grant starts at its renewal):
+
+```sql
+SELECT occurred_at, actor_sid, target_table, details_json
+FROM AUDIT_LOG_ENTRIES
+WHERE event_type = 'ADMIN_APPLY_ACCESS'
+ORDER BY seq;
+```
+
+Both queries are read-only. Where the rows should have been restricted, revoke the grant and grant the access again with a row scope. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
