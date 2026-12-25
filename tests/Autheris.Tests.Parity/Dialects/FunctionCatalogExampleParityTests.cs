@@ -18,7 +18,7 @@ public static class FunctionCatalogExamples
 
     private const string MappedFederated =
         "SELECT a.qty AS x, a.product AS name, a.amount AS amount, a.sold_at AS created_at " +
-        "FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id";
+        "FROM default.public.parity_sales a JOIN second.public.parity_sales b ON a.id = b.id";
 
     private static readonly IReadOnlyList<TargetSqlDialect> Admitted = SqlDialectMapper.AdmittedDialects
         .Select(d => SqlDialectMapper.TryToTargetDialect(d, out var t) ? (TargetSqlDialect?)t : null)
@@ -102,6 +102,7 @@ public sealed class FunctionCatalogExampleSqlServerParityTests(ParitySqlServerHo
 
 /// <summary>Every core example in one federated statement over the sources <c>default</c> and <c>second</c>.</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed class FunctionCatalogExampleFederatedParityTests(ParityHostFixture host) : ParityTestBase
 {

@@ -15,6 +15,7 @@ namespace Autheris.Tests.Parity.Spec;
 /// (SEC-PAR-05/07). Mutation and subscription roots are never called against the shared seed (follow-up PARITY-FU-002).
 /// </summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed class SpecGraphQlTests(ParityHostFixture host) : ParityTestBase
 {
@@ -93,6 +94,12 @@ public sealed class SpecGraphQlTests(ParityHostFixture host) : ParityTestBase
                         if (ParityAssert.IsError(result) && result.Code == "INVALID_QUERY" && arg?.Name == "after")
                         {
                             rejected++; // by design: an arbitrary cursor literal lacks a valid HMAC signature; fail-closed rejection is the spec result
+                            return;
+                        }
+
+                        if (ParityAssert.IsError(result) && result.Code == "AGGREGATION_ORDER_INVALID" && key.EndsWith("_groups.orderBy", StringComparison.Ordinal))
+                        {
+                            rejected++; // by design: flat groups are ordered by a selected column or alias, and the minimal call selects only the count
                             return;
                         }
 

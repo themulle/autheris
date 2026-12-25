@@ -6,27 +6,28 @@ using Xunit.Sdk;
 
 namespace Autheris.Tests.Parity.Differential;
 
-/// <summary>Runs a <see cref="DifferentialCase"/> through the product and the SQLite reference and compares the results (D-16).</summary>
+/// <summary>Runs a <see cref="DifferentialCase"/> through the product and the PostgreSQL reference and compares the results (D-16).</summary>
 public sealed class DifferentialExecutor(ParityHostFixture host)
 {
-    private readonly SqliteReference _reference = new(host.DataPath);
+    private readonly PostgresReference _reference = new(host.DataConnectionString);
     private readonly MatrixExecutor _product = new(host);
 
     public async Task RunAsync(DifferentialCase c)
     {
-        ResultSet reference;
+        ResultSet? reference;
         try
         {
-            reference = _reference.Execute(c.ReferenceSql, c.Parameters);
+            // PostgreSQL has no answer either for an aggregate the column type does not support
+            reference = c.RejectedByTypedAggregation ? null : _reference.Execute(c.ReferenceSql, c.Parameters);
         }
         catch (Exception ex) when (ex is not ParityHardFailureException)
         {
             // a broken reference is a defect of the corpus, never a product gap
-            throw new ParityHardFailureException($"{c.Id}: the reference SQL is not valid SQLite: {ex.Message}");
+            throw new ParityHardFailureException($"{c.Id}: the reference SQL is not valid PostgreSQL: {ex.Message}");
         }
 
         var product = await _product.ExecuteAsync(c.Request);
-        var mismatch = Evaluate(c, reference, product);
+        var mismatch = reference is null ? "the reference rejects the aggregate for this column type" : Evaluate(c, reference, product);
         if (mismatch is null)
         {
             return;

@@ -7,7 +7,7 @@ namespace Autheris.Tests.Parity.Differential;
 
 /// <summary>
 /// Ternary logic partitioning (TLP) over the filter shapes: <c>Q == Q WHERE p UNION ALL Q WHERE NOT p UNION ALL Q WHERE p IS NULL</c>,
-/// checked for the id list and for COUNT(*), through WebSQL and on the SQLite reference (the reference must satisfy the invariant itself).
+/// checked for the id list and for COUNT(*), through WebSQL and on the reference (the reference must satisfy the invariant itself).
 /// </summary>
 public static class Tlp
 {
@@ -25,7 +25,7 @@ public static class Tlp
         ("in_list", "region IN ('North', 'Empty')"),
         ("is_null", "region IS NULL"),
         ("is_not_null", "note IS NOT NULL"),
-        ("bool_eq", "is_return = 1"),
+        ("bool_eq", "is_return = TRUE"),
         ("or_null", "product = 'Widget' OR qty IS NULL"),
         ("and_null", "region = 'South' AND note IS NULL"),
         ("not_in", "region NOT IN ('North', 'South')"),
@@ -59,7 +59,7 @@ public static class Tlp
     public static string? CountViolation(long all, long whenTrue, long whenFalse, long whenNull) =>
         all == whenTrue + whenFalse + whenNull ? null : $"COUNT(*) {all} != {whenTrue} + {whenFalse} + {whenNull}";
 
-    public static async Task RunProductAsync(IParityHost host, SqliteReference reference, string id)
+    public static async Task RunProductAsync(IParityHost host, PostgresReference reference, string id)
     {
         var predicate = Predicates.Single(p => p.Id == id).Predicate;
         var client = new MatrixExecutor(host);
@@ -71,7 +71,7 @@ public static class Tlp
         var refViolation = IdViolation(RefIds(reference, ids.All), RefIds(reference, ids.True), RefIds(reference, ids.False), RefIds(reference, ids.Null));
         if (refViolation is not null)
         {
-            throw new ParityHardFailureException($"tlp.{id}: the SQLite reference violates the invariant: {refViolation}");
+            throw new ParityHardFailureException($"tlp.{id}: the reference violates the invariant: {refViolation}");
         }
 
         var violation = IdViolation(await ProductIds(ids.All), await ProductIds(ids.True), await ProductIds(ids.False), await ProductIds(ids.Null));
@@ -88,7 +88,7 @@ public static class Tlp
         }
     }
 
-    private static List<long> RefIds(SqliteReference reference, string sql) =>
+    private static List<long> RefIds(PostgresReference reference, string sql) =>
         [.. reference.Execute(sql).Rows.Select(r => Convert.ToInt64(r[0], System.Globalization.CultureInfo.InvariantCulture))];
 
     /// <summary>The first column of every row as a number (a non-2xx answer is a failed TLP cell).</summary>

@@ -11,8 +11,8 @@ namespace Autheris.Tests.Parity.Matrix;
 public static class ParityMatrix
 {
     private const string Sales = ParitySeed.SalesTable;
-    private const string ListField = "default_main_" + Sales;
-    private const string AggField = "default_main_" + Sales + "_aggregate";
+    private const string ListField = "default_public_" + Sales;
+    private const string AggField = "default_public_" + Sales + "_aggregate";
     private const string InvalidForType = "AGGREGATION_INVALID_FUNCTION_FOR_TYPE";
     private const string RestPending = "inexpressible: the OData filter grammar of the REST data endpoint cannot express this capability";
     private const string RestNoAggregation = "inexpressible: the REST data endpoint has no aggregation";
@@ -81,19 +81,19 @@ public static class ParityMatrix
             new Supported(Agg("groupBy: [region], aggregates: [{ fn: SUM, column: amount, alias: \"total\" }]", "region"), sumByRegion),
             noAgg);
 
-        void DatePart(string id, string strftime, string bucket, Func<SaleRow, object?> key)
+        void DatePart(string id, string sqlKey, string bucket, Func<SaleRow, object?> key)
         {
             var spec = new ExpectedSpec(["d", "n"], ParityOracle.Grouped(ParityOracle.Rows, key, (ParityFn.Count, null)));
             Cap(
                 id,
-                new Supported(new SqlRequest($"SELECT strftime('{strftime}', sale_date) AS d, COUNT(*) AS n FROM {Sales} GROUP BY strftime('{strftime}', sale_date)"), spec),
+                new Supported(new SqlRequest($"SELECT to_char(sale_date, '{sqlKey}') AS d, COUNT(*) AS n FROM {Sales} GROUP BY to_char(sale_date, '{sqlKey}')"), spec),
                 new Supported(Agg($"timeBuckets: [{{ column: sale_date, bucket: {bucket} }}], aggregates: [{{ fn: COUNT, alias: \"n\" }}], orderBy: [{{ column: sale_date }}]", "sale_date"), spec, ["sale_date", "n"]),
                 noAgg);
         }
 
-        DatePart("group_date_year", "%Y", "YEAR", ParityOracle.Year);
-        DatePart("group_date_month", "%Y-%m", "MONTH", ParityOracle.Month);
-        DatePart("group_date_day", "%Y-%m-%d", "DAY", ParityOracle.Day);
+        DatePart("group_date_year", "YYYY", "YEAR", ParityOracle.Year);
+        DatePart("group_date_month", "YYYY-MM", "MONTH", ParityOracle.Month);
+        DatePart("group_date_day", "YYYY-MM-DD", "DAY", ParityOracle.Day);
 
         var yearSpec = new ExpectedSpec(["d", "n"], ParityOracle.Grouped(ParityOracle.Rows, ParityOracle.Year, (ParityFn.Count, null)));
         Cap(

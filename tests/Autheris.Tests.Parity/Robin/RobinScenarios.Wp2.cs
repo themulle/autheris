@@ -19,7 +19,7 @@ public sealed partial class RobinScenarios
     private static readonly int[] ClearOrderNullsFirst = [13, 14, 15, 16, 6, 5, 18, 2, 17, 7, 11, 10, 1, 12, 3, 4, 8, 9];
     private static readonly int[] ClearOrderNullsLast = [16, 6, 5, 18, 2, 17, 7, 11, 10, 1, 12, 3, 4, 8, 9, 13, 14, 15];
 
-    private static string RestPath(string table, string query) => $"/api/v1/data/default/main/{table}?{query}";
+    private static string RestPath(string table, string query) => $"/api/v1/data/default/public/{table}?{query}";
 
     private Task<ChannelResult> RestIds(string table, string filter, string orderBy = "id") =>
         _robin.RestAsync(RestPath(table, "select=id&filter=" + Uri.EscapeDataString(filter) + "&orderBy=" + orderBy + "&limit=100"));
@@ -205,7 +205,7 @@ public sealed partial class RobinScenarios
     {
         var (r, code) = variant switch
         {
-            "unbalanced_document" => (await _robin.GraphQlAsync("{ default_main_parity_sales(first: 1) { id }", "default_main_parity_sales"), "GRAPHQL_PARSE_FAILED"),
+            "unbalanced_document" => (await _robin.GraphQlAsync("{ default_public_parity_sales(first: 1) { id }", "default_public_parity_sales"), "GRAPHQL_PARSE_FAILED"),
             "like_on_string_filter" => (await GqlList("where: { region: { like: \"x\" } }, first: 1"), "GRAPHQL_VALIDATION_FAILED"),
             "unbalanced_filter" => (await RestIds(Sales, "(region eq 'North'"), "INVALID_QUERY"),
             _ => (await RestIds(Sales, "nope(region)"), "INVALID_QUERY"),
@@ -244,10 +244,10 @@ public sealed partial class RobinScenarios
     {
         if (variant == "variable")
         {
-            var whereType = await WhereTypeNameAsync("default_main_parity_sales");
+            var whereType = await WhereTypeNameAsync("default_public_parity_sales");
             var r = await _robin.GraphQlAsync(
-                "query($w: " + whereType + ") { default_main_parity_sales(where: $w, first: 100, orderBy: [{ id: ASC }]) { id } }",
-                "default_main_parity_sales",
+                "query($w: " + whereType + ") { default_public_parity_sales(where: $w, first: 100, orderBy: [{ id: ASC }]) { id } }",
+                "default_public_parity_sales",
                 new { w = new { region = new { eq = "North" } } });
             r.IdsShouldBeInOrder(1, 2, 3, 4, 5, 6, 18);
             return;
@@ -295,7 +295,7 @@ public sealed partial class RobinScenarios
     // R70-R71. Bulk cursor continuation and tampered cursor [#178, #222]
     // ---------------------------------------------------------------------------------------------------------------------
 
-    private static string BulkPath(string table) => $"/api/v1/data/default/main/{table}/bulk";
+    private static string BulkPath(string table) => $"/api/v1/data/default/public/{table}/bulk";
 
     private static Dictionary<string, object?> BulkBody(string? cursor)
     {
@@ -420,12 +420,12 @@ public sealed partial class RobinScenarios
     {
         if (channel == "WebSql")
         {
-            (await Sql("SELECT id FROM parity_sales ORDER BY amount, id")).IdsShouldBeInOrder(ClearOrderNullsFirst);
+            (await Sql("SELECT id FROM parity_sales ORDER BY amount, id")).IdsShouldBeInOrder(ClearOrderNullsLast);
             return;
         }
 
-        // Channel parity: both channels push ORDER BY to the same SQLite source, NULLs first for ASC.
-        IdsOf(await GqlList("first: 100, orderBy: [{ amount: ASC }, { id: ASC }]")).ShouldBe(ClearOrderNullsFirst.ToList());
+        // Channel parity: both channels push ORDER BY to the same source, and PostgreSQL sorts NULLs last for ASC.
+        IdsOf(await GqlList("first: 100, orderBy: [{ amount: ASC }, { id: ASC }]")).ShouldBe(ClearOrderNullsLast.ToList());
     });
 
     // ---------------------------------------------------------------------------------------------------------------------
@@ -452,7 +452,7 @@ public sealed partial class RobinScenarios
     // R76-R80. Federation across the second source [#131, #122, #123, #124]
     // ---------------------------------------------------------------------------------------------------------------------
 
-    private const string FederatedJoin = "FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id";
+    private const string FederatedJoin = "FROM default.public.parity_sales a JOIN second.public.parity_sales b ON a.id = b.id";
 
     [ParityFact]
     public Task Robin_131_FederatedInListParameter() => Run("WebSql", "federated_in_list", async () =>
@@ -465,14 +465,14 @@ public sealed partial class RobinScenarios
     {
         var r = await Sql(variant == "local"
             ? "SELECT s.id AS id FROM parity_sales s JOIN parity_regions r ON s.region_id = r.id WHERE r.name = 'Nope'"
-            : "SELECT a.id AS id FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id WHERE b.id > 4");
+            : "SELECT a.id AS id FROM default.public.parity_sales a JOIN second.public.parity_sales b ON a.id = b.id WHERE b.id > 4");
         r.Ok().Rows.Count.ShouldBe(0);
         HasColumn(r, "id").ShouldBeTrue("a join without matches must still describe its columns");
     }, variant);
     [ParityFact]
     public Task Robin_123_FederatedSameSourceSubqueryPart() => Run("WebSql", "federated_same_source_part", async () =>
     {
-        var r = await Sql($"SELECT a.id AS id, r.name AS name FROM default.main.parity_sales a JOIN default.main.parity_regions r ON a.region_id = r.id JOIN second.main.parity_sales b ON a.id = b.id");
+        var r = await Sql($"SELECT a.id AS id, r.name AS name FROM default.public.parity_sales a JOIN default.public.parity_regions r ON a.region_id = r.id JOIN second.public.parity_sales b ON a.id = b.id");
         r.RowsShouldBe(["id", "name"], [[1, "North"], [2, "North"], [3, "North"], [4, "North"]]);
     });
 
@@ -482,9 +482,9 @@ public sealed partial class RobinScenarios
     public Task Robin_30_FederatedUnknownSourceSameCode(string variant) => Run("WebSql", "federated_unknown_source_same_code", async () =>
     {
         var (unknownSource, unknownTable) = variant == "join"
-            ? (await Sql("SELECT a.id AS id FROM default.main.parity_sales a JOIN nope.main.parity_sales b ON a.id = b.id"),
-               await Sql("SELECT a.id AS id FROM default.main.parity_sales a JOIN second.main.parity_nope b ON a.id = b.id"))
-            : (await Sql("SELECT id FROM nope.main.parity_sales"), await Sql("SELECT id FROM parity_nope"));
+            ? (await Sql("SELECT a.id AS id FROM default.public.parity_sales a JOIN nope.public.parity_sales b ON a.id = b.id"),
+               await Sql("SELECT a.id AS id FROM default.public.parity_sales a JOIN second.public.parity_nope b ON a.id = b.id"))
+            : (await Sql("SELECT id FROM nope.public.parity_sales"), await Sql("SELECT id FROM parity_nope"));
 
         // SEC-R100-13: no existence oracle between an unknown source and an unknown table.
         foreach (var r in new[] { unknownSource, unknownTable })
@@ -556,9 +556,9 @@ public sealed partial class RobinScenarios
     [InlineData("OData")]
     public Task Robin_Proactive_UnauthenticatedRequestRejected(string channel) => Run(channel, "unauthenticated_rejected", () => channel switch
     {
-        "GraphQl" => _robin.AssertUnauthorizedAsync(HttpMethod.Post, "/graphql", "{\"query\":\"{ default_main_parity_sales(first: 1) { id } }\"}"),
+        "GraphQl" => _robin.AssertUnauthorizedAsync(HttpMethod.Post, "/graphql", "{\"query\":\"{ default_public_parity_sales(first: 1) { id } }\"}"),
         "Rest" => _robin.AssertUnauthorizedAsync(HttpMethod.Get, RestPath(Sales, "select=id")),
-        "OData" => _robin.AssertUnauthorizedAsync(HttpMethod.Get, "/odata/v4/default/main/parity_sales?$select=id"),
+        "OData" => _robin.AssertUnauthorizedAsync(HttpMethod.Get, "/odata/v4/default/public/parity_sales?$select=id"),
         _ => _robin.AssertUnauthorizedAsync(HttpMethod.Post, "/api/v1/sql", "{\"sql\":\"SELECT id FROM parity_sales\"}"),
     });
 
@@ -568,10 +568,10 @@ public sealed partial class RobinScenarios
     [InlineData("single_unfiltered")]
     public Task Robin_163_GraphQlAliasesOnScopedTable(string variant) => Run("GraphQl", "scoped_aliases", async () =>
     {
-        const string north = "north: default_main_parity_scoped(where: { region: { eq: \"North\" } }, first: 100) { id }";
+        const string north = "north: default_public_parity_scoped(where: { region: { eq: \"North\" } }, first: 100) { id }";
         if (variant == "two_filtered")
         {
-            var ok = await _robin.GraphQlAsync("{ " + north + " south: default_main_parity_scoped(where: { region: { eq: \"South\" } }, first: 100) { id } }", "north");
+            var ok = await _robin.GraphQlAsync("{ " + north + " south: default_public_parity_scoped(where: { region: { eq: \"South\" } }, first: 100) { id } }", "north");
             ok.Ok();
             AliasIds(ok.RawBody, "north").Order().ToList().ShouldBe([1, 2, 3, 4, 5, 6, 18]);
             AliasIds(ok.RawBody, "south").Order().ToList().ShouldBe([7, 8, 9, 10, 11, 12]);
@@ -580,8 +580,8 @@ public sealed partial class RobinScenarios
 
         // SEC-R100-14: one alias without the required filter rejects the whole request.
         var query = variant == "unfiltered_alias"
-            ? "{ " + north + " all: default_main_parity_scoped(first: 100) { id } }"
-            : "{ all: default_main_parity_scoped(first: 100) { id } }";
+            ? "{ " + north + " all: default_public_parity_scoped(first: 100) { id } }"
+            : "{ all: default_public_parity_scoped(first: 100) { id } }";
         var r = await _robin.GraphQlAsync(query, "all");
         if (GraphQlAlias(r.RawBody, "all") is not null)
         {
@@ -609,7 +609,7 @@ public sealed partial class RobinScenarios
     {
         var byRegion = variant == "region_eq";
         var r = channel == "OData"
-            ? await _robin.ODataAsync("/odata/v4/default/main/parity_sales?$select=id&$orderby=id&$filter=" +
+            ? await _robin.ODataAsync("/odata/v4/default/public/parity_sales?$select=id&$orderby=id&$filter=" +
                 Uri.EscapeDataString(byRegion ? "region eq 'North'" : "amount gt 100") + (byRegion ? string.Empty : "&$top=3"))
             : byRegion
                 ? await RestIds(Sales, "region eq 'North'")
@@ -648,7 +648,7 @@ public sealed partial class RobinScenarios
                 schema.Rejected("GRAPHQL_VALIDATION_FAILED");
                 break;
             default:
-                table = await _robin.RestAsync("/api/v1/data/default/main/parity_nope?select=id");
+                table = await _robin.RestAsync("/api/v1/data/default/public/parity_nope?select=id");
                 schema = await _robin.RestAsync("/api/v1/data/default/nope/parity_sales?select=id");
                 break;
         }
@@ -678,11 +678,11 @@ public sealed partial class RobinScenarios
             "Rest" => await _robin.RestAsync(RestPath(Sales, "select=nope")),
             _ => await Sql("SELECT nope FROM parity_sales"),
         };
-        // #312 (SEC-PG-10, SEC-X1-05): an unknown column is answered like a denied one (no column-name oracle), so W is SQL_POLICY_DENIED.
-        r.Rejected(channel switch { "GraphQl" => "GRAPHQL_VALIDATION_FAILED", "Rest" => "INVALID_QUERY", _ => "SQL_POLICY_DENIED" });
+        // The caller may read every column of this table, so the answer may say that the column does not exist.
+        r.Rejected(channel switch { "GraphQl" => "GRAPHQL_VALIDATION_FAILED", "Rest" => "INVALID_QUERY", _ => "UNKNOWN_COLUMN" });
         if (channel != "GraphQl")
         {
-            r.Status.ShouldBe(channel == "Rest" ? 400 : 403);
+            r.Status.ShouldBe(400);
         }
 
         r.RawBody.Contains("no such column", StringComparison.OrdinalIgnoreCase).ShouldBeFalse("the response carries engine text (SEC-PAR-07)");
@@ -714,7 +714,7 @@ public sealed partial class RobinScenarios
     [ParityFact]
     public Task Robin_79_AnalyzeValidQuery() => Run("WebSql", "analyze_valid", async () =>
     {
-        var r = await Analyze("SELECT id FROM default.main.parity_sales WHERE region = 'North'");
+        var r = await Analyze("SELECT id FROM default.public.parity_sales WHERE region = 'North'");
         r.Result.Ok();
         using var doc = JsonDocument.Parse(r.Body);
         (FindProperty(doc.RootElement, "isValid") ?? throw new XunitException("isValid missing")).ValueKind.ShouldBe(JsonValueKind.True);

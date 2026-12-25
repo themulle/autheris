@@ -19,6 +19,10 @@ public static partial class ResultComparer
     [GeneratedRegex(@"^[T ]00:00(:00(\.0+)?)?(Z|[+-]00:?00)?$")]
     private static partial Regex MidnightSuffix();
 
+    /// <summary>A UTC timestamp: the seed holds only UTC values, and only some channels write the zone.</summary>
+    [GeneratedRegex(@"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z$")]
+    private static partial Regex UtcTimestamp();
+
     /// <summary>Null when the results match, otherwise a one-line description of the first difference.</summary>
     public static string? Compare(ResultSet expected, ResultSet actual, bool ordered, bool dateGrouping = false)
     {
@@ -133,6 +137,7 @@ public static partial class ResultComparer
         float f when float.IsFinite(f) && Math.Abs(f) < 7.9e27f => (decimal)f,
         double d => d.ToString("R", CultureInfo.InvariantCulture),
         float f => f.ToString("R", CultureInfo.InvariantCulture),
+        string s => UtcTimestamp().Replace(s, "$1"),
         _ => Convert.ToString(v, CultureInfo.InvariantCulture),
     };
 
@@ -170,9 +175,15 @@ public static partial class ResultComparer
         }
 
         // a numeric reference may come back as a numeric text; the opposite direction is a type difference
-        if (actual is string asr && reference is decimal rd)
+        if (actual is string asr && reference is decimal rd && decimal.TryParse(asr, NumberStyles.Float, CultureInfo.InvariantCulture, out var an2))
         {
-            return decimal.TryParse(asr, NumberStyles.Float, CultureInfo.InvariantCulture, out var an2) && Close(an2, rd);
+            return Close(an2, rd);
+        }
+
+        // a year grouped with EXTRACT is a number on the reference and may be the first day of that year on the product
+        if (dateGrouping && actual is string period && reference is decimal year)
+        {
+            return IsPeriodStart(period, year.ToString("0", CultureInfo.InvariantCulture));
         }
 
         if (actual is not string x || reference is not string y)

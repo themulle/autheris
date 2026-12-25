@@ -7,6 +7,7 @@ namespace Autheris.Tests.Parity.Invariant;
 
 /// <summary>Pure unit tests of the no-5xx / no-leak invariant (D-9, SEC-PAR-07). No host needed.</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class ParityAssertTests : ParityTestBase
 {
     private static ChannelResult Result(int status, string? code, string body) => new(status, code, ChannelResult.NoRows, body);
@@ -183,7 +184,7 @@ public sealed class ParityAssertTests : ParityTestBase
             ParityAssert.NoServerError(Result(400, "BAD_REQUEST", body));
         }
 
-        ParityAssert.FindLeaks("Column 'a' does not exist on table 'main.parity_sales'.").ShouldBeEmpty();
+        ParityAssert.FindLeaks("Column 'a' does not exist on table 'public.parity_sales'.").ShouldBeEmpty();
     }
 
     [ParityTheory]

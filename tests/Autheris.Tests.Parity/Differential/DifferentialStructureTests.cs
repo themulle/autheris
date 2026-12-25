@@ -1,38 +1,17 @@
 using System.Text.RegularExpressions;
 using Autheris.Tests.Parity.Channels;
 using Autheris.Tests.Parity.Infrastructure;
-using Autheris.Tests.Parity.Seed;
 using Shouldly;
 
 namespace Autheris.Tests.Parity.Differential;
 
-/// <summary>Block E structure tests: comparer, allow-list, corpus validity on a private SQLite seed copy, TLP and the negative stub. No host.</summary>
+/// <summary>Block E structure tests: comparer, allow-list, corpus validity on the seed database, TLP and the negative stub.</summary>
 [Trait("Category", "Parity")]
-public sealed partial class DifferentialStructureTests : ParityTestBase, IDisposable
+[Trait("Dialect", "Container")]
+[Collection(ParityHostCollection.Name)]
+public sealed partial class DifferentialStructureTests(ParityHostFixture host) : ParityTestBase
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "autheris-parity-diff-" + Guid.NewGuid().ToString("N"));
-    private readonly SqliteReference _reference;
-
-    public DifferentialStructureTests()
-    {
-        Directory.CreateDirectory(_dir);
-        var path = Path.Combine(_dir, "data.db");
-        ParitySeed.Create(path);
-        _reference = new SqliteReference(path);
-    }
-
-    public void Dispose()
-    {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try
-        {
-            Directory.Delete(_dir, true);
-        }
-        catch (IOException)
-        {
-            // best effort
-        }
-    }
+    private readonly PostgresReference _reference = new(host.DataConnectionString);
 
     [GeneratedRegex(@"\bWHERE\b.*?(?=\bGROUP BY\b|\bORDER BY\b|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WhereClause();
@@ -48,7 +27,7 @@ public sealed partial class DifferentialStructureTests : ParityTestBase, IDispos
         DifferentialAllowList.HasValidReason(new AllowEntry("x", _ => true, "documented: ")).ShouldBeFalse();
         DifferentialAllowList.HasValidReason(new AllowEntry("x", _ => true, string.Empty)).ShouldBeFalse();
         DifferentialAllowList.HasValidReason(new AllowEntry("x", _ => true, "PARITY-GAP-021")).ShouldBeTrue();
-        DifferentialAllowList.HasValidReason(new AllowEntry("x", _ => true, "documented: SQLite coerces")).ShouldBeTrue();
+        DifferentialAllowList.HasValidReason(new AllowEntry("x", _ => true, "documented: PostgreSQL coerces")).ShouldBeTrue();
     }
 
     [Fact]
@@ -147,7 +126,7 @@ public sealed partial class DifferentialStructureTests : ParityTestBase, IDispos
     }
 
     [Fact]
-    public void Differential_CorpusIsValidSqliteWithUniqueIds()
+    public void Differential_CorpusIsValidWithUniqueIds()
     {
         var cases = DifferentialCorpus.Cases();
         cases.Count.ShouldBeGreaterThan(50);
@@ -155,13 +134,15 @@ public sealed partial class DifferentialStructureTests : ParityTestBase, IDispos
         cases.Select(c => c.Channel).Distinct().Order().ShouldBe(["GraphQl", "WebSql"]);
         foreach (var c in cases)
         {
-            var reference = Should.NotThrow(() => _reference.Execute(c.ReferenceSql, c.Parameters), c.Id);
-            (c.ProductColumns ?? [.. reference.Columns]).Length.ShouldBe(reference.Columns.Count, c.Id);
+            if (!c.RejectedByTypedAggregation)
+            {
+                var reference = Should.NotThrow(() => _reference.Execute(c.ReferenceSql, c.Parameters), c.Id);
+                (c.ProductColumns ?? [.. reference.Columns]).Length.ShouldBe(reference.Columns.Count, c.Id);
+            }
+
             (c.GapId is null || KnownGap.IsValidId(c.GapId)).ShouldBeTrue(c.Id);
             (c.GapId is not null && DifferentialAllowList.Find(c) is not null).ShouldBeFalse($"{c.Id}: a gapped case must not be allow-listed");
         }
-
-        DifferentialCorpus.NoReference.Values.ShouldAllBe(r => r.Length > 10);
     }
 
     [Fact]

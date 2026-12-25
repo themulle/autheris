@@ -10,7 +10,7 @@ public static class BoundaryRaw
 
     private const string SqlPath = "/api/v1/sql";
     private const string GqlPath = "/graphql";
-    private const string RestBase = "/api/v1/data/default/main/parity_sales";
+    private const string RestBase = "/api/v1/data/default/public/parity_sales";
     private const string IdsSelect = "SELECT id FROM parity_sales";
 
     private static RenderedRequest Sql(string sql, object? parameters = null) =>
@@ -60,8 +60,8 @@ public static class BoundaryRaw
             new("query_empty", Gql(string.Empty), Expectation.Rejected),
             new("query_syntax_error", Gql("{"), Expectation.Rejected),
             new("query_unknown_field", Gql("{ nope }"), Expectation.Rejected),
-            new("query_unknown_argument", Gql("{ default_main_parity_sales(nope: 1) { id } }"), Expectation.Rejected),
-            new("query_unterminated_string", Gql("{ default_main_parity_sales(where: {region: {eq: \"x}}) { id } }"), Expectation.Rejected),
+            new("query_unknown_argument", Gql("{ default_public_parity_sales(nope: 1) { id } }"), Expectation.Rejected),
+            new("query_unterminated_string", Gql("{ default_public_parity_sales(where: {region: {eq: \"x}}) { id } }"), Expectation.Rejected),
             new("variables_not_object", new("POST", GqlPath, "{\"query\":\"{ __typename }\",\"variables\":5}"), Expectation.Rejected),
             new("operation_name_unknown", new("POST", GqlPath, "{\"query\":\"query A { __typename }\",\"operationName\":\"B\"}"), Expectation.Rejected),
             new("mutation_unknown", Gql("mutation { nope }"), Expectation.Rejected),
@@ -93,8 +93,8 @@ public static class BoundaryRaw
             new("offset_text", Rest("?offset=abc"), Expectation.Rejected),
             new("unknown_parameter", Rest("?unknown=1"), Expectation.Either),
             new("encoded_nul", Rest("?filter=region%20eq%20%27%00%27"), Expectation.Either),
-            new("unknown_table", new("GET", "/api/v1/data/default/main/nope_table"), Expectation.Rejected),
-            new("unknown_domain", new("GET", "/api/v1/data/nope/main/parity_sales"), Expectation.Rejected),
+            new("unknown_table", new("GET", "/api/v1/data/default/public/nope_table"), Expectation.Rejected),
+            new("unknown_domain", new("GET", "/api/v1/data/nope/public/parity_sales"), Expectation.Rejected),
             new("trailing_slash", new("GET", RestBase + "/"), Expectation.Either),
             new("by_id_missing", new("GET", RestBase + "/999999"), Expectation.Either),
             new("by_id_quote", new("GET", RestBase + "/%27%20OR%20%271%27%3D%271"), Expectation.Either),

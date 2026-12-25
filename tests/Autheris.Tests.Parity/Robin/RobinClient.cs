@@ -24,7 +24,7 @@ namespace Autheris.Tests.Parity.Robin;
 /// </summary>
 public sealed class RobinClient(IParityHost host)
 {
-    public const string SalesRest = "/api/v1/data/default/main/" + ParitySeed.SalesTable;
+    public const string SalesRest = "/api/v1/data/default/public/" + ParitySeed.SalesTable;
 
     private static readonly string[] ValueFields = ["intValue", "decimalValue", "floatValue", "stringValue", "dateTimeValue"];
 

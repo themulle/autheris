@@ -17,7 +17,7 @@ public sealed partial class RobinScenarios
     private static string Esc(string filter) => Uri.EscapeDataString(filter);
 
     private Task<ChannelResult> RestFilter(string filter, string table = Sales) =>
-        _robin.RestAsync($"/api/v1/data/default/main/{table}?select=id&filter={Esc(filter)}&orderBy=id&limit=100");
+        _robin.RestAsync($"/api/v1/data/default/public/{table}?select=id&filter={Esc(filter)}&orderBy=id&limit=100");
 
     /// <summary>Selects ids of the seed table through the channel with the same logical predicate rendered per channel.</summary>
     private Task<ChannelResult> IdsBy(string channel, string sqlWhere, string gqlWhere, string restFilter) => channel switch
@@ -90,7 +90,7 @@ public sealed partial class RobinScenarios
     public Task Robin_280_AggregationWhereIsReturn(string channel) => Run(channel, "aggregation_where_boolean", async () =>
     {
         var r = channel == "WebSql"
-            ? await Sql("SELECT COUNT(*) AS n, SUM(amount) AS total FROM parity_sales WHERE is_return = 1")
+            ? await Sql("SELECT COUNT(*) AS n, SUM(amount) AS total FROM parity_sales WHERE is_return = TRUE")
             : await GqlAggregate($"where: {{ is_return: {{ eq: true }} }}, {CountSum}");
         r.RowsShouldBe(["n", "total"], [[3, 490.00m]]);
     });
@@ -124,7 +124,7 @@ public sealed partial class RobinScenarios
         if (channel == "WebSql")
         {
             var w = await Sql(
-                "SELECT strftime('%Y', sale_date) AS y, (CAST(strftime('%m', sale_date) AS INTEGER) + 2) / 3 AS q, COUNT(*) AS n FROM parity_sales GROUP BY y, q ORDER BY y, q");
+                "SELECT to_char(sale_date, 'YYYY') AS y, (CAST(to_char(sale_date, 'MM') AS INTEGER) + 2) / 3 AS q, COUNT(*) AS n FROM parity_sales GROUP BY y, q ORDER BY y, q");
             w.RowsShouldBe(
                 ["y", "q", "n"],
                 [[2023, 1, 1], [2023, 2, 1], [2024, 1, 4], [2024, 2, 1], [2024, 3, 2], [2024, 4, 1], [2025, 1, 5], [2025, 2, 3]],
@@ -148,7 +148,7 @@ public sealed partial class RobinScenarios
     public Task Robin_Proactive_GroupByHour(string channel) => Run(channel, "group_by_hour", async () =>
     {
         var r = channel == "WebSql"
-            ? await Sql("SELECT strftime('%H', sold_at) AS h, COUNT(*) AS n FROM parity_sales GROUP BY h")
+            ? await Sql("SELECT to_char(sold_at, 'HH24') AS h, COUNT(*) AS n FROM parity_sales GROUP BY h")
             : await GqlAggregate($"timeBuckets: [{{ column: sold_at, bucket: HOUR, timeZone: \"UTC\" }}], aggregates: [{Agg("COUNT", null, "n")}], orderBy: [{{ column: sold_at }}]", "sold_at");
         var map = CountsBy(r, channel == "WebSql" ? "h" : "sold_at", v => HourOf(v).ToString(CultureInfo.InvariantCulture));
         var expected = new Dictionary<string, int>
@@ -163,7 +163,7 @@ public sealed partial class RobinScenarios
     [InlineData("GraphQl")]
     public Task Robin_130_HourBucketBerlinWinterSummer(string channel) => Run(channel, "hour_bucket_time_zone", async () =>
     {
-        // #1 is 2023-03-15T10:00Z (CET, +1 -> 11); #8 is 2024-07-20T15:45Z (CEST, +2 -> 17). WebSQL time zones on SQLite: Robin_130_TimeZoneConversionGroupByLocalDay.
+        // #1 is 2023-03-15T10:00Z (CET, +1 -> 11); #8 is 2024-07-20T15:45Z (CEST, +2 -> 17). WebSQL time zones: Robin_130_TimeZoneConversionGroupByLocalDay.
         var g = await GqlAggregate(
             $"where: {{ id: {{ in: [1, 8] }} }}, timeBuckets: [{{ column: sold_at, bucket: HOUR, timeZone: \"Europe/Berlin\" }}], aggregates: [{Agg("COUNT", null, "n")}], orderBy: [{{ column: sold_at }}]",
             "sold_at");
@@ -255,8 +255,8 @@ public sealed partial class RobinScenarios
         var r = channel == "WebSql"
             ? await Sql("SELECT id FROM parity_sales WHERE product NOT IN (@p) ORDER BY id", new { p })
             : await _robin.GraphQlAsync(
-                "query($p: [String!]) { default_main_parity_sales(where: { product: { nin: $p } }, " + AllRows + ") { id } }",
-                "default_main_parity_sales",
+                "query($p: [String!]) { default_public_parity_sales(where: { product: { nin: $p } }, " + AllRows + ") { id } }",
+                "default_public_parity_sales",
                 new { p });
         r.IdsShouldBe(3, 4, 8, 9, 14, 17);
     });
@@ -271,8 +271,8 @@ public sealed partial class RobinScenarios
         var r = channel == "WebSql"
             ? await Sql("SELECT id FROM parity_sales WHERE note IN (@n) ORDER BY id", new { n })
             : await _robin.GraphQlAsync(
-                "query($n: [String!]) { default_main_parity_sales(where: { note: { in: $n } }, " + AllRows + ") { id } }",
-                "default_main_parity_sales",
+                "query($n: [String!]) { default_public_parity_sales(where: { note: { in: $n } }, " + AllRows + ") { id } }",
+                "default_public_parity_sales",
                 new { n });
         r.IdsShouldBe(4);
     });
@@ -294,7 +294,7 @@ public sealed partial class RobinScenarios
     {
         // A literal backslash in WebSQL text is rejected (SQL_LITERAL_NOT_PERMITTED), so the value is bound as a parameter.
         var r = channel == "WebSql"
-            ? await Sql("SELECT id FROM parity_sales WHERE instr(note, @b) > 0 ORDER BY id", new { b = "\\" })
+            ? await Sql("SELECT id FROM parity_sales WHERE strpos(note, @b) > 0 ORDER BY id", new { b = "\\" })
             : await GqlList("where: { note: { contains: \"\\\\\" } }, " + AllRows);
         r.IdsShouldBe(5);
     });
@@ -332,7 +332,7 @@ public sealed partial class RobinScenarios
             ("GraphQl", "sum_string") => (await GqlAggregate($"aggregates: [{Agg("SUM", "product", "t")}]"), "AGGREGATION_INVALID_FUNCTION_FOR_TYPE"),
             ("WebSql", "unknown_function") => (await Sql("SELECT NOPE_FN(amount) AS t FROM parity_sales"), "SQL_FUNCTION_NOT_PERMITTED"),
             ("GraphQl", "unknown_function") => (await GqlAggregate($"aggregates: [{Agg("NOPE", "amount", "t")}]"), "GRAPHQL_VALIDATION_FAILED"),
-            ("WebSql", _) => (await Sql("SELECT COUNT(*) AS n FROM parity_sales GROUP BY nope"), "SQL_POLICY_DENIED"),
+            ("WebSql", _) => (await Sql("SELECT COUNT(*) AS n FROM parity_sales GROUP BY nope"), "UNKNOWN_COLUMN"),
             _ => (await GqlAggregate($"groupBy: [nope], aggregates: [{count}]"), "GRAPHQL_VALIDATION_FAILED"),
         };
         Denied(r, "aggregate misuse", code);
@@ -514,8 +514,8 @@ public sealed partial class RobinScenarios
     [InlineData("zero")]
     public Task Robin_318_IntVariablesFirstOffset(string variant) => Run("GraphQl", "int_variables_first_offset", async () =>
     {
-        const string query = "query($f: Int, $o: Int) { default_main_parity_sales(first: $f, offset: $o, orderBy: [{ id: ASC }]) { id } }";
-        const string field = "default_main_parity_sales";
+        const string query = "query($f: Int, $o: Int) { default_public_parity_sales(first: $f, offset: $o, orderBy: [{ id: ASC }]) { id } }";
+        const string field = "default_public_parity_sales";
         switch (variant)
         {
             case "five_ten":
@@ -590,7 +590,7 @@ public sealed partial class RobinScenarios
         {
             "WebSql" => await Sql($"SELECT id FROM parity_big ORDER BY id OFFSET {offset} LIMIT {limit}"),
             "GraphQl" => await GqlList($"first: {limit}, offset: {offset}, orderBy: [{{ id: ASC }}]", "id", Big),
-            _ => await _robin.RestAsync($"/api/v1/data/default/main/{Big}?select=id&orderBy=id&limit={limit}&offset={offset}"),
+            _ => await _robin.RestAsync($"/api/v1/data/default/public/{Big}?select=id&orderBy=id&limit={limit}&offset={offset}"),
         };
         if (variant == "offset_over" && channel != "WebSql")
         {

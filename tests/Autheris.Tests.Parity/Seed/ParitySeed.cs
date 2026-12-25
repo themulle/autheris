@@ -1,5 +1,6 @@
 using System.Globalization;
-using Microsoft.Data.Sqlite;
+using Autheris.Tests.Parity.Infrastructure;
+using Npgsql;
 
 namespace Autheris.Tests.Parity.Seed;
 
@@ -56,74 +57,66 @@ public static class ParitySeed
     /// <summary>Rows of the second source <c>second</c> (same schema, 4 rows; federation scenarios).</summary>
     public static IEnumerable<SaleRow> SecondSales => Sales.Take(4);
 
+    /// <summary>Schema of the seeded tables in every parity data source.</summary>
+    public const string Schema = "public";
+
     private static string SalesDdl(string table) =>
         $"CREATE TABLE {table} (id INTEGER PRIMARY KEY, region_id INTEGER NULL, region TEXT NULL, product TEXT NOT NULL, qty INTEGER NULL, " +
         "amount NUMERIC(12,2) NULL, sale_date DATE NOT NULL, sold_at TIMESTAMP NOT NULL, is_return BOOLEAN NULL, note TEXT NULL);";
 
-    public static void Create(string path) => Create(path, Sales);
-
-    public static void Create(string path, IEnumerable<SaleRow> sales)
+    /// <summary>Creates a new PostgreSQL database with the seeded tables and returns its connection string (default search path: the seed schema).</summary>
+    public static async Task<string> CreateDatabaseAsync(IEnumerable<SaleRow>? sales = null)
     {
-        using var conn = new SqliteConnection($"Data Source={path}");
-        conn.Open();
-        using (var create = conn.CreateCommand())
-        {
-            create.CommandText =
-                "CREATE TABLE parity_regions (id INTEGER PRIMARY KEY, name TEXT NOT NULL, tz TEXT NOT NULL);" +
-                SalesDdl(SalesTable) + SalesDdl(ScopedTable) + SalesDdl(MaskedTable);
-            create.ExecuteNonQuery();
-        }
+        var database = await ParityGovernanceDatabase.CreateAsync();
+        var connectionString = new NpgsqlConnectionStringBuilder(database) { SearchPath = Schema }.ConnectionString;
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync();
+        await ExecuteAsync(conn, $"CREATE SCHEMA IF NOT EXISTS {Schema}");
+        await ExecuteAsync(conn,
+            "CREATE TABLE parity_regions (id INTEGER PRIMARY KEY, name TEXT NOT NULL, tz TEXT NOT NULL);" +
+            SalesDdl(SalesTable) + SalesDdl(ScopedTable) + SalesDdl(MaskedTable) +
+            "CREATE TABLE parity_big (id INTEGER PRIMARY KEY, grp TEXT NOT NULL);");
 
-        using (var extra = conn.CreateCommand())
-        {
-            extra.CommandText =
-                "CREATE TABLE parity_big (id INTEGER PRIMARY KEY, grp TEXT NOT NULL);";
-            extra.ExecuteNonQuery();
-        }
-
-        using var tx = conn.BeginTransaction();
         foreach (var r in Regions)
         {
-            using var cmd = conn.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO parity_regions (id, name, tz) VALUES ($id, $name, $tz)";
-            cmd.Parameters.AddWithValue("$id", r.Id);
-            cmd.Parameters.AddWithValue("$name", r.Name);
-            cmd.Parameters.AddWithValue("$tz", r.Tz);
-            cmd.ExecuteNonQuery();
+            await ExecuteAsync(conn, "INSERT INTO parity_regions (id, name, tz) VALUES (@id, @name, @tz)", ("id", r.Id), ("name", r.Name), ("tz", r.Tz));
         }
 
-        foreach (var s in sales)
+        foreach (var s in sales ?? Sales)
         {
-            using var cmd = conn.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO parity_sales (id, region_id, region, product, qty, amount, sale_date, sold_at, is_return, note) " +
-                              "VALUES ($id, $region_id, $region, $product, $qty, $amount, $sale_date, $sold_at, $is_return, $note)";
-            cmd.Parameters.AddWithValue("$id", s.Id);
-            cmd.Parameters.AddWithValue("$region_id", (object?)s.RegionId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$region", (object?)s.Region ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$product", s.Product);
-            cmd.Parameters.AddWithValue("$qty", (object?)s.Qty ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$amount", s.Amount is { } a ? Convert.ToDouble(a, CultureInfo.InvariantCulture) : DBNull.Value);
-            cmd.Parameters.AddWithValue("$sale_date", s.SaleDate);
-            cmd.Parameters.AddWithValue("$sold_at", s.SoldAt);
-            cmd.Parameters.AddWithValue("$is_return", s.IsReturn is { } b ? (b ? 1 : 0) : DBNull.Value);
-            cmd.Parameters.AddWithValue("$note", (object?)s.Note ?? DBNull.Value);
-            cmd.ExecuteNonQuery();
+            await ExecuteAsync(
+                conn,
+                "INSERT INTO parity_sales (id, region_id, region, product, qty, amount, sale_date, sold_at, is_return, note) " +
+                "VALUES (@id, @region_id, @region, @product, @qty, @amount, @sale_date, @sold_at, @is_return, @note)",
+                ("id", s.Id),
+                ("region_id", s.RegionId),
+                ("region", s.Region),
+                ("product", s.Product),
+                ("qty", s.Qty),
+                ("amount", s.Amount),
+                ("sale_date", DateOnly.ParseExact(s.SaleDate, "yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("sold_at", DateTime.SpecifyKind(DateTime.Parse(s.SoldAt, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal), DateTimeKind.Unspecified)),
+                ("is_return", s.IsReturn),
+                ("note", s.Note));
         }
 
-        using (var copy = conn.CreateCommand())
+        await ExecuteAsync(
+            conn,
+            "INSERT INTO parity_scoped SELECT * FROM parity_sales;" +
+            "INSERT INTO parity_masked SELECT * FROM parity_sales;" +
+            $"INSERT INTO parity_big (id, grp) SELECT i, 'g' || (i % 10) FROM generate_series(1, {BigRowCount}) AS n(i);");
+        return connectionString;
+    }
+
+    private static async Task ExecuteAsync(NpgsqlConnection conn, string sql, params (string Name, object? Value)[] parameters)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        foreach (var (name, value) in parameters)
         {
-            copy.Transaction = tx;
-            copy.CommandText =
-                "INSERT INTO parity_scoped SELECT * FROM parity_sales;" +
-                "INSERT INTO parity_masked SELECT * FROM parity_sales;" +
-                $"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {BigRowCount}) " +
-                "INSERT INTO parity_big (id, grp) SELECT i, 'g' || (i % 10) FROM n;";
-            copy.ExecuteNonQuery();
+            cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
         }
 
-        tx.Commit();
+        await cmd.ExecuteNonQueryAsync();
     }
 }
 

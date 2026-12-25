@@ -49,7 +49,7 @@ public sealed class GraphQlChannel(ParityHostFixture host) : IParityChannel
         return $"{{ {FieldName(q.Table)}({string.Join(", ", args)}) {{ groups {{ {key}aggregates {{ {ValueSelection} }} }} }} }}";
     }
 
-    public static string FieldName(string table) => $"default_main_{table}_aggregate";
+    public static string FieldName(string table) => $"default_public_{table}_aggregate";
 
     public async Task<ChannelResult> ExecuteAsync(ParityQuery query, CancellationToken ct)
     {

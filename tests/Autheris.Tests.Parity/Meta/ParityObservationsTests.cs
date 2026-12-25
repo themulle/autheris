@@ -4,6 +4,7 @@ using Shouldly;
 namespace Autheris.Tests.Parity.Meta;
 
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class ParityObservationsTests : ParityTestBase
 {
     [Fact]

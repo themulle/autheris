@@ -34,9 +34,10 @@ public static class BoundaryOracle
         }
 
         var v = c.Value!;
-        if (c.Slot is BoundarySlot.Eq or BoundarySlot.Like && channel is "WebSql" or "Rest" && IsRejectedLiteral(v))
+        if (c.Slot is BoundarySlot.Eq or BoundarySlot.Like && channel is "WebSql" or "Rest" && IsRejectedLiteral(channel, v))
         {
-            // Documented rejection (#296): a string literal with a comment marker or backslash is not accepted inline; a parameter is the supported path.
+            // Documented rejection (#296): a string literal with a backslash is not accepted inline, in REST also none with a comment marker; a parameter
+            // is the supported path. WebSQL rejects comment markers only for dialects that read brackets, which PostgreSQL does not.
             return new(Expectation.Rejected, null, true, "SQL_LITERAL_NOT_PERMITTED");
         }
 
@@ -81,8 +82,9 @@ public static class BoundaryOracle
         };
     }
 
-    private static bool IsRejectedLiteral(BoundaryValue v) =>
-        v.Value is string text && (text.Contains("--", StringComparison.Ordinal) || text.Contains("/*", StringComparison.Ordinal) || text.Contains('\\', StringComparison.Ordinal));
+    private static bool IsRejectedLiteral(string channel, BoundaryValue v) =>
+        v.Value is string text && (text.Contains('\\', StringComparison.Ordinal)
+            || (channel == "Rest" && (text.Contains("--", StringComparison.Ordinal) || text.Contains("/*", StringComparison.Ordinal))));
 
     private static BoundaryExpectation SortExpectation(BoundaryValue v)
     {
@@ -125,11 +127,12 @@ public static class BoundaryOracle
         };
     }
 
+    /// <summary>PostgreSQL compares LIKE with case.</summary>
     private static bool LikeMatches(string channel, string cell, string pattern)
     {
         if (channel == "GraphQl")
         {
-            return cell.Contains(pattern, StringComparison.OrdinalIgnoreCase);
+            return cell.Contains(pattern, StringComparison.Ordinal);
         }
 
         var regex = "^" + string.Concat(pattern.Select(ch => ch switch
@@ -138,6 +141,6 @@ public static class BoundaryOracle
             '_' => ".",
             _ => Regex.Escape(ch.ToString()),
         })) + "$";
-        return Regex.IsMatch(cell, regex, RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        return Regex.IsMatch(cell, regex, RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
     }
 }

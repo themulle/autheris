@@ -1,9 +1,10 @@
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Tests.Common.Enforcement;
 using Autheris.Tests.Parity.Seed;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Autheris.Tests.Parity.Infrastructure;
@@ -15,30 +16,26 @@ public sealed class ParityHostCollection : ICollectionFixture<ParityHostFixture>
 }
 
 /// <summary>
-/// One in-process API host per run (D-7): test auth, PostgreSQL governance database, SQLite data source <c>default</c> seeded by
+/// One in-process API host per run (D-7): test auth, PostgreSQL governance database, a PostgreSQL data source <c>default</c> seeded by
 /// <see cref="ParitySeed"/> and a second source <c>second</c>. The catalog is registered by a first host so the GraphQL schema
 /// (built at start-up) contains the tables. Test auth is enabled only here (SEC-PAR-03).
 /// </summary>
 public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
 {
-    private string _workDir = string.Empty;
-    private string _dataPath = string.Empty;
-    private string _secondPath = string.Empty;
+    private string _data = string.Empty;
+    private string _second = string.Empty;
     private string _govConnectionString = string.Empty;
     private WebApplicationFactory<Program>? _factory;
 
-    public string DataPath => _dataPath;
+    /// <summary>Connection string of the seeded source <c>default</c>, for reference queries that bypass the product.</summary>
+    public string DataConnectionString => _data;
 
     public async Task InitializeAsync()
     {
         ParityRunGuard.EnsureEnabled();
-        _workDir = Path.Combine(Path.GetTempPath(), "autheris-parity-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_workDir);
-        _dataPath = Path.Combine(_workDir, "data.db");
-        _secondPath = Path.Combine(_workDir, "second.db");
         _govConnectionString = await ParityGovernanceDatabase.CreateAsync();
-        ParitySeed.Create(_dataPath);
-        ParitySeed.Create(_secondPath, ParitySeed.SecondSales);
+        _data = await ParitySeed.CreateDatabaseAsync();
+        _second = await ParitySeed.CreateDatabaseAsync(ParitySeed.SecondSales);
 
         using (var seeding = NewHost())
         {
@@ -52,16 +49,6 @@ public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
     public Task DisposeAsync()
     {
         _factory?.Dispose();
-        SqliteConnection.ClearAllPools();
-        try
-        {
-            Directory.Delete(_workDir, true);
-        }
-        catch (IOException)
-        {
-            // best effort
-        }
-
         return Task.CompletedTask;
     }
 
@@ -74,10 +61,8 @@ public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
     private WebApplicationFactory<Program> NewHost() => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {
         ParityHostSettings.Apply(b, _govConnectionString);
-        b.UseSetting("Gateway:DataSources:Connections:default:Provider", "Sqlite");
-        b.UseSetting("Gateway:DataSources:Connections:default:ConnectionString", $"Data Source={_dataPath}");
-        b.UseSetting("Gateway:DataSources:Connections:second:Provider", "Sqlite");
-        b.UseSetting("Gateway:DataSources:Connections:second:ConnectionString", $"Data Source={_secondPath}");
+        ParityHostSettings.AddPostgresSource(b, "default", _data);
+        ParityHostSettings.AddPostgresSource(b, "second", _second);
         b.UseSetting("Gateway:WebSql:Enabled", "true");
         b.UseSetting("Gateway:WebSql:AllowDml", "false");
         b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");
@@ -112,8 +97,15 @@ public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
             ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["amount"] = new MaskingRule { RuleType = "NULLIFY" } },
         });
 
-        // WP-R2: the bulk keyset route, keyset connections and the analyze endpoint need a declared key and a visible tier.
+        // WP-R2: the bulk keyset route, keyset connections and the analyze endpoint need a declared key; the bulk route also needs a table the caller sees in the catalog.
         var governance = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
+        foreach (var table in new[] { ParitySeed.BigTable, ParitySeed.SalesTable })
+        {
+            var metadata = (await repo.GetTableMetadataAsync(new TableIdentifier("default", "public", table)))!;
+            await governance.CreateConsentAsync(EnforcementRecords.New(
+                metadata, new Sid("S-1-5-PARITY"), ConsentEffect.Allow, [.. metadata.Columns.Select(c => EnforcementRecords.Rule(c.ColumnName, ColumnAccessLevel.Clear))]));
+        }
+
         foreach (var (source, table) in new[]
         {
             ("default", ParitySeed.SalesTable),
@@ -124,7 +116,7 @@ public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
             ("default", ParitySeed.MaskedTable),
         })
         {
-            var id = new TableIdentifier(source, "main", table);
+            var id = new TableIdentifier(source, "public", table);
             await governance.ReplaceTableKeyDefinitionAsync(id, ["id"], []);
         }
     }
@@ -139,12 +131,12 @@ public sealed class ParityHostFixture : IAsyncLifetime, IParityHost
                 Id = id,
                 DisplayName = table,
                 TableName = table,
-                SchemaName = "main",
-                SourceType = "Sqlite",
+                SchemaName = "public",
+                SourceType = "PostgreSql",
                 SourceName = source,
                 IsActive = true,
             },
-            Identifier = new TableIdentifier(source, "main", table),
+            Identifier = new TableIdentifier(source, "public", table),
             Columns = columns.Select(c => new TableColumn { TableId = id, ColumnName = c.Name, DataType = c.Type }).ToList(),
         };
     }
