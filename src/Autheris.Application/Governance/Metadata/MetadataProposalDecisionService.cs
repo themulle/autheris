@@ -162,7 +162,7 @@ public sealed partial class MetadataProposalDecisionService(
         var rows = await _store.QueryAsync(query, after, limit + 1, ct).ConfigureAwait(false);
         var page = rows.Take(limit).ToList();
         var next = rows.Count > limit ? new MetadataProposalPosition(page[^1].TableKey, page[^1].Id) : null;
-        var visible = all ? page : await WithoutForeignRelationsAsync(page, sid, query.Now, ct).ConfigureAwait(false);
+        var visible = all ? page : (await WithoutForeignRelationsAsync(page, sid, query.Now, ct).ConfigureAwait(false)).ConvertAll(WithoutRuleText);
         var states = await _applier.ReadTextStatesAsync(visible, ct).ConfigureAwait(false);
         if (filter.SourceDiffers)
         {
@@ -306,6 +306,17 @@ public sealed partial class MetadataProposalDecisionService(
     };
 
     private static string TableKey(TableIdentifier table) => Contracts.DataContractKeys.TableKey(table);
+
+    /// <summary>The text of a rule is for governance administrators, as in the export of a contract. An owner sees its severity and a digest.</summary>
+    private static MetadataProposal WithoutRuleText(MetadataProposal proposal)
+    {
+        return proposal.ChangeKind.StartsWith(MetadataProposalKinds.AssertionPrefix, StringComparison.Ordinal)
+            ? proposal with { CurrentValue = Summary(proposal.CurrentValue), ProposedValue = Summary(proposal.ProposedValue) }
+            : proposal;
+
+        static string? Summary(string? definition) =>
+            Contracts.AssertionDefinition.Parse(string.Empty, definition) is { } assertion ? Contracts.AssertionDefinition.Summarize(assertion) : null;
+    }
 
     /// <summary>A relationship names a second table. An owner sees it only when it owns that table as well.</summary>
     private async Task<List<MetadataProposal>> WithoutForeignRelationsAsync(List<MetadataProposal> page, Sid sid, DateTimeOffset now, CancellationToken ct)

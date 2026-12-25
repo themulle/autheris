@@ -25,7 +25,7 @@ public static class MetadataProposalKinds
     public const string ContractEnforcement = "contract.enforcement";
     public const string ContractResultMaxAge = "contract.resultMaxAgeMinutes";
 
-    /// <summary>Followed by the id of an assertion; the proposed value is its severity.</summary>
+    /// <summary>Followed by the id of an assertion; the values are its definitions (<see cref="Contracts.AssertionDefinition"/>).</summary>
     public const string AssertionPrefix = "assertion.";
 
     /// <summary>The catalog text a kind sets, or null for a kind that is not a text.</summary>

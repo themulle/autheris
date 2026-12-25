@@ -163,12 +163,14 @@ public abstract partial class MetadataProposalStoreContract
         var key = DataContractKeys.TableKey(table);
         await Store.DataContracts.UpsertAsync(new StoredContract("odcs-" + Guid.NewGuid().ToString("N"), key, "erp", "Dbo", table.TableName, "1.0.0", DataContractStatus.Active, ContractEnforcement.Block, [new StoredAssertion("not-empty", AssertionType.RowCount, null, null, AssertionSeverity.Critical)], "S-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "orders"), 0);
         var enforcement = await ProposeAsync(table, MetadataProposalKinds.ContractEnforcement, "BLOCK", "WARN");
-        var severity = await ProposeAsync(table, MetadataProposalKinds.AssertionPrefix + "not-empty", "CRITICAL", "INFO");
+        var rule = (await Store.DataContracts.FindByTableKeyAsync(key))!.Assertions.Single();
+        var looser = rule with { Severity = AssertionSeverity.Info, RuleJson = "{\"threshold\":\"mustBe=0\"}" };
+        var severity = await ProposeAsync(table, MetadataProposalKinds.AssertionPrefix + "not-empty", AssertionDefinition.Serialize(rule), AssertionDefinition.Serialize(looser));
         (await Review.ListAsync(Principal(), new MetadataProposalFilter(SourceDocument: "orders", ChangeKind: MetadataProposalKinds.ContractEnforcement), null, 10)).Items.Select(i => i.Proposal.Id).ShouldBe([enforcement]);
         (await Review.DecideAsync(Principal(), enforcement, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
         (await Review.DecideAsync(Principal(), severity, true, null)).Status.ShouldBe(MetadataDecisionStatus.Decided);
         var contract = (await Store.DataContracts.FindByTableKeyAsync(key))!;
-        (contract.Enforcement, contract.Assertions.Single().Severity).ShouldBe((ContractEnforcement.Warn, AssertionSeverity.Info));
+        (contract.Enforcement, contract.Assertions.Single()).ShouldBe((ContractEnforcement.Warn, looser));
     }
 
     [RequiresContainerRuntimeFact]

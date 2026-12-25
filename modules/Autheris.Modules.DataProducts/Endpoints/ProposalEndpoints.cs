@@ -303,6 +303,7 @@ internal static class ProposalEndpoints
         status = ContractImportEndpoints.Code(p.Status),
         currentValue = p.CurrentValue,
         proposedValue = p.ProposedValue,
+        justification = p.Justification,
         bulkApproval = MetadataProposalKinds.AllowsBulkApproval(p.ChangeKind),
         submittedBy = p.SubmittedBy,
         submittedAt = p.SubmittedAt,

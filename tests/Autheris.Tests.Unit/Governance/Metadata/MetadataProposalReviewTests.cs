@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.Governance.Metadata;
 
 using System.Security.Claims;
 using Autheris.Application.Catalog;
+using Autheris.Application.Governance.Contracts;
 using Autheris.Application.Governance.Metadata;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -82,6 +83,21 @@ public sealed class MetadataProposalReviewTests
 
         _owners.AssignOwner(new TableIdentifier("erp", "s", "parent"), OwnerEntry(Owner));
         (await IdsAsync(service, User(Owner), new MetadataProposalFilter())).ShouldBe(["r"]);
+    }
+
+    [Fact]
+    public async Task The_text_of_a_rule_is_listed_for_a_governance_administrator_only()
+    {
+        var rule = new StoredAssertion("check", AssertionType.SqlExpression, null, "{\"expression\":\"SELECT hidden_text\"}", AssertionSeverity.Critical);
+        await AddAsync("a", "erp.s.owned", MetadataProposalKinds.AssertionPrefix + "check", AssertionDefinition.Serialize(rule));
+        _owners.AssignOwner(new TableIdentifier("erp", "s", "owned"), OwnerEntry(Owner));
+        var service = Service(new FakeProposalWrites());
+
+        var forOwner = (await service.ListAsync(User(Owner), new MetadataProposalFilter(), null, 10)).Items.Single().Proposal;
+        var forAdmin = (await service.ListAsync(Governance, new MetadataProposalFilter(), null, 10)).Items.Single().Proposal;
+
+        (forOwner.CurrentValue, forOwner.ProposedValue).ShouldBe((null, AssertionDefinition.Summarize(rule)));
+        forAdmin.ProposedValue!.ShouldContain("hidden_text");
     }
 
     [Fact]
