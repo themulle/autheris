@@ -97,9 +97,9 @@
   <!-- Ingress Flow Arrow -->
   <line x1="580" y1="228" x2="580" y2="265" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrowPrimary)"/>
 
-  <!-- ================= LEFT: WORKFLOWS & COMPLIANCE ================= -->
+  <!-- ================= LEFT: WORKFLOWS & AUDIT ================= -->
   <rect x="50" y="265" width="310" height="400" rx="8" fill="#161b22" stroke="#34d399" stroke-width="1.5"/>
-  <text x="70" y="290" font-size="11" font-weight="700" fill="#34d399" letter-spacing="1">WORKFLOWS &amp; COMPLIANCE</text>
+  <text x="70" y="290" font-size="11" font-weight="700" fill="#34d399" letter-spacing="1">WORKFLOWS &amp; AUDIT</text>
 
   <g transform="translate(65, 305)">
     <!-- Item 1: Identity -->
@@ -118,11 +118,11 @@
     <text x="14" y="184" font-size="10" fill="#c9d1d9">• Time-Bounded Delegations &amp; Handovers</text>
     <text x="14" y="200" font-size="10" fill="#c9d1d9">• 24h Distributed Idempotency Keys</text>
 
-    <!-- Item 3: WORM Audit -->
+    <!-- Item 3: Audit -->
     <rect y="232" width="280" height="114" rx="6" fill="#0d1117" stroke="#30363d"/>
-    <text x="14" y="252" font-size="12" font-weight="600" fill="#34d399">WORM Audit &amp; Pure-YAML Procs</text>
+    <text x="14" y="252" font-size="12" font-weight="600" fill="#34d399">Audit &amp; Pure-YAML Procs</text>
     <text x="14" y="272" font-size="10" fill="#c9d1d9">• Cryptographic HMAC-SHA256 Hash Chain</text>
-    <text x="14" y="288" font-size="10" fill="#c9d1d9">• SEC Rule 17a-4 S3 Object Lock Export</text>
+    <text x="14" y="288" font-size="10" fill="#c9d1d9">• Signed Anchors, optional WORM Directory</text>
     <text x="14" y="304" font-size="10" fill="#c9d1d9">• Table Access Report (who queried a table)</text>
     <text x="14" y="320" font-size="10" fill="#c9d1d9">• Zero-Privilege Declared Procs (DDL Hash)</text>
   </g>
@@ -183,7 +183,7 @@
     <rect y="112" width="280" height="106" rx="6" fill="#0d1117" stroke="#30363d"/>
     <text x="14" y="132" font-size="12" font-weight="600" fill="#c084fc">Metadata Catalogs &amp; Lineage</text>
     <text x="14" y="152" font-size="10" fill="#c9d1d9">• dbt Manifest Sync</text>
-    <text x="14" y="168" font-size="10" fill="#c9d1d9">• Automated GDPR Art. 9 Classification</text>
+    <text x="14" y="168" font-size="10" fill="#c9d1d9">• Classification from Catalog Tags</text>
     <text x="14" y="184" font-size="10" fill="#c9d1d9">• OpenLineage &amp; OpenJEV Event Export</text>
     <text x="14" y="200" font-size="10" fill="#c9d1d9">• Proactive Consent Recertification</text>
 

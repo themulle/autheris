@@ -86,7 +86,7 @@ public static class PasswordHashCli
         if (type is "both" or "pbkdf2")
         {
             string pbkdf2Hash = PasswordHasher.HashPasswordPbkdf2(password, pbkdf2Iterations);
-            Console.WriteLine("Algorithm: PBKDF2-HMAC-SHA256 (NIST compliant)");
+            Console.WriteLine("Algorithm: PBKDF2-HMAC-SHA256");
             Console.WriteLine($"Hash:      {pbkdf2Hash}");
             Console.WriteLine();
         }

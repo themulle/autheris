@@ -289,7 +289,7 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 - Sanitized responses return standardized domain codes: `FORBIDDEN`, `UNAUTHENTICATED`, `NOT_FOUND`, `INVALID_REQUEST`.
 
 ### 8.4 Enterprise Data Catalog Federation & Lineage Analysis
-- **Automated GDPR Art. 9 & PII Tagging**: Automatic detection of special categories of data under GDPR Art. 9 (health, biometrics, genetics, religious, political) enforcing `HIGH` sensitivity, mandatory four-eyes approval (`RequiresFourEyes = true`), and `REDACT` masking.
+- **Classification from Metadata Tags**: Imported tags such as `pii` or `gdpr_art9` are mapped to the built-in data categories. A category can raise the sensitivity of a table and with it the approval and masking rules.
 - **Static & Operational Lineage Traversal**: Iterative BFS graph traversal over BI Dashboards, ETL Pipelines, and External Services combined with cryptographic audit log correlation to assess breaking change blast radius before schema modifications.
 - **Table Access Report**: Lists the callers that queried a table through the gateway, with access times, columns and masking rules, over up to 365 days.
 

@@ -223,7 +223,7 @@ Output:
 ```text
 Autheris Password Hash Generator
 --------------------------------
-Algorithm: PBKDF2-HMAC-SHA256 (NIST compliant)
+Algorithm: PBKDF2-HMAC-SHA256
 Hash:      $pbkdf2$600000$W5/aW44Aq8D4BkSIvYCymA==$CVQyS8iYh0rWXBseQxp84+If0jattqHT6LHedNCDNsg=
 ```
 

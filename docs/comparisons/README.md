@@ -10,7 +10,7 @@ This directory contains deep-dive competitive battle cards comparing **Autheris*
 |---|---|---|---|
 | **Apollo GraphQL** | Schema Federation | [autheris-vs-apollo.md](autheris-vs-apollo.md) | Permissive BSL/Commercial vs. ELv2; **in-gateway grant-based ABAC & Row-Level Security** vs. delegating auth to subgraphs; automated catalog sync. |
 | **Hasura Enterprise** | Instant GraphQL / DDN | [autheris-vs-hasura.md](autheris-vs-hasura.md) | Zero proprietary lock-in; decoupled data-owner governance; integrated 4-eyes approval workflow; lower TCO without high per-core licensing. |
-| **WunderGraph / Cosmo** | Open-Source Federation | [autheris-vs-wundergraph-cosmo.md](autheris-vs-wundergraph-cosmo.md) | Enterprise compliance: HMAC-SHA256 WORM audit trail, Kerberos/AD support, a report of who queried a table vs. pure BFF developer focus. |
+| **WunderGraph / Cosmo** | Open-Source Federation | [autheris-vs-wundergraph-cosmo.md](autheris-vs-wundergraph-cosmo.md) | Tamper-evident audit log (HMAC-SHA256 hash chain), Kerberos/AD support, a report of who queried a table vs. pure BFF developer focus. |
 | **Immuta & Privacera** | Data Security Platforms | [autheris-vs-immuta.md](autheris-vs-immuta.md) | Unified API layer bringing database-grade governance directly to GraphQL, REST, and OData without complex database plugins. |
 
 ---
