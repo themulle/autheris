@@ -9,6 +9,8 @@ using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
@@ -182,14 +184,24 @@ public sealed class TrinoMetadataJdbcTests
     [Trait("Category", "Security")]
     public async Task InformationSchema_LengthOfTheStatement_IsLimited()
     {
-        const string prefix = "SELECT table_name FROM information_schema.tables WHERE ";
         var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
-        string Or(int terms) => prefix + string.Join(" OR ", Enumerable.Repeat("table_name='orders'", terms));
+        string In(string view, string column, int length)
+        {
+            var head = $"SELECT {column} FROM {view} WHERE {column} IN ('orders'";
+            return head + string.Concat(Enumerable.Range(0, (length - head.Length) / 8).Select(i => $",'t{i:D4}'")) + ")";
+        }
 
-        Column((await rig.RunAsync(Or(170)))!, "table_name").ShouldBe(["orders"]);
+        Column((await rig.RunAsync(In("information_schema.tables", "table_name", 60_000)))!, "table_name").ShouldBe(["orders"]);
+        foreach (var sql in new[] { In("information_schema.tables", "table_name", 70_000), In("system.jdbc.tables", "TABLE_NAME", 70_000) })
+        {
+            var refusal = await Should.ThrowAsync<WebSqlStatementShapeException>(() => rig.RunAsync(sql));
+            refusal.Hint.ShouldContain("at most 65536 characters");
+            SqlFailureClassifier.Classify(refusal).Hint.ShouldBe(refusal.Hint);
+        }
+
         foreach (var sql in new[]
                  {
-                     Or(200),
+                     "SELECT " + string.Join(",", Enumerable.Repeat("table_name", 65)) + " FROM information_schema.tables",
                      "SELECT table_name FROM information_schema.tables ORDER BY " + string.Join(",", Enumerable.Repeat("1", 100)),
                      "SELECT table_name FROM information_schema.tables ORDER BY 99999999999"
                  })
@@ -205,8 +217,77 @@ public sealed class TrinoMetadataJdbcTests
     public async Task InformationSchema_VeryLargeStatement_IsRefusedBeforeItIsParsed(string open, string close)
     {
         var rig = new Rig([Orders], [Obj(Orders)]);
+        string Statement(int levels) => "SELECT table_name FROM information_schema.tables WHERE " + Nested(levels, open, close);
 
-        await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE " + Nested(60_000, open, close)));
+        await Should.ThrowAsync<NotSupportedException>(() => rig.RunAsync(Statement(12_000)));
+        await Should.ThrowAsync<WebSqlStatementShapeException>(() => rig.RunAsync(Statement(60_000)));
+    }
+
+    /// <summary>Statements of the full length whose parts could make a pattern or a scan repeat its work for every character.</summary>
+    public static TheoryData<string, string> LongStatements() => new()
+    {
+        { "SELECT table_name", " FROM information_schema.tables WHERE table_name = 'orders'" },
+        { "SELECT table_name FROM information_schema.tables", " WHERE table_name = 'orders'" },
+        { "SELECT table_name FROM information_schema.tables WHERE table_name = 'orders'", " AND table_type IS NOT NULL" },
+        { "SELECT TABLE_NAME FROM system.jdbc.tables WHERE TABLE_NAME", " = 'orders'" }
+    };
+
+    [Theory]
+    [MemberData(nameof(LongStatements))]
+    [Trait("Category", "Security")]
+    public async Task MetadataStatement_OfTheFullLength_IsReadInLinearTime(string head, string tail)
+    {
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+        string Padded(int length) => head + new string(' ', length - head.Length - tail.Length) + tail;
+
+        // Every pattern has a time limit of 250 ms: quadratic work on 64 K blanks (2 * 10^9 steps) would exceed it and fail the call.
+        var result = await rig.RunAsync(Padded(65_000));
+
+        result!.Rows.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("table_name = 'orders' AND ")]
+    [InlineData("table_name = 'nothing' OR ")]
+    [InlineData("table_name NOT LIKE '%x%x%x%x%' AND ")]
+    [Trait("Category", "Security")]
+    public async Task InformationSchema_LongChain_WorkGrowsWithTheLength(string term)
+    {
+        var rig = new Rig([Orders, Invoices], [Obj(Orders), Obj(Invoices)]);
+        async Task<TimeSpan> Measure(int length)
+        {
+            var sql = "SELECT table_name FROM information_schema.tables WHERE " + string.Concat(Enumerable.Repeat(term, (length - 100) / term.Length)) + "table_name = 'orders'";
+            var best = TimeSpan.MaxValue;
+            for (var i = 0; i < 5; i++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                Column((await rig.RunAsync(sql))!, "table_name").ShouldBe(["orders"]);
+                best = watch.Elapsed < best ? watch.Elapsed : best;
+            }
+
+            return best;
+        }
+
+        await Measure(8_000);
+        var small = await Measure(8_000);
+        var large = await Measure(64_000);
+
+        // Eight times the text: linear work takes about 8 times as long, quadratic work 64 times.
+        large.ShouldBeLessThan((small * 32) + TimeSpan.FromMilliseconds(20));
+    }
+
+    [Theory]
+    [InlineData("table_schema = 'dbo' AND table_name = 'orders' OR(table_name = 'salaries')", "orders,salaries")]
+    [InlineData("table_catalog = 'sales' OR\ttable_name = 'salaries'", "orders,invoices,salaries")]
+    [InlineData("table_catalog = 'sales' AND (table_name = 'orders' OR table_name = 'invoices')", "orders,invoices")]
+    [InlineData("NOT table_name = 'orders' AND table_catalog = 'sales'", "invoices")]
+    public async Task InformationSchema_EqualitiesOfOneAlternative_DoNotNarrowTheOthers(string where, string tables)
+    {
+        var rig = new Rig([Orders, Invoices, Salaries], [Obj(Orders), Obj(Invoices), Obj(Salaries)]);
+
+        var result = await rig.RunAsync("SELECT table_name FROM information_schema.tables WHERE " + where);
+
+        Column(result!, "table_name").ShouldBe(tables.Split(','), ignoreOrder: true);
     }
 
     [Fact]
