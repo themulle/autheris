@@ -23,7 +23,7 @@ public sealed record ProductResult(TableIdentifier CacheKey, DateTimeOffset Load
 
 /// <summary>
 /// Stage 1 of a data product view: loads the current definition under limits and a cluster lease into the table cache (shadow swap),
-/// per load mode. A failed load keeps the previous result and marks the product stale. Stage 2 (the caller's query on the result)
+/// per load mode. A failed load keeps the previous result; a product whose loads keep failing is marked stale. Stage 2 (the caller's query on the result)
 /// is decided by the decision point on the product object.
 /// </summary>
 public sealed class ProductLoadService(
@@ -46,7 +46,7 @@ public sealed class ProductLoadService(
     private readonly ConcurrentDictionary<TableIdentifier, (string Schema, string Name)> _tracked = new();
     private readonly ConcurrentDictionary<TableIdentifier, (DateTimeOffset At, string Binding)> _lastAttempt = new();
     private readonly ConcurrentDictionary<TableIdentifier, bool> _deactivated = new();
-    private readonly ConcurrentDictionary<TableIdentifier, (DateTimeOffset At, string Binding, string Code)> _lastFailure = new();
+    private readonly ProductLoadBackoff _backoff = new(timeProvider ?? TimeProvider.System);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <summary>
@@ -109,9 +109,6 @@ public sealed class ProductLoadService(
     /// <summary>The global caps of a load: fixed limits of the gateway, not configuration (tests set them per instance).</summary>
     internal ProductLoadCaps Caps { get; init; } = ProductLoadCaps.Default;
 
-    /// <summary>After a failed load, reads of the same definition get its error (or the stale result) for this long before one of them loads again.</summary>
-    internal static readonly TimeSpan ReadRetryBackoff = TimeSpan.FromSeconds(10);
-
     /// <summary>Maximum time a read flight waits when another cluster node holds the load lease.</summary>
     internal TimeSpan LeaseWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -162,7 +159,7 @@ public sealed class ProductLoadService(
             _lastAttempt[key] = (started, ProductResultBinding.Of(current));
             await DropMismatchedAsync(current, key, ct: timeout.Token).ConfigureAwait(false);
             var result = await StageAsync(current, key, limits, started, timeout.Token).ConfigureAwait(false);
-            _lastFailure.TryRemove(key, out _);
+            _backoff.Succeeded(key);
             await SetStatusAsync(current, DataProductStatus.Active, ct).ConfigureAwait(false);
             var rowsLoaded = catalog.TryGet(key, out var m) ? m?.RowCount : null;
             await audit.RecordRequiredAsync(Entry(AuditEventTypes.ProductLoaded, current, new { rows = rowsLoaded }, started), ct).ConfigureAwait(false);
@@ -178,14 +175,34 @@ public sealed class ProductLoadService(
                 _ => ProductErrorCodes.LoadFailed
             };
             logger?.LogWarning("Data product load failed with {Code} ({ExceptionType}).", code, ex.GetType().Name);
-            _lastFailure[key] = (_time.GetUtcNow(), ProductResultBinding.Of(current), code);
-            // The previous result stays. Only a read loads a live or onDemand product, so it stays readable (stale) without one; a scheduled
-            // product without a result is invalid until the schedule loads it, and every product is while a base object is inactive.
-            var readable = code != ProductErrorCodes.BaseObjectInactive && (current.Load.Mode != LoadMode.Schedule || LoadedAt(current) is not null);
-            await SetStatusAsync(current, readable ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
+            var lasting = ProductLoadBackoff.IsLasting(code, ex);
+            await RecordFailedStatusAsync(current, key, code, lasting, ct).ConfigureAwait(false);
             usage?.RecordLoad(current.Id, false, 0, 0);
-            await audit.RecordBestEffortAsync(Entry(AuditEventTypes.ProductLoadFailed, current, new { code }, started), ct).ConfigureAwait(false);
+            await audit.RecordBestEffortAsync(Entry(AuditEventTypes.ProductLoadFailed, current, new { code, lasting }, started), ct).ConfigureAwait(false);
             throw ex as ProductLoadException ?? new ProductLoadException(code);
+        }
+    }
+
+    /// <summary>
+    /// The previous result stays. Only a read loads a live or onDemand product, so it stays readable (stale) without a result, and its status
+    /// is written once per row of failures: one node that fails while others load must not rewrite product and catalog on every attempt. A
+    /// scheduled product without a result is invalid until the schedule loads it, and every product is while a base object is inactive.
+    /// </summary>
+    private async Task RecordFailedStatusAsync(DataProduct current, TableIdentifier key, string code, bool lasting, CancellationToken ct)
+    {
+        if (code == ProductErrorCodes.DefinitionChanged)
+        {
+            return; // another writer changed the product during the load: nothing failed, the next read loads what is stored now
+        }
+
+        var record = _backoff.Failed(key, ProductResultBinding.Of(current), code, lasting);
+        if (code == ProductErrorCodes.BaseObjectInactive || (current.Load.Mode == LoadMode.Schedule && LoadedAt(current) is null))
+        {
+            await SetStatusAsync(current, DataProductStatus.Invalid, ct).ConfigureAwait(false);
+        }
+        else if (record || current.Load.Mode == LoadMode.Schedule || current.Status == DataProductStatus.Invalid)
+        {
+            await SetStatusAsync(current, DataProductStatus.Stale, ct).ConfigureAwait(false);
         }
     }
 
@@ -270,7 +287,7 @@ public sealed class ProductLoadService(
     /// The result a read of <paramref name="product"/> is served from. <c>live</c> refreshes after <see cref="ProductFreshness.LiveMinFreshnessWindow"/>,
     /// one load at a time (concurrent callers share it); <c>onDemand</c> loads on the first access and after ttl expiry, one load at a time
     /// (concurrent callers share it); <c>schedule</c> serves the last scheduled load. A result older than <c>MaxStaleness</c> is never served (<c>PRODUCT_STALE</c>).
-    /// After a failed load of <c>live</c> or <c>onDemand</c> the next read after <see cref="ReadRetryBackoff"/> loads again.
+    /// After a failed load of <c>live</c> or <c>onDemand</c> the next read after its pause (<see cref="ProductLoadBackoff"/>) loads again.
     /// </summary>
     public async Task<ProductResult> GetResultAsync(DataProduct product, CancellationToken ct = default)
     {
@@ -324,7 +341,7 @@ public sealed class ProductLoadService(
     {
         try
         {
-            if (RecentFailure(product, key) is { } code)
+            if (_backoff.Active(product, key) is { } code)
             {
                 throw new ProductLoadException(code);
             }
@@ -348,14 +365,6 @@ public sealed class ProductLoadService(
         await EnsureBaseObjectsActiveAsync(product, ct).ConfigureAwait(false);
         return new ProductResult(key, loadedAt, true);
     }
-
-    /// <summary>The code of a load of this definition that failed within <see cref="ReadRetryBackoff"/>, so reads do not hammer a broken source.</summary>
-    private string? RecentFailure(DataProduct product, TableIdentifier key) =>
-        _lastFailure.TryGetValue(key, out var failure)
-        && ProductResultBinding.Matches(product, failure.Binding)
-        && _time.GetUtcNow() - failure.At < ReadRetryBackoff
-            ? failure.Code
-            : null;
 
     private async Task<ProductResult> RunFlightAsync(DataProduct product, TableIdentifier key)
     {
