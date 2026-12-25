@@ -160,7 +160,7 @@ public sealed class GovernancePolicyFactory(
 
             if (tableMasks is not null)
             {
-                masks[identity] = tableMasks;
+                masks[identity] = names.Add(tableMasks);
                 masked.Add(identity.ToString());
             }
         }

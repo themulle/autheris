@@ -32,6 +32,21 @@ public sealed class PolicyParameterScopeTests
     }
 
     [Fact]
+    public void Many_tables_with_the_same_names_are_named_without_a_search_over_all_earlier_names()
+    {
+        // 300 tables with 100 values each: the names of one table do not get slower with the number of the tables before it.
+        var scope = new PolicyParameterScope();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var table = 0; table < 300; table++)
+        {
+            var values = Enumerable.Range(0, 100).Select(i => ($"p{i}", $"{table}-{i}")).ToArray();
+            names.UnionWith(scope.Add(Equal(values)).Parameters.Keys);
+        }
+
+        names.Count.ShouldBe(30_000);
+    }
+
+    [Fact]
     public void Names_that_differ_in_case_only_are_one_name()
     {
         var scope = new PolicyParameterScope();

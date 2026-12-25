@@ -182,6 +182,23 @@ public sealed class SeparateRowPolicyMergeTests
     }
 
     [Fact]
+    public async Task Statement_that_writes_a_table_and_reads_it_per_cell_binds_the_values_of_both_sides()
+    {
+        var write = await Pdp([Updating(Grant(Orders, scope: Scope("client_scope", "WRITE")), "amount")], []).DecideAsync(Request(Table(Orders), "amount"));
+        var read = await Pdp(
+            [Grant(Orders, ["id"], Scope("client_scope", "EU")), Grant(Orders, ["id", "amount"], Scope("client_scope", "US"))],
+            [Profile(Scope("org_scope", "ACME"))]).DecideAsync(Request(Table(Orders)));
+        read.PerCellColumns.ShouldNotBeNull();
+
+        var merged = new Autheris.Application.Sql.Services.GovernedSqlRewriter(Options.Create(new GatewayOptions()))
+            .MergeDuplicateTableDecision(write, read, Table(Orders), "orders");
+
+        BoundValues(merged).Distinct().ShouldBe(["ACME", "EU", "US", "WRITE"]);
+        var cells = merged.PerCellColumns.ShouldBeOfType<PerCellColumnPolicy>().TypedPolicy;
+        cells.NarrowingPredicate!.Parameters.Values.Select(static v => v.Value).ShouldContain("WRITE");
+    }
+
+    [Fact]
     public async Task Only_grants_that_do_not_cover_the_table_deny_it()
     {
         var pdp = Pdp([Grant(Orders, ["id"], Scope("department_scope", "HR")), Grant(Orders, ["amount"], Scope("department_scope", "IT"))], []);

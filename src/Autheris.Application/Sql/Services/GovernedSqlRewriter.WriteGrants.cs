@@ -214,7 +214,7 @@ public sealed partial class GovernedSqlRewriter
         }
     }
 
-    private TableAccessDecision MergeDuplicateTableDecision(
+    internal TableAccessDecision MergeDuplicateTableDecision(
         TableAccessDecision existingDecision,
         TableAccessDecision readDecision,
         TableMetadata tableMeta,
@@ -263,8 +263,10 @@ public sealed partial class GovernedSqlRewriter
         var mergedSignatures = merged.ColumnSignatures;
         if (mergedPerCell is null && readDecision.PerCellColumns is not null)
         {
+            // The row policy of the write side joins the cells of the read side: only the names that the cells bind are taken here.
+            var cellsOnly = readDecision with { RowPolicy = null, RowFilterParameters = null };
             mergedPerCell = merged.RowPolicy is not null
-                ? readDecision.PerCellColumns.WithNarrowing(merged.RowPolicy)
+                ? readDecision.PerCellColumns.WithNarrowing(merged.RowPolicy.DistinctFrom(cellsOnly))
                 : readDecision.PerCellColumns;
             mergedSignatures ??= readDecision.ColumnSignatures;
         }

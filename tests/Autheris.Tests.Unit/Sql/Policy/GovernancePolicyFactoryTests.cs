@@ -122,6 +122,31 @@ public sealed class GovernancePolicyFactoryTests
         bound.Select(static p => p.Name).Distinct().Count().ShouldBe(2);
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("SELECT o.email, i.email AS other FROM orders o JOIN invoices i ON o.id = i.id")]
+    [InlineData("SELECT o.email FROM orders o JOIN invoices i ON o.id = i.id")]
+    public async Task Masks_of_equally_named_columns_of_two_joined_tables_keep_their_own_values(string sql)
+    {
+        static ColumnMaskPolicy Mask(string replacement) => new(new Dictionary<string, MaskSpec>
+        {
+            ["email"] = SqlDataMaskingProvider.BuildUnkeyedMaskSpec(new MaskingRule { RuleType = "REDACT", Replacement = replacement }, "email", DatabaseDialect.PostgreSql)
+        });
+        var request = await AssembleAsync(
+            new Dictionary<TableIdentity, TableAccessDecision>
+            {
+                [Orders] = Allowed(OrdersId, email: ColumnAccessLevel.Mask, masks: Mask("order-mask")),
+                [Invoices] = Allowed(InvoicesId, email: ColumnAccessLevel.Mask, masks: Mask("invoice-mask"))
+            },
+            withoutRls: [Orders, Invoices]);
+
+        var compiled = _engine.Compile(sql.AsMemory(), request, CancellationToken.None);
+
+        var bound = compiled.Parameters.Where(static p => p.Value is "order-mask" or "invoice-mask").ToList();
+        bound.ShouldContain(static p => (string)p.Value! == "order-mask");
+        bound.GroupBy(static p => p.Name).ShouldAllBe(static g => g.Select(p => p.Value).Distinct().Count() == 1);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task Create_NeverSetsAWritePermit_UntilWriteGrantsAreWired()
