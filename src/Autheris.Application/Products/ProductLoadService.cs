@@ -41,7 +41,8 @@ public sealed class ProductLoadService(
     ProductColumnClassEscalator? escalator = null) : IProductRefreshTimes
 {
     private static readonly TimeSpan LeaseSlack = TimeSpan.FromSeconds(60);
-    private readonly ConcurrentDictionary<TableIdentifier, Lazy<Task<ProductResult>>> _inFlight = new();
+    // Per definition: a reader of a new definition never joins the running load of an earlier one.
+    private readonly ConcurrentDictionary<(TableIdentifier Key, string Binding), Lazy<Task<ProductResult>>> _inFlight = new();
     private readonly ConcurrentDictionary<TableIdentifier, DateTimeOffset> _lastAccess = new();
     private readonly ConcurrentDictionary<TableIdentifier, (string Schema, string Name)> _tracked = new();
     private readonly ConcurrentDictionary<TableIdentifier, (DateTimeOffset At, string Binding)> _lastAttempt = new();
@@ -207,6 +208,25 @@ public sealed class ProductLoadService(
     }
 
     /// <summary>
+    /// The product with the classes its columns have by the classifications of now. A base column that was classified after the last load
+    /// protects the cached rows from the next read on, not only from the next load on: the stricter class is stored, and the result (same
+    /// definition, same rows) stays usable for decisions that know it.
+    /// </summary>
+    internal async Task<DataProduct> WithCurrentClassesAsync(DataProduct product, CancellationToken ct)
+    {
+        var current = await EscalateColumnClassesAsync(product, ct).ConfigureAwait(false);
+        if (!ReferenceEquals(current, product)
+            && catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null
+            && ProductResultBinding.Matches(product, meta.DefinitionBinding)
+            && string.Equals(current.DefinitionHash, product.DefinitionHash, StringComparison.Ordinal))
+        {
+            catalog.Upsert(meta with { DefinitionBinding = ProductResultBinding.Of(current) });
+        }
+
+        return current;
+    }
+
+    /// <summary>
     /// Every load takes the current classifications of the base columns (global and local) into account: a column of the product that now
     /// derives from a protected base column is stored as <c>PiiMasked</c> before the result is loaded.
     /// </summary>
@@ -347,7 +367,7 @@ public sealed class ProductLoadService(
             }
 
             // the load itself must not die with the first waiter that cancels: it runs on its own token, waiters only stop waiting
-            var flight = _inFlight.GetOrAdd(key, _ => new Lazy<Task<ProductResult>>(() => RunFlightAsync(product, key)));
+            var flight = _inFlight.GetOrAdd((key, ProductResultBinding.Of(product)), id => new Lazy<Task<ProductResult>>(() => RunFlightAsync(product, id)));
             return await flight.Value.WaitAsync(ct).ConfigureAwait(false);
         }
         catch (ProductLoadException ex) when (loadedAt is not null &&
@@ -366,8 +386,9 @@ public sealed class ProductLoadService(
         return new ProductResult(key, loadedAt, true);
     }
 
-    private async Task<ProductResult> RunFlightAsync(DataProduct product, TableIdentifier key)
+    private async Task<ProductResult> RunFlightAsync(DataProduct product, (TableIdentifier Key, string Binding) flight)
     {
+        var key = flight.Key;
         try
         {
             var clockStart = _time.GetUtcNow();
@@ -405,7 +426,7 @@ public sealed class ProductLoadService(
         }
         finally
         {
-            _inFlight.TryRemove(key, out Lazy<Task<ProductResult>>? _);
+            _inFlight.TryRemove(flight, out Lazy<Task<ProductResult>>? _);
         }
     }
 

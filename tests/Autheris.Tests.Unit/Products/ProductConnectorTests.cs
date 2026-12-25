@@ -42,7 +42,9 @@ public sealed class ProductConnectorTests
 
     private sealed class NoRouter : IProductResultRouter
     {
-        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoStore : ITableCacheStore

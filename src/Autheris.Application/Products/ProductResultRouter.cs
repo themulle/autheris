@@ -14,13 +14,45 @@ public interface IProductResultRouter
     /// The routing of a query on <paramref name="table"/>. The target is always the cached result of the
     /// product (loaded per its mode); a missing or retired product, a product without a result and a result beyond
     /// <c>MaxStaleness</c> fail with a <see cref="ProductLoadException"/>. There is no fallback to the base tables.
+    /// <para>
+    /// <paramref name="decidedBinding"/> is the definition and the column classes the caller was decided with
+    /// (<see cref="Autheris.Domain.Interfaces.TableAccessDecision.ProductBinding"/>). Rows of any other state of the product, also one that
+    /// this very read brought about, fail with <c>PRODUCT_DEFINITION_CHANGED</c>: the next request is decided with the new state.
+    /// </para>
     /// </summary>
-    Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default);
+    Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default);
+
+    /// <summary>
+    /// Fails like <see cref="RouteAsync"/> when the product changed while its rows were read. A load replaces the rows of the view that a
+    /// reader is about to open, so the check before the read does not cover them.
+    /// </summary>
+    Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default);
 }
 
 public sealed class ProductResultRouter(IDataProductRepository products, ProductLoadService loader, ITableCacheCatalog catalog) : IProductResultRouter
 {
-    public async Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default)
+    public async Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default)
+    {
+        var product = await RequireDecidedAsync(table, decidedBinding, ct).ConfigureAwait(false);
+        var result = await loader.GetResultAsync(product, ct).ConfigureAwait(false);
+        var metadata = RequireResult(result.CacheKey, decidedBinding);
+
+        // a load took the classifications of now into account; a cached result did not
+        if (!ProductResultBinding.Matches(await loader.WithCurrentClassesAsync(product, ct).ConfigureAwait(false), decidedBinding))
+        {
+            throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
+        }
+
+        return new TableCacheRoutingDecision(IsCached: true, CanSatisfyFully: true, InternalStorageTarget: metadata.ActiveViewName, Metadata: metadata);
+    }
+
+    public async Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default)
+    {
+        var product = await RequireDecidedAsync(table, decidedBinding, ct).ConfigureAwait(false);
+        RequireResult(ProductSource.CacheKey(product.Schema, product.Name), decidedBinding);
+    }
+
+    private async Task<DataProduct> RequireDecidedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct)
     {
         if (!ProductSource.TryParse(table, out var schema, out var name))
         {
@@ -33,12 +65,18 @@ public sealed class ProductResultRouter(IDataProductRepository products, Product
             throw new ProductLoadException(ProductErrorCodes.Unavailable);
         }
 
-        var result = await loader.GetResultAsync(product, ct).ConfigureAwait(false);
-        if (!catalog.TryGet(result.CacheKey, out var metadata) || metadata is null || !metadata.IsHealthy)
+        return ProductResultBinding.Matches(product, decidedBinding) ? product : throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
+    }
+
+    private TableCacheEntryMetadata RequireResult(TableIdentifier key, string? decidedBinding)
+    {
+        if (!catalog.TryGet(key, out var metadata) || metadata is null || !metadata.IsHealthy)
         {
             throw new ProductLoadException(ProductErrorCodes.Unavailable);
         }
 
-        return new TableCacheRoutingDecision(IsCached: true, CanSatisfyFully: true, InternalStorageTarget: metadata.ActiveViewName, Metadata: metadata);
+        return string.Equals(metadata.DefinitionBinding, decidedBinding, StringComparison.Ordinal)
+            ? metadata
+            : throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
     }
 }

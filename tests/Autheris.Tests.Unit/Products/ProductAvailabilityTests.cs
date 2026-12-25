@@ -251,6 +251,58 @@ public sealed class ProductAvailabilityTests : IDisposable
         (_h.CatalogObjects.Persists - writes).ShouldBeLessThanOrEqualTo(2);
     }
 
+    [Theory]
+    [InlineData(LoadMode.Live, false)]
+    [InlineData(LoadMode.Live, true)]
+    [InlineData(LoadMode.OnDemand, false)]
+    public async Task First_read_after_a_base_column_was_classified_never_returns_it_in_clear(LoadMode mode, bool sourceDown)
+    {
+        await _h.Service.PutAsync(new ProductPutRequest(
+            _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT id, segment FROM crm.public.customers", ProductHarness.Bob,
+            new LoadSettings(mode, TtlMinutes: mode == LoadMode.OnDemand ? 10 : 0)));
+        (await DecideAsync()).GetColumnAccess("segment").ShouldBe(ColumnAccessLevel.Clear);
+        (await ReadAsync()).ShouldBe("1,2");
+
+        _segmentIsProtected = true;
+        _time.Advance(TimeSpan.FromSeconds(6)); // a live result is loaded again now, an onDemand result is still current
+        _runner.Failure = _ => sourceDown ? new InvalidOperationException("source down") : null;
+        var decision = await DecideAsync();
+        var first = await ReadDecidedAsync(decision);
+        if (decision.GetColumnAccess("segment") == ColumnAccessLevel.Clear)
+        {
+            first.ShouldNotBe("1,2");
+        }
+
+        var second = await DecideAsync();
+        second.GetColumnAccess("segment").ShouldBe(ColumnAccessLevel.Mask);
+        if (!sourceDown)
+        {
+            first.ShouldBe(ProductErrorCodes.DefinitionChanged);
+            (await ReadDecidedAsync(second)).ShouldBe("1,2");
+        }
+    }
+
+    [Fact]
+    public async Task Reader_of_a_new_definition_never_gets_the_rows_of_a_running_load_of_the_old_one()
+    {
+        await CreateAsync(new LoadSettings(LoadMode.Live));
+        _runner.Rows = static call => call == 1 ? [[1L, "old"]] : [[7L, "new"]];
+        _runner.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldReader = Task.Run(() => ReadAsync());
+        await _runner.Started.Task;
+
+        await _h.Service.PutAsync(new ProductPutRequest(
+            _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT total AS id FROM crm.public.orders", ProductHarness.Bob,
+            new LoadSettings(LoadMode.Live)));
+        var newReader = Task.Run(() => ReadAsync());
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref _leaseAttempts) >= 2, TimeSpan.FromSeconds(10)); // it waits for the running load to end
+        _time.Advance(TimeSpan.FromSeconds(1));
+        _runner.Gate.SetResult();
+
+        (await newReader).ShouldBe("7");
+        (await oldReader).ShouldNotBe("7", "a caller who was decided on the old definition gets no rows of the new one");
+    }
+
     [Fact]
     public async Task Cache_sweep_keeps_the_last_result_while_max_staleness_allows_it()
     {

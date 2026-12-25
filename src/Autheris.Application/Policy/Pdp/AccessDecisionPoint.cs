@@ -320,6 +320,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             return TableAccessDecision.Denied(decision.Table, "Access denied: the data product is not available.") with { EvaluatedByPdp = true };
         }
 
+        decision = decision with { ProductBinding = Autheris.Application.Products.ProductResultBinding.Of(product) };
         if (product.Kind is DataProductKind.Procedure or DataProductKind.SemanticModel || decision.Grants.Any(static g => g.Source == GrantSourceKind.Owner))
         {
             // Procedure columns are governed by procedure execution; an active owner grant record already

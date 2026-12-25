@@ -408,7 +408,7 @@ public sealed class ProductWriteTests
         await CreateAsync([]);
         var router = new ProductResultRouter(_store, null!, new Autheris.Application.State.Caching.TableCache.TableCacheCatalog());
 
-        await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject));
+        await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject, null));
     }
     [Fact]
     public async Task Databricks_WriteGrantWithRowCap_RefusedBeforeInvoke()

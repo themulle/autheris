@@ -137,6 +137,12 @@ public sealed record TableAccessDecision(
     public IReadOnlyList<GrantSignatureScope>? ColumnSignatures { get; init; }
 
     /// <summary>
+    /// For a data product: the definition and the column classes this decision was made with. The reader serves only rows of that state; null
+    /// (not decided as a product) is served nothing.
+    /// </summary>
+    public string? ProductBinding { get; init; }
+
+    /// <summary>
     /// Typed per-cell column state compiled from <see cref="ColumnSignatures"/> for SQL CASE compilation and streaming evaluation.
     /// </summary>
     public IPerCellColumnPolicy? PerCellColumns { get; init; }
