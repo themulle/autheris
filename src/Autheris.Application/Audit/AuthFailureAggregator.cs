@@ -63,14 +63,26 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         public required AuditLogEntry FirstEntry;
         public required string Path;
 
+        /// <summary>Set when an address was seen that <see cref="Sources"/> no longer holds: the count is then a lower bound.</summary>
+        public volatile bool MoreSources;
+
         /// <summary>The distinct client addresses, at most <see cref="MaxCountedSources"/>.</summary>
         public ConcurrentDictionary<string, byte> Sources { get; } = new(StringComparer.Ordinal);
 
         public void AddSource(string? sourceIp)
         {
-            if (!string.IsNullOrWhiteSpace(sourceIp) && Sources.Count < MaxCountedSources)
+            if (string.IsNullOrWhiteSpace(sourceIp) || Sources.ContainsKey(sourceIp))
+            {
+                return;
+            }
+
+            if (Sources.Count < MaxCountedSources)
             {
                 Sources.TryAdd(sourceIp, 0);
+            }
+            else
+            {
+                MoreSources = true;
             }
         }
     }
@@ -324,6 +336,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                     .WithField("path", bucket.Path)
                     .WithField("statusCode", key.StatusCode)
                     .WithField("distinctSources", bucket.Sources.Count)
+                    .WithField("moreSources", bucket.MoreSources)
                     .WithField("minuteBucket", key.MinuteBucket)
                     .WithField("totalDenialsInWindow", count)
                     .WithField("suppressedDenialsInWindow", count - 1)

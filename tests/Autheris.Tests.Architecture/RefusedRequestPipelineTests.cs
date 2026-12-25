@@ -105,6 +105,38 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         row.DetailsJson.ShouldNotBeNull().ShouldContain("TENANT_SELECTOR_REJECTED");
     }
 
+    /// <summary>Repeated refusals of one caller are one row and one summary, also when each request names another path.</summary>
+    [Fact]
+    public async Task RefusedTenantSelectors_OfAKnownCaller_AreCounted()
+    {
+        for (var i = 0; i < Requests; i++)
+        {
+            await SendAsync("GET", $"/api/v1/data/a/b/c{i}?tenant=1", tenantHeader: false, "known");
+        }
+
+        await _app.Services.GetRequiredService<IAuthFailureAggregator>().FlushAsync();
+
+        _store.Rows.Count.ShouldBe(2);
+        _store.Rows.ShouldAllBe(static e => e.Decision == "DENY" && e.ActorSid.Value == KnownSid);
+        _store.Rows.Last().DetailsJson.ShouldNotBeNull().ShouldContain($"\"totalDenialsInWindow\":{Requests}");
+    }
+
+    [Theory]
+    [InlineData(100, "false")]
+    [InlineData(101, "true")]
+    public async Task Summary_SaysWhenItCountedNotEverySource(int sources, string more)
+    {
+        for (var i = 0; i < sources; i++)
+        {
+            await SendAsync("GET", "/api/v1/data/a/b/c?tenant=1", tenantHeader: false, token: null, $"192.0.2.{i + 1}");
+            await SendAsync("GET", "/api/v1/data/a/b/c?tenant=1", tenantHeader: false, token: null, "192.0.2.1");
+        }
+
+        await _app.Services.GetRequiredService<IAuthFailureAggregator>().FlushAsync();
+
+        _store.Rows.Last().DetailsJson.ShouldNotBeNull().ShouldContain($"\"distinctSources\":100,\"moreSources\":{more}");
+    }
+
     [Fact]
     public async Task RefusedAnonymousRequests_KeepStatusAndNumberOfSourcesInTheSummary()
     {
