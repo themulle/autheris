@@ -308,6 +308,61 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Pipeline_recovers_without_a_restart_and_appends_its_dead_letters()
+    {
+        var db = new FakeAuditStore();
+        var down = false;
+        db.FailAuditInsert = _ => Volatile.Read(ref down) ? new FakeSqlDbException("temporary outage", "08001") : null;
+        await using var repo = CreateRepository("PostgreSql", db);
+        repo.DeadLetterRetryInterval = TimeSpan.FromMilliseconds(50);
+
+        Volatile.Write(ref down, true);
+        await repo.RecordAuditEventAsync(CreateTierBEntry("lost-1"));
+        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1 && repo.IsAuditPipelineFaulted, TimeSpan.FromSeconds(5));
+        await Should.ThrowAsync<AuditUnavailableException>(() => repo.RecordAuditEventAsync(CreateTierBEntry("refused")));
+
+        Volatile.Write(ref down, false);
+        await WaitHelper.WaitUntil(() => !repo.IsAuditPipelineFaulted, TimeSpan.FromSeconds(5));
+
+        db.DeadLetters.ShouldBeEmpty();
+        await repo.RecordAuditEventAsync(CreateTierBEntry("after"));
+        await repo.FlushAuditChannelAsync();
+        await WaitHelper.WaitUntil(() => db.PersistedTraces.Contains("after"), TimeSpan.FromSeconds(5));
+        db.PersistedTraces.ShouldBe(["lost-1", "after"]);
+        (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Dead_letter_that_the_store_refuses_stays_stored_and_blocks_neither_the_others_nor_the_pipeline()
+    {
+        var db = new FakeAuditStore();
+        var down = true;
+        db.FailAuditInsert = rows => Volatile.Read(ref down)
+            ? new FakeSqlDbException("temporary outage", "08001")
+            : rows.Any(r => r.TraceId == "bad") ? new FakeSqlDbException("value too long", "22001") : null;
+        await using (var first = CreateRepository("PostgreSql", db))
+        {
+            await first.RecordAuditEventAsync(CreateTierBEntry("bad"));
+            await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(5));
+        }
+
+        await using (var second = CreateRepository("PostgreSql", db))
+        {
+            await second.RecordAuditEventAsync(CreateTierBEntry("good"));
+            await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 2, TimeSpan.FromSeconds(5));
+        }
+
+        Volatile.Write(ref down, false);
+        await using var repo = CreateRepository("PostgreSql", db);
+
+        (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(1);
+
+        db.PersistedTraces.ShouldBe(["good"]);
+        db.DeadLetters.ShouldHaveSingleItem().BatchJson.ShouldContain("bad");
+        (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(0);
+    }
+
     private static GovernanceRepository CreateRepository(
         string provider, FakeAuditStore db, ILogger? logger = null, bool startAuditProcessor = true, string? auditKeyId = null)
     {
@@ -450,9 +505,19 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             lock (_gate) return _deadLetters.Take(limit).ToArray();
         }
 
-        public void DeleteDeadLetter(string id)
+        public int DeleteDeadLetter(string id, FakeAuditDbTransaction? tx)
         {
-            lock (_gate) _deadLetters.RemoveAll(r => r.Id == id);
+            lock (_gate)
+            {
+                var rows = _deadLetters.Where(r => r.Id == id).ToList();
+                tx?.DeletedDeadLetters.AddRange(rows);
+                return _deadLetters.RemoveAll(r => r.Id == id);
+            }
+        }
+
+        public void RestoreDeadLetters(List<DeadLetterRow> rows)
+        {
+            lock (_gate) _deadLetters.AddRange(rows);
         }
 
         public void StageInsertRows(List<PersistedAuditRow> rows, FakeAuditDbTransaction? tx)
@@ -509,6 +574,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
     private sealed class FakeAuditDbTransaction(DbConnection conn, FakeAuditStore store) : DbTransaction
     {
         public List<PersistedAuditRow> StagedRows { get; } = new();
+        public List<DeadLetterRow> DeletedDeadLetters { get; } = new();
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
         protected override DbConnection DbConnection => conn;
         public override void Commit() => store.CommitRows(StagedRows);
@@ -516,12 +582,15 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             store.CommitRows(StagedRows);
+            DeletedDeadLetters.Clear();
             return Task.CompletedTask;
         }
         public override void Rollback() => StagedRows.Clear();
         public override Task RollbackAsync(CancellationToken cancellationToken = default)
         {
             StagedRows.Clear();
+            store.RestoreDeadLetters(DeletedDeadLetters);
+            DeletedDeadLetters.Clear();
             return Task.CompletedTask;
         }
     }
@@ -600,8 +669,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             if (CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.OrdinalIgnoreCase) &&
                 CommandText.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
             {
-                store.DeleteDeadLetter(GetString("@id"));
-                return 1;
+                return store.DeleteDeadLetter(GetString("@id"), DbTransaction as FakeAuditDbTransaction);
             }
 
             _ = isSqlServer;

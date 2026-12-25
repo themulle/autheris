@@ -86,4 +86,81 @@ public partial class GovernanceRepository
 
         return new AuditUnavailableException("The transaction committed without its audit entries; they were appended separately and the change is not acknowledged (fail-closed).");
     }
+
+    /// <summary>The time between two attempts to replay dead letters while the audit pipeline is faulted (test seam).</summary>
+    internal TimeSpan DeadLetterRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    private long _deadLetterRetryAt = Environment.TickCount64;
+    private bool _deadLettersReplayed;
+
+    /// <summary>
+    /// Waits for channel entries. While the pipeline is faulted no entry is accepted, so the processor itself finds out when the store is back: it
+    /// replays the dead letters at an interval, and the first run that ends clears the fault. One run follows the start for what an earlier process left.
+    /// </summary>
+    private async Task<bool> WaitForAuditEntriesAsync(System.Threading.Channels.ChannelReader<AuditLogEntry> reader)
+    {
+        var pending = reader.WaitToReadAsync(_auditCts.Token).AsTask();
+        while (_isAuditPipelineFaulted || !_deadLettersReplayed)
+        {
+            var sinceLast = TimeSpan.FromMilliseconds(Environment.TickCount64 - _deadLetterRetryAt);
+            if (sinceLast >= DeadLetterRetryInterval)
+            {
+                await RetryDeadLettersAsync(_auditCts.Token).ConfigureAwait(false);
+                _deadLetterRetryAt = Environment.TickCount64;
+                continue;
+            }
+
+            try
+            {
+                return await pending.WaitAsync(DeadLetterRetryInterval - sinceLast, _auditCts.Token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+            }
+        }
+
+        return await pending.ConfigureAwait(false);
+    }
+
+    private async Task RetryDeadLettersAsync(CancellationToken ct)
+    {
+        const int batches = 100;
+        try
+        {
+            while (await ReplayAuditDeadLettersAsync(batches, ct).ConfigureAwait(false) == batches)
+            {
+            }
+
+            _deadLettersReplayed = true;
+            if (_isAuditPipelineFaulted)
+            {
+                _isAuditPipelineFaulted = false;
+                AuditSqlCore.LogPipelineRecovered(_logger);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AuditSqlCore.LogDeadLetterReplayFailed(ex, _logger);
+        }
+    }
+
+    /// <summary>Appends one replayed batch in the transaction that removes its dead letter, then commits both.</summary>
+    private async Task AppendDeadLetterAsync(DbTransaction tx, IReadOnlyList<AuditLogEntry> batch, CancellationToken ct)
+    {
+        try
+        {
+            var violation = Volatile.Read(ref _auditChainViolation);
+            foreach (var entry in batch)
+            {
+                await EnlistAuditEventAsync(AuditChainViolationGate.Admit(entry, AuditChainViolationGate.IsTierA(entry), violation, ViolationPolicy, _logger), tx, ct).ConfigureAwait(false);
+            }
+
+            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
 }

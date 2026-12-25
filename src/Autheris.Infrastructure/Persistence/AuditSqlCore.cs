@@ -813,14 +813,20 @@ internal static partial class AuditSqlCore
         }
     }
 
+    /// <summary>
+    /// Appends stored dead letters to the chain, oldest first. Each batch is claimed by deleting its row in the transaction that appends it, so
+    /// two replicas never append the same batch. A batch the store refuses for its content stays stored and does not hold up the others; any
+    /// other failure ends the run.
+    /// </summary>
     public static async Task<int> ReplayDeadLettersAsync(
         DbConnection conn,
         IGovernanceSqlDialect dialect,
         int maxBatches,
-        Func<IReadOnlyList<AuditLogEntry>, CancellationToken, Task> recordBatchAsync,
+        Func<DbTransaction, IReadOnlyList<AuditLogEntry>, CancellationToken, Task> appendAndCommitAsync,
+        ILogger? logger,
         CancellationToken ct)
     {
-        var results = new List<(string Id, IReadOnlyList<AuditLogEntry> Batch)>();
+        var stored = new List<(string Id, string BatchJson)>();
         await using (var selectCmd = conn.CreateCommand())
         {
             selectCmd.CommandText = dialect is SqlServerGovernanceDialect
@@ -830,29 +836,48 @@ internal static partial class AuditSqlCore
             await using var reader = await selectCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                results.Add((reader.GetString(0), AuditDeadLetterSerializer.DeserializeBatch(reader.GetString(1))));
+                stored.Add((reader.GetString(0), reader.GetString(1)));
             }
         }
 
         int replayed = 0;
-        foreach (var (id, batch) in results)
+        foreach (var (id, batchJson) in stored)
         {
-            if (batch.Count > 0)
+            await using var tx = await conn.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+            try
             {
-                await recordBatchAsync(AuditDeadLetterSerializer.PrepareReplayBatch(batch), ct).ConfigureAwait(false);
-            }
+                await using var claim = conn.CreateCommand();
+                claim.Transaction = tx;
+                claim.CommandText = dialect is SqlServerGovernanceDialect
+                    ? "DELETE FROM dbo.AUDIT_DEAD_LETTER WHERE id = @id"
+                    : "DELETE FROM AUDIT_DEAD_LETTER WHERE id = @id";
+                claim.AddBound("@id", id, System.Data.DbType.String);
+                if (await claim.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+                {
+                    await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    continue;
+                }
 
-            await using var deleteCmd = conn.CreateCommand();
-            deleteCmd.CommandText = dialect is SqlServerGovernanceDialect
-                ? "DELETE FROM dbo.AUDIT_DEAD_LETTER WHERE id = @id"
-                : "DELETE FROM AUDIT_DEAD_LETTER WHERE id = @id";
-            deleteCmd.AddBound("@id", id, System.Data.DbType.String);
-            await deleteCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            replayed++;
+                await appendAndCommitAsync(tx, AuditDeadLetterSerializer.PrepareReplayBatch(AuditDeadLetterSerializer.DeserializeBatch(batchJson)), ct).ConfigureAwait(false);
+                replayed++;
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException || (ex is DbException db && IsRefusedForItsContent(db)))
+            {
+                await TransactionRollback.RollbackAsync(tx).ConfigureAwait(false);
+                logger?.LogError("Audit dead letter {Id} cannot be appended to the chain ({Reason}); it stays stored.", id, AuditDeadLetterSerializer.FormatSafeReason(ex));
+            }
         }
 
         return replayed;
     }
+
+    /// <summary>The store works and rejects the row itself: a value (class 22) or a constraint (class 23).</summary>
+    private static bool IsRefusedForItsContent(DbException ex) =>
+        ex.SqlState is { Length: 5 } state && (state.StartsWith("22", StringComparison.Ordinal) || state.StartsWith("23", StringComparison.Ordinal))
+        || Autheris.Application.Common.DataAccessErrorClassifier.Classify(ex) == Autheris.Application.Common.DataAccessErrorKind.StatementRejected;
+
+    public static void LogDeadLetterReplayFailed(Exception ex, ILogger? logger) =>
+        logger?.LogWarning("Audit dead letters could not be replayed ({Reason}); the next attempt follows.", AuditDeadLetterSerializer.FormatSafeReason(ex));
 
     /// <summary>
     /// Deletes one batch of the purgeable audit prefix through the definer-rights routine <c>autheris_audit_purge_batch</c> of the base schema.
