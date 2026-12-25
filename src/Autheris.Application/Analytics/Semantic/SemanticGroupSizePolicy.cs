@@ -548,9 +548,6 @@ internal static class SemanticGroupSizePolicy
 
             if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) && timeRef is not null)
             {
-                grouped.Add(timeRef.BaseDimensionName);
-                grouped.Add(timeRef.QualifiedBaseName);
-
                 var ownerName = timeRef.IsMetricTime
                     ? plan.AnchorModel.Name
                     : plan.DimensionToModel.TryGetValue(dim, out var qm) && modelsByName.ContainsKey(qm)
@@ -562,14 +559,26 @@ internal static class SemanticGroupSizePolicy
                 var timeDim = timeRef.IsMetricTime
                     ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(ownerModel)
                     : ownerModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+                var physical = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, timeRef.BaseDimensionName);
+                var grain = timeRef.Grain ?? timeDim?.TimeGranularity ?? plan.TimeGranularity;
+                if (!string.IsNullOrWhiteSpace(grain) && SemanticTimeGrainHelper.IsStandardGranularity(grain)
+                    && SmallGroupRule.HidesValue(SemanticTimeGrainHelper.ToTimeBucketInterval(grain), plan.ResolvedTables.GetValueOrDefault(ownerModel.Name)?.GetColumn(physical)?.DataType))
+                {
+                    if (timeRef.Grain is null)
+                    {
+                        grouped.Remove(dim);
+                        grouped.Remove(leaf);
+                    }
+
+                    continue;
+                }
+
+                grouped.Add(timeRef.BaseDimensionName);
+                grouped.Add(timeRef.QualifiedBaseName);
+                grouped.Add(physical);
                 if (timeDim is not null)
                 {
                     grouped.Add(timeDim.Name);
-                    grouped.Add(timeDim.ColumnExpr);
-                }
-                else
-                {
-                    grouped.Add(SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, timeRef.BaseDimensionName));
                 }
 
                 continue;

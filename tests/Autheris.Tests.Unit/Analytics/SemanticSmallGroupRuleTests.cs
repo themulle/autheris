@@ -55,6 +55,45 @@ public sealed class SemanticSmallGroupRuleTests
         Should.NotThrow(() => SemanticGroupSizePolicy.EnforceExtremeAggregateRule(Plan("headcount"), 5, SmallGroupStrategy.Suppress, Column, Parse));
     }
 
+    /// <summary>A grain publishes the bucket, so a negated filter may name the grouped grain but not the date behind it.</summary>
+    [Theory]
+    [InlineData("hired__year", "hired__year <> '2020-01-01'", "date", false)]
+    [InlineData("hired__year", "hired <> '2020-03-04'", "date", true)]
+    [InlineData("hired__year", "hired_at <> '2020-03-04'", "date", true)]
+    [InlineData("hired__day", "hired <> '2020-03-04'", "date", false)]
+    [InlineData("hired__day", "hired <> '2020-03-04'", "timestamp", true)]
+    [InlineData("hired__year", "hired >= '2020-01-01' AND hired < '2021-01-01'", "date", false)]
+    [InlineData("dept", "dept <> 'x'", "date", false)]
+    public void A_negated_filter_on_a_bucketed_time_dimension_follows_what_the_bucket_publishes(string groupBy, string predicate, string dataType, bool refused)
+    {
+        var model = Model with { Dimensions = [.. Model.Dimensions, new DbtDimension("hired", "time", null, Expr: "hired_at")] };
+        var table = new TableMetadata
+        {
+            Identifier = new TableIdentifier("db", "dbo", "people"),
+            Table = new Table { SchemaName = "dbo", TableName = "people" },
+            Columns = [new TableColumn { ColumnName = "dept", DataType = "varchar" }, new TableColumn { ColumnName = "hired_at", DataType = dataType }]
+        };
+        var plan = Plan("headcount") with
+        {
+            AnchorModel = model,
+            InvolvedModels = [model],
+            ResolvedTables = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase) { ["hr"] = table },
+            GroupByDimensions = [groupBy],
+            Where = new Autheris.Application.Common.Interfaces.TableFilterClause(predicate, new Dictionary<string, object?>(), [])
+        };
+
+        var act = () => SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, 5, restrictNegatedFilters: true);
+
+        if (refused)
+        {
+            Should.Throw<AggregationFilterRejectedException>(act);
+        }
+        else
+        {
+            Should.NotThrow(act);
+        }
+    }
+
     [Fact]
     public void SmallGroup_SuppressesAComplementaryGroup_SoSubtractionDoesNotIsolateIt()
     {
