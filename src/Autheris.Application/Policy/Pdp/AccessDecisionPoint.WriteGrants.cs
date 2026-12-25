@@ -210,9 +210,30 @@ public sealed partial class AccessDecisionPoint
             authorizationHooksActive: false,
             ct).ConfigureAwait(false);
 
+        IReadOnlyList<AccessProfile> profiles = [];
+        if (grantDecision.RowScope == WriteRowScope.OwnRows || decision.UnreleasedClearColumns?.Any(c => decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask) == true)
+        {
+            try
+            {
+                profiles = await TableAccessPolicy.ResolveActiveAccessProfilesCoreAsync(
+                    query, _accessProfileCache, _accessProfileRepository, _memoryCache, _options.Value, _grantLimits, ct, _timeProvider).ConfigureAwait(false);
+            }
+            catch (AccessProfileSourceUnavailableException ex)
+            {
+                return TableAccessDecision.Denied(metadata.Identifier, $"Access profile source unavailable (fail-closed): {ex.Message}") with { EvaluatedByPdp = true };
+            }
+        }
+
+        if (profiles.Count > 0 && !metadata.IsDelegatedSource)
+        {
+            // The column levels stay those of the write decision; an unmasked profile releases the recorded columns as it does for a read.
+            var profiled = TableAccessPolicy.ApplyAccessProfilesCore(decision, profiles, metadata, _typedPolicies?.RowPolicies, writeProtection);
+            decision = decision with { UnreleasedClearColumns = profiled.UnreleasedClearColumns };
+        }
+
         if (grantDecision.RowScope == WriteRowScope.OwnRows)
         {
-            decision = await ApplyOwnRowsScopeAsync(decision, query, metadata, matchingConsents, ct).ConfigureAwait(false);
+            decision = await ApplyOwnRowsScopeAsync(decision, query, metadata, matchingConsents, profiles, ct).ConfigureAwait(false);
         }
         else if (matchingConsents.DenyRowFilters.Count > 0)
         {
@@ -447,26 +468,9 @@ public sealed partial class AccessDecisionPoint
         TableAccessQuery query,
         TableMetadata metadata,
         LoadedWriteConsents matchingConsents,
+        IReadOnlyList<AccessProfile> profiles,
         CancellationToken ct)
     {
-        IReadOnlyList<AccessProfile> profiles;
-        try
-        {
-            profiles = await TableAccessPolicy.ResolveActiveAccessProfilesCoreAsync(
-                query,
-                _accessProfileCache,
-                _accessProfileRepository,
-                _memoryCache,
-                _options.Value,
-                _grantLimits,
-                ct,
-                _timeProvider).ConfigureAwait(false);
-        }
-        catch (AccessProfileSourceUnavailableException ex)
-        {
-            return TableAccessDecision.Denied(metadata.Identifier, $"Access profile source unavailable (fail-closed): {ex.Message}");
-        }
-
         // Only active Allow grants that carry row scopes/filters OR are read grants contribute to the union RLS scope (ADR-020);
         // unfiltered write-only grants do not widen a constrained read grant when OwnRows applies. The write rules' own row filters
         // are applied separately (WriteRuleRowFilters) and never widen this union.
@@ -540,13 +544,6 @@ public sealed partial class AccessDecisionPoint
 
         if (profiles.Count > 0 && !metadata.IsDelegatedSource)
         {
-            var profiled = TableAccessPolicy.ApplyAccessProfilesCore(decision, profiles, metadata, _typedPolicies?.RowPolicies);
-            if (!profiled.IsAllowed)
-            {
-                return profiled;
-            }
-
-            decision = profiled with { ColumnAccess = decision.ColumnAccess, UnreleasedClearColumns = decision.UnreleasedClearColumns };
             if (profiles.Any(p => p.RowScope.Count > 0))
             {
                 decision = await TableAccessPolicy.ApplyAccessProfileRowScopesAsync(

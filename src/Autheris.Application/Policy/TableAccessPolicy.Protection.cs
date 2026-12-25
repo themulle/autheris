@@ -90,6 +90,14 @@ public sealed partial class TableAccessPolicy
         var callerBaseline = isInternal ? ProtectionClass.Internal : ProtectionClass.Public;
         var baselineSatisfied = !effectiveTableClass.IsStricterThan(callerBaseline);
 
+        if (query.Unmask is null && (!query.AllowOnly || AuthorizationHooksActive))
+        {
+            // Set before the consent stage: a grant with a row scope is compiled there, with the unmask coverage of the caller. An allow-only
+            // decision carries no column levels, so it does not look the coverage up.
+            var unmaskQuery = query;
+            query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
+        }
+
         var consentDecision = await ResolveConsentAsync(query, ct).ConfigureAwait(false);
         // A denial that is final, that carries no kind (never trust a denied decision without one), or whose explicit DENY could not be
         // evaluated is returned as is; only a missing grant lets the baseline apply.
@@ -110,11 +118,6 @@ public sealed partial class TableAccessPolicy
             {
                 Unmask = new UnmaskCoverageSource(static _ => ValueTask.FromResult(new UnmaskCoverage(wholeTable: true, UnmaskCoverage.None.Columns)))
             };
-        }
-        else if (query.Unmask is null)
-        {
-            var unmaskQuery = query;
-            query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
         }
 
         if (baselineSatisfied)
