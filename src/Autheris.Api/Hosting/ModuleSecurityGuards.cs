@@ -84,6 +84,8 @@ internal static class ModuleSecurityGuards
         typeof(Autheris.Application.Governance.Metadata.IMetadataProposalDecisionService),
         typeof(Autheris.Application.Governance.Metadata.IMetadataProposalSetWriter),
         typeof(Autheris.Application.Governance.Metadata.IMetadataProposalApplier),
+        typeof(Autheris.Application.Catalog.Glossary.IGlossaryStore),
+        typeof(Autheris.Application.Catalog.Glossary.GlossaryProvider),
         typeof(Autheris.Application.Governance.ProductLifecycle.IProductLifecycleStore),
         typeof(Autheris.Application.Governance.ProductLifecycle.IProductLoadRunStore),
         typeof(Autheris.Application.Governance.ProductLifecycle.IProductRefreshQueue),

@@ -54,6 +54,18 @@ public enum DocumentRejection
 
     /// <summary>A property names one protection class in <c>classification</c> and another one in its Autheris control.</summary>
     ConflictingClassification,
+
+    /// <summary>The glossary holds more terms than allowed.</summary>
+    TooManyTerms,
+
+    /// <summary>Two terms of a glossary have the same id. Letter case does not distinguish ids.</summary>
+    DuplicateTerm,
+
+    /// <summary>One label is the preferred label of two terms in the same language.</summary>
+    DuplicatePreferredLabel,
+
+    /// <summary>A term is, over its broader terms, broader than itself.</summary>
+    BroaderCycle,
 }
 
 /// <summary>

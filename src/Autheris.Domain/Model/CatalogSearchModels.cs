@@ -53,7 +53,14 @@ public sealed record CatalogSearchQuery(
     bool ExpandRelations = true,
     int MaxRelationsPerHit = 3,
     string? Language = null,
-    DiscoveryAccessState? AccessStatus = null);
+    DiscoveryAccessState? AccessStatus = null)
+{
+    /// <summary>
+    /// False for a caller that keeps the order of the hits without moving the tables with unseen columns to the end: glossary terms bound to columns then
+    /// find a table and do not influence its place.
+    /// </summary>
+    public bool RankColumnTerms { get; init; } = true;
+}
 
 /// <summary>
 /// Represents a single scored catalog search hit with schema and join details.
@@ -76,7 +83,21 @@ public sealed record CatalogSearchHit(
     string? EffectiveMode = null,
     string? Language = null,
     string? AccessStatus = null,
-    IReadOnlyList<string>? MatchedMetrics = null);
+    IReadOnlyList<string>? MatchedMetrics = null)
+{
+    /// <summary>The glossary terms the query matched, from texts the caller may read; null when none.</summary>
+    public IReadOnlyList<MatchedConcept>? MatchedConcepts { get; init; }
+
+    /// <summary>What one row stands for.</summary>
+    public string? Granularity { get; init; }
+
+    public string? LogicalTable { get; init; }
+
+    public string? TableRole { get; init; }
+
+    /// <summary>The other copies of the logical table that the caller may discover; null for a table without a logical table.</summary>
+    public IReadOnlyList<TableVariant>? Variants { get; init; }
+}
 
 /// <summary>
 /// Typed key uniquely identifying an entity in the catalog index.

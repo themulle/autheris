@@ -24,6 +24,7 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
     private readonly ILogger<CatalogSnapshotProvider>? _logger;
     private readonly TimeProvider _timeProvider;
     private readonly ICatalogDirtyFlag? _dirtyFlag;
+    private readonly Glossary.GlossaryProvider? _glossary;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly Channel<bool> _changeSignal = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
@@ -59,7 +60,8 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
         IEventBus? eventBus = null,
         ILogger<CatalogSnapshotProvider>? logger = null,
         TimeProvider? timeProvider = null,
-        ICatalogDirtyFlag? dirtyFlag = null)
+        ICatalogDirtyFlag? dirtyFlag = null,
+        Glossary.GlossaryProvider? glossary = null)
     {
         _governanceRepo = governanceRepo ?? throw new ArgumentNullException(nameof(governanceRepo));
         _relationRepo = relationRepository ?? throw new ArgumentNullException(nameof(relationRepository));
@@ -68,6 +70,7 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _dirtyFlag = dirtyFlag;
+        _glossary = glossary;
         _currentSnapshot = CatalogSnapshot.Empty(new CatalogVersion(1, 1));
 
         if (_eventBus != null)
@@ -117,8 +120,12 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
             throw new Autheris.Domain.Exceptions.CatalogSnapshotNotReadyException();
         }
 
-        return Volatile.Read(ref _currentSnapshot);
+        var snapshot = Volatile.Read(ref _currentSnapshot);
+        return _glossary is null ? snapshot : await _glossary.AttachAsync(snapshot, ct).ConfigureAwait(false);
     }
+
+    public ValueTask<Glossary.CatalogGlossary> GetGlossaryAsync(CancellationToken ct = default) =>
+        _glossary?.GetAsync(ct) ?? ValueTask.FromResult(Glossary.CatalogGlossary.Empty);
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {

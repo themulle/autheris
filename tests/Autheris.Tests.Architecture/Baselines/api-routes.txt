@@ -233,6 +233,7 @@ POST /api/v1/governance/virtual-filters/sync/apply
 POST /api/v1/governance/virtual-filters/sync/webhook
 POST /api/v1/integrations/data-products/contracts/import
 POST /api/v1/integrations/data-products/contracts/results
+POST /api/v1/integrations/data-products/glossary/import
 POST /api/v1/integrations/data-products/proposals/decisions
 POST /api/v1/integrations/data-products/proposals/{proposalId}/decision
 POST /api/v1/integrations/dbt/governance

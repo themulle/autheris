@@ -26,7 +26,7 @@ using Autheris.Modules.DataProducts.Odcs;
 /// assertion is a proposal.</item>
 /// <item>A table has one contract. A table named twice, or one with an active contract from another source document, rejects the request; several contracts
 /// may describe different tables of the same schema.</item>
-/// <item>Names, descriptions, synonyms, granularity and relationships are always proposals. They never change what a caller may read.</item>
+/// <item>Names, descriptions, synonyms, granularity, glossary bindings and relationships are always proposals. They never change what a caller may read.</item>
 /// <item>A document needs exactly one <c>servers[]</c> entry of the configured environment; otherwise it is rejected as a whole.</item>
 /// </list>
 /// </summary>

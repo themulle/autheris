@@ -62,6 +62,10 @@ public sealed class ReviewedCatalogTextsTests
     [InlineData(ReviewedCatalogTexts.MarkerKey)]
     [InlineData("AUTHERIS.Reviewed_Texts")]
     [InlineData(ReviewedCatalogTexts.SourceTextsKey)]
+    [InlineData("autheris.terms")]
+    [InlineData("autheris.logical_table")]
+    [InlineData("Autheris.Table_Role")]
+    [InlineData("autheris.main_table")]
     public void A_table_that_is_not_stored_yet_starts_without_a_record_of_approvals(string key)
     {
         var record = new Dictionary<string, string> { [key] = "{\"DisplayName\":\"p1\",\"Description\":\"p1\"}", ["team"] = "x" };

@@ -10,6 +10,10 @@ public static class MetadataProposalKinds
     public const string TableDescription = "table.description";
     public const string TableSearchTerms = "table.searchTerms";
     public const string TableGranularity = "table.granularity";
+    public const string TableTerms = "table.terms";
+    public const string TableLogicalTable = "table.logicalTable";
+    public const string TableRole = "table.tableRole";
+    public const string TableMainTable = "table.mainTable";
     public const string TableRelation = "table.relation";
     public const string TableProtectionClass = "table.protectionClass";
     public const string TableMinGroupSize = "table.minGroupSize";
@@ -18,6 +22,7 @@ public static class MetadataProposalKinds
     public const string ColumnDisplayName = "column.displayName";
     public const string ColumnDescription = "column.description";
     public const string ColumnSearchTerms = "column.searchTerms";
+    public const string ColumnTerms = "column.terms";
     public const string ColumnClassification = "column.classification";
     public const string ColumnProtectionClass = "column.protectionClass";
     public const string ColumnMaskingRule = "column.maskingRule";
@@ -35,11 +40,15 @@ public static class MetadataProposalKinds
         TableDescription or ColumnDescription => ReviewedText.Description,
         TableSearchTerms or ColumnSearchTerms => ReviewedText.SearchTerms,
         TableGranularity => ReviewedText.Granularity,
+        TableTerms or ColumnTerms => ReviewedText.Terms,
+        TableLogicalTable => ReviewedText.LogicalTable,
+        TableRole => ReviewedText.TableRole,
+        TableMainTable => ReviewedText.MainTable,
         _ => null,
     };
 
     /// <summary>
-    /// True for the kinds a bulk approval covers: texts and relationships, which never change what a caller may read. Every other kind changes a control
+    /// True for the kinds a bulk approval covers: texts, glossary bindings and relationships, which never change what a caller may read. Every other kind changes a control
     /// or a contract and is approved one by one.
     /// </summary>
     public static bool AllowsBulkApproval(string changeKind) => changeKind == TableRelation || TextOf(changeKind) is not null;

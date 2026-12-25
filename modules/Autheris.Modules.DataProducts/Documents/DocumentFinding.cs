@@ -26,6 +26,9 @@ public enum DocumentFindingCode
 
     /// <summary>Links to authoritative definitions were present and valid; the catalog has no place for them, so they are not stored.</summary>
     LinkNotStored,
+
+    /// <summary>A term id is not in the glossary. The reference is kept, because glossary and contracts are released independently.</summary>
+    UnknownTerm,
 }
 
 /// <summary>A finding with the path where it was noticed. Paths are built the same way as in <see cref="DocumentRejectedException"/>.</summary>

@@ -201,6 +201,29 @@ public sealed class ContractImportTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Glossary_bindings_are_proposals_and_an_unknown_term_is_a_finding()
+    {
+        var host = SmallHost();
+        const string marker = "    customProperties:\n      - { property: autheris_protectionClass";
+        var at = Small.IndexOf(marker, StringComparison.Ordinal) + "    customProperties:\n".Length;
+        var yaml = Small.Insert(at, "      - { property: autheris_terms, value: [entity, missing] }\n      - { property: autheris_tableRole, value: main }\n");
+        host.Glossaries.Stored["g"] = new(new GlossaryDocument("g", "1", [new GlossaryConcept("entity", GlossaryTermStatus.Deprecated, new Dictionary<string, string> { ["en"] = "Entity" })]), 1);
+
+        var plan = (await host.PostAsync(Body(yaml))).Json;
+
+        plan.GetProperty("applicable").GetBoolean().ShouldBeTrue();
+        var finding = plan.GetProperty("findings").EnumerateArray().Single(f => f.GetProperty("code").GetString() == "UNKNOWN_TERM");
+        (finding.GetProperty("path").GetString(), finding.GetProperty("term").GetString()).ShouldBe(("$.schema[0]", "missing"));
+        var proposals = plan.GetProperty("proposals").EnumerateArray().ToList();
+        proposals.Single(p => p.GetProperty("field").GetString() == "table.terms").GetProperty("newValue").GetString().ShouldBe("[\"entity\",\"missing\"]");
+        proposals.Single(p => p.GetProperty("field").GetString() == "table.tableRole").GetProperty("newValue").GetString().ShouldBe("main");
+
+        host.Glossaries.Stored.Clear();
+        (await host.PostAsync(Body(yaml))).Json.GetProperty("planHash").GetString().ShouldBe(plan.GetProperty("planHash").GetString(), "the glossary is not part of the plan");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Nothing_is_written_when_the_start_of_the_apply_cannot_be_audited()
     {
         var host = SmallHost();
@@ -282,6 +305,7 @@ public sealed class ContractImportTests
                 Stub.Of<IDiscoveryService>("ResolveVisibleColumnsAsync", _ => ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>>(new Dictionary<TableIdentifier, IReadOnlySet<string>>())),
 #pragma warning restore CA2012
                 Stub.Of<IDataContractSnapshotProvider>("Invalidate", _ => null),
+                Glossaries.Provider(),
                 Stub.Of<IAuditWriter>("RecordRequiredAsync", a =>
                 {
                     if (AuditFails)
@@ -300,6 +324,8 @@ public sealed class ContractImportTests
         public FakeContractStore Contracts { get; } = new();
 
         public FakeProposalStore Proposals { get; } = new();
+
+        public Tests.Glossaries.FakeGlossaryStore Glossaries { get; } = new();
 
         public List<AuditLogEntry> Audit { get; } = [];
 

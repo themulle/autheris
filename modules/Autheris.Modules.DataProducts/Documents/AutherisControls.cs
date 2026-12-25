@@ -2,6 +2,7 @@ namespace Autheris.Modules.DataProducts.Documents;
 
 using System;
 using System.Collections.Generic;
+using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>The enforcement mode a document can ask for. Turning enforcement off is not expressible in a document.</summary>
@@ -52,6 +53,15 @@ public sealed record AutherisControls
     public IReadOnlyList<string> Indexes { get; init; } = [];
 
     public string? LogicalTable { get; init; }
+
+    /// <summary>What the table is among the copies of its logical table (<c>autheris_tableRole</c>).</summary>
+    public GlossaryTableRole? TableRole { get; init; }
+
+    /// <summary>The main copy of the logical table (<c>autheris_mainTable</c>), as <c>schema.table</c> or a table of the same schema.</summary>
+    public string? MainTable { get; init; }
+
+    /// <summary>The ids of the glossary terms the table or column stands for (<c>autheris_terms</c>).</summary>
+    public IReadOnlyList<string> Terms { get; init; } = [];
 
     public IReadOnlyList<HierarchyDeclaration> Hierarchies { get; init; } = [];
 

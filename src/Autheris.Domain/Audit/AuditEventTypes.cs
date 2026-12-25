@@ -301,4 +301,6 @@ public static class AuditEventTypes
     // An ODCS contract import that was applied or planned, and one that was refused (Issue #1971)
     public const string ContractImportApplied = "CONTRACT_IMPORT_APPLIED";
     public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";
+    public const string GlossaryImportApplied = "GLOSSARY_IMPORT_APPLIED";
+    public const string GlossaryImportRejected = "GLOSSARY_IMPORT_REJECTED";
 }

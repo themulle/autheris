@@ -104,7 +104,7 @@ public sealed class CatalogContractPlanState(
             return new ResolvedColumn(c.ColumnName, global?.Code, global is not null && ClassificationSource.Rank(global.Source) >= ClassificationSource.ManualRank, mask)
             {
                 ProtectionClass = own.ToCanonicalName(),
-                Texts = new CatalogTexts(c.DisplayName, c.Description, CatalogSearchTerms.Serialize(CatalogSearchTerms.OfColumn(c))),
+                Texts = new CatalogTexts(c.DisplayName, c.Description, CatalogSearchTerms.Serialize(CatalogSearchTerms.OfColumn(c))) { Terms = ReviewedCatalogTexts.Read(c, ReviewedText.Terms) },
             };
         }).ToList();
         return new ResolvedTable(
@@ -115,7 +115,13 @@ public sealed class CatalogContractPlanState(
             table.EffectiveNonPersonal,
             [.. table.Table.RequiredFilterColumns])
         {
-            Texts = new CatalogTexts(table.Table.DisplayName, table.Table.Description, CatalogSearchTerms.Serialize(CatalogSearchTerms.OfTable(table.Table)), ReviewedCatalogTexts.GranularityOf(table.Table)),
+            Texts = new CatalogTexts(table.Table.DisplayName, table.Table.Description, CatalogSearchTerms.Serialize(CatalogSearchTerms.OfTable(table.Table)), ReviewedCatalogTexts.GranularityOf(table.Table))
+            {
+                Terms = ReviewedCatalogTexts.Read(table.Table, ReviewedText.Terms),
+                LogicalTable = ReviewedCatalogTexts.Read(table.Table, ReviewedText.LogicalTable),
+                TableRole = ReviewedCatalogTexts.Read(table.Table, ReviewedText.TableRole),
+                MainTable = ReviewedCatalogTexts.Read(table.Table, ReviewedText.MainTable),
+            },
         };
     }
 }

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Discovery;
+using Autheris.Application.Catalog.Glossary;
 using Autheris.Application.Catalog.Search;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -14,7 +15,7 @@ using Autheris.Modules.DataProducts.Documents;
 using Autheris.Modules.DataProducts.Odcs;
 
 /// <summary>
-/// The metadata half of the plan: names, descriptions, search terms, granularity and relationships. Every text is untrusted, so it is sanitized and
+/// The metadata half of the plan: names, descriptions, search terms, granularity, glossary bindings and relationships. Every text is untrusted, so it is sanitized and
 /// bounded like the other catalog text. A text the document does not name leaves the stored one alone.
 /// </summary>
 public sealed partial class ContractPlanBuilder
@@ -25,6 +26,10 @@ public sealed partial class ContractPlanBuilder
         AddText(items, key, null, PlanFields.TableDescription, table.Texts.Description, CleanDescription(obj.Description));
         AddText(items, key, null, PlanFields.TableSearchTerms, table.Texts.SearchTerms, Terms(obj.Synonyms));
         AddText(items, key, null, PlanFields.TableGranularity, table.Texts.Granularity, CleanDescription(obj.DataGranularityDescription));
+        AddText(items, key, null, PlanFields.TableTerms, table.Texts.Terms, GlossaryRules.SerializeTerms(obj.Controls.Terms));
+        AddText(items, key, null, PlanFields.TableLogicalTable, table.Texts.LogicalTable, Clean(obj.Controls.LogicalTable, GlossaryRules.MaxTableNameLength));
+        AddText(items, key, null, PlanFields.TableRole, table.Texts.TableRole, obj.Controls.TableRole is { } role ? GlossaryRules.ToWire(role) : null);
+        AddText(items, key, null, PlanFields.TableMainTable, table.Texts.MainTable, Clean(obj.Controls.MainTable, GlossaryRules.MaxTableNameLength));
     }
 
     private static void PlanColumnTexts(OdcsProperty property, ResolvedColumn column, string key, List<PlanItem> items)
@@ -32,6 +37,7 @@ public sealed partial class ContractPlanBuilder
         AddText(items, key, column.Name, PlanFields.ColumnDisplayName, column.Texts.DisplayName, Clean(property.BusinessName, DiscoveryTextSanitizer.MaxDisplayNameRunes));
         AddText(items, key, column.Name, PlanFields.ColumnDescription, column.Texts.Description, CleanDescription(property.Description));
         AddText(items, key, column.Name, PlanFields.ColumnSearchTerms, column.Texts.SearchTerms, Terms(property.Synonyms));
+        AddText(items, key, column.Name, PlanFields.ColumnTerms, column.Texts.Terms, GlossaryRules.SerializeTerms(property.Controls.Terms));
     }
 
     private static void AddText(List<PlanItem> items, string key, string? column, string field, string? current, string? wanted)

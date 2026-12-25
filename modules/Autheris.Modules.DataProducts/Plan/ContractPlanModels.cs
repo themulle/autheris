@@ -80,8 +80,7 @@ public sealed record PlanItem(string Table, string? Column, PlanAction Action, s
     public bool IsUnappliedControl => Action == PlanAction.Apply && IsControl(Field);
 
     /// <summary>True when the old value is catalog text. It is part of the plan hash and of the proposal, and is not shown to the caller of the import.</summary>
-    public bool HasCatalogText => Field is PlanFields.TableDisplayName or PlanFields.TableDescription or PlanFields.TableSearchTerms or PlanFields.TableGranularity
-        or PlanFields.ColumnDisplayName or PlanFields.ColumnDescription or PlanFields.ColumnSearchTerms;
+    public bool HasCatalogText => MetadataProposalKinds.TextOf(Field) is not null;
 
     internal static bool IsControl(string field) => field.StartsWith("table.", StringComparison.Ordinal) || field.StartsWith("column.", StringComparison.Ordinal);
 }
@@ -93,10 +92,15 @@ public static class PlanFields
     public const string TableDescription = MetadataProposalKinds.TableDescription;
     public const string TableSearchTerms = MetadataProposalKinds.TableSearchTerms;
     public const string TableGranularity = MetadataProposalKinds.TableGranularity;
+    public const string TableTerms = MetadataProposalKinds.TableTerms;
+    public const string TableLogicalTable = MetadataProposalKinds.TableLogicalTable;
+    public const string TableRole = MetadataProposalKinds.TableRole;
+    public const string TableMainTable = MetadataProposalKinds.TableMainTable;
     public const string TableRelation = MetadataProposalKinds.TableRelation;
     public const string ColumnDisplayName = MetadataProposalKinds.ColumnDisplayName;
     public const string ColumnDescription = MetadataProposalKinds.ColumnDescription;
     public const string ColumnSearchTerms = MetadataProposalKinds.ColumnSearchTerms;
+    public const string ColumnTerms = MetadataProposalKinds.ColumnTerms;
 }
 
 /// <summary>
@@ -195,6 +199,15 @@ public sealed record ResolvedColumn(string Name, string? Classification, bool Cl
 public sealed record CatalogTexts(string? DisplayName, string? Description, string? SearchTerms, string? Granularity = null)
 {
     public static readonly CatalogTexts None = new(null, null, null);
+
+    /// <summary>The bound glossary terms as the JSON array the catalog keeps, or null.</summary>
+    public string? Terms { get; init; }
+
+    public string? LogicalTable { get; init; }
+
+    public string? TableRole { get; init; }
+
+    public string? MainTable { get; init; }
 }
 
 /// <summary>A catalog table with its current controls. A null control means that its current value is not known, so a request for it is proposed.</summary>

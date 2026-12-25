@@ -41,7 +41,7 @@ internal static partial class ContractImportEndpoints
     private const int MaxTextLength = 256;
 
     internal static readonly SemaphoreSlim Gate = new(MaxConcurrentImports, MaxConcurrentImports);
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 8 };
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 8 };
 
     public static void Map(RouteGroupBuilder group, long maxRequestBytes)
     {
@@ -201,7 +201,7 @@ internal static partial class ContractImportEndpoints
         return true;
     }
 
-    private static bool TryText(string? raw, out string? text)
+    internal static bool TryText(string? raw, out string? text)
     {
         var check = UntrustedText.Normalize(raw, MaxTextLength, allowLineFeed: false);
         text = check.Value;
@@ -247,7 +247,8 @@ internal static partial class ContractImportEndpoints
         proposals = outcome.Plan.Items.Where(i => i.Action == PlanAction.Propose).Select(ItemView),
         notApplied = NotApplied(outcome.Plan),
         rejections = Rejections(outcome),
-        findings = outcome.Documents.SelectMany(d => d.Findings.Select(f => new { document = d.Index, path = f.Path, code = Code(f.Code) })),
+        findings = outcome.Documents.SelectMany(d => d.Findings.Select(f => new { document = d.Index, path = f.Path, code = Code(f.Code), term = (string?)null }))
+            .Concat(outcome.UnknownTerms.Select(u => new { document = u.Document, path = u.Path, code = Code(DocumentFindingCode.UnknownTerm), term = (string?)u.Term })),
     };
 
     private static object AppliedView(ContractImportOutcome outcome) => new
@@ -321,7 +322,7 @@ internal static partial class ContractImportEndpoints
     internal static string Code<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseUpper.ConvertName(value.ToString());
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
-    private static partial Regex Commit();
+    internal static partial Regex Commit();
 
     /// <summary>
     /// The answer of a dry run. It is not one of the results the host keeps for an <c>Idempotency-Key</c>, so a plan is computed every time and never
