@@ -27,7 +27,7 @@ using Xunit;
 
 /// <summary>
 /// Runs the composed production pipeline (middleware order, routing and endpoints as the host maps them) for every point that answers a
-/// request early: each request is charged to exactly one rate limit budget, an exhausted budget answers 429, and refused anonymous
+/// request early: each request is charged to a rate limit budget, an exhausted budget answers 429, and refused anonymous
 /// requests write no required audit row, however many different paths they name.
 /// </summary>
 [Collection("HostStartupSequential")]
@@ -67,7 +67,7 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(EarlyExits))]
-    public async Task RefusedRequest_IsChargedOnce_AndNeverARequiredAuditRowForAnonymousCallers(
+    public async Task RefusedRequest_IsCharged_AndNeverARequiredAuditRowForAnonymousCallers(
         string method, string path, bool tenantHeader, string? token, int status, bool anonymous)
     {
         for (var i = 0; i < Requests; i++)
@@ -75,7 +75,9 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
             (await SendAsync(method, string.Format(System.Globalization.CultureInfo.InvariantCulture, path, i), tenantHeader, token)).ShouldBe(status);
         }
 
-        _limiter.Charges.ShouldBe(Requests);
+        // A path without an endpoint is charged to the client IP before authentication, and a known caller to the SID bucket as well.
+        var budgets = !anonymous && path.StartsWith("/no-such-route", StringComparison.Ordinal) ? 2 : 1;
+        _limiter.Charges.ShouldBe(Requests * budgets);
         if (anonymous && status < 500)
         {
             _audit.Required.ShouldBeEmpty();

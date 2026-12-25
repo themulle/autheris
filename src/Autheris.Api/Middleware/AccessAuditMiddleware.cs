@@ -300,20 +300,13 @@ public sealed class AccessAuditMiddleware
                 auditContext.SourceIp ?? "unknown",
                 auditContext.ActorSid.Value).ConfigureAwait(false);
         }
-        else if (statusCode == StatusCodes.Status403Forbidden && _authFailureAggregator != null)
+        else if ((statusCode == StatusCodes.Status403Forbidden || anonymousRefusal) && _authFailureAggregator != null)
         {
+            // One row per actor, path and minute plus a summary. Anonymous callers are counted per route, whatever path they chose, so they
+            // cannot fill the audit queue that governed reads need.
             await _authFailureAggregator.RecordForbiddenAsync(
                 entry,
-                context.Request.Path.Value ?? "/",
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        else if (anonymousRefusal && _authFailureAggregator != null)
-        {
-            // One row per route and minute plus a summary, whatever path the client chose: an anonymous client cannot fill the audit queue
-            // that governed reads need.
-            await _authFailureAggregator.RecordForbiddenAsync(
-                entry,
-                (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted",
+                anonymous ? (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted" : context.Request.Path.Value ?? "/",
                 CancellationToken.None).ConfigureAwait(false);
         }
         else
