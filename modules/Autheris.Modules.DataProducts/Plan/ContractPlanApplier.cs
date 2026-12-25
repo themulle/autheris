@@ -70,7 +70,8 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
         }
 
         var now = _time.GetUtcNow();
-        var proposed = plan.Items.Where(i => i.Action == PlanAction.Propose).Select(i => ToProposal(i, runId, actor, now, now + proposalLifetime)).ToList();
+        var targets = plan.Targets.ToDictionary(t => t.Key, StringComparer.Ordinal);
+        var proposed = plan.Items.Where(i => i.Action == PlanAction.Propose).Select(i => ToProposal(i, targets, runId, actor, now, now + proposalLifetime)).ToList();
         var desired = plan.Targets.Select(t => (Target: t, Contract: Fold(t, plan.ItemsOf(t.Key), actor, now))).ToList();
         foreach (var (_, contract) in desired)
         {
@@ -108,19 +109,36 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
         return new ContractApplyResult(ContractApplyStatus.Applied, runId, written, count, notApplied);
     }
 
-    private static MetadataProposal ToProposal(PlanItem item, string runId, string actor, DateTimeOffset now, DateTimeOffset expiresAt) => new(
-        Guid.NewGuid().ToString("D"),
-        runId,
-        item.Table,
-        item.Column,
-        ChangeKind(item.Field),
-        item.OldValue,
-        item.NewValue,
-        MetadataStateHash.Compute(item.Table, item.Column, item.Field, item.OldValue),
-        MetadataProposalStatus.Pending,
-        actor,
-        now,
-        expiresAt);
+    private static MetadataProposal ToProposal(PlanItem item, Dictionary<string, ContractTarget> targets, string runId, string actor, DateTimeOffset now, DateTimeOffset expiresAt)
+    {
+        var (current, proposed) = (item.OldValue, item.NewValue);
+        if (AssertionIdOf(item.Field) is { } id)
+        {
+            // The plan shows a digest of the rule. The reviewer needs both definitions, and the approval writes the new one.
+            var target = targets[item.Table];
+            current = AssertionDefinition.Serialize(target.Existing!.Assertions.First(a => a.AssertionId == id));
+            proposed = AssertionDefinition.Serialize(target.Assertions[id]);
+        }
+
+        return new MetadataProposal(
+            Guid.NewGuid().ToString("D"),
+            runId,
+            item.Table,
+            item.Column,
+            ChangeKind(item.Field),
+            current,
+            proposed,
+            MetadataStateHash.Compute(item.Table, item.Column, item.Field, current),
+            MetadataProposalStatus.Pending,
+            actor,
+            now,
+            expiresAt)
+        {
+            Justification = item.Justification,
+        };
+    }
+
+    private static string? AssertionIdOf(string field) => field.StartsWith("assertion.", StringComparison.Ordinal) ? field["assertion.".Length..] : null;
 
     /// <summary>The field as a change kind. A longer field (it holds the id of an assertion) keeps its start and gets a hash, so two of them stay distinct.</summary>
     internal static string ChangeKind(string field) => field.Length <= MetadataProposal.MaxChangeKindLength
@@ -152,7 +170,7 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
             now,
             SourceContractId: target.Document.Id,
             SourceObject: target.SchemaObject.Name);
-        var assertions = contract.Assertions.ToDictionary(a => a.AssertionId, StringComparer.Ordinal);
+        var assertions = contract.Assertions.ToDictionary(a => a.AssertionId, StringComparer.OrdinalIgnoreCase);
         foreach (var item in apply)
         {
             switch (item.Field)
@@ -180,13 +198,9 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
                     contract = contract with { ResultMaxAgeMinutes = int.Parse(item.NewValue!, CultureInfo.InvariantCulture) };
                     break;
                 default:
-                    if (item.Field.StartsWith("assertion.", StringComparison.Ordinal))
+                    if (AssertionIdOf(item.Field) is { } id && target.Assertions.TryGetValue(id, out var assertion))
                     {
-                        var id = item.Field["assertion.".Length..];
-                        if (target.Assertions.TryGetValue(id, out var assertion))
-                        {
-                            assertions[id] = assertion;
-                        }
+                        assertions[id] = assertion;
                     }
 
                     break;

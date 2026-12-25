@@ -53,7 +53,7 @@ The apply sends the same body with the `planHash` of the plan. The gateway plans
 |---|---|---|
 | 200 | | Applied. The response holds `runId`, `contractsWritten`, `proposalsStored`, `counts` and `notApplied`. |
 | 400 | `BAD_REQUEST` | The body, a parameter or the number of documents is invalid |
-| 409 | `CONTRACT_IMPORT_CONFLICT` | A contract was changed during the apply. The contracts written before it stay (`contractsWritten`); plan again. |
+| 409 | `CONTRACT_IMPORT_CONFLICT` | A contract was changed or created by someone else during the apply. It is not replaced. The contracts written before it stay (`contractsWritten`); plan again. |
 | 413 | `PAYLOAD_TOO_LARGE` | The body is larger than `MaxRequestBytes` |
 | 422 | `CONTRACT_IMPORT_REJECTED` | Nothing was written. `reason` is `REJECTED`, `PLAN_HASH_REQUIRED` or `PLAN_HASH_MISMATCH`. |
 | 429 | `CONTRACT_IMPORT_BUSY` | Other imports are running |
@@ -73,7 +73,7 @@ A proposal that is already pending with the same value is not stored again.
 | Document field | Plan field | Treatment |
 |---|---|---|
 | `version`, `status`, `id` | `contract.*` | Applied. `retired` and going back to a draft are proposals. |
-| `quality[]` | `assertion.<id>` | Applied. Lowering a critical severity is a proposal. SQL text is documentation and never executed. |
+| `quality[]` | `assertion.<id>` | New rules and changes of other rules are applied. Every change of a stored critical rule is a proposal (see below). SQL text is documentation and never executed. |
 | `businessName` | `table.displayName`, `column.displayName` | Proposal, at most 200 characters |
 | `description` of a table or column | `table.description`, `column.description` | Proposal, at most 2,000 characters |
 | `synonyms[]` | `table.searchTerms`, `column.searchTerms` | Proposal, at most 20 terms of 64 characters |
@@ -84,6 +84,14 @@ A proposal that is already pending with the same value is not stored again.
 | `team`, `roles`, `examples`, `enum`, transformation fields | none | Ignored with a finding |
 
 Texts are untrusted: control and invisible characters are removed and longer texts are cut. Proposals for texts and relationships never change what a caller may read.
+
+### Quality rules
+
+The id of a rule is its `id`, or else its `name`. For a rule of a column it starts with the column: `amount.not_null`. A rule with neither is named by its definition: `amount.rule-<digest>`. Rules of one column with the same name are told apart by a digest of their definition. The position of a rule does not matter, so other rules can be added or removed without moving results. Letter case does not distinguish ids, here and in reported results. Characters other than ASCII letters, digits, `-`, `_` and `.` become `_`.
+
+- The plan shows the severity of a rule and a digest of its definition (type, column, description, metric, arguments, query, unit and thresholds). A changed rule therefore changes the `planHash`. The text of a stored rule is not returned.
+- A change of a critical rule is a proposal with the reason `CRITICAL_RULE_CHANGED`, or `SEVERITY_LOWERED` when it would no longer be critical. The proposal holds both definitions.
+- A stored rule that the document does not name is reported as `RULE_NOT_IN_DOCUMENT` and stays.
 
 ### Relationships
 
@@ -123,7 +131,7 @@ An unknown `autheris_` key, a key at the wrong level or a value of the wrong sha
 | `autheris_protectionClass` | table | Protection class. Lowering is a proposal. |
 | `autheris_columnProtectionClass` | column | Protection class of a column that differs from its table. Lowering is a proposal. Another class in `classification` rejects the document. |
 | `autheris_minGroupSize` | table | 1 to 1,000,000. Lowering is a proposal. |
-| `autheris_nonPersonal` | table | `true` or `false` with a `description` as the reason. Always a proposal. |
+| `autheris_nonPersonal` | table | `true` or `false`. The `description` with the reason (at most 1,000 characters) is required and shown to the reviewer. Always a proposal. |
 | `autheris_requiredFilterColumns` | table | 1 to 64 column names. Removing one is a proposal. |
 | `autheris_maskingRule` | column | Name of the masking rule. Replacing one is a proposal. |
 | `autheris_enforcement` | contract, table | `WARN` (default) or `BLOCK`. Lowering is a proposal. |

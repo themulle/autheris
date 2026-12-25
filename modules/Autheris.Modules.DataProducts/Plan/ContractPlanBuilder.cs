@@ -4,9 +4,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Autheris.Application.Governance.Contracts;
+using Autheris.Application.Governance.Metadata;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -20,7 +22,8 @@ using Autheris.Modules.DataProducts.Odcs;
 /// mode, a shorter result age) is applied. Every relaxation, and every control whose current value is not known, becomes a proposal.</item>
 /// <item><c>autheris_nonPersonal</c> is always a proposal. A classification set by a person is never replaced. A <c>PUBLIC</c> protection class never
 /// removes an existing category.</item>
-/// <item>An import adds and changes assertions; it never removes one, never creates a table and never touches a column it does not name.</item>
+/// <item>An import adds and changes assertions; it never removes one, never creates a table and never touches a column it does not name. Any change of a critical
+/// assertion is a proposal.</item>
 /// <item>A table has one contract. A table named twice, or one with an active contract from another source document, rejects the request; several contracts
 /// may describe different tables of the same schema.</item>
 /// <item>Names, descriptions, synonyms, granularity and relationships are always proposals. They never change what a caller may read.</item>
@@ -29,8 +32,10 @@ using Autheris.Modules.DataProducts.Odcs;
 /// </summary>
 public sealed partial class ContractPlanBuilder(IContractPlanState state)
 {
-    private const int MaxIdLength = 128;
+    private const int MaxIdLength = DataContractKeys.MaxAssertionIdLength;
+    private const int DigestLength = 16;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private static readonly JsonSerializerOptions RuleJson = new(Json) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly IContractPlanState _state = state ?? throw new ArgumentNullException(nameof(state));
 
@@ -188,46 +193,70 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
 
     private static Dictionary<string, StoredAssertion> PlanAssertions(OdcsSchemaObject obj, string key, StoredContract? existing, List<PlanItem> items)
     {
-        var stored = existing?.Assertions.ToDictionary(a => a.AssertionId, StringComparer.Ordinal) ?? [];
-        var rules = new List<(OdcsQualityRule Rule, string? Column, int Index)>();
-        rules.AddRange(obj.Quality.Select((r, i) => (Rule: r, Column: (string?)null, Index: i)));
-        foreach (var property in obj.Properties)
+        var stored = (existing?.Assertions ?? []).ToDictionary(a => a.AssertionId, StringComparer.OrdinalIgnoreCase);
+        var planned = new Dictionary<string, StoredAssertion>(StringComparer.OrdinalIgnoreCase);
+        foreach (var assertion in IdentifyRules(obj, stored))
         {
-            rules.AddRange(property.Quality.Select((r, i) => (Rule: r, Column: (string?)(property.PhysicalName ?? property.Name), Index: i)));
-        }
-
-        var planned = new Dictionary<string, StoredAssertion>(StringComparer.Ordinal);
-        var used = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (rule, column, index) in rules)
-        {
-            var id = AssertionId(rule, column, index);
-            if (!used.Add(id))
+            planned[assertion.AssertionId] = assertion;
+            var (field, wanted) = ("assertion." + assertion.AssertionId, AssertionDefinition.Summarize(assertion));
+            if (!stored.TryGetValue(assertion.AssertionId, out var current))
             {
-                var suffix = "#" + Number(used.Count);
-                id = id[..Math.Min(id.Length, MaxIdLength - suffix.Length)] + suffix;
-                used.Add(id);
-            }
-
-            var assertion = ToAssertion(id, rule, column);
-            planned[id] = assertion;
-            var field = "assertion." + id;
-            if (!stored.TryGetValue(id, out var current))
-            {
-                items.Add(new PlanItem(key, column, PlanAction.Apply, field, null, assertion.Severity.ToString().ToUpperInvariant(), PlanReasons.Added));
+                items.Add(new PlanItem(key, assertion.Column, PlanAction.Apply, field, null, wanted, PlanReasons.Added));
             }
             else if (assertion.SameDefinition(current))
             {
-                items.Add(new PlanItem(key, column, PlanAction.Unchanged, field, current.Severity.ToString().ToUpperInvariant(), assertion.Severity.ToString().ToUpperInvariant(), PlanReasons.Same));
+                items.Add(new PlanItem(key, assertion.Column, PlanAction.Unchanged, field, AssertionDefinition.Summarize(current), wanted, PlanReasons.Same));
             }
             else
             {
-                var lowered = current.Severity == AssertionSeverity.Critical && assertion.Severity != AssertionSeverity.Critical;
-                items.Add(new PlanItem(key, column, lowered ? PlanAction.Propose : PlanAction.Apply, field, current.Severity.ToString().ToUpperInvariant(), assertion.Severity.ToString().ToUpperInvariant(),
-                    lowered ? PlanReasons.SeverityLowered : PlanReasons.Changed));
+                // Nobody can tell from the text whether another check is stricter, so every change of a critical rule needs a second person.
+                var critical = current.Severity == AssertionSeverity.Critical;
+                items.Add(new PlanItem(key, assertion.Column, critical ? PlanAction.Propose : PlanAction.Apply, field, AssertionDefinition.Summarize(current), wanted,
+                    !critical ? PlanReasons.Changed : assertion.Severity == AssertionSeverity.Critical ? PlanReasons.CriticalRuleChanged : PlanReasons.SeverityLowered));
             }
         }
 
+        items.AddRange(stored.Values.Where(a => !planned.ContainsKey(a.AssertionId))
+            .Select(a => new PlanItem(key, a.Column, PlanAction.Ignored, "assertion." + a.AssertionId, AssertionDefinition.Summarize(a), null, PlanReasons.RuleNotInDocument)));
         return planned;
+    }
+
+    /// <summary>A rule of the document: the assertion it stands for, under the id its column and name give it.</summary>
+    private sealed record NamedRule(StoredAssertion Assertion, string Digest)
+    {
+        /// <summary>The id when other rules have the same name: it depends on the definition of this rule only.</summary>
+        public string OwnId => WithDigest(Assertion.AssertionId, Digest);
+    }
+
+    /// <summary>
+    /// The assertions of a table with their ids. An id never depends on the position of a rule or on rules with other names, so results stay with their rule. Rules
+    /// of one column with the same name are told apart by their definition: one of them has the plain id (the stored one, else the first), the others add a digest.
+    /// </summary>
+    private static List<StoredAssertion> IdentifyRules(OdcsSchemaObject obj, Dictionary<string, StoredAssertion> stored)
+    {
+        var rules = obj.Quality.Select(r => Named(r, null)).Concat(obj.Properties.SelectMany(p => p.Quality.Select(r => Named(r, p.PhysicalName ?? p.Name))));
+        var result = new List<StoredAssertion>();
+        foreach (var group in rules.GroupBy(r => r.Assertion.AssertionId, StringComparer.OrdinalIgnoreCase))
+        {
+            // The same rule twice is one rule with the higher severity.
+            var distinct = group.GroupBy(r => r.Digest, StringComparer.Ordinal).Select(g => g.MaxBy(r => r.Assertion.Severity)!).ToList();
+            var plain = (stored.TryGetValue(group.Key, out var current) ? distinct.FirstOrDefault(r => r.Digest == AssertionDefinition.Digest(current)) : null)
+                ?? distinct.FirstOrDefault(r => !stored.ContainsKey(r.OwnId));
+            foreach (var rule in distinct)
+            {
+                var id = ReferenceEquals(rule, plain) ? group.Key : rule.OwnId;
+                result.Add(rule.Assertion with { AssertionId = stored.TryGetValue(id, out var known) ? known.AssertionId : id });
+            }
+        }
+
+        return result;
+    }
+
+    private static NamedRule Named(OdcsQualityRule rule, string? column)
+    {
+        var assertion = ToAssertion(string.Empty, rule, column);
+        var digest = AssertionDefinition.Digest(assertion);
+        return new NamedRule(assertion with { AssertionId = AssertionId(rule, column, digest) }, digest);
     }
 
     /// <summary>The assertion an ODCS quality rule stands for. The text of a <c>sql</c> or <c>custom</c> rule is stored as documentation only.</summary>
@@ -245,17 +274,38 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
             _ => AssertionType.SqlExpression,
         };
         var threshold = rule.Operators.Count == 0 ? null : string.Join(';', rule.Operators.Select(o => o.Name + "=" + string.Join(',', o.Values)));
-        var rule_ = JsonSerializer.Serialize(new { description = rule.Description ?? rule.Name, expression = rule.Query ?? rule.Rule, threshold }, Json);
+
+        // Everything that decides the check is part of the definition. A name that is the id of the rule is not repeated.
+        var definition = JsonSerializer.Serialize(
+            new
+            {
+                description = rule.Description ?? (rule.Id is null ? null : rule.Name),
+                expression = rule.Query ?? rule.Rule,
+                threshold,
+                metric = rule.Metric,
+                arguments = rule.Arguments,
+                unit = rule.Unit,
+                engine = rule.Engine,
+                implementation = rule.Implementation,
+            },
+            RuleJson);
         var severity = rule.IsCritical ? AssertionSeverity.Critical : string.Equals(rule.Severity, "warning", StringComparison.OrdinalIgnoreCase) ? AssertionSeverity.Warning : AssertionSeverity.Info;
-        return new StoredAssertion(id, type, column, rule_, severity);
+        return new StoredAssertion(id, type, column, definition, severity);
     }
 
-    internal static string AssertionId(OdcsQualityRule rule, string? column, int index)
+    /// <summary>
+    /// The column and the id or name the document gives the rule; a rule without either is named by its definition. The result is ASCII, so every database compares
+    /// it alike. A name that does not fit or has other letters gets a digest of the whole name.
+    /// </summary>
+    private static string AssertionId(OdcsQualityRule rule, string? column, string digest)
     {
-        var raw = rule.Id ?? rule.Name ?? $"{column ?? "table"}-rule-{index.ToString(CultureInfo.InvariantCulture)}";
-        var clean = new string([.. raw.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_')]);
-        return clean.Length > MaxIdLength ? clean[..MaxIdLength] : clean;
+        var name = !string.IsNullOrWhiteSpace(rule.Id) ? rule.Id : !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "rule-" + digest[..DigestLength];
+        var raw = column is null ? name : $"{column}.{name}";
+        var clean = new string([.. raw.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_')]);
+        return clean.Length <= MaxIdLength && raw.All(char.IsAscii) ? clean : WithDigest(clean, MetadataStateHash.Compute(raw.ToUpperInvariant()));
     }
+
+    private static string WithDigest(string id, string digest) => $"{id[..Math.Min(id.Length, MaxIdLength - DigestLength - 1)]}#{digest[..DigestLength]}";
 
     private static void PlanTableControls(AutherisControls controls, ResolvedTable table, string key, List<PlanItem> items)
     {
@@ -273,7 +323,7 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
 
         if (controls.NonPersonal is { } nonPersonal)
         {
-            items.Add(new PlanItem(key, null, PlanAction.Propose, "table.nonPersonal", table.NonPersonal?.ToString().ToLowerInvariant(), nonPersonal.Value.ToString().ToLowerInvariant(), PlanReasons.AlwaysReviewed));
+            items.Add(new PlanItem(key, null, PlanAction.Propose, "table.nonPersonal", table.NonPersonal?.ToString().ToLowerInvariant(), nonPersonal.Value.ToString().ToLowerInvariant(), PlanReasons.AlwaysReviewed) { Justification = nonPersonal.Reason });
         }
 
         if (controls.RequiredFilterColumns.Count > 0)

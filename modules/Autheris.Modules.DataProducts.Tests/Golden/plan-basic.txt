@@ -1,10 +1,10 @@
 contract-plan-v1 documents=1 items=16
-acme.sales.orders|~|APPLY|assertion.no-nulls|~|CRITICAL|ADDED
+acme.sales.orders|~|APPLY|assertion.no-nulls|~|CRITICAL sha256:fa7a573e317c765158c055419a5e7a0d2714a5108dd3a60b6912d2268df6b01e|ADDED
 acme.sales.orders|~|APPLY|contract.create|~|2.0.0|NEW
 acme.sales.orders|~|APPLY|contract.enforcement|~|BLOCK|NEW
 acme.sales.orders|~|APPLY|contract.resultMaxAgeMinutes|~|60|NEW
 acme.sales.orders|~|APPLY|table.minGroupSize|5|10|RAISED
-acme.sales.orders|~|PROPOSE|table.nonPersonal|false|true|ALWAYS_REVIEWED
+acme.sales.orders|~|PROPOSE|table.nonPersonal|false|true|ALWAYS_REVIEWED|Technical counter
 acme.sales.orders|~|APPLY|table.protectionClass|CONFIDENTIAL|SECRET|RAISED
 acme.sales.orders|~|APPLY|table.requiredFilterColumns|region,tenant_id|country,region,tenant_id|ADDED
 acme.sales.orders|amount|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
@@ -15,4 +15,4 @@ acme.sales.orders|id|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
 acme.sales.orders|name|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
 acme.sales.orders|note|IGNORED|column|~|~|COLUMN_NOT_IN_CONTRACT
 acme.sales.orders|ssn|IGNORED|column.classification|PII|FINANCIAL|MANUAL_WINS
-hash=2f4ad442eb800505e5436f1bbb221899fafed2af747bb2428d54459924a82309
+hash=348c01a06d68b262c61c154a5c438c9f18c499797f4b3dc1e26509820059efb7

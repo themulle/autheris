@@ -557,7 +557,127 @@ public sealed class ContractPlanBuilderTests
         Item(plan, "assertion.lower").Action.ShouldBe(PlanAction.Propose);
         Item(plan, "assertion.lower").ReasonCode.ShouldBe(PlanReasons.SeverityLowered);
         Item(plan, "assertion.fresh").Action.ShouldBe(PlanAction.Apply);
-        plan.Items.ShouldNotContain(i => i.Field == "assertion.gone");
+        var gone = Item(plan, "assertion.gone");
+        (gone.Action, gone.ReasonCode).ShouldBe((PlanAction.Ignored, "RULE_NOT_IN_DOCUMENT"));
+    }
+
+    private static readonly ResolvedTable TwoColumns = Orders with { Columns = [new ResolvedColumn("a", null, false, null), new ResolvedColumn("b", null, false, null)] };
+
+    private static string QualityRule(string? name, int mustBe, string severity = "critical", string metric = "nullValues") =>
+        (name is null ? "" : $"name: {name}, ") + $"type: library, metric: {metric}, mustBe: {mustBe}, severity: {severity}";
+
+    /// <summary>A document with the given rules of column <c>a</c> and column <c>b</c>.</summary>
+    private static string RulesOf(string[] a, params string[] b)
+    {
+        static string Column(string name, string[] rules) => $"    - name: {name}\n" + (rules.Length == 0 ? "" : "      quality:\n" + string.Concat(rules.Select(r => $"        - {{ {r} }}\n")));
+        return Document("  properties:\n" + Column("a", a) + Column("b", b));
+    }
+
+    private static List<PlanItem> Rules(ContractPlan plan) => [.. plan.Items.Where(i => i.Field.StartsWith("assertion.", StringComparison.Ordinal))];
+
+    /// <summary>The contract as an apply of the plan leaves it.</summary>
+    private static StoredContract Applied(ContractPlan plan) => Stored(ContractEnforcement.Warn) with { SourceContractId = "c-1", Version = "2.0.0", Assertions = [.. plan.Targets.Single().Assertions.Values] };
+
+    [Fact]
+    public async Task A_rule_keeps_its_id_when_other_rules_are_added_before_it()
+    {
+        var first = await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("not_null", 0)], QualityRule("not_null", 0), QualityRule(null, 7)));
+        var ids = Rules(first).Select(i => i.Field).ToList();
+        ids.ShouldContain("assertion.a.not_null");
+        ids.ShouldContain("assertion.b.not_null");
+        ids.Count.ShouldBe(3);
+
+        var second = await Plan(
+            new FakeState(TwoColumns).WithContract(Applied(first)),
+            RulesOf([QualityRule("first", 1), QualityRule(null, 3), QualityRule("not_null", 0)], QualityRule(null, 9), QualityRule("not_null", 0), QualityRule(null, 7)));
+
+        Rules(second).Where(i => i.Action == PlanAction.Unchanged).Select(i => i.Field).ShouldBe(ids, ignoreOrder: true);
+        Rules(second).Count(i => i.Action == PlanAction.Apply && i.ReasonCode == PlanReasons.Added).ShouldBe(3);
+        Rules(second).Count.ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task Rules_with_the_same_name_on_one_column_stay_apart_whatever_their_order()
+    {
+        var first = await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("check", 0), QualityRule("check", 1), QualityRule("check", 1)]));
+        Rules(first).Count.ShouldBe(2, "the same rule twice is one rule");
+
+        var second = await Plan(new FakeState(TwoColumns).WithContract(Applied(first)), RulesOf([QualityRule("check", 2), QualityRule("check", 1), QualityRule("check", 0)]));
+
+        Rules(second).Count(i => i.Action == PlanAction.Unchanged).ShouldBe(2);
+        Rules(second).Single(i => i.Action != PlanAction.Unchanged).ReasonCode.ShouldBe(PlanReasons.Added);
+
+        var third = await Plan(new FakeState(TwoColumns).WithContract(Applied(second)), RulesOf([QualityRule("check", 1)]));
+        Rules(third).Single(i => i.Action == PlanAction.Unchanged).NewValue.ShouldNotBeNull();
+        Rules(third).Count(i => i.ReasonCode == "RULE_NOT_IN_DOCUMENT").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Rule_ids_are_compared_without_letter_case()
+    {
+        var stored = Applied(await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("Not_Null", 0)])));
+
+        var renamed = await Plan(new FakeState(TwoColumns).WithContract(stored), RulesOf([QualityRule("not_null", 0)]));
+        var both = await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("Not_Null", 0), QualityRule("not_null", 1)]));
+
+        var rule = Rules(renamed).Single();
+        (rule.Action, rule.Field).ShouldBe((PlanAction.Unchanged, "assertion.a.Not_Null"));
+        Rules(both).Select(i => i.Field.ToUpperInvariant()).Distinct().Count().ShouldBe(2);
+        DataContractKeys.Validate(Applied(both));
+    }
+
+    [Fact]
+    public async Task Names_with_other_letters_or_of_any_length_give_distinct_ids_that_fit()
+    {
+        var plan = await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("gr\u00f6\u00dfe", 0), QualityRule("gr\u00fc\u00dfe", 1), QualityRule(new string('x', 200) + "1", 0), QualityRule(new string('x', 200) + "2", 1)]));
+
+        var ids = Rules(plan).Select(i => i.Field["assertion.".Length..]).ToList();
+        ids.Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(4);
+        ids.ShouldAllBe(i => i.Length <= DataContractKeys.MaxAssertionIdLength && i.All(char.IsAscii));
+    }
+
+    [Theory]
+    [InlineData("critical", PlanAction.Propose)]
+    [InlineData("warning", PlanAction.Apply)]
+    [Trait("Category", "Security")]
+    public async Task A_changed_definition_is_part_of_the_plan_and_a_proposal_for_a_critical_rule(string severity, PlanAction expected)
+    {
+        var strict = await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("check", 0, severity)]));
+        var state = new FakeState(TwoColumns).WithContract(Applied(strict));
+
+        var loose = await Plan(state, RulesOf([QualityRule("check", 100, severity)]));
+        var looser = await Plan(state, RulesOf([QualityRule("check", 1000, severity)]));
+
+        var rule = Rules(loose).Single();
+        rule.Action.ShouldBe(expected);
+        rule.NewValue.ShouldNotBe(rule.OldValue);
+        rule.NewValue!.ShouldStartWith(severity.ToUpperInvariant());
+        loose.PlanHash.ShouldNotBe(looser.PlanHash);
+        (await Plan(new FakeState(TwoColumns), RulesOf([QualityRule("check", 1, severity)]))).PlanHash.ShouldNotBe(strict.PlanHash);
+    }
+
+    [Theory]
+    [InlineData("metric: missingValues, mustBe: 0")]
+    [InlineData("metric: nullValues, mustBe: 0, unit: percent")]
+    [InlineData("metric: nullValues, mustBe: 0, arguments: { missingValues: [x] }")]
+    [Trait("Category", "Security")]
+    public async Task Everything_that_decides_a_check_belongs_to_its_definition(string changed)
+    {
+        const string rule = "id: check, type: library, severity: critical, ";
+        var state = new FakeState(TwoColumns).WithContract(Applied(await Plan(new FakeState(TwoColumns), RulesOf([rule + "metric: nullValues, mustBe: 0"]))));
+
+        Rules(await Plan(state, RulesOf([rule + changed]))).Single().Action.ShouldBe(PlanAction.Propose);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task The_reason_of_non_personal_is_part_of_the_plan()
+    {
+        var a = await Plan(new FakeState(Orders), Document(ObjectProperty("autheris_nonPersonal", "true", "Technical counter")));
+        var b = await Plan(new FakeState(Orders), Document(ObjectProperty("autheris_nonPersonal", "true", "Another reason")));
+
+        a.CanonicalText.ShouldContain("Technical counter");
+        a.PlanHash.ShouldNotBe(b.PlanHash);
     }
 
     [Fact]

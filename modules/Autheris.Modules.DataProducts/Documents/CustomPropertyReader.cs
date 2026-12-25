@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Common.Yaml;
 using Autheris.Domain.Security;
 
@@ -38,6 +39,7 @@ internal static class CustomPropertyReader
 {
     public const string Prefix = "autheris_";
     public const int MaxInformationalValueLength = 8 * 1024;
+    public const int MaxReasonLength = 1000;
 
     private static readonly Dictionary<string, CustomPropertyLevel[]> Controls = new(StringComparer.Ordinal)
     {
@@ -131,14 +133,19 @@ internal static class CustomPropertyReader
 
     internal static string CanonicalText(YamlNode? node, string path)
     {
-        string text;
+        var text = TextOf(node);
+        return text.Length > MaxInformationalValueLength ? throw ReadContext.Reject(DocumentRejection.InvalidCustomPropertyValue, path, node) : text;
+    }
+
+    /// <summary>The value as text: a scalar as it is, any other node as JSON.</summary>
+    internal static string TextOf(YamlNode? node)
+    {
         switch (node)
         {
             case null:
                 return string.Empty;
             case YamlScalar scalar:
-                text = scalar.Value;
-                break;
+                return scalar.Value;
             default:
                 var buffer = new ArrayBufferWriter<byte>();
                 using (var writer = new Utf8JsonWriter(buffer))
@@ -146,11 +153,8 @@ internal static class CustomPropertyReader
                     WriteJson(writer, node);
                 }
 
-                text = Encoding.UTF8.GetString(buffer.WrittenSpan);
-                break;
+                return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
-
-        return text.Length > MaxInformationalValueLength ? throw ReadContext.Reject(DocumentRejection.InvalidCustomPropertyValue, path, node) : text;
     }
 
     private static void WriteJson(Utf8JsonWriter writer, YamlNode node)
@@ -267,15 +271,15 @@ internal static class CustomPropertyReader
         private static bool BooleanOf(YamlNode? node, RawItem item) =>
             node is YamlScalar scalar && scalar.TryGetBoolean(out var value) ? value : throw Bad(item);
 
-        private static string? ReasonOf(RawItem item)
+        private static string ReasonOf(RawItem item)
         {
-            var text = item.Description?.Trim();
-            if (string.IsNullOrEmpty(text))
+            if (item.Description?.Trim().Length > MaxReasonLength)
             {
-                return null;
+                throw Bad(item);
             }
 
-            return text.Length <= 1000 ? text : throw Bad(item);
+            var text = DiscoveryTextSanitizer.SanitizeText(item.Description, MaxReasonLength);
+            return string.IsNullOrEmpty(text) ? throw ReadContext.Reject(DocumentRejection.MissingField, item.Path + ".description", item.Node) : text;
         }
 
         private static string[] IdentifiersOf(YamlNode? node, int min, int max, int maxLength, RawItem item)
