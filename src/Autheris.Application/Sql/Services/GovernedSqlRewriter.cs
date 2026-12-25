@@ -862,7 +862,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             plannedTableRead ? plannedMinGroupSize : null,
             plannedTableRead && plannedMetricViewRowReadEquivalent).ConfigureAwait(false);
 
-        TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(targetDatabaseDialect.Value);
+        TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(SourceMetadataGuard.EnsureAliasesAllowed(metadata.ReferencedTables, targetDatabaseDialect.Value));
 
         var keyset = page != null && pagingUnavailable == null ? KeysetCandidateFor(decidedTableMetadata, targetSqlDialect) : null;
         if (keysetSeek != null && keyset == null)

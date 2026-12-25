@@ -225,13 +225,11 @@ end
         {
             var db = _multiplexer.GetDatabase();
             var redisKey = (RedisKey)BuildKey(key);
-            var value = await db.StringIncrementAsync(redisKey, delta).ConfigureAwait(false);
-            if (value == delta && ttl > TimeSpan.Zero && ttl < TimeSpan.MaxValue)
-            {
-                // Counter was just created: bound its lifetime.
-                await db.KeyExpireAsync(redisKey, ttl).ConfigureAwait(false);
-            }
+            var ttlMs = ttl > TimeSpan.Zero && ttl < TimeSpan.MaxValue ? (long)ttl.TotalMilliseconds : 0L;
 
+            // One script: the counter never exists without its lifetime, even when an earlier call was interrupted.
+            var result = await db.ScriptEvaluateAsync(IncrementWithTtlScript, [redisKey], [delta, ttlMs]).ConfigureAwait(false);
+            var value = (long)result;
             return value;
         }
         catch (Exception ex) when (IsInfrastructureFailure(ex))
@@ -242,6 +240,15 @@ end
             return null;
         }
     }
+
+    private const string IncrementWithTtlScript = @"
+local value = redis.call('INCRBY', KEYS[1], ARGV[1])
+local ttl_ms = tonumber(ARGV[2])
+if ttl_ms > 0 and redis.call('PTTL', KEYS[1]) < 0 then
+    redis.call('PEXPIRE', KEYS[1], ttl_ms)
+end
+return value
+";
 
     private const string TryConsumeBudgetScript = @"
 local current = redis.call('GET', KEYS[1])

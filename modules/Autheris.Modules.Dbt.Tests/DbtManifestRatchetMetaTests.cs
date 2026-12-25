@@ -26,6 +26,24 @@ public sealed class DbtManifestRatchetMetaTests
     private static readonly TableIdentifier TableId = new("warehouse", "analytics", "customers");
 
     [Fact]
+    public void MergeColumnMeta_KeepsAStoredCategoryThatTheIncomingSetNoLongerNames()
+    {
+        var stored = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classifications"] = "PII, FINANCIAL" };
+        var suppressed = new List<DbtSuppressedRelaxation>();
+
+        var merged = DbtManifestRatchet.MergeColumnMeta(
+            TableId,
+            "email",
+            stored,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classifications"] = "PII" },
+            suppressed,
+            NullLogger.Instance);
+
+        merged["classifications"].ShouldBe("PII, FINANCIAL");
+        suppressed.ShouldContain(s => s.Field == "email.classification");
+    }
+
+    [Fact]
     public void MergeColumnMeta_DropsNonRatchetKeysMissingFromIncoming_EvenWhenIncomingIsEmpty()
     {
         var stored = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

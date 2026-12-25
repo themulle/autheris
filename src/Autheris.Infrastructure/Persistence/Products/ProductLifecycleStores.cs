@@ -8,7 +8,7 @@ using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
-/// Lifecycle, intake decisions, load history and refresh requests of data products (governance step 0010). The statements are the same on
+/// Lifecycle, intake decisions, load history and refresh requests of data products (governance step 0011). The statements are the same on
 /// both engines. The lifecycle is written only here: the product replace never touches it.
 /// </summary>
 public sealed class ProductLifecycleStore(IGovernanceSqlDialect dialect) : IProductLifecycleStore

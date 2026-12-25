@@ -450,7 +450,7 @@ internal static class UsageStore
                 {
                     using var closeCmd = conn.CreateCommand();
                     closeCmd.Transaction = tx;
-                    closeCmd.CommandText = "UPDATE USAGE_TARIFF SET valid_until = @valid_from WHERE data_source = @data_source AND version = @prev";
+                    closeCmd.CommandText = "UPDATE USAGE_TARIFF SET valid_until = @valid_from WHERE data_source = @data_source AND version = @prev AND (valid_until IS NULL OR valid_until > @valid_from)";
                     AddDate(closeCmd, "@valid_from", tariff.ValidFrom);
                     closeCmd.AddBound("@data_source", tariff.DataSource);
                     closeCmd.AddBound("@prev", prev, DbType.Int32);

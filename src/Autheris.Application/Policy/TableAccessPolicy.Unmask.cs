@@ -44,6 +44,8 @@ public sealed partial class TableAccessPolicy
         }
 
         var metadata = query.Metadata;
+        ValueTask<UnmaskCoverage> CoverageAsync(CancellationToken token) => query.Unmask is { } source ? source.GetAsync(token) : ResolveUnmaskCoverageCoreAsync(query, groupsComplete, unmaskResolver, token);
+        decision = await ColumnReleaseRule.ReleaseUnmaskedAsync(decision, query, CoverageAsync, ct).ConfigureAwait(false);
         List<(string Column, string? DataType, string Category)>? candidates = null;
         foreach (var col in metadata.Columns)
         {
@@ -61,7 +63,7 @@ public sealed partial class TableAccessPolicy
             }
 
             var currentLevel = decision.GetColumnAccess(col.ColumnName);
-            if (currentLevel is ColumnAccessLevel.Deny or ColumnAccessLevel.Mask)
+            if (currentLevel is ColumnAccessLevel.Deny || (currentLevel is ColumnAccessLevel.Mask && decision.PerCellColumns is null)) // a per-cell mask may still be liftable
             {
                 continue;
             }
@@ -74,9 +76,7 @@ public sealed partial class TableAccessPolicy
             return decision;
         }
 
-        var coverage = query.Unmask is { } unmask
-            ? await unmask.GetAsync(ct).ConfigureAwait(false)
-            : await ResolveUnmaskCoverageCoreAsync(query, groupsComplete, unmaskResolver, ct).ConfigureAwait(false);
+        var coverage = await CoverageAsync(ct).ConfigureAwait(false);
         if (!coverage.IsEmpty)
         {
             // In-place compaction: keep only the columns the unmask grants do not cover. CREDENTIALS is never lifted (#1009 A-3).

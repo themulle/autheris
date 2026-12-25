@@ -71,6 +71,9 @@ public static class GovernedSqlErrorCodes
     public const string ServiceUnavailable = "SERVICE_UNAVAILABLE";
     public const string PagingUnsupported = "SQL_PAGING_UNSUPPORTED";
     public const string PagingTokenInvalid = "SQL_PAGING_TOKEN_INVALID";
+
+    /// <summary>A numeric result is outside the range of the gateway's decimal type, or a key value would lose digits when it is read.</summary>
+    public const string NumericNotRepresentable = "SQL_NUMERIC_NOT_REPRESENTABLE";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
     public const string WriteBudgetExhausted = "WRITE_BUDGET_EXHAUSTED";
     public const string DmlWriteConnectionMissing = "DML_WRITE_CONNECTION_MISSING";
@@ -101,6 +104,7 @@ public static class GovernedSqlErrorCodes
         ServiceUnavailable => "The service is temporarily unavailable.",
         PagingUnsupported => "Statement paging is not supported for this request.",
         PagingTokenInvalid => "The paging token is invalid or expired.",
+        NumericNotRepresentable => "A numeric value of the result is outside the supported range or precision. Cast the value to a text or a smaller numeric type in the statement.",
         ConstraintViolation => "The statement violated a data constraint.",
         DataError => "The statement contained a value that could not be stored or converted.",
         CheckOptionViolation => "The statement wrote a row that the row policy does not permit.",
@@ -198,6 +202,23 @@ public sealed class RequiredFilterColumnMissingException : GovernedSqlException
 
     public RequiredFilterColumnMissingException(string message)
         : base(GovernedSqlErrorCodes.RequiredFilterColumnMissing, TargetSqlDialect.PostgreSql) { }
+}
+
+/// <summary>
+/// A numeric value cannot be returned or used as a key without changing it: it is outside the range of <see cref="decimal"/>, or a key
+/// value carries more digits than <see cref="decimal"/> keeps. The message is fixed and carries no value.
+/// </summary>
+public sealed class SqlNumericNotRepresentableException : Exception
+{
+    public SqlNumericNotRepresentableException()
+        : base(GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.NumericNotRepresentable))
+    {
+    }
+
+    public SqlNumericNotRepresentableException(Exception inner)
+        : base(GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.NumericNotRepresentable), inner)
+    {
+    }
 }
 
 public class SqlCostExceededException : Exception

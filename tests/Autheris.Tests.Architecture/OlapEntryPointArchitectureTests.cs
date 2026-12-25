@@ -31,6 +31,22 @@ public sealed class OlapEntryPointArchitectureTests
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
 
     [Fact]
+    public void EveryFileThatOpensDuckDb_SetsTheSessionZone()
+    {
+        var offenders = ProductionFiles()
+            .Where(f =>
+            {
+                var text = File.ReadAllText(f);
+                return text.Contains("new DuckDBConnection(", StringComparison.Ordinal)
+                    && !text.Contains("SessionZoneSql", StringComparison.Ordinal) && !text.Contains("BuildSetupSql", StringComparison.Ordinal);
+            })
+            .Select(Path.GetFileName)
+            .ToList();
+
+        offenders.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Endpoints_ReachTheOlapEngineOnlyThroughTheStagingService()
     {
         var endpoints = Path.Combine(SrcDirectory(), "Autheris.Api", "Endpoints");

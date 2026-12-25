@@ -237,8 +237,7 @@ public sealed class GoldenQueryStoreReadTests
                 .Returns(_ => Task.FromResult(Rows));
             var versions = Substitute.For<ICatalogVersionProvider>();
             versions.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(Version));
-            var demo = Substitute.For<IDemoDataSwitch>();
-            demo.Enabled.Returns(false);
+            var demo = new Autheris.Domain.Options.DemoDataSwitch(false);
             var options = Options.Create(new GatewayOptions
             {
                 GoldenQueries = new GoldenQueryOptions

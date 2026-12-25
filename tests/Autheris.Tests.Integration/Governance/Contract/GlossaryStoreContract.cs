@@ -12,7 +12,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IGlossaryStore</c> (governance step 0011) across PostgreSQL and SQL Server: a document replaces its glossary as a whole, a term
+/// Contract suite for <c>IGlossaryStore</c> (governance step 0012) across PostgreSQL and SQL Server: a document replaces its glossary as a whole, a term
 /// belongs to one glossary, and every write moves the glossary generation and leaves the catalog version alone.
 /// </summary>
 public abstract class GlossaryStoreContract : GovernanceContractBase

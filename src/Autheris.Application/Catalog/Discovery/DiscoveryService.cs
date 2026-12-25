@@ -936,12 +936,12 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
     private void RecordFailure(string message)
     {
         GatewayDiagnostics.DiscoveryFailuresCounter.Add(1);
-        _logger.LogWarning("{Message}", message);
+        _logger.LogWarning("{Detail}", message);
     }
 
     private void RecordFailure(Exception ex, string message)
     {
         GatewayDiagnostics.DiscoveryFailuresCounter.Add(1);
-        _logger.LogWarning(ex, "{Message} ({ExceptionType})", message, ex.GetType().Name);
+        _logger.LogWarning(ex, "{Detail} ({ExceptionType})", message, ex.GetType().Name);
     }
 }

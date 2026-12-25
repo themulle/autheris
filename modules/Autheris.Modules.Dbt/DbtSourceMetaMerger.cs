@@ -93,6 +93,36 @@ internal static class DbtSourceMetaMerger
         return parts.ToImmutableArray();
     }
 
+    /// <summary>
+    /// true when the key is present but cannot be read as groups (JSON that is not valid, or neither a list nor a comma list): the requirement
+    /// is then not applied, which the caller reports as a finding instead of treating it as "no requirement".
+    /// </summary>
+    internal static bool IsMalformedRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta)
+    {
+        if (meta is null ||
+            (!meta.TryGetValue("required_filter_column_groups", out var val) && !meta.TryGetValue("requiredFilterColumnGroups", out val)) ||
+            string.IsNullOrWhiteSpace(val))
+        {
+            return false;
+        }
+
+        var trimmed = val.TrimStart();
+        if (!trimmed.StartsWith('[') && !trimmed.StartsWith('{'))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(val);
+            return doc.RootElement.ValueKind != JsonValueKind.Array;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
     internal static ImmutableArray<ImmutableArray<string>>? ParseMetaRequiredFilterColumnGroups(IReadOnlyDictionary<string, string>? meta)
     {
         if (meta is null)
@@ -117,9 +147,15 @@ internal static class DbtSourceMetaMerger
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {
                 var outer = new List<ImmutableArray<string>>();
+                var flat = new List<string>();
                 foreach (var groupEl in doc.RootElement.EnumerateArray())
                 {
-                    if (groupEl.ValueKind == JsonValueKind.Array)
+                    if (groupEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(groupEl.GetString()))
+                    {
+                        // A flat list of column names is one group.
+                        flat.Add(groupEl.GetString()!.Trim());
+                    }
+                    else if (groupEl.ValueKind == JsonValueKind.Array)
                     {
                         var inner = new List<string>();
                         foreach (var el in groupEl.EnumerateArray())
@@ -135,12 +171,22 @@ internal static class DbtSourceMetaMerger
                     }
                 }
 
+                if (flat.Count > 0)
+                {
+                    outer.Add(flat.ToImmutableArray());
+                }
+
                 return outer.ToImmutableArray();
             }
         }
         catch (JsonException)
         {
-            // invalid format
+            // Not JSON: a comma list, as for required_filter_columns, is one group.
+            var parts = val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length > 0 && !val.TrimStart().StartsWith('[') && !val.TrimStart().StartsWith('{'))
+            {
+                return ImmutableArray.Create(parts.ToImmutableArray());
+            }
         }
 
         return ImmutableArray<ImmutableArray<string>>.Empty;

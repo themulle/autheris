@@ -53,6 +53,7 @@ internal static class TimeZoneTestSupport
             Statements = statements,
             ClientLists = lists ?? ClientListShapes.Empty,
             TimeZoneConversionAvailable = available,
+            TranslateTrinoDateFunctions = true,
             Policy = new GovernancePolicy
             {
                 RowFilters = filters,
@@ -70,6 +71,11 @@ internal static class TimeZoneTestSupport
 
     /// <summary>The error code of the refusal, or fails the test (naming the SQL) when the statement compiles or throws something else.</summary>
     public static string Rejected(TargetSqlDialect dialect, string sql, bool available = true, IColumnMaskProvider? masks = null,
+        StatementPermissions statements = StatementPermissions.ReadOnly, IReadOnlySet<string>? tablesWithMaskedColumns = null, ClientListShapes? lists = null) =>
+        Refusal(dialect, sql, available, masks, statements, tablesWithMaskedColumns, lists).Code;
+
+    /// <summary>Like <see cref="Rejected"/>, with the rule and the position of the refused call.</summary>
+    public static SqlTimeZoneException Refusal(TargetSqlDialect dialect, string sql, bool available = true, IColumnMaskProvider? masks = null,
         StatementPermissions statements = StatementPermissions.ReadOnly, IReadOnlySet<string>? tablesWithMaskedColumns = null, ClientListShapes? lists = null)
     {
         var failure = Record.Exception(() => Compile(dialect, sql, available, masks, lists, statements, tablesWithMaskedColumns));
@@ -79,7 +85,7 @@ internal static class TimeZoneTestSupport
         }
 
         Assert.Equal(GovernedSqlErrorCodes.FixedMessage(ex.Code), ex.Message);
-        return ex.Code;
+        return ex;
     }
 }
 

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Olap;
 using DuckDB.NET.Data;
 
 /// <summary>
@@ -77,10 +78,9 @@ public sealed class DuckDbConnectionPool : IDisposable
             try
             {
                 await newConn.OpenAsync(ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(_attachSql))
+                using (var cmd = newConn.CreateCommand())
                 {
-                    using var cmd = newConn.CreateCommand();
-                    cmd.CommandText = _attachSql;
+                    cmd.CommandText = $"{DuckDbOlapEngine.SessionZoneSql} {_attachSql}";
                     await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 

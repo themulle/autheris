@@ -1,5 +1,5 @@
 -- guard: SELECT COUNT(*) FROM sys.tables WHERE name = N'metadata_proposals'
--- Governance schema step 0009 (sqlserver), issue #1971: metadata imports and reviewable proposals. A run records one import (plan hash,
+-- Governance schema step 0010 (sqlserver), issue #1971: metadata imports and reviewable proposals. A run records one import (plan hash,
 -- counts, submitter). A proposal is a change that needs a second person: it is bound to the hash of the state it was computed against,
 -- expires, and is decided once (the conditional update on status is the only way out of PENDING).
 CREATE TABLE dbo.metadata_import_runs (

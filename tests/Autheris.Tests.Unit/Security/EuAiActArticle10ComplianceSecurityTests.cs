@@ -48,19 +48,13 @@ public sealed class EuAiActArticle10ComplianceSecurityTests
     }
 
     [Fact]
-    public async Task GenerateCertificateAsync_WhenAuditTailMissing_UsesGenesisAnchorFallback()
+    public async Task GenerateCertificateAsync_WhenAuditTailMissing_IssuesNoCertificate()
     {
-
         _auditSource.GetVerifiedChainAnchor()
             .Returns((AuditChainAnchor?)null);
 
         var exporter = new EuAiActAuditExporter(global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, _auditSource);
 
-        // Act
-        var certificate = await exporter.GenerateCertificateAsync();
-
-        // Assert
-        certificate.AuditChainTailHash.ShouldStartWith("GENESIS_");
-        certificate.IntegritySealSha256.ShouldNotBeNullOrWhiteSpace();
+        await Should.ThrowAsync<AuditUnavailableException>(() => exporter.GenerateCertificateAsync());
     }
 }

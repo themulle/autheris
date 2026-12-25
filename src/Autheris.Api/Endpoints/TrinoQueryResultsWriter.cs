@@ -16,31 +16,39 @@ public static class TrinoQueryResultsWriter
 {
     public const int PageRows = 4096;
 
+    private const double MaxDurationMilliseconds = 24 * 3_600_000d;
+
+    /// <summary>Parses a wait time. A malformed or non-finite value gives one second; a finite value is clamped to 0..24 hours.</summary>
     internal static TimeSpan ParseDuration(string text)
     {
         text = text.Trim();
-        if (text.EndsWith("ms", StringComparison.OrdinalIgnoreCase) &&
-            double.TryParse(text[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out var ms))
+        if (text.EndsWith("ms", StringComparison.OrdinalIgnoreCase) && TryNumber(text[..^2], out var ms))
         {
-            return TimeSpan.FromMilliseconds(ms);
+            return FromMilliseconds(ms);
         }
-        if (text.EndsWith("s", StringComparison.OrdinalIgnoreCase) &&
-            double.TryParse(text[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var s))
+        if (text.EndsWith("s", StringComparison.OrdinalIgnoreCase) && TryNumber(text[..^1], out var s))
         {
-            return TimeSpan.FromSeconds(s);
+            return FromMilliseconds(s * 1000d);
         }
-        if (text.EndsWith("m", StringComparison.OrdinalIgnoreCase) &&
-            double.TryParse(text[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var m))
+        if (text.EndsWith("m", StringComparison.OrdinalIgnoreCase) && TryNumber(text[..^1], out var m))
         {
-            return TimeSpan.FromMinutes(m);
+            return FromMilliseconds(m * 60_000d);
         }
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rawNum))
+        if (TryNumber(text, out var rawNum))
         {
-            return rawNum > 100 ? TimeSpan.FromMilliseconds(rawNum) : TimeSpan.FromSeconds(rawNum);
+            return FromMilliseconds(rawNum > 100 ? rawNum : rawNum * 1000d);
         }
 
         return TimeSpan.FromSeconds(1);
     }
+
+    private static bool TryNumber(string text, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    private static TimeSpan FromMilliseconds(double milliseconds) =>
+        double.IsFinite(milliseconds)
+            ? TimeSpan.FromMilliseconds(Math.Clamp(milliseconds, 0d, MaxDurationMilliseconds))
+            : TimeSpan.FromSeconds(1);
 
     internal static TimeSpan ParseWaitTimeout(HttpRequest request, TimeSpan? defaultWait = null)
     {

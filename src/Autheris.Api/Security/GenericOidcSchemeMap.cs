@@ -13,6 +13,8 @@ public sealed class GenericOidcSchemeMap
 
     private readonly Dictionary<string, string> _schemeByIssuer = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, Autheris.Domain.Options.Security.IdentityRealmConfigOptions> _realmByScheme = new(StringComparer.Ordinal);
+
     public bool IsEmpty => _schemeByIssuer.Count == 0;
 
     public static string SchemeName(string realmId) => SchemePrefix + realmId;
@@ -23,6 +25,21 @@ public sealed class GenericOidcSchemeMap
         {
             throw new InvalidOperationException("A GenericOidc issuer is configured for more than one realm.");
         }
+    }
+
+    internal void AddRealm(string scheme, Autheris.Domain.Options.Security.IdentityRealmConfigOptions realm) => _realmByScheme[scheme] = realm;
+
+    /// <summary>The realm whose scheme validated a token (its scope policy applies to the principal).</summary>
+    public bool TryGetRealm(string scheme, out Autheris.Domain.Options.Security.IdentityRealmConfigOptions realm)
+    {
+        if (_realmByScheme.TryGetValue(scheme, out var found))
+        {
+            realm = found;
+            return true;
+        }
+
+        realm = null!;
+        return false;
     }
 
     public bool TryGetScheme(string issuer, out string scheme)

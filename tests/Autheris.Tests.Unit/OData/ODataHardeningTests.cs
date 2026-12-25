@@ -190,10 +190,11 @@ public sealed class ODataHardeningTests
     }
 
     // ==========================================
-    // O6: Upper bound for $skip (100,000)
+    // O6: Upper bound for $skip (10,000, the executor offset bound)
     // ==========================================
 
     [Theory]
+    [InlineData("?$skip=10001")]
     [InlineData("?$skip=100001")]
     [InlineData("?$skip=1400000")]
     [InlineData("?$skip=9999999999")]
@@ -215,7 +216,7 @@ public sealed class ODataHardeningTests
         var value = (result as IValueHttpResult)?.Value;
         var json = JsonSerializer.Serialize(value);
         json.ShouldContain("INVALID_QUERY_OPTION");
-        json.ShouldContain("100000");
+        json.ShouldContain("10000");
 
         await handler.DidNotReceive().ExecuteEntitySetQueryAsync(
             Arg.Any<ClaimsPrincipal?>(),

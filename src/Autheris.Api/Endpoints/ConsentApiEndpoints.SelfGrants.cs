@@ -42,6 +42,11 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
         }
 
+        if (ConsentCallerGuards.RefuseApplicationCaller(context, "renew grants") is { } refused)
+        {
+            return refused;
+        }
+
         var renewer = context.GetSecurityContext();
         if (!renewer.IsAuthenticated || string.IsNullOrWhiteSpace(renewer.UserSid.Value))
         {
@@ -61,14 +66,7 @@ public static partial class ConsentApiEndpoints
         }
         catch (ConsentDecisionException ex)
         {
-            var detail = ex.StatusCode switch
-            {
-                StatusCodes.Status403Forbidden => "Grant renewal is not permitted.",
-                StatusCodes.Status404NotFound => "Grant was not found.",
-                StatusCodes.Status409Conflict => "Grant cannot be renewed in its current state.",
-                _ => "Grant renewal request is invalid."
-            };
-            return ApiProblems.Problem(ex.StatusCode, ex.ErrorCode, detail, context);
+            return ApiProblems.Problem(ex.StatusCode, ex.ErrorCode, ConsentCallerGuards.RenewalDetail(ex.StatusCode), context);
         }
     }
 
@@ -81,6 +79,11 @@ public static partial class ConsentApiEndpoints
         if (body is null)
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
+        }
+
+        if (ConsentCallerGuards.RefuseApplicationCaller(context, "create self-grants") is { } refused)
+        {
+            return refused;
         }
 
         var actor = context.GetSecurityContext();

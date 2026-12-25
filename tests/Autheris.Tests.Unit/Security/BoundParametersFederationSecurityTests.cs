@@ -142,6 +142,25 @@ public sealed class BoundParametersFederationSecurityTests
         pushed.Parameters.Values.First().ShouldBe("100");
     }
 
+    [Theory]
+    [InlineData("status <> __param_value")]
+    [InlineData("status NOT IN (__param_value)")]
+    [InlineData("status < __param_value")]
+    [InlineData("__param_value < status")]
+    public void SourcePredicate_NegationAndTextRange_AreNotPushedToTheSource(string predicate)
+    {
+        var ordersMeta = SqlTable("crm", "public", "orders", "id", "status");
+        var ast = FastSqlEngine.Default.Parse($"SELECT * FROM crm.public.orders WHERE {predicate}".AsMemory()).Tree;
+        var statement = new TrinoSqlEngine.Ast.Builder.SqlAstBuilder().BuildStatement(ast);
+        var target = new TableAccessTarget("crm", "public", "orders", null, "crm.public.orders");
+        var contract = FederatedParameterContract.Create(new Dictionary<string, object?> { ["value"] = "open" });
+
+        var pushed = PushedClauseBuilder.BuildPushdown(
+            statement, target, ordersMeta, Unrestricted(ordersMeta), contract, Array.Empty<Autheris.Application.Sql.Services.ResolvedSourceTable>(), out _);
+
+        pushed.ShouldBeNull();
+    }
+
     [Fact]
     public async Task T_SEC_DATA131_04_ListParameter_Expansion_AndDialectLimits()
     {

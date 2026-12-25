@@ -246,7 +246,7 @@ internal sealed partial class CrossTransportParityGrantModelRows
     [
         new() { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
         new() { ColumnName = "region", AccessLevel = ColumnAccessLevel.Clear },
-        new() { ColumnName = "ssn", AccessLevel = ssn }
+        new() { ColumnName = "ssn", AccessLevel = ssn, Origin = ssn == ColumnAccessLevel.Clear ? ColumnRuleOrigin.Release : null } // the "clearing grant" of S31
     ];
 
     private static GrantRowScopeEntry RegionEntry(params string[] regions) => new(

@@ -77,7 +77,7 @@ public sealed partial class TableAccessPolicy
             .Where(c => c.Effect == ConsentEffect.Allow && (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0))
             .ToList();
 
-        if (allowGrants.Count == 0)
+        if (allowGrants.Count == 0 || (decision.Reasons.Any(static r => r.Code == ProtectionBaselineAllowCode) && allowGrants.Any(static c => c.RowFilters.Count > 0 || c.RowScope.Count > 0)))
         {
             if (!decision.HasUnconstrainedColumnAllow)
             {
@@ -86,14 +86,14 @@ public sealed partial class TableAccessPolicy
 
             allowGrants =
             [
+                .. allowGrants,
                 new Consent
                 {
                     Id = Guid.NewGuid(),
                     TableIdentifier = query.Metadata.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
-                    GranteeSid = query.UserSid,
-                    ColumnRules = []
+                    GranteeSid = query.UserSid
                 }
             ];
         }
@@ -230,7 +230,6 @@ public sealed partial class TableAccessPolicy
         bool preserveOmittedDeny,
         CancellationToken ct)
     {
-
         var updatedColumns = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
         var explicitRestrictions = ExplicitDenyCollector.Collect(applicable.Where(static c => c.Effect == ConsentEffect.Deny).ToList(), callerScopes);
         var hardDenied = explicitRestrictions.DeniedColumns;
@@ -347,6 +346,7 @@ public sealed partial class TableAccessPolicy
         return decision with
         {
             ColumnAccess = updatedColumns,
+            UnreleasedClearColumns = ColumnReleaseRule.WithoutUnmaskedClassified(decision.UnreleasedClearColumns, updatedColumns, query),
             ColumnMasks = specs.Count > 0 ? new ColumnMaskPolicy(specs) : decision.ColumnMasks,
             MaskedColumnsAudit = maskedAudit,
             HiddenCatalogTextColumns = hiddenText

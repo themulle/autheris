@@ -623,7 +623,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             return new ParityOutcome(false);
         }
 
-        var envoy = new EnvoyExtAuthzService(pdp, metaRepo, NullLogger<EnvoyExtAuthzService>.Instance);
+        var envoy = new EnvoyExtAuthzService(pdp, metaRepo, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
         var subject = SecurityContextOf(s);
         var headers = new Dictionary<string, string> { ["X-User-Sid"] = subject.UserSid.Value};
         var res = await envoy.CheckHttpAsync("GET", $"/tables/{s.Table.Identifier.ToQualifiedName()}", headers, subject, ct);

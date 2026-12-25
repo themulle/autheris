@@ -161,7 +161,9 @@ public sealed partial class VirtualFilterAdministrationService
 
         // VF-10: a changed definition of a managed filter (weaker conditions, removed join) can widen what grantees see as much as a
         // removed binding, so every updated filter counts as a relaxation as well.
-        int planRelaxations = removedBindings + uncoveredWeakened + scopeChanged + deleteProfiles.Count + deleteFilters.Count + updateFilters.Count;
+        // A profile whose grantee changed, or whose binding keeps its key but changes its body (object kinds, column map, time column), can lift filters as well.
+        int profilesRewritten = desiredProfiles.Count(p => managedProfiles.TryGetValue(p.Name, out var stored) && ProfileRewritten(stored, p));
+        int planRelaxations = removedBindings + uncoveredWeakened + scopeChanged + profilesRewritten + deleteProfiles.Count + deleteFilters.Count + updateFilters.Count;
 
         var windowStart = DateTimeOffset.UtcNow.AddMinutes(-Math.Max(1, _options.MaxRemovalsWindowMinutes));
         int pastRelaxations = 0;
@@ -190,6 +192,20 @@ public sealed partial class VirtualFilterAdministrationService
             createFilters, updateFilters, deleteFilters, Drifted(managedFilters.Values, f => f.Name, f => f.ComputeDefinitionHash(), f => f.StoredDefinitionHash),
             createProfiles, updateProfiles, deleteProfiles, Drifted(managedProfiles.Values, p => p.Name, p => p.ComputeDefinitionHash(), p => p.StoredDefinitionHash),
             removedBindings, requiresForce, planRelaxations);
+    }
+
+    private static bool ProfileRewritten(VirtualFilterAccessProfile stored, VirtualFilterAccessProfile desired)
+    {
+        if (stored.GranteeType != desired.GranteeType || stored.GranteeSid != desired.GranteeSid)
+        {
+            return true;
+        }
+
+        static string Key(string profile, FilterBinding b) => profile + "|" + b.FilterName + "|" + b.TargetPattern;
+        var storedBindings = stored.Bindings.GroupBy(b => Key(stored.Name, b), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        return desired.Bindings.Any(b =>
+            storedBindings.TryGetValue(Key(desired.Name, b), out var before)
+            && System.Text.Json.JsonSerializer.Serialize(before) != System.Text.Json.JsonSerializer.Serialize(b));
     }
 
     private static (List<string> Create, List<string> Update, List<T> Save) Diff<T>(

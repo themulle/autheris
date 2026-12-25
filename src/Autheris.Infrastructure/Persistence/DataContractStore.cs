@@ -9,7 +9,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Governance-database store of data contracts (<c>data_contracts</c>, <c>data_contract_assertions</c>, <c>data_contract_evaluations</c> and the
-/// <c>data_contract_state</c> generation, governance step 0008). The statements are the same on both engines. Every write that changes what
+/// <c>data_contract_state</c> generation, governance step 0009). The statements are the same on both engines. Every write that changes what
 /// a reader may see increments the generation in the same transaction. A value that does not parse (an unknown status, severity or state) fails the
 /// read, so a damaged row never turns into a permissive default.
 /// </summary>

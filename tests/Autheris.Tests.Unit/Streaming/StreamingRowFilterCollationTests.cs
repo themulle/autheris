@@ -76,4 +76,23 @@ public sealed class StreamingRowFilterCollationTests
 
         matches.ShouldBeTrue();
     }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("owner IS NULL OR owner = 'me'")]
+    [InlineData("owner IS NULL")]
+    public void IsNull_ColumnAbsentFromPayload_DoesNotMatch(string filter)
+    {
+        var keyOnly = new Dictionary<string, object?> { ["id"] = 7 };
+
+        StreamingRowFilterAstEvaluator.Matches(keyOnly, filter, DatabaseDialect.PostgreSql).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IsNull_ColumnPresentWithNull_Matches()
+    {
+        var payload = new Dictionary<string, object?> { ["id"] = 7, ["owner"] = null };
+
+        StreamingRowFilterAstEvaluator.Matches(payload, "owner IS NULL", DatabaseDialect.PostgreSql).ShouldBeTrue();
+    }
 }

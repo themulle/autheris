@@ -1,5 +1,5 @@
 -- guard: SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'glossary_state'
--- Governance schema step 0011 (postgresql), issue #1971: glossaries. One row per glossary document and one per term. A term is stored under its
+-- Governance schema step 0012 (postgresql), issue #1971: glossaries. One row per glossary document and one per term. A term is stored under its
 -- lower-case id, which is unique across all glossaries, so a binding names exactly one term. glossary_state holds the generation every write
 -- increments in the same transaction, so replicas detect changes by comparing one number. Bindings are part of the catalog, not of this step.
 CREATE TABLE glossaries (

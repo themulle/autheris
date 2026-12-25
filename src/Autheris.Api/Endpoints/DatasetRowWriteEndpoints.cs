@@ -368,6 +368,12 @@ public static class DatasetRowWriteEndpoints
         return true;
     }
 
+    private static bool RoundTripsThroughDouble(decimal exact)
+    {
+        var asDouble = (double)exact;
+        return double.IsFinite(asDouble) && (decimal)asDouble == exact;
+    }
+
     private static bool TryConvert(JsonElement element, out object? value)
     {
         value = null;
@@ -383,6 +389,14 @@ public static class DatasetRowWriteEndpoints
                 // An integer outside the 64-bit range would silently become a rounded double and could address or write a different
                 // key or value than the caller sent (the GraphQL Long scalar refuses it as well).
                 return false;
+            case JsonValueKind.Number when element.TryGetDecimal(out var exact):
+                // A decimal literal keeps its full precision up to the decimal range; the database converts it to the column type.
+                value = exact;
+                return true;
+            case JsonValueKind.Number when element.TryGetDecimal(out var exact) && !RoundTripsThroughDouble(exact):
+                // A decimal literal that a double cannot hold exactly keeps its full precision; the database converts it to the column type.
+                value = exact;
+                return true;
             case JsonValueKind.Number when element.TryGetDouble(out var number) && double.IsFinite(number):
                 value = number;
                 return true;

@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Olap;
 using Autheris.Domain.Caching.TableCache;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -57,7 +58,7 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
         _sharedConnection.Open();
 
         using var cmd = _sharedConnection.CreateCommand();
-        cmd.CommandText = $"PRAGMA max_memory='{_options.DefaultMemoryLimitMb}MB'; PRAGMA threads=4;";
+        cmd.CommandText = $"PRAGMA max_memory='{_options.DefaultMemoryLimitMb}MB'; PRAGMA threads=4; {DuckDbOlapEngine.SessionZoneSql}";
         cmd.ExecuteNonQuery();
     }
 

@@ -190,7 +190,7 @@ public sealed class Issue341ErrorMappingTests
         method.ShouldNotBeNull();
         var doc = HotChocolate.Language.Utf8GraphQLParser.Parse($"{{ {(fieldName.Length == 0 ? "ok" : fieldName)} }}");
 
-        var id = (TableIdentifier)method.Invoke(null, [doc])!;
+        var id = (TableIdentifier)method.Invoke(null, [doc, null])!;
 
         // A name that cannot construct an identifier lands in a fixed bucket instead of throwing or escaping the quota.
         id.ShouldNotBe(default);
@@ -198,5 +198,22 @@ public sealed class Issue341ErrorMappingTests
         {
             id.ToString().ShouldBe("graphql.query.graphql");
         }
+    }
+
+    [Theory]
+    [InlineData("sales_dbo_orders", "sales.dbo.orders")]
+    [InlineData("sales_unknown", "graphql.query.graphql")]
+    public void CostAndQuota_RefusalIsBookedOnTheTableTheCatalogResolves(string fieldName, string expected)
+    {
+        var method = typeof(Autheris.GraphQL.Interceptors.CostAndQuotaMiddleware)
+            .GetMethod("ExtractTableFromDocument", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var doc = HotChocolate.Language.Utf8GraphQLParser.Parse($"{{ {fieldName} }}");
+        Func<string, Autheris.Domain.Model.TableMetadata?> lookup = name => name == "sales_dbo_orders"
+            ? new Autheris.Domain.Model.TableMetadata { Identifier = new TableIdentifier("sales", "dbo", "orders") }
+            : null;
+
+        var id = (TableIdentifier)method.Invoke(null, [doc, lookup])!;
+
+        id.ToString().ShouldBe(expected);
     }
 }

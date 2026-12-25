@@ -125,9 +125,10 @@ public static class HttpKeyBindingCost
 
         foreach (var join in joins)
         {
-            // A filter on the argument (a literal or bound equality) supplies it itself: no binding, no request term.
+            // A filter on the argument of this table (a literal or bound equality) supplies it itself: no binding, no request term.
+            // A filter on a column of another table that happens to carry the argument's name does not.
             if (HttpKeyBinding.FindParameter(table, join.ColumnName) is { } parameter &&
-                !(metadata.FilterColumnReferences?.Any(f => string.Equals(f.ColumnName, parameter.Name, StringComparison.OrdinalIgnoreCase)) ?? false))
+                !(metadata.FilterColumnReferences?.Any(f => string.Equals(f.ColumnName, parameter.Name, StringComparison.OrdinalIgnoreCase) && FiltersTable(metadata, table, f.TableOrAlias)) ?? false))
             {
                 return parameter;
             }
@@ -135,6 +136,12 @@ public static class HttpKeyBindingCost
 
         return null;
     }
+
+    private static bool FiltersTable(SqlQueryMetadata metadata, TableMetadata table, string? qualifier) =>
+        string.IsNullOrEmpty(qualifier) ||
+        metadata.ReferencedTables.Any(t =>
+            string.Equals(t.TableName, table.Table.TableName, StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(t.Alias ?? t.TableName, qualifier, StringComparison.OrdinalIgnoreCase) || string.Equals(t.FullName, qualifier, StringComparison.OrdinalIgnoreCase)));
 
     private static long? LargestOtherRowHint(IReadOnlyList<TableMetadata> tables, TableMetadata table)
     {

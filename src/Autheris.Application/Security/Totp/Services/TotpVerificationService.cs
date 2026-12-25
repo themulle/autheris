@@ -56,15 +56,8 @@ public sealed class TotpVerificationService : ITotpVerificationService
         // Human-readable formatted key: e.g. "ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567"
         var formatted = FormatBase32Key(secretBase32);
 
-        // Generate 8 cryptographically secure single-use recovery codes (formatted as XXXX-XXXX)
-        var recoveryCodes = new List<string>(8);
-        for (int i = 0; i < 8; i++)
-        {
-            var hex = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
-            recoveryCodes.Add($"{hex[..4]}-{hex[4..]}");
-        }
-
-        return new TotpEnrollmentResult(secretBase32, qrCodeUri, formatted, recoveryCodes);
+        // Recovery codes are not supported: nothing verifies them, so none are handed out.
+        return new TotpEnrollmentResult(secretBase32, qrCodeUri, formatted, []);
     }
 
     public string BuildQrCodeUri(string issuer, string user, string secretBase32)

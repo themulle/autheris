@@ -159,15 +159,16 @@ internal sealed class PathLookupConnector : IAutherisConnector
                     return;
                 }
 
+                var seen = new HashSet<IReadOnlyDictionary<string, object?>>(RowComparer.Instance);
                 foreach (var row in batch)
                 {
+                    ct.ThrowIfCancellationRequested();
                     if (HasKey(row, lookup, key))
                     {
                         // Identical repeats of one upstream row collapse; different rows of the same key all stay (VF-07).
-                        var keyRows = results[index] ??= [];
-                        if (!keyRows.Exists(existing => SameRow(existing, row)))
+                        if (seen.Add(row))
                         {
-                            keyRows.Add(row);
+                            (results[index] ??= []).Add(row);
                         }
                     }
                 }
@@ -175,6 +176,26 @@ internal sealed class PathLookupConnector : IAutherisConnector
             finally
             {
                 throttle.Release();
+            }
+        }
+
+        private sealed class RowComparer : IEqualityComparer<IReadOnlyDictionary<string, object?>>
+        {
+            public static readonly RowComparer Instance = new();
+
+            public bool Equals(IReadOnlyDictionary<string, object?>? x, IReadOnlyDictionary<string, object?>? y) =>
+                x is not null && y is not null && SameRow(x, y);
+
+            public int GetHashCode(IReadOnlyDictionary<string, object?> row)
+            {
+                // Order-independent: equal rows hash equally whatever their column order.
+                var hash = row.Count;
+                foreach (var (column, value) in row)
+                {
+                    hash += HashCode.Combine(column, value);
+                }
+
+                return hash;
             }
         }
 

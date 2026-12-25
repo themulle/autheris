@@ -26,6 +26,7 @@ public abstract class MetadataCacheReplicaContractBase : IAsyncLifetime
     {
         var replicas = await CreateReplicasAsync();
         Available = replicas.HasValue;
+        ContainerStartup.RequireWhenMissing(Available, "The governance database of the metadata cache replica contract");
         if (replicas is { } r)
         {
             ReplicaA = r.A;

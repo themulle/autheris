@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace Autheris.Domain.Common;
 
@@ -18,13 +19,49 @@ public readonly struct CompositeKey : IEquatable<CompositeKey>, IComparable<Comp
 
     public CompositeKey(params object?[] values)
     {
-        _values = values ?? EmptyValues;
+        _values = Normalize(values ?? EmptyValues);
     }
 
     public CompositeKey(IEnumerable<object?> values)
     {
-        _values = values?.ToArray() ?? EmptyValues;
+        _values = values is null ? EmptyValues : Normalize(values.ToArray());
     }
+
+    /// <summary>Values that arrive as JSON elements (request bodies) are compared as the CLR values they denote.</summary>
+    private static object?[] Normalize(object?[] values)
+    {
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (values[i] is JsonElement element)
+            {
+                // the caller's array is never changed
+                values = (object?[])values.Clone();
+                for (; i < values.Length; i++)
+                {
+                    if (values[i] is JsonElement next)
+                    {
+                        values[i] = FromJson(next);
+                    }
+                }
+
+                break;
+            }
+        }
+
+        return values;
+    }
+
+    private static object? FromJson(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.String => element.GetString(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Number when element.TryGetInt64(out var integer) => integer,
+        JsonValueKind.Number when element.TryGetDecimal(out var exact) => exact,
+        JsonValueKind.Number => element.GetDouble(),
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        _ => element.GetRawText(),
+    };
 
     public bool Equals(CompositeKey other)
     {

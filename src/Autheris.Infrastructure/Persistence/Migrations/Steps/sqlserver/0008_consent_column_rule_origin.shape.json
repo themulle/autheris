@@ -1,0 +1,6 @@
+{
+  "ops": [
+    {"op": "addColumn", "table": "CONSENT_COLUMN_RULES", "column": {"name": "clear_origin", "type": "NVARCHAR", "family": "string", "nullable": true}},
+    {"op": "addCheck", "table": "CONSENT_COLUMN_RULES", "check": {"name": "ck_consent_column_rules_clear_origin", "definition": "([clear_origin] IS NULL OR ([clear_origin]=N'RELEASE' OR [clear_origin]=N'SNAPSHOT'))"}}
+  ]
+}

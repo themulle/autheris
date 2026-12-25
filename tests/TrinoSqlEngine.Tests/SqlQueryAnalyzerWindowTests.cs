@@ -36,4 +36,28 @@ public class SqlQueryAnalyzerWindowTests
         Assert.Equal(new[] { "b", "c" }, meta.FilterColumnReferences!.Select(r => r.ColumnName).OrderBy(x => x).ToArray());
         Assert.Empty(meta.WindowColumnReferences!);
     }
+
+    [Fact]
+    public void OrderByAliasOfAnAggregate_IsNotAColumnReference()
+    {
+        var meta = Analyze("SELECT region, COUNT(*) AS n FROM t GROUP BY region ORDER BY n");
+
+        Assert.DoesNotContain(meta.FilterColumnReferences!, r => r.ColumnName == "n");
+    }
+
+    [Fact]
+    public void OrderByAliasOfAColumn_ResolvesToTheColumnOfTheItem()
+    {
+        var meta = Analyze("SELECT salary AS s FROM t ORDER BY s");
+
+        Assert.Equal(new[] { "salary" }, meta.FilterColumnReferences!.Select(r => r.ColumnName).ToArray());
+    }
+
+    [Fact]
+    public void WhereNameThatEqualsAnAlias_StaysAColumnReference()
+    {
+        var meta = Analyze("SELECT SUM(x) AS x FROM t WHERE x > 1 ORDER BY x");
+
+        Assert.Contains(meta.FilterColumnReferences!, r => r.ColumnName == "x");
+    }
 }

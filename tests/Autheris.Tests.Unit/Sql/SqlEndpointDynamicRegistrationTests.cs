@@ -71,6 +71,22 @@ public sealed class SqlEndpointDynamicRegistrationTests
     }
 
     [Fact]
+    public async Task HandleRegisterEndpoint_WhenTheRequiredAuditWriteFails_RegistersNothing()
+    {
+        var registry = new InMemorySqlEndpointRegistry();
+        var context = CreateContext(isAdmin: true);
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton<Autheris.Application.Audit.IAuditWriter>(new InMemoryAuditWriter(new InvalidOperationException("audit store down"), throwOnAllWrites: true))
+            .BuildServiceProvider();
+        var loader = new SqlEndpointLoader(registry, NullLogger<SqlEndpointLoader>.Instance);
+        var request = new RegisterSqlEndpointRequest(Name: "active_users", Sql: "SELECT id FROM users", Summary: "s", DataSource: "default");
+
+        await Should.ThrowAsync<InvalidOperationException>(() => SqlEndpointRoutes.HandleRegisterEndpoint(request, registry, context, loader));
+
+        registry.TryGet("active_users", out _).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task HandleRegisterEndpoint_WhenNonAdmin_ReturnsForbidden()
     {
         var registry = new InMemorySqlEndpointRegistry();

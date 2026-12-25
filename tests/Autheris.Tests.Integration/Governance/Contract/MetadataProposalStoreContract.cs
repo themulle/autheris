@@ -11,7 +11,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IMetadataProposalStore</c> and <c>IMetadataProposalSetWriter</c> across PostgreSQL and SQL Server (governance step 0009): a proposal leaves pending exactly once,
+/// Contract suite for <c>IMetadataProposalStore</c> and <c>IMetadataProposalSetWriter</c> across PostgreSQL and SQL Server (governance step 0010): a proposal leaves pending exactly once,
 /// never after it expired, never for its submitter and, for an approval, only against the state hash it was computed against.
 /// </summary>
 public abstract partial class MetadataProposalStoreContract : GovernanceContractBase

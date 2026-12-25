@@ -12,7 +12,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Governance-database store of the glossaries (<c>glossaries</c>, <c>glossary_concepts</c> and the <c>glossary_state</c> generation, governance step
-/// 0011). A write increments the generation first, so writers wait for each other on that row. The terms of a document travel as one bound JSON parameter.
+/// 0012). A write increments the generation first, so writers wait for each other on that row. The terms of a document travel as one bound JSON parameter.
 /// A stored term that does not parse fails the read.
 /// </summary>
 public sealed class GlossaryStore(IGovernanceSqlDialect dialect) : IGlossaryStore

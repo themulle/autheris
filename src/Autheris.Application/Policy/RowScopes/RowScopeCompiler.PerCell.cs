@@ -57,7 +57,7 @@ public sealed partial class RowScopeCompiler
         var hardDenied = restrictions.DeniedColumns;
         var hardMasked = restrictions.MaskedColumns;
         var denyRowFilters = restrictions.DenyRowFilters;
-
+        var unmasked = await ColumnReleaseRule.CoverageForRulesAsync(contributingAllows, query, ct).ConfigureAwait(false);
         var columnUniverse = CollectColumnUniverse(metadata, contributingAllows);
         var groups = new Dictionary<string, SignatureGroup>(StringComparer.Ordinal);
         var orderedKeys = new List<string>();
@@ -67,7 +67,7 @@ public sealed partial class RowScopeCompiler
             IReadOnlyDictionary<string, Autheris.Application.Policy.Classification.ColumnClassificationGrantOutcome>? grantClassOutcomes = null;
             perGrantOutcomes?.TryGetValue(allow.Id, out grantClassOutcomes);
             var (colMap, implicitMasked) = ComputeGrantEffectiveColumns(
-                allow, metadata, columnUniverse, callerScopes, hardDenied, hardMasked, baseDecision.ScopeClearance, grantClassOutcomes);
+                allow, metadata, columnUniverse, callerScopes, hardDenied, hardMasked, baseDecision.ScopeClearance, query, unmasked, grantClassOutcomes);
 
             string sigKey = PerCellColumnPolicy.BuildSignatureKey(colMap);
             if (!groups.TryGetValue(sigKey, out var group))
@@ -102,14 +102,14 @@ public sealed partial class RowScopeCompiler
                 return DeniedPerCell(table, singleOutcome, restrictions);
             }
 
-            var cleared = baseDecision with
+            var cleared = ColumnReleaseRule.KeepRecorded(baseDecision with
             {
                 CombinedRowFilterSql = null,
                 RowFilterParameters = null,
                 ConsentFilterRecipe = null,
                 ColumnAccess = groups[orderedKeys[0]].ColumnAccess,
                 ColumnMasks = BuildClassificationMaskPolicy(combinedClassWinners) ?? baseDecision.ColumnMasks
-            };
+            }, groups[orderedKeys[0]].ImplicitMasked, contributingAllows);
             if (singleOutcome.Predicate == null)
             {
                 return new PerCellCompileResult(cleared, []);
@@ -200,7 +200,7 @@ public sealed partial class RowScopeCompiler
         {
             CombinedRowFilterSql = null,
             RowFilterParameters = null,
-            ConsentFilterRecipe = null,
+            ConsentFilterRecipe = null, UnreleasedClearColumns = null,
             ColumnAccess = combinedColumnAccess,
             RowDependentColumns = rowDependentColumns.Count > 0 ? rowDependentColumns : null,
             ColumnSignatures = perCellPolicy is not null ? sigScopes : null,
@@ -328,6 +328,8 @@ public sealed partial class RowScopeCompiler
         IReadOnlySet<string> hardDenied,
         IReadOnlySet<string> hardMasked,
         RestrictedScopeClearance? clearance,
+        TableAccessQuery query,
+        Autheris.Application.Policy.Protection.UnmaskCoverage unmasked,
         IReadOnlyDictionary<string, Autheris.Application.Policy.Classification.ColumnClassificationGrantOutcome>? classOutcomes = null)
     {
         var map = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
@@ -378,10 +380,7 @@ public sealed partial class RowScopeCompiler
 
             bool classified = ClassificationMetadata.IsColumnSensitive(metadata, metaCol, colName);
             bool hasExplicitClear = raw == ColumnAccessLevel.Clear &&
-                (classOutcome?.AccessLevel == ColumnAccessLevel.Clear || allow.ColumnRules.Any(r =>
-                    string.Equals(r.ColumnName, colName, StringComparison.OrdinalIgnoreCase) &&
-                    r.AccessLevel == ColumnAccessLevel.Clear &&
-                    ConsentResolutionService.RuleAppliesToScopes(r, callerScopes)));
+                (classOutcome?.AccessLevel == ColumnAccessLevel.Clear || ColumnReleaseRule.ReleasesOrUnmasked(allow, colName, callerScopes, query, unmasked));
 
             bool clearancePermits = clearance is null || clearance.Permits(colName);
             if (classified && (!hasExplicitClear || !clearancePermits))

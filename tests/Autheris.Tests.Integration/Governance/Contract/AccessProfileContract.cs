@@ -529,6 +529,21 @@ public abstract partial class AccessProfileContract : GovernanceContractBase
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task RenewAfterRemoval_DoesNotRecreateTheAssignment()
+    {
+        if (!Store.IsAvailable) return;
+        var p = await NewProfileAsync(MaskingPolicyMode.Default);
+        await Repo.AssignProfileAsync(p.ProfileId, UserGrant("erin", 10));
+        (await Repo.RemoveAssignmentAsync(p.ProfileId, AccessProfileSubjectType.User, "erin")).ShouldBeTrue();
+
+        await Should.ThrowAsync<KeyNotFoundException>(() =>
+            Repo.RenewAssignmentAsync(p.ProfileId, AccessProfileSubjectType.User, "erin", DateTimeOffset.UtcNow.AddDays(5), "owner2"));
+
+        (await Repo.GetProfilesForSubjectsAsync(["erin"], [], [])).ShouldBeEmpty();
+        (await Repo.GetProfileAsync(p.ProfileId))!.Assignments.ShouldBeEmpty();
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task PermanentUserAssignment_IsRejected_NoImplicitClampOrFallback()
     {
         if (!Store.IsAvailable) return;

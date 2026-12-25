@@ -451,8 +451,8 @@ public sealed class ProfileAssignmentTests
             Task.FromResult<IReadOnlyList<ConsentWorkflowRoute>>(Routes.ToList());
         public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => Task.FromResult<ConsentWorkflowRoute?>(null);
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, string? actorSid = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, string? actorSid = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId, string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>

@@ -1,6 +1,7 @@
 namespace Autheris.GraphQL.Subscriptions;
 
 using System;
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Json;
@@ -347,7 +348,7 @@ public sealed class CdcSubscriptionGovernor
                     break;
                 }
 
-                var success = await TryRenewWithRetryAsync().ConfigureAwait(false);
+                var success = await RenewKeepsStreamAsync().ConfigureAwait(false);
                 if (!success)
                 {
                     _owner._logger.LogWarning("CDC subscription slot renewal failed after retries for sid {Sid}; terminating stream.", _sid.Value);
@@ -365,7 +366,7 @@ public sealed class CdcSubscriptionGovernor
 
         internal async Task<bool> TriggerRenewalAsync()
         {
-            var success = await TryRenewWithRetryAsync().ConfigureAwait(false);
+            var success = await RenewKeepsStreamAsync().ConfigureAwait(false);
             if (!success)
             {
                 try
@@ -379,13 +380,29 @@ public sealed class CdcSubscriptionGovernor
             return success;
         }
 
-        private async Task<bool> TryRenewWithRetryAsync()
+        private enum RenewOutcome { Renewed, SlotLost, Unavailable, Cancelled }
+
+        private long _lastRenewedAt = Stopwatch.GetTimestamp();
+
+        /// <summary>
+        /// Whether the stream may go on: a renewed slot, or a state store that is unreachable while the slot is still valid (its lease runs
+        /// until the last successful renewal plus its time to live). A slot the store reports as lost ends the stream at once.
+        /// </summary>
+        private async Task<bool> RenewKeepsStreamAsync() => await TryRenewWithRetryAsync().ConfigureAwait(false) switch
+        {
+            RenewOutcome.Renewed => true,
+            RenewOutcome.Unavailable => Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastRenewedAt)) < SlotTtl,
+            _ => false
+        };
+
+        private async Task<RenewOutcome> TryRenewWithRetryAsync()
         {
             if (!_useClusterState || _owner._clusterState == null || _subjectSlotKey == null || _globalSlotKey == null || _leaseMember == null)
             {
-                return true;
+                return RenewOutcome.Renewed;
             }
 
+            bool slotLost = false;
             for (int attempt = 0; attempt <= 2; attempt++)
             {
                 try
@@ -394,12 +411,15 @@ public sealed class CdcSubscriptionGovernor
                     var r2 = await _owner._clusterState.RenewSlotAsync(_globalSlotKey, _leaseMember, SlotTtl, _cts.Token).ConfigureAwait(false);
                     if (r1 && r2)
                     {
-                        return true;
+                        Interlocked.Exchange(ref _lastRenewedAt, Stopwatch.GetTimestamp());
+                        return RenewOutcome.Renewed;
                     }
+
+                    slotLost = true;
                 }
                 catch (OperationCanceledException) when (_cts.IsCancellationRequested)
                 {
-                    return false;
+                    return RenewOutcome.Cancelled;
                 }
                 catch (Exception ex)
                 {
@@ -414,12 +434,12 @@ public sealed class CdcSubscriptionGovernor
                     }
                     catch (OperationCanceledException)
                     {
-                        return false;
+                        return RenewOutcome.Cancelled;
                     }
                 }
             }
 
-            return false;
+            return slotLost ? RenewOutcome.SlotLost : RenewOutcome.Unavailable;
         }
 
         public async ValueTask DisposeAsync()

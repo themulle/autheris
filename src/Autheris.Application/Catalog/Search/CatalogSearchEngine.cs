@@ -24,7 +24,7 @@ using Microsoft.Extensions.Options;
 /// High-performance in-process hybrid search engine for the dataset and table catalog.
 /// Combines Okapi BM25 with SIMD-accelerated vector search via Reciprocal Rank Fusion (RRF).
 /// </summary>
-public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchStatusRecorder
+public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchStatusRecorder, ICatalogSearchVectorRetry
 {
     private readonly ILocalEmbeddingGenerator _embeddingGenerator;
     private readonly IOptions<CatalogSearchOptions> _options;
@@ -164,6 +164,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
             var prepared = await PrepareDocumentsAsync(activeTables, ct).ConfigureAwait(false);
             var vectors = await ResolveEmbeddingsWithCacheAsync(prepared, existingVectorIndex: null, ct).ConfigureAwait(false);
             var baseSnapshot = BuildCleanSnapshot(prepared, vectors, _timeProvider.GetUtcNow());
+            ScheduleMissingVectorRetry(prepared, vectors);
 
             lock (_stateLock)
             {
@@ -248,6 +249,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
             }
 
             Interlocked.Exchange(ref _currentSnapshot, nextSnapshot);
+            ScheduleMissingVectorRetry(preparedDocs, resolvedVectors);
             if (!_compactionInProgress && ShouldCompact(nextSnapshot))
             {
                 _compactionInProgress = true;

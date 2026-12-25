@@ -185,6 +185,24 @@ public sealed class CdcSubscriptionGovernorClusterTests
     }
 
     [Fact]
+    public async Task Lease_RenewalStoreUnavailable_KeepsTheStreamWhileTheSlotIsStillValid()
+    {
+        var clusterState = Substitute.For<IDistributedClusterStateProvider>();
+        clusterState.TryAcquireSlotAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<bool?>(true));
+        clusterState.RenewSlotAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<bool>(Task.FromException<bool>(new InvalidOperationException("store unavailable"))));
+
+        var (governor, audit, resolver) = CreateGovernor(clusterState);
+        using var streamCts = new CancellationTokenSource();
+
+        await using var lease = await governor.AdmitAsync(CreateUser("S-1-USER"), "cdc_orders", new TableIdentifier("default", "public", "orders"), resolver, audit, CancellationToken.None, streamCts, Gate);
+
+        (await lease.TriggerRenewalAsync()).ShouldBeTrue();
+        lease.IsStreamCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Redis_TryAcquireSlot_ConcurrentAcquires_RespectLimit()
     {
         var clusterState = new InMemoryClusterStateProvider();

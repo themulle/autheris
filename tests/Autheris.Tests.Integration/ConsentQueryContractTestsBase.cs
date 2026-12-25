@@ -41,6 +41,7 @@ public abstract class ConsentQueryContractTestsBase : IAsyncLifetime
     {
         var repo = await CreateRepositoryAsync();
         Available = repo != null;
+        ContainerStartup.RequireWhenMissing(Available, "The governance database of the consent query contract");
         if (repo != null)
         {
             Repo = repo;

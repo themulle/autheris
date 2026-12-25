@@ -89,7 +89,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 }
 
                 var stored = doc with { Version = nextVersion };
-                _rows[key] = stored;
+                _rows[key] = stored with { DiscoveryHidden = existing?.DiscoveryHidden ?? doc.DiscoveryHidden };
                 last = stored;
             }
 
@@ -118,7 +118,7 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 var version = _rows.TryGetValue(key, out var existing) ? existing.Version + 1 : 1;
                 var updatedAt = raw.UpdatedAt == default ? _timeProvider.GetUtcNow() : raw.UpdatedAt;
                 last = raw with { IsUserContent = false, Version = version, UpdatedAt = updatedAt, DeletedAt = null };
-                _rows[key] = last;
+                _rows[key] = last with { DiscoveryHidden = existing?.DiscoveryHidden ?? false };
                 written++;
             }
 
@@ -158,7 +158,8 @@ internal sealed class InMemoryDocumentRepository : IDocumentRepository
                 UpdatedAt = updatedAt,
                 DeletedAt = null
             };
-            _rows[key] = updated;
+            // As the SQL store: a write never changes the discovery flag, and its outcome carries the written record, not the flag.
+            _rows[key] = updated with { DiscoveryHidden = existing.DiscoveryHidden };
             return Task.FromResult(new DocWriteOutcome(DocWriteStatus.Replaced, updated));
         }
     }

@@ -34,7 +34,7 @@ public sealed class ConsentColumnSnapshotRPol11Tests
             ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["email"] = new MaskingRule { RuleType = "HMAC" } }
         }.WithPii("ssn");
 
-        ConsentColumnSnapshot.FromMetadata(meta).Select(r => (r.ColumnName, r.AccessLevel)).ShouldBe(
+        ConsentColumnSnapshot.ForRequest(Guid.NewGuid(), meta, null, grantReadColumns: true).Select(r => (r.ColumnName, r.AccessLevel)).ShouldBe(
         [
             ("id", ColumnAccessLevel.Clear),
             ("ssn", ColumnAccessLevel.Mask),

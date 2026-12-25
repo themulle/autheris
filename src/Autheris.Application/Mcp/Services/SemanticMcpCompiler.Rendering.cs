@@ -238,13 +238,12 @@ public sealed partial class SemanticMcpCompiler
             var hiddenByTable = new Dictionary<TableIdentifier, IReadOnlySet<string>>();
             foreach (var vt in allVisibleTables)
             {
-                var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var hidden = ExampleHiddenColumns.Of(vt);
                 foreach (var col in vt.Columns)
                 {
-                    if (col.DiscoveryHidden ||
-                        (vt.ColumnMaskingRules != null &&
-                         vt.ColumnMaskingRules.TryGetValue(col.ColumnName, out var rule) &&
-                         string.Equals(rule.RuleType, "DENY", StringComparison.OrdinalIgnoreCase)))
+                    if (vt.ColumnMaskingRules != null &&
+                        vt.ColumnMaskingRules.TryGetValue(col.ColumnName, out var rule) &&
+                        string.Equals(rule.RuleType, "DENY", StringComparison.OrdinalIgnoreCase))
                     {
                         hidden.Add(col.ColumnName);
                     }
@@ -306,7 +305,7 @@ public sealed partial class SemanticMcpCompiler
                     ? h
                     : new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
                 candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
-                ct).ConfigureAwait(false);
+                _options?.Value.WebSql?.DefaultDataSourceName, ct).ConfigureAwait(false);
             goldens = await _goldenQueryService.GetGoldenQueriesAsync(
                 view.ToContext(), domain, table, ct).ConfigureAwait(false);
         }

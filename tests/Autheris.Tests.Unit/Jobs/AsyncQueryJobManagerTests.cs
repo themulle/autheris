@@ -403,6 +403,36 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelDuringAStart_LeavesTheCancelledRecordInTheCluster()
+    {
+        var cluster = new Autheris.Tests.Common.Fakes.StubClusterStateProvider();
+        var topology = new Autheris.Application.State.ClusterStateTopology(Autheris.Application.State.ClusterStateMode.External);
+        var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment, clusterState: cluster, topology: topology);
+        var owner = CreateUser("starter");
+        var queued = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), owner);
+        var running = queued with { State = AsyncJobState.Running, StartedAt = DateTimeOffset.UtcNow };
+        var cancelled = queued with { State = AsyncJobState.Cancelled, CompletedAt = DateTimeOffset.UtcNow, ErrorMessage = "Job cancelled by user request." };
+        var moved = false;
+        cluster.OnBeforeSet = _ =>
+        {
+            if (!moved)
+            {
+                moved = true;
+                manager.UpdateJob(cancelled);
+            }
+
+            return ValueTask.CompletedTask;
+        };
+
+        await manager.TryTransitionAsync(running, CancellationToken.None);
+
+        var remote = new AsyncQueryJobManager(_auditLogRepo, environment: _environment, clusterState: cluster, topology: topology);
+        var seen = await remote.GetJobAsync(queued.JobId, "starter");
+        seen.ShouldNotBeNull();
+        seen.State.ShouldBe(AsyncJobState.Cancelled);
+    }
+
+    [Fact]
     public async Task OpaqueOwnerIdsDifferingOnlyByCase_CannotReadOrCancelEachOthersJobs()
     {
         var cluster = new Autheris.Application.State.InMemoryClusterStateProvider();

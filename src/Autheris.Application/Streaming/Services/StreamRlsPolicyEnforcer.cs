@@ -120,7 +120,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         var userSidNullable = subscriber.GetUserSid();
         if (userSidNullable == null)
         {
-            return StreamSecurityDecision.Denied("Access denied: no subject identifier");
+            return StreamSecurityDecision.IdentityDenied("Access denied: no subject identifier");
         }
 
         var userSid = userSidNullable.Value;
@@ -134,7 +134,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         if (scopes.Count > 0 && IsTokenExpired(subscriber))
         {
             _logger.LogDebug("Streaming event '{EventId}' dropped: the subscriber token (scopes) has expired", cdcEvent.EventId);
-            return StreamSecurityDecision.Denied("Token expired");
+            return StreamSecurityDecision.IdentityDenied("Token expired");
         }
 
         // 3. Catalog metadata is mandatory (dialect, column list, masking rules) -> fail-closed
@@ -204,7 +204,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         if (subject.GroupsExpireAt is { } groupsExpireAt && groupsExpireAt <= _time.GetUtcNow())
         {
             _logger.LogDebug("Streaming event '{EventId}' dropped: subscriber group resolution expired", cdcEvent.EventId);
-            return StreamSecurityDecision.Denied("Principal group claims expired");
+            return StreamSecurityDecision.IdentityDenied("Principal group claims expired");
         }
 
         TableAccessDecision pdpDecision;
@@ -241,6 +241,12 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             }
 
             decision = pdpDecision;
+        }
+
+        if (pdpDecision.EvaluatedByPdp)
+        {
+            // The decision point settled which recorded clear columns are masked or released; its level is applied to every column below.
+            decision = decision with { UnreleasedClearColumns = pdpDecision.UnreleasedClearColumns };
         }
 
         if (!string.IsNullOrWhiteSpace(pdpDecision.MandatoryRowPredicateSql))

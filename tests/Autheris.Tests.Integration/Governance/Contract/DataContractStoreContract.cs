@@ -10,7 +10,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Contract suite for <c>IDataContractStore</c> across PostgreSQL and SQL Server (governance step 0008): replacement by table key, results that
+/// Contract suite for <c>IDataContractStore</c> across PostgreSQL and SQL Server (governance step 0009): replacement by table key, results that
 /// survive an unchanged definition, idempotent and ordered result intake, and the generation every visible change increments.
 /// </summary>
 public abstract class DataContractStoreContract : GovernanceContractBase

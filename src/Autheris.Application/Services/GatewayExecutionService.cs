@@ -205,7 +205,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         if (!decision.IsAllowed)
         {
             await GovernedQueryStages.RecordTableReadAsync(
-                _auditWriter, userSid, table, allowed: false,
+                _auditWriter, userSid, metadata.Identifier, allowed: false,
                 GovernedQueryStages.DecisionDetails(decision), ct,
                 usageRecorder: _usageRecorder,
                 dataSource: metadata.Table.SourceName).ConfigureAwait(false);
@@ -331,7 +331,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             failureDetails["is_allowed"] = false;
             failureDetails["reasons"] = new[] { ex.Message };
             await GovernedQueryStages.RecordTableReadAsync(
-                _auditWriter, userSid, table, allowed: false, failureDetails, ct,
+                _auditWriter, userSid, metadata.Identifier, allowed: false, failureDetails, ct,
                 usageRecorder: _usageRecorder,
                 dataSource: metadata.Table.SourceName).ConfigureAwait(false);
             throw;

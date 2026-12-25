@@ -158,6 +158,14 @@ public sealed class BasicAuthenticationHandler : AuthenticationHandler<Authentic
         return Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     }
 
+    /// <summary>The shared marker key; a key below the minimum length leaves the marker disabled (every replica verifies itself).</summary>
+    private byte[]? ResolveMarkerKey(string secretRef)
+    {
+        var key = (Context.RequestServices?.GetService(typeof(Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)) as Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)
+            ?.GetSecretBytes(secretRef);
+        return _isDevelopment || key is { Length: >= Autheris.Application.Security.SecretKeyRequirements.MinimumKeyBytes } ? key : null;
+    }
+
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!_gatewayOptions.Authentication.BasicAuth.Enabled)
@@ -231,9 +239,7 @@ public sealed class BasicAuthenticationHandler : AuthenticationHandler<Authentic
         string? credentialVersion = null;
         if (configuredUser != null)
         {
-            guard.ConfigureSharedMarker(secretRef =>
-                (Context.RequestServices?.GetService(typeof(Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)) as Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider)
-                ?.GetSecretBytes(secretRef));
+            guard.ConfigureSharedMarker(ResolveMarkerKey);
             credentialVersion = BasicAuthAttemptGuard.CredentialVersion(configuredUser.Password);
             if (!isCached)
             {

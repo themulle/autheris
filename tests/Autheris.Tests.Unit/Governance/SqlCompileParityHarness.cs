@@ -52,14 +52,19 @@ internal sealed class SqlCompileParityHarness
     public static SqlCompileParityHarness Executing(params Consent[] consents) =>
         new(compileCheck: null, groupSidResolver: null, realmRegistry: null, consents, executes: true);
 
+    /// <summary>Like <see cref="Executing"/>, over another definition of the table <see cref="Table"/> (for example with a masking rule).</summary>
+    public static SqlCompileParityHarness ExecutingOn(TableMetadata table, params Consent[] consents) =>
+        new(compileCheck: null, groupSidResolver: null, realmRegistry: null, consents, executes: true, table);
+
     private SqlCompileParityHarness(
         ISqlCompileParityCheck? compileCheck,
         Autheris.Application.Identity.IGroupSidResolver? groupSidResolver,
         Autheris.Application.Identity.IIdentityRealmRegistry? realmRegistry,
         Consent[] consents,
-        bool executes)
+        bool executes,
+        TableMetadata? table = null)
     {
-        var tables = new InMemoryTableMetadataRepository([DemoTable()]);
+        var tables = new InMemoryTableMetadataRepository([table ?? DemoTable()]);
         var consentRepository = new InMemoryConsentRepository(consents);
         Governed = GovernedSqlExecutionServiceFactory.Create(
             Options.Create(new GatewayOptions

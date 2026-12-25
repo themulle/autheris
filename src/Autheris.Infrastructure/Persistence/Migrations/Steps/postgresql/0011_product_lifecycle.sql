@@ -1,5 +1,5 @@
 -- guard: SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'data_product_refresh_requests'
--- Governance schema step 0010 (postgresql), issue #1971: product lifecycle and the records around it. The lifecycle is a column of its own, never
+-- Governance schema step 0011 (postgresql), issue #1971: product lifecycle and the records around it. The lifecycle is a column of its own, never
 -- a status value, because a load writes the status and must not change the lifecycle. Every existing product reads as PUBLISHED. Intake
 -- decisions, load runs and refresh requests belong to a product and go with it.
 ALTER TABLE data_products ADD COLUMN lifecycle VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED' CONSTRAINT ck_data_products_lifecycle CHECK (lifecycle IN ('PROPOSED', 'IN_REVIEW', 'DEFERRED', 'REJECTED', 'PUBLISHED', 'DEPRECATED'));

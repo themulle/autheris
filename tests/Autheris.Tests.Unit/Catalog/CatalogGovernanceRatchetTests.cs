@@ -372,6 +372,8 @@ public sealed class CatalogGovernanceRatchetTests
         // In-memory search text of a semantic model (#1753), read from the semantic catalog; never persisted, so never merged.
         nameof(TableMetadata.SemanticMetrics),
         nameof(TableMetadata.Glossary),
+        // Transient result of the visibility filter for one caller: a merge drops it (Merge_DropsTheWithheldColumnsOfAFilteredTable).
+        nameof(TableMetadata.WithheldColumns),
         nameof(TableMetadata.EstimatedRowCount),
         nameof(TableMetadata.ExpectedRows),
         nameof(TableMetadata.IngestedAt),
@@ -435,6 +437,15 @@ public sealed class CatalogGovernanceRatchetTests
             Equals(actual, expected).ShouldBeTrue(
                 $"TableMetadata.{property.Name} must survive the merge without drift");
         }
+    }
+
+    [Fact]
+    public void Merge_DropsTheWithheldColumnsOfAFilteredTable()
+    {
+        var id = new TableIdentifier("d", "s", "t");
+        var filtered = new TableMetadata { Identifier = id, Table = new Table { SourceName = "d", SchemaName = "s", TableName = "t" }, Columns = [new TableColumn { ColumnName = "a" }], WithheldColumns = ["b"] };
+
+        CatalogGovernanceRatchet.Merge(filtered with { WithheldColumns = ["c"] }, filtered).WithheldColumns.ShouldBeEmpty();
     }
 
     [Fact]

@@ -337,6 +337,13 @@ public sealed record TableMetadata
     /// <summary>Issue #111: which restriction applied to this row; set explicitly by the visibility filter, default <see cref="Model.CatalogView.Unmarked"/> (most restrictive).</summary>
     public CatalogView CatalogView { get; init; } = CatalogView.Unmarked;
 
+    /// <summary>
+    /// Names of the columns the visibility filter removed from <see cref="Columns"/> for one caller, so a text that names one of them can be
+    /// recognised without another metadata read. Set only by that filter, never persisted, never serialized and never shown.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> WithheldColumns { get; init; } = Array.Empty<string>();
+
     /// <summary>Issue #111: persisted dataset tags (admin and dbt source), overlaid by the repositories. <see cref="Table.Tags"/> is never written by repositories; tags are not policy inputs.</summary>
     public IReadOnlyList<string> CatalogTags { get; init; } = Array.Empty<string>();
 

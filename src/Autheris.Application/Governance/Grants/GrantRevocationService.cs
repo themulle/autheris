@@ -179,7 +179,7 @@ public sealed class GrantRevocationService : IGrantRevocationService
                     }
                 }
 
-                if (truncated || handled >= maxItems || !addedNew || page.Count < pageSize || lastId == afterId)
+                if ((truncated |= handled >= maxItems && page.Count >= pageSize) || handled >= maxItems || !addedNew || page.Count < pageSize || lastId == afterId)
                 {
                     break;
                 }

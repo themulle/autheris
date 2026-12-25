@@ -389,6 +389,8 @@ public static partial class CatalogApiEndpoints
                 ApiProblems.Unauthorized(result.ErrorCode ?? ApiErrorCodes.Unauthorized, result.Message ?? "Authentication is required.", httpContext),
             Autheris.Application.Catalog.Discovery.DiscoveryArtifactOutcome.Forbidden =>
                 ApiProblems.Forbidden(result.ErrorCode ?? ApiErrorCodes.DiscoveryNotPermitted, result.Message ?? "Catalog discovery is not permitted.", httpContext),
+            Autheris.Application.Catalog.Discovery.DiscoveryArtifactOutcome.RateLimited =>
+                ApiProblems.TooManyRequests(result.ErrorCode ?? ApiErrorCodes.TooManyRequests, result.Message ?? "Rate limit exceeded.", httpContext, result.RetryAfterSeconds),
             Autheris.Application.Catalog.Discovery.DiscoveryArtifactOutcome.Unavailable =>
                 ApiProblems.ServiceUnavailable(result.ErrorCode ?? ApiErrorCodes.ServiceUnavailable, result.Message ?? "Catalog discovery is temporarily unavailable.", httpContext),
             _ => Results.Ok(result.Payload ?? new Autheris.Application.Catalog.Discovery.DiscoverySamplesResponse(false, []))

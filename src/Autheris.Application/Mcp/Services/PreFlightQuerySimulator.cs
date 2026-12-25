@@ -59,29 +59,31 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
             ));
         }
 
-        int requestedLimit = -1;
-        int fieldCount = 0;
-        bool hasFilter = false;
-
+        var estimate = new Estimate(doc.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal));
         foreach (var def in doc.Definitions)
         {
             if (def is OperationDefinitionNode op)
             {
-                CountFieldsAndInspectArgs(op.SelectionSet, ref fieldCount, ref requestedLimit, ref hasFilter);
+                estimate.Visit(op.SelectionSet, 1, 0);
             }
         }
 
-        if (fieldCount == 0)
+        long cells = estimate.Cells;
+        long maxRows = estimate.MaxRows;
+        if (cells == 0)
         {
-            fieldCount = 5; // default fallback
+            cells = 5 * DefaultRows; // default fallback
+            maxRows = DefaultRows;
         }
 
-        int estimatedRows = requestedLimit > 0 ? requestedLimit : 100;
-        int estimatedTokens = estimatedRows * fieldCount * 4;
-        long estimatedScanBytes = (long)estimatedRows * fieldCount * 128L;
+        bool requestedLimitGiven = estimate.HasLimit;
+        bool hasFilter = estimate.HasFilter;
+        int estimatedRows = (int)Math.Min(maxRows, int.MaxValue);
+        int estimatedTokens = (int)Math.Min(cells * 4, int.MaxValue);
+        long estimatedScanBytes = Math.Min(cells, long.MaxValue / 128L) * 128L;
 
         var recommendations = new List<string>();
-        if (requestedLimit <= 0)
+        if (!requestedLimitGiven)
         {
             recommendations.Add("Add a 'first' or 'limit' argument (e.g. first: 50) to bound the number of returned tokens.");
         }
@@ -132,45 +134,71 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
     }
 
     private const int MaxAstDepth = 40;
+    private const int DefaultRows = 100;
+    private const long RowCap = 1_000_000_000_000L;
 
-    private static void CountFieldsAndInspectArgs(
-        SelectionSetNode selectionSet,
-        ref int fieldCount,
-        ref int limit,
-        ref bool hasFilter,
-        int currentDepth = 0)
+    /// <summary>
+    /// Counts the values a query can return: every field counts once per row of its level, and the limits of the nested levels multiply.
+    /// Fragments are expanded; a limit that is not a literal is unknown and counts as the default row count.
+    /// </summary>
+    private sealed class Estimate(IReadOnlyDictionary<string, FragmentDefinitionNode> fragments)
     {
-        if (currentDepth > MaxAstDepth)
+        private readonly HashSet<string> _expanding = new(StringComparer.Ordinal);
+
+        public long Cells { get; private set; }
+        public long MaxRows { get; private set; }
+        public bool HasLimit { get; private set; }
+        public bool HasFilter { get; private set; }
+
+        public void Visit(SelectionSetNode selectionSet, long parentRows, int depth)
         {
-            return;
+            if (depth > MaxAstDepth)
+            {
+                return;
+            }
+
+            foreach (var sel in selectionSet.Selections)
+            {
+                switch (sel)
+                {
+                    case FieldNode fn:
+                        VisitField(fn, parentRows, depth);
+                        break;
+                    case InlineFragmentNode inline:
+                        Visit(inline.SelectionSet, parentRows, depth);
+                        break;
+                    case FragmentSpreadNode spread when fragments.TryGetValue(spread.Name.Value, out var fragment) && _expanding.Add(spread.Name.Value):
+                        Visit(fragment.SelectionSet, parentRows, depth);
+                        _expanding.Remove(spread.Name.Value);
+                        break;
+                }
+            }
         }
 
-        foreach (var sel in selectionSet.Selections)
+        private void VisitField(FieldNode fn, long parentRows, int depth)
         {
-            if (sel is FieldNode fn)
+            long? own = null;
+            foreach (var arg in fn.Arguments)
             {
-                fieldCount++;
-
-                foreach (var arg in fn.Arguments)
+                var argName = arg.Name.Value;
+                if (argName is "first" or "limit" or "top" or "take")
                 {
-                    var argName = arg.Name.Value;
-                    if (argName is "first" or "limit" or "top" or "take")
-                    {
-                        if (arg.Value is IntValueNode ivn && int.TryParse(ivn.Value, out var parsed))
-                        {
-                            limit = parsed;
-                        }
-                    }
-                    else if (argName is "filter" or "where")
-                    {
-                        hasFilter = true;
-                    }
+                    HasLimit = true;
+                    own = arg.Value is IntValueNode ivn && long.TryParse(ivn.Value, out var parsed) && parsed > 0 ? parsed : DefaultRows;
                 }
-
-                if (fn.SelectionSet != null)
+                else if (argName is "filter" or "where")
                 {
-                    CountFieldsAndInspectArgs(fn.SelectionSet, ref fieldCount, ref limit, ref hasFilter, currentDepth + 1);
+                    HasFilter = true;
                 }
+            }
+
+            // A root field without a limit is estimated with the default row count; a nested field without one adds no multiplier.
+            var rows = Math.Min(parentRows * (own ?? (depth == 0 ? DefaultRows : 1)), RowCap);
+            Cells = Math.Min(Cells + rows, RowCap);
+            MaxRows = Math.Max(MaxRows, rows);
+            if (fn.SelectionSet != null)
+            {
+                Visit(fn.SelectionSet, rows, depth + 1);
             }
         }
     }

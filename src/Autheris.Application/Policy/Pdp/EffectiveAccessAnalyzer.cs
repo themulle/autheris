@@ -420,11 +420,8 @@ internal static class EffectiveAccessAnalyzer
 
         var level = ConsentResolutionService.ResolveConsentColumnLevel(consent, column);
         if (level == ColumnAccessLevel.Clear &&
-            consent.IsPatternGrant &&
             TableAccessDecision.IsCatalogSensitive(column, table) &&
-            !consent.ColumnRules.Any(r =>
-                string.Equals(r.ColumnName, column, StringComparison.OrdinalIgnoreCase) &&
-                r.AccessLevel == ColumnAccessLevel.Clear))
+            !ColumnReleaseRule.Releases(consent, column, callerScopes: null))
         {
             return ColumnAccessLevel.Mask;
         }

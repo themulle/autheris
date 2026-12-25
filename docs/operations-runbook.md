@@ -461,6 +461,49 @@ WHERE c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
 
 The query is read-only. Remedy for a deputy relation: send it again from its source system (`PUT /api/v1/governance/deputies/sources/{source}/relations/{externalId}` or the next reconciliation) naming both persons by realm-qualified user key, SID or directory id; the gateway resolves them and replaces the stored keys. Remedy for a grant: revoke it and request it again for the bound identifier of the user (the SID or realm-qualified key). A grant with such a reference never opened data access, because data access also matches bound identifiers only.
 
+### 4.ak4 Columns that a grant recorded as clear before they were protected
+
+A column rule of a grant that says `Clear` carries the reason (`CONSENT_COLUMN_RULES.clear_origin`):
+
+- **`RELEASE`:** the column was protected when the rule was written, and the author stated it in clear (consent manifest or access plan). The column stays in clear.
+- **`SNAPSHOT`:** the column was not protected at that time. A mask override or classification that is added later masks the column, on every channel. Filters, sorting, grouping and aggregates on it are then refused like on any other masked column.
+- **`NULL`:** the rule was stored without a reason: every row from before governance schema step `consent_column_rule_origin`, and every row a replica of an earlier version writes during a rolling upgrade. It counts as `SNAPSHOT`.
+
+A release stands until the grant ends: changing the mask function of an override, or removing a classification and adding it again, does not change the reason of a rule. A classified column is in clear only under an active unmask grant or an effective `Unmasked` profile, whatever the rule says.
+
+The schema step records `RELEASE` for existing rows only where the stored data proves it: a manifest grant that was never renewed, on a column whose table-wide mask override is not younger than the grant, without an earlier manifest grant for the same grantee, table and clear column from before that override. It cannot prove a release for access plan grants (stored without a source of their own), for renewed grants, and where the override was edited after the grant (only the time of the last edit is stored).
+
+**Before the upgrade**, list the grants that name a column in clear which only a mask override protects (PostgreSQL and SQL Server, from version 3.4.0 on). `protected_since` is the last edit of the override; `covered_by_unmask_grant = 1` means that the grantee keeps the clear text through an unmask grant of its own:
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, t.source_name, t.schema_name, t.table_name, tc.column_name,
+       c.grant_source, c.renewal_count, c.valid_from, c.valid_to, p.protected_since,
+       CASE WHEN EXISTS (
+         SELECT 1 FROM CONSENTS u
+         WHERE u.table_id = c.table_id AND u.grant_kind = 'UNMASK' AND u.effect = 'ALLOW' AND u.is_revoked = 0
+           AND u.valid_from <= CURRENT_TIMESTAMP AND u.valid_to > CURRENT_TIMESTAMP
+           AND u.grantee_type = c.grantee_type AND u.grantee_sid = c.grantee_sid
+           AND (u.target_columns IS NULL OR u.target_columns = '[]' OR LOWER(u.target_columns) LIKE CONCAT('%"', LOWER(tc.column_name), '"%'))
+       ) THEN 1 ELSE 0 END AS covered_by_unmask_grant
+FROM CONSENTS c
+JOIN CONSENT_COLUMN_RULES r ON r.consent_id = c.id AND r.access_level = 2
+JOIN TABLES t ON t.id = c.table_id
+JOIN TABLE_COLUMNS tc ON tc.table_id = c.table_id AND LOWER(tc.column_name) = LOWER(r.column_name)
+JOIN (SELECT m.table_column_id, MAX(m.updated_at) AS protected_since FROM COLUMN_MASK_OVERRIDES m WHERE m.code IS NULL GROUP BY m.table_column_id) p
+  ON p.table_column_id = tc.id
+WHERE c.effect = 'ALLOW' AND c.grant_kind = 'DATA' AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+  AND NOT EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = tc.id)
+ORDER BY t.source_name, t.schema_name, t.table_name, tc.column_name, c.grantee_sid;
+```
+
+The query is read-only. An unmask grant of a group the grantee belongs to is not taken into account. Classified columns are not listed: they were masked before the upgrade as well. Pattern grants have no table; list the ones with a clear rule with `SELECT c.id, c.object_pattern, c.grantee_sid, r.column_name FROM CONSENTS c JOIN CONSENT_COLUMN_RULES r ON r.consent_id = c.id AND r.access_level = 2 WHERE c.object_pattern IS NOT NULL AND c.is_revoked = 0` and compare the columns with the overrides of the matching tables. After the upgrade, add `AND (r.clear_origin IS NULL OR r.clear_origin <> 'RELEASE')` to list what is masked now.
+
+**Confirming a release.** Where the clear text is intended, request an unmask grant for the column (`POST /api/v1/consents/requests` with `kind` `UNMASK`, naming the grantee, the table and the column) and have it approved; this works before and after the upgrade. For a manifest grant, state the column anew: apply the manifest once with the column as `Mask` and then again with `Clear`. Applying an unchanged manifest again, restoring an older one or changing another part of the policy keeps the reason of the rule. Do not edit the rule rows.
+
+**Finding the reason of a masked column.** The access explanation of the caller lists the reason `SNAPSHOT_CLEAR_MASKED` with the column. The grant list (`GET /api/v1/grants`) shows owners, reviewers, auditors and administrators `clearColumns` with the origin `RELEASE`, `SNAPSHOT` or `NOT_RECORDED` per column.
+
+**Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
+
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
 A governed aggregation that groups by a column whose type cannot be grouped is refused with the fixed `AGGREGATION_NOT_SUPPORTED` answer. Every refusal writes one Required-tier audit entry with event type `AGGREGATE_QUERY` and decision `DENY`. The details of that entry carry, in this order, `is_allowed`, `reasons`, `group_by`, `filter`, `refusal_reason` and `group_key_type_family`.
@@ -832,6 +875,11 @@ The error names the tables, keys and counts and lists at most ten tenant ids. Wh
 2. Decide per extra tenant: move it to a deployment of its own (restore a copy of the database for it and delete the other tenants' rows there), or export and delete its governance data in this database.
 3. For a key collision, remove or rename the duplicate rows listed in the error (for example two access profiles with the same id in different tenants).
 4. Rerun `Autheris.Api --migrate-governance` (or start the new build in `Apply` mode). Do not edit `autheris_schema_migrations`.
+
+Two situations that the precondition does not report in these words:
+
+- **One group mapped to both `ClusterAdmin` and `TenantAdmin`.** Both rows become `GatewayAdmin`, which breaks the key of the role mapping, and the step fails with a unique-violation error and rolls back. Before the upgrade, delete one of the two mappings of such a group (the remaining one keeps the same effect).
+- **Several Autheris instances in one PostgreSQL database, each with its own schema.** The guards of steps `0002` to `0007` look up tables by name without the schema, so a login that can see the other schema skips a step and the shape check then refuses to start. Run each instance with a login that sees only its own schema until the upgrade has completed.
 
 ### 13.3 Redis
 
