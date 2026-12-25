@@ -62,6 +62,15 @@ public sealed class McpQueryGuideSqlExamplesTests
         new($"SELECT {name}(a, b) AS r FROM t", d => Caps(d).HasTryArithmetic ? Ok : GovernedSqlErrorCodes.FunctionNotPermitted)
     ];
 
+    /// <summary>A statement with <c>convert_timezone</c>: accepted where the source has the function; under a row policy a cast of a parameter is not.</summary>
+    private static Probe[] Zoned(string sql) => [.. ZonedWithoutPolicy(sql), .. ZonedWithoutPolicy(sql).Select(p => p with
+    {
+        Expected = d => sql.Contains("CAST(@", StringComparison.Ordinal) && p.Expected(d) == Ok ? GovernedSqlErrorCodes.RowPolicyExpressionNotAllowed : p.Expected(d),
+        RowPolicy = true
+    })];
+
+    private static Probe[] ZonedWithoutPolicy(string sql) => [new(sql, d => Caps(d).SupportsTimeZoneConversion ? Ok : GovernedSqlErrorCodes.FunctionNotPermitted)];
+
     /// <summary>A recursive CTE body without the keyword: an anchor and a recursive member that reads <c>r</c>.</summary>
     private const string Steps = "r (k) AS (SELECT x FROM t WHERE x = 1 UNION ALL SELECT t.x FROM t JOIN r ON t.x = r.k + 1) SELECT k FROM r";
 
@@ -179,6 +188,20 @@ public sealed class McpQueryGuideSqlExamplesTests
         // Time Stamps & Time Zones
         ["convert_timezone('UTC', 'Europe/Berlin', ts)"] =
             [new("SELECT convert_timezone('UTC', 'Europe/Berlin', ts) AS l FROM t", d => Caps(d).SupportsTimeZoneConversion ? Ok : GovernedSqlErrorCodes.FunctionNotPermitted)],
+        ["convert_timezone('Europe/Berlin', CURRENT_TIMESTAMP)"] = Zoned("SELECT convert_timezone('Europe/Berlin', CURRENT_TIMESTAMP) AS l FROM t"),
+        ["CAST(convert_timezone('Europe/Berlin', CURRENT_TIMESTAMP) AS date)"] = Zoned("SELECT CAST(convert_timezone('Europe/Berlin', CURRENT_TIMESTAMP) AS date) AS l FROM t"),
+        ["convert_timezone('Europe/Berlin', ts)"] = Zoned("SELECT x FROM t WHERE convert_timezone('Europe/Berlin', tsz) >= CAST(@day AS timestamp)"),
+        ["ts >= convert_timezone('Europe/Berlin', 'UTC', CAST(@day AS timestamp)) AND ts < convert_timezone('Europe/Berlin', 'UTC', date_add('day', 1, CAST(@day AS timestamp)))"] =
+            Zoned("SELECT x FROM t WHERE tsz >= convert_timezone('Europe/Berlin', 'UTC', CAST(@day AS timestamp)) AND tsz < convert_timezone('Europe/Berlin', 'UTC', date_add('day', 1, CAST(@day AS timestamp)))"),
+        ["TIMESTAMP '2026-03-29 00:00:00'"] =
+            Zoned("SELECT x FROM t WHERE tsz >= convert_timezone('Europe/Berlin', 'UTC', TIMESTAMP '2026-03-29 00:00:00') AND tsz < convert_timezone('Europe/Berlin', 'UTC', date_add('day', 1, TIMESTAMP '2026-03-29 00:00:00'))"),
+        ["current_date"] = [new("SELECT current_date AS d FROM t", All(Ok))],
+        ["CAST(zoned_ts AS timestamp)"] =
+        [
+            new("SELECT CAST(tsz AS timestamp) AS l FROM t", All(Ok)),
+            new("SELECT convert_timezone('UTC', 'Europe/Berlin', CAST(tsz AS timestamp)) AS l FROM t",
+                d => Caps(d).SupportsTimeZoneConversion ? GovernedSqlErrorCodes.TimeZoneArgument : GovernedSqlErrorCodes.FunctionNotPermitted)
+        ],
         ["CAST(ts AS timestamp)"] = [new("SELECT CAST(ts AS timestamp) AS l FROM t", All(Ok))],
     };
 
@@ -328,7 +351,8 @@ public sealed class McpQueryGuideSqlExamplesTests
                 [
                     new CatalogColumn("id", "INTEGER"), new CatalogColumn("x", "INTEGER"), new CatalogColumn("a", "INTEGER"), new CatalogColumn("b", "INTEGER"),
                     new CatalogColumn("name", "VARCHAR"), new CatalogColumn("created", "TIMESTAMP"), new CatalogColumn("created_at", "TIMESTAMP"),
-                    new CatalogColumn("label", "VARCHAR"), new CatalogColumn("col", "VARCHAR"), new CatalogColumn("ts", zoneLess)
+                    new CatalogColumn("label", "VARCHAR"), new CatalogColumn("col", "VARCHAR"), new CatalogColumn("ts", zoneLess),
+                    new CatalogColumn("tsz", dialect switch { TargetSqlDialect.SqlServer => "datetimeoffset", TargetSqlDialect.PostgreSql => "timestamptz", _ => "TIMESTAMP WITH TIME ZONE" })
                 ], 1),
                 new TableCatalogEntry(T2, [new CatalogColumn("x", "INTEGER"), new CatalogColumn("ts", "TIMESTAMP"), new CatalogColumn("label", "VARCHAR")], 1),
                 new TableCatalogEntry(Invoices,

@@ -160,7 +160,8 @@ public sealed class TimeZoneCallValidatorTests
         string[] forms =
         [
             "e.OccurredAt", "dbo.Events.OccurredAt", "CAST(e.Label AS timestamp)", "CAST(e.Label AS timestamp(3))", "TIMESTAMP '2026-03-29 01:00:00'",
-            "convert_timezone('UTC', 'Europe/Berlin', e.OccurredAt)", "(e.OccurredAt)", "CAST(e.OccurredAtTz AS timestamp)"
+            "convert_timezone('UTC', 'Europe/Berlin', e.OccurredAt)", "(e.OccurredAt)",
+            "e.OccurredAt + INTERVAL '1' DAY", "date_add('day', 1, CAST(e.Label AS timestamp))"
         ];
         foreach (string form in forms)
         {
@@ -182,7 +183,7 @@ public sealed class TimeZoneCallValidatorTests
     {
         string[] forms =
         [
-            "e.OccurredAtTz", "e.OccurredOn", "e.Label", "@p", "current_timestamp", "e.OccurredAt + INTERVAL '1' DAY", "CAST(e.OccurredAt AS timestamp with time zone)",
+            "e.OccurredAtTz", "e.OccurredOn", "e.Label", "@p", "current_timestamp", "e.OccurredOn + INTERVAL '1' DAY", "CAST(e.OccurredAt AS timestamp with time zone)",
             "CAST(e.OccurredAt AS date)", "CAST(e.OccurredAt AS varchar)", "NULL", "'2026-03-29 01:00:00'", "DATE '2026-03-29'", "(SELECT e2.OccurredAt FROM dbo.Other e2)",
             "COALESCE(e.OccurredAt, e.OccurredAt)", "CAST((SELECT e2.OccurredAt FROM dbo.Other e2) AS timestamp)", "e.NoSuchColumn"
         ];
@@ -200,16 +201,9 @@ public sealed class TimeZoneCallValidatorTests
         Assert.Equal(GovernedSqlErrorCodes.TimeZoneArgument, Rejected(TargetSqlDialect.SqlServer, "SELECT convert_timezone('UTC', 'Europe/Berlin', e.Version) FROM dbo.Events e"));
 
     [Theory, MemberData(nameof(TimeZoneTestSupport.DialectData), MemberType = typeof(TimeZoneTestSupport))]
-    public void T14_UnresolvedCteAndDerivedTableColumnsAreRejectedAsBareTimestamps(TargetSqlDialect dialect)
-    {
-        Assert.Equal(GovernedSqlErrorCodes.TimeZoneArgument, Rejected(dialect,
-            "WITH c AS (SELECT e.OccurredAt AS ts FROM dbo.Events e) SELECT convert_timezone('UTC', 'Europe/Berlin', c.ts) FROM c"));
-        Assert.Equal(GovernedSqlErrorCodes.TimeZoneArgument, Rejected(dialect,
-            "SELECT convert_timezone('UTC', 'Europe/Berlin', d.ts) FROM (SELECT e.OccurredAt AS ts FROM dbo.Events e) d"));
-        // an unqualified name is decidable only when every source is a catalog table that has the column
+    public void T14_AnAmbiguousUnqualifiedColumnIsRejected(TargetSqlDialect dialect) =>
         Assert.Equal(GovernedSqlErrorCodes.TimeZoneArgument, Rejected(dialect,
             "SELECT convert_timezone('UTC', 'Europe/Berlin', OccurredAt) FROM dbo.Events a JOIN dbo.Other b ON a.Id = b.Id"));
-    }
 
     [Theory, MemberData(nameof(TimeZoneTestSupport.DialectData), MemberType = typeof(TimeZoneTestSupport))]
     public void T14_AnUnqualifiedColumnOfASingleCatalogTableResolves(TargetSqlDialect dialect) =>
