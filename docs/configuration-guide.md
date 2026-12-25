@@ -866,9 +866,10 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `DuckDbOlap:MaxTotalStagedBytes` | `long` | `1 ..` | `67108864` | Maximum estimated bytes staged by one request (every request). |
 | `DuckDbOlap:MaxConcurrentQueries` | `int` | `1 .. 64` | `2` | Cap on concurrent OLAP requests per replica. |
 | `DuckDbOlap:MaxSqlLength` | `int` | `1 ..` | `32768` | Maximum length of the client SQL text. |
-| `ArrowExport:Enabled` | `bool` | `true \| false` | `false` | Enables the binary zero-copy Apache Arrow export (`F-DATA-04`). |
-| `ArrowExport:BatchSize` | `int` | `100 .. 100000` | `10000` | Row count per streamed Arrow RecordBatch. |
-| `ArrowExport:MaxRowsPerExport` | `int` | `1000 .. 10000000` | `1000000` | Maximum row count per export operation. |
+| `Arrow:BatchSize` | `int` | `1 ..` | `64000` | Row count per streamed Arrow RecordBatch (`F-DATA-04`). |
+| `Arrow:MaxExportRows` | `int` | `1 ..` | `1000000` | Maximum row count per export operation; `RowLimits:ArrowExport` can lower it. |
+
+The Arrow export has no switch of its own: `POST /api/v1/export/arrow` is always mapped, and a statement is refused unless `WebSql:Enabled` is `true`. It passes the same access decision, row filters and masks as WebSQL.
 
 Every DuckDB session of the gateway (cross-source statements, OLAP requests, the table cache) runs in the time zone UTC, independent of the zone of the host or container (`TZ`). In these sessions `current_date`, `LOCALTIMESTAMP`, and casts, `date_trunc` and `EXTRACT` of values with time zone therefore give UTC results.
 
@@ -880,10 +881,9 @@ Every DuckDB session of the gateway (cross-source statements, OLAP requests, the
   "MaxStagedRowsPerTable": 250000,
   "QueryTimeoutSeconds": 30
 },
-"ArrowExport": {
-  "Enabled": true,
-  "BatchSize": 10000,
-  "MaxRowsPerExport": 1000000
+"Arrow": {
+  "BatchSize": 64000,
+  "MaxExportRows": 1000000
 }
 ```
 
@@ -916,7 +916,6 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
 | `WebSql:ExecutionTimeoutSeconds` | `int` | `30` | Maximum timeout for query execution in the backend. |
 | `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
 | `WebSql:MaxAffectedRows` | `long` | `1000` | Maximum permitted row count for DML; exceeding it triggers an automatic rollback. |
-| `WebSql:RejectUnfilteredDml` | `bool` | `true` | Prevents unfiltered `UPDATE`/`DELETE` statements (`WHERE 1=1`, `WHERE true`). |
 | `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database enabled as `WebSql:DefaultDataSourceName` or in `DataSources:Allowlist` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
 
 ```json
@@ -927,10 +926,11 @@ Autheris provides an integrated, secured WebSQL interface that is 100% compatibl
   "MaxAllowedRows": 10000,
   "ExecutionTimeoutSeconds": 30,
   "AllowDml": false,
-  "MaxAffectedRows": 1000,
-  "RejectUnfilteredDml": true
+  "MaxAffectedRows": 1000
 }
 ```
+
+An `UPDATE` or `DELETE` without a filter, or with one that is always true (`WHERE 1=1`, `WHERE true`), is refused; there is no setting for it.
 
 #### Data-changing statements (DML) checklist
 
@@ -1014,16 +1014,12 @@ Controls the management and cluster synchronization of relation-based row filter
 | :--- | :--- | :--- | :--- |
 | `VirtualFilters:MaxRemovals` | `int` | `10` | Maximum number of bindings a GitOps sync may remove without `?force=true`. Removing widens the grantee's visibility rights; `0` disables the guard. |
 | `VirtualFilters:GenerationCheckSeconds` | `int` | `5` | Interval in seconds at which a gateway instance reconciles the generation with the database. `0` checks on every access. |
-| `RowFilters:SubqueryStrategy` | `enum` | `Exists` | SQL strategy for row-filter subqueries built as SQL text: `Exists` (`EXISTS (SELECT 1 ...)`), `InCorrelated` or `In`. Applies to the REST data API, OLAP and federated staging, governed aggregations, procedures and change detection. **No effect on the governed SQL compiler** (WebSQL, Trino protocol, Arrow IPC over HTTP, async jobs, SQL endpoints, MCP SQL tools), which always emits correlated policy subqueries; a non-default value is reported as a startup warning (`Configuration: Gateway:RowFilters:SubqueryStrategy ... has no effect ...`). |
 | `Logging:LogGeneratedSql` | `bool` | `false` | Diagnostic switch for logging generated target SQL queries including RLS and virtual filter predicates. |
 
 ```json
 "VirtualFilters": {
   "MaxRemovals": 10,
   "GenerationCheckSeconds": 5
-},
-"RowFilters": {
-  "SubqueryStrategy": "Exists"
 },
 "Logging": {
   "LogGeneratedSql": false
@@ -1279,12 +1275,11 @@ spec:
 | `Authentication:ForwardAuth:Enabled` | `false` / `true` for tests | `true` (behind K8s Traefik Ingress) |
 | `Authentication:ForwardAuth:RequireTrustedProxy` | `false` | `true` (validates Traefik pod CIDRs) |
 | `GovernanceDb:Provider` | `PostgreSql` or `SqlServer` (connection string required) | `PostgreSql` or `SqlServer` (TLS with certificate validation) |
-| `Caching:EpochValidation:FailClosed` | `false` | `true` (Zero-Trust Fail-Closed) |
+| `Caching:EpochValidation:FailClosedOnSensitiveTables` | `true` (default) | `true` (default) |
 | `GraphQL:EnableIntrospection` | `true` | `false` |
 | `GraphQL:EnableBananaCakePop` | `true` (Nitro IDE in the browser) | `false` |
 | `GraphQL:PersistedQueriesOnly` | `false` | `true` (recommended) |
 | `DataMasking:HmacSecretKeyVaultRef` | `"DEV_INSECURE_TEST_KEY_ONLY"` | Secret name (**validated**) |
-| `Audit:TierBAggregationWindowSeconds` | `5` seconds | `60` seconds |
 
 ---
 
