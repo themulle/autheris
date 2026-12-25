@@ -22,6 +22,9 @@ public sealed record TrinoSession(string? Catalog = null, string? Schema = null,
     public bool DescribeOutput { get; init; }
 }
 
+/// <summary>A metadata statement outside the supported shapes. The message is fixed text, so the client may see it.</summary>
+public sealed class TrinoMetadataNotSupportedException(string message) : NotSupportedException(message);
+
 /// <summary>A failure of a Trino statement that carries the Trino error name; the message holds only names the client sent.</summary>
 public sealed class TrinoStatementException : Exception
 {

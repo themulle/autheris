@@ -186,7 +186,7 @@ public static class SqlFailureClassifier
 
         if (ex is NotSupportedException)
         {
-            return new SqlFailure(SqlFailureKind.NotSupported, GenericNotSupportedMessage, "NOT_IMPLEMENTED");
+            return new SqlFailure(SqlFailureKind.NotSupported, ex is TrinoMetadataNotSupportedException ? ex.Message : GenericNotSupportedMessage, "NOT_IMPLEMENTED");
         }
 
         if (ex is GatewaySecurityException or SecurityException)

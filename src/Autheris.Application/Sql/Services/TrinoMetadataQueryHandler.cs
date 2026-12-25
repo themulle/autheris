@@ -63,32 +63,45 @@ public static partial class TrinoMetadataQueryHandler
             return null;
         }
 
-        if (TryParseShowFunctions(normalized, out var functionSources, out var functionLike))
-        {
-            return await ShowFunctionsAsync(
-                rawSql, functionSources, functionLike, user, metadataRepository, consentRepository, gatewayOptions, visibility, timeZoneState, rowLimit, ct).ConfigureAwait(false);
-        }
-
-        // The statement is checked before any data is read; an unsupported shape never gets further than this line.
-        var plan = Plan(rawSql, session ?? TrinoSession.Empty, parameters);
-        if (plan is null)
-        {
-            // A metadata relation outside the supported shapes is refused here; it must never reach a source.
-            return TrinoJdbcMetadataShapes.ReferencesMetadataRelation(rawSql) || TrinoJdbcMetadataShapes.ReferencesMetadataRelation(normalized)
-                ? throw TrinoJdbcMetadataShapes.NotSupported()
-                : null;
-        }
-
-        var sw = Stopwatch.StartNew();
+        // the reads and the evaluation share one time limit
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, (gatewayOptions?.WebSql ?? new WebSqlOptions()).ExecutionTimeoutSeconds)));
-        var context = new ReadContext(
-            user, metadataRepository, gatewayOptions, visibility,
-            query => CatalogTablePageReader.ReadAllAsync(metadataRepository, query, static t => t.Table.IsActive, ct: ct), ct)
+        try
         {
-            ConsentRepository = consentRepository,
-            ConsentResolver = consentResolver
-        };
+            if (TryParseShowFunctions(normalized, out var functionSources, out var functionLike))
+            {
+                return await ShowFunctionsAsync(
+                    rawSql, functionSources, functionLike, user, metadataRepository, consentRepository, gatewayOptions, visibility, timeZoneState, rowLimit, budget.Token).ConfigureAwait(false);
+            }
+
+            // The statement is checked before any data is read; an unsupported shape never gets further than this line.
+            var plan = Plan(rawSql, session ?? TrinoSession.Empty, parameters);
+            if (plan is null)
+            {
+                // A metadata relation outside the supported shapes is refused here; it must never reach a source.
+                return TrinoJdbcMetadataShapes.ReferencesMetadataRelation(rawSql) || TrinoJdbcMetadataShapes.ReferencesMetadataRelation(normalized)
+                    ? throw TrinoJdbcMetadataShapes.NotSupported()
+                    : null;
+            }
+
+            var context = new ReadContext(
+                user, metadataRepository, gatewayOptions, visibility,
+                query => CatalogTablePageReader.ReadAllAsync(metadataRepository, query, static t => t.Table.IsActive, ct: budget.Token), budget.Token)
+            {
+                ConsentRepository = consentRepository,
+                ConsentResolver = consentResolver
+            };
+            return await RunAsync(rawSql, plan, context, rowLimit).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (budget.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("The metadata statement exceeded the execution time limit.", ex);
+        }
+    }
+
+    private static async Task<GovernedSqlResult> RunAsync(string rawSql, MetadataPlan plan, ReadContext context, int? rowLimit)
+    {
+        var sw = Stopwatch.StartNew();
         switch (plan)
         {
             case TablePlan { AsStatement: true } create:
@@ -112,15 +125,7 @@ public static partial class TrinoMetadataQueryHandler
                 return BuildResult(rawSql, [], [], sw.ElapsedMilliseconds, rowLimit);
             default:
                 var select = (SelectPlan)plan;
-                var source = await RowsAsync(select, context).ConfigureAwait(false);
-                try
-                {
-                    return ToResult(rawSql, select.Query, source, sw, rowLimit, budget.Token);
-                }
-                catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-                {
-                    throw new TimeoutException("The metadata statement exceeded the execution time limit.", ex);
-                }
+                return ToResult(rawSql, select.Query, await RowsAsync(select, context).ConfigureAwait(false), sw, rowLimit, context.Ct);
         }
     }
 

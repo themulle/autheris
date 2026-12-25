@@ -136,6 +136,7 @@ public static partial class TrinoMetadataQueryHandler
         {
             try
             {
+                RequireNestingLimit(tree);
                 return new SelectPlan(TrinoMetadataSelect.Compile(statement, null, parameters, session), null, null);
             }
             catch (NotSupportedException)
@@ -155,6 +156,9 @@ public static partial class TrinoMetadataQueryHandler
         return new SelectPlan(TrinoMetadataSelect.Compile(statement, target.Relation, parameters, session), target.Relation, target.Catalog);
     }
 
+    /// <summary>Levels of parentheses and NOT in a filter. The evaluation uses one stack frame per level.</summary>
+    private const int MaxNestingDepth = 32;
+
     /// <summary>Limits the open levels of parentheses and NOT. They are counted in the parse tree, because the syntax tree drops redundant parentheses.</summary>
     private static void RequireNestingLimit(IParseTree tree)
     {
@@ -162,7 +166,7 @@ public static partial class TrinoMetadataQueryHandler
         while (pending.TryPop(out var item))
         {
             var level = item.Node is SqlBaseParser.ParenthesizedExpressionContext or SqlBaseParser.LogicalNotContext ? item.Level + 1 : item.Level;
-            if (level > TrinoMetadataSelect.MaxDepth)
+            if (level > MaxNestingDepth)
             {
                 throw TrinoJdbcMetadataShapes.NotSupported();
             }

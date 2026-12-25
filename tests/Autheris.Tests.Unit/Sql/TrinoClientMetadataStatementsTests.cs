@@ -9,6 +9,7 @@ using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Model;
 using Autheris.Tests.Unit.Catalog;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -168,16 +169,52 @@ public sealed class TrinoClientMetadataStatementsTests
     }
 
     [Fact]
-    public async Task Select_SupportsDistinctFunctionsAliasesAndRowRanges()
+    public async Task Select_SupportsSimpleFiltersOrderAndLimit()
     {
-        Column(await RunAsync("SELECT DISTINCT t.table_schema FROM information_schema.tables t"), "table_schema").ShouldBe(["dbo"]);
-        Column(await RunAsync("SELECT lower(table_name) AS n FROM information_schema.tables WHERE lower(table_name) IN ('orders', 'x') OR table_name LIKE 'inv%' ORDER BY 1 DESC"), "n")
-            .ShouldBe(["orders", "invoices"]);
-        Column(await RunAsync("SELECT table_name FROM information_schema.tables ORDER BY table_name OFFSET 1 LIMIT 5"), "table_name").ShouldBe(["orders"]);
-        Column(await RunAsync("SELECT CASE WHEN table_name = 'orders' THEN 'o' ELSE coalesce(NULL, table_name) END AS c FROM information_schema.tables ORDER BY table_name"), "c").ShouldBe(["invoices", "o"]);
-        Column(await RunAsync("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders' AND ordinal_position BETWEEN 2 AND 3 AND comment IS NULL"), "column_name").ShouldBe(["amount", "Placed At"]);
-        Column(await RunAsync("SELECT table_catalog || '.' || table_name AS n FROM hr.information_schema.tables"), "n").ShouldBe(["hr.salaries"]);
+        const string prefix = "SELECT t.table_name AS n FROM information_schema.tables t WHERE ";
+        Column(await RunAsync(prefix + "t.table_name IN ('orders', 'x') OR table_name LIKE 'inv%' ORDER BY 1 DESC"), "n").ShouldBe(["orders", "invoices"]);
+        Column(await RunAsync(prefix + "NOT (table_name <> 'orders') AND table_type IS NOT NULL ORDER BY n LIMIT 5"), "n").ShouldBe(["orders"]);
+        Column(await RunAsync(prefix + "1 = 1 ORDER BY table_name LIMIT 1"), "n").ShouldBe(["invoices"]);
+        (await RunAsync(prefix + "table_name NOT IN ('x', NULL)")).Rows.ShouldBeEmpty();
+        (await RunAsync(prefix + "table_name NOT IN ('x', CAST(NULL AS varchar))")).Rows.ShouldBeEmpty();
+        Column(await RunAsync("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders' AND ordinal_position >= 2 AND comment IS NULL"), "column_name").ShouldBe(["amount", "Placed At"]);
+        Column(await RunAsync("SELECT table_name FROM hr.information_schema.tables"), "table_name").ShouldBe(["salaries"]);
     }
+
+    /// <summary>No tested client sends these; an expression that builds text or nests is refused, so a small statement never costs much memory or time.</summary>
+    [Theory]
+    [InlineData("replace(table_name, 'a', 'aaaaaaaaaa')")]
+    [InlineData("concat(table_name, table_name)")]
+    [InlineData("table_name || table_name")]
+    [InlineData("lpad(table_name, 1000000000, 'x')")]
+    [InlineData("repeat(table_name, 1000000000)")]
+    [InlineData("format('%1000000000s', table_name)")]
+    [InlineData("length(table_name)")]
+    [InlineData("upper(upper(table_name))")]
+    [InlineData("upper('a')")]
+    [InlineData("coalesce(table_name, 'a')")]
+    [InlineData("nullif(table_name, 'a')")]
+    [InlineData("CASE WHEN true THEN table_name END")]
+    [InlineData("CAST(table_name AS varchar)")]
+    [InlineData("DISTINCT table_name")]
+    [Trait("Category", "Security")]
+    public async Task OtherExpressions_AreRefused(string expression)
+    {
+        (await Should.ThrowAsync<NotSupportedException>(() => RunAsync($"SELECT {expression} FROM information_schema.tables"))).Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
+        if (!expression.StartsWith("DISTINCT", StringComparison.Ordinal))
+        {
+            await Should.ThrowAsync<NotSupportedException>(() => RunAsync($"SELECT table_name FROM information_schema.tables WHERE {expression} = 'a'"));
+            await Should.ThrowAsync<NotSupportedException>(() => RunAsync($"SELECT table_name FROM information_schema.tables ORDER BY {expression}"));
+        }
+    }
+
+    [Theory]
+    [InlineData("SELECT replace(replace('a', 'a', 'aaaaaaaaaa'), 'a', 'aaaaaaaaaa')")]
+    [InlineData("SELECT length('a' || 'b')")]
+    [Trait("Category", "Security")]
+    public async Task ExpressionsWithoutATable_AreNotEvaluatedHere(string sql) =>
+        (await TrinoMetadataQueryHandler.TryExecuteAsync(
+            sql, Wp0.User("S-1-5-21-USER"), Wp0.Tables(Orders), Wp0.Consents(), Wp0.Options(), null, TrinoMetadataVisibilityFakes.AllowAll(Orders))).ShouldBeNull();
 
     [Fact]
     public async Task ColumnQualifier_MustNameTheRelation() =>
@@ -209,7 +246,7 @@ public sealed class TrinoClientMetadataStatementsTests
     [Trait("Category", "Security")]
     public async Task DeeplyNestedFilter_IsRefused_BeforeAnyRead(string open, string close)
     {
-        foreach (var depth in new[] { TrinoMetadataSelect.MaxDepth + 1, 2_000 })
+        foreach (var depth in new[] { 33, 2_000 })
         {
             var inner = open == "upper(" ? "table_name" : "table_name = 'a'";
             var filter = string.Concat(Enumerable.Repeat(open, depth)) + inner + string.Concat(Enumerable.Repeat(close, depth)) + (open == "upper(" ? " = 'A'" : string.Empty);
@@ -235,5 +272,48 @@ public sealed class TrinoClientMetadataStatementsTests
 
         Column(await RunAsync(Filter(150)), "table_name").ShouldBe(["orders"]);
         await Should.ThrowAsync<NotSupportedException>(() => RunAsync(Filter(200)));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Rows_AreChargedWhileTheyAreCollected()
+    {
+        IEnumerable<object?[]> Endless(Action<int> read)
+        {
+            for (var i = 0; ; i++)
+            {
+                read(i);
+                yield return ["c", "s", i + new string('x', 50_000), "BASE TABLE", null];
+            }
+        }
+
+        var query = TrinoMetadataSelect.All(TrinoJdbcMetadataShapes.Tables);
+        var rows = 0;
+        var refusal = Record.Exception(() => query.Apply(Endless(i => rows = i < 1_000_000 ? i : throw new InvalidOperationException("read too much")), null));
+
+        refusal.ShouldBeOfType<TrinoSqlEngine.Ast.Capabilities.SqlLimitExceededException>();
+        rows.ShouldBeLessThan(1_000_000);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CatalogReads_ShareTheTimeLimitOfTheStatement()
+    {
+        var discovery = Substitute.For<Autheris.Application.Catalog.Discovery.IDiscoveryService>();
+#pragma warning disable CA2012 // the call only configures the substitute
+        discovery.ListAsync(null!, null!, default).ReturnsForAnyArgs(call => Endless(call.Arg<System.Threading.CancellationToken>()));
+#pragma warning restore CA2012
+        var visibility = TrinoMetadataVisibilityFakes.AllowAll(Orders) with { Discovery = discovery };
+        var options = new Autheris.Domain.Options.GatewayOptions { WebSql = new Autheris.Domain.Options.WebSqlOptions { ExecutionTimeoutSeconds = 1 } };
+
+        await Should.ThrowAsync<TimeoutException>(() => TrinoMetadataQueryHandler.TryExecuteAsync(
+            "SELECT table_name FROM information_schema.tables", Wp0.User("S-1-5-21-USER"), Wp0.Tables(Orders), Wp0.Consents(Wp0.Allow(Orders.Identifier, "S-1-5-21-USER", "id")),
+            options, null, visibility));
+
+        static async ValueTask<Autheris.Application.Catalog.Discovery.DiscoveryPage> Endless(System.Threading.CancellationToken ct)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), ct);
+            throw new InvalidOperationException("the read was not stopped");
+        }
     }
 }

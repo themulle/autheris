@@ -54,7 +54,8 @@ internal static class TrinoJdbcMetadataShapes
     /// <summary>Longest metadata statement that is read.</summary>
     internal const int MaxClauseLength = 4096;
 
-    internal const string NotSupportedMessage = "The metadata statement shape is not supported.";
+    internal const string NotSupportedMessage = 
+        "This metadata statement is not supported. Supported are the columns of one metadata relation with filters on them, ORDER BY and LIMIT.";
     internal const string InformationSchema = "information_schema";
     internal const string SystemCatalog = "system";
     internal const string AccessGranted = "access: granted";
@@ -122,7 +123,7 @@ internal static class TrinoJdbcMetadataShapes
         new("metadata", "table_comments", TrinoMetadataSource.TableComments, Columns("catalog_name", "schema_name", "table_name", "comment"), 0, 1, 2)
     ];
 
-    internal static NotSupportedException NotSupported() => new(NotSupportedMessage);
+    internal static TrinoMetadataNotSupportedException NotSupported() => new(NotSupportedMessage);
 
     /// <summary>
     /// The metadata relation a qualified name stands for, with the catalog an <c>information_schema</c> name is limited to. A name without a

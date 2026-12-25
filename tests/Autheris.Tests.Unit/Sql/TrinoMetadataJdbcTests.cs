@@ -154,7 +154,7 @@ public sealed class TrinoMetadataJdbcTests
 
         var ex = await Should.ThrowAsync<NotSupportedException>(async () => await rig.RunAsync(sql));
 
-        ex.Message.ShouldBe("The metadata statement shape is not supported.");
+        ex.Message.ShouldBe(TrinoJdbcMetadataShapes.NotSupportedMessage);
         ex.Message.ShouldNotContain("orders");
         rig.DecisionPoint.ManyCalls.ShouldBe(0);
     }
