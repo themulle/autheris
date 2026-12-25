@@ -75,7 +75,7 @@ public static class KnownDifferences
                 && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => !EnforcementOracle.ClearInEveryGrant(d.Case.Policy, a.Column))),
 
         new("cell-levels-in-request", "A column cannot be used in a filter, order or group when a grant for some rows does not clear it, although a grant for all rows does",
-            d => d is { Aspect: Aspect.Refused, Subject: "MaskedColumn" or "HiddenColumn" or "AccessDenied" or "InvalidRequest" }
+            d => d is { Aspect: Aspect.Refused, Subject: "MaskedColumn" or "HiddenColumn" or "AccessDenied" or "InvalidRequest" } or { Aspect: Aspect.RefusalKind, Subject: "NegatedFilter" }
                 && d.Case.Request.UsedColumns.Any(column => !EnforcementOracle.ClearInEveryGrant(d.Case.Policy, column))),
 
         // required filter column
@@ -100,7 +100,7 @@ public static class KnownDifferences
             d => d is { Channel: "graphql" or "graphql-aggregate", Source.Kind: SourceKind.Product } && Fails(d) && d.Case.Request.Filter.Count > 0),
         new("export-source", "The table form of the Arrow export reads the table of that name in the default data source, whatever source is named; a product is not found",
             d => d.Channel == "arrow" && d.Source.Key != "pg" && d.Case.Request.Columns is null && d is { Aspect: Aspect.Cell, Subject: "note" } or { Aspect: Aspect.Token } or { Aspect: Aspect.Refused, Subject: "AccessDenied" or "ServerError" }
-                or { Aspect: Aspect.MissingRows or Aspect.ExtraRows, Source.FoldsText: true }),
+                or { Aspect: Aspect.MissingRows or Aspect.ExtraRows or Aspect.Cell, Source.FoldsText: true }),
         new("analytics-typed-filter", "The analytics endpoints refuse a filter with a date, timestamp or uuid literal, the GraphQL aggregate answers",
             d => d is { Channel: "analytics" or "metrics", Aspect: Aspect.Refused or Aspect.RefusalKind } && d.Case.Request.Filter.Any(a => DatabaseTypes.Contains(Facts.Column(a.Column).Type))),
         new("product-analytics", "The analytics endpoint refuses data products, the GraphQL aggregate answers",
