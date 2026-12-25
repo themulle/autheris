@@ -140,6 +140,40 @@ public sealed class SeparateRowPolicyMergeTests
     }
 
     [Fact]
+    public async Task Grant_that_does_not_cover_the_table_leaves_no_trace_next_to_two_unfiltered_grants()
+    {
+        Consent[] covering = [Grant(Orders, ["id", "region"]), Grant(Orders, ["id", "amount"])];
+        var alone = await Pdp(covering, []).DecideAsync(Request(Table(Orders)));
+        var uncovered = Grant(Orders, ["client_id"], Scope("department_scope", "HR"));
+        uncovered.RowFilters = [new ConsentRowFilter { Id = Guid.NewGuid(), ColumnName = "org_id", Operator = "EQ", ValueType = "string", ValueJson = "\"ACME\"" }];
+
+        var both = await Pdp([.. covering, uncovered], []).DecideAsync(Request(Table(Orders)));
+
+        both.IsAllowed.ShouldBeTrue(string.Join(';', both.DeniedReasons));
+        foreach (var column in Table(Orders).Columns.Select(static c => c.ColumnName))
+        {
+            both.GetEffectiveColumnAccess(column, Table(Orders)).ShouldBe(alone.GetEffectiveColumnAccess(column, Table(Orders)), column);
+        }
+
+        both.GetEffectiveColumnAccess("amount", Table(Orders)).ShouldBe(ColumnAccessLevel.Clear);
+        both.PerCellColumns.ShouldBeNull();
+        both.RowPolicy.ShouldBeNull();
+        both.CombinedRowFilterSql.ShouldBeNullOrEmpty();
+        both.Reasons.ShouldNotContain(r => r.SourceId == uncovered.Id.ToString("D") || r.SourceId == uncovered.RowFilters[0].Id.ToString("D"));
+    }
+
+    [Fact]
+    public async Task Column_that_an_unfiltered_grant_clears_does_not_depend_on_the_row()
+    {
+        var decision = await Pdp([Grant(Orders, ["id", "region"]), Grant(Orders, ["id", "amount"], Scope("client_scope", "EU"))], []).DecideAsync(Request(Table(Orders)));
+
+        decision.GetEffectiveColumnAccess("region", Table(Orders)).ShouldBe(ColumnAccessLevel.Clear);
+        decision.RowDependentColumns!.ShouldBe(["amount"]);
+        decision.PerCellColumns.ShouldNotBeNull();
+        decision.RowPolicy.ShouldBeNull("the unfiltered grant gives every row");
+    }
+
+    [Fact]
     public async Task Stored_result_is_not_compatible_after_a_filter_was_added_as_text_to_a_typed_policy()
     {
         var before = await Pdp([Grant(Orders, scope: Scope("client_scope", "EU"))], []).DecideAsync(Request(Table(Orders)));

@@ -206,7 +206,7 @@ public sealed partial class RowScopeCompiler
             ColumnMasks = BuildClassificationMaskPolicy(combinedClassWinners) ?? baseDecision.ColumnMasks
         };
 
-        PolicyPredicate? combinedRowPred = perCellPolicy?.AnySignatureUnfiltered == true
+        PolicyPredicate? combinedRowPred = sigSpecs.Exists(static s => s.IsUnfiltered)
             ? denyPredicate
             : CombineOrAndNarrow(sigSpecs.Select(static s => s.Scope), denyPredicate);
 
@@ -240,7 +240,9 @@ public sealed partial class RowScopeCompiler
             return (snapshot, denial, decision, allows);
         }
 
-        var uncovered = allows.Except(covering).Select(static c => c.Id.ToString("D")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // the id of the grant, and the ids of its row filters: a reason names either
+        var uncovered = allows.Except(covering).SelectMany(static c => c.RowFilters.Select(static f => f.Id).Append(c.Id))
+            .Select(static id => id.ToString("D")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         decision = decision with
         {
             HasUnconstrainedColumnAllow = decision.HasUnconstrainedColumnAllow && covering.Any(static c => c.ColumnRules.Count == 0),
