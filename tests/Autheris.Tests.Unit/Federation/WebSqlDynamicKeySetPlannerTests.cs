@@ -209,20 +209,46 @@ public sealed class WebSqlDynamicKeySetPlannerTests
         DynamicKeySetPlanner.DrivingTablesFirst(tables, plans).Select(static t => t.Target.TableName).ShouldBe(["customers", "orders", "lines"]);
     }
 
+    /// <summary>Numbers with numbers, text with text and uniqueidentifier inside SQL Server; every other or unknown type is read whole.</summary>
     [Theory]
-    [InlineData("integer", "bigint", true)]
-    [InlineData("numeric(38,0)", "int", true)]
-    [InlineData("varchar(20)", "text", true)]
-    [InlineData("uuid", "uuid", true)]
-    [InlineData("timestamp(6) with time zone", "timestamp(3) with time zone", true)]
-    [InlineData("varchar", "integer", false)]
-    [InlineData("char(5)", "char(5)", false)]
-    [InlineData("bpchar", "varchar", false)]
-    [InlineData("date", "timestamp", false)]
-    [InlineData("timestamp", "timestamp with time zone", false)]
-    [InlineData(null, "integer", true)]
-    public void KeySetTypes_OnlyColumnsThatCompareAlikeAtTheSource(string? left, string? right, bool comparable) =>
-        KeySetTypes.AreComparable(left, right).ShouldBe(comparable);
+    [InlineData(DatabaseDialect.PostgreSql, "integer", "bigint", true)]
+    [InlineData(DatabaseDialect.Oracle, "number(38,0)", "NUMBER", true)]
+    [InlineData(DatabaseDialect.PostgreSql, "varchar(20)", "text", true)]
+    [InlineData(DatabaseDialect.Databricks, "string", "string", true)]
+    [InlineData(DatabaseDialect.Databricks, "long", "bigint", true)]
+    [InlineData(DatabaseDialect.SqlServer, "uniqueidentifier", "uniqueidentifier", true)]
+    [InlineData(DatabaseDialect.PostgreSql, "uuid", "uuid", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "uniqueidentifier", "uniqueidentifier", false)]
+    [InlineData(DatabaseDialect.SqlServer, "uniqueidentifier", "varchar(36)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "date", "date", false)]
+    [InlineData(DatabaseDialect.SqlServer, "datetime2(7)", "datetime2(7)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "timestamp(6) with time zone", "timestamp(6) with time zone", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "bytea", "bytea", false)]
+    [InlineData(DatabaseDialect.SqlServer, "varbinary(16)", "varbinary(16)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "boolean", "boolean", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "double precision", "double precision", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "order_state", "order_state", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "citext", "citext", false)]
+    [InlineData(DatabaseDialect.SqlServer, "text", "varchar(20)", false)]
+    [InlineData(DatabaseDialect.SqlServer, "ntext", "ntext", false)]
+    [InlineData(DatabaseDialect.Oracle, "long", "number", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "varchar", "integer", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "char(5)", "char(5)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "bpchar", "varchar", false)]
+    [InlineData(DatabaseDialect.PostgreSql, null, "integer", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "", "", false)]
+    public void KeySetTypes_OnlyColumnsThatCompareAlikeAtTheSource(DatabaseDialect dialect, string? left, string? right, bool comparable)
+    {
+        TableMetadata Of(string? type) => new()
+        {
+            Identifier = new TableIdentifier("erp", "public", "t"),
+            Table = new Table { TableName = "t", SchemaName = "public", SourceName = "erp", SourceType = dialect.ToString(), DataSourceType = DataSourceType.Sql },
+            Columns = [new TableColumn { ColumnName = "k", DataType = type! }]
+        };
+
+        (KeySetTypes.Common(Of(left), "k", Of(right), "k") != KeySetKind.None).ShouldBe(comparable);
+        (KeySetTypes.Common(Of(right), "k", Of(left), "k") != KeySetKind.None).ShouldBe(comparable);
+    }
 
     [Fact]
     public void KeyBatcher_ExtractDistinctKeys_FiltersNullsAndPreservesOrdinalUniqueness()

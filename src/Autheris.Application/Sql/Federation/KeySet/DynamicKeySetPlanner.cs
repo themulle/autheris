@@ -241,7 +241,7 @@ public static class DynamicKeySetPlanner
             return null;
         }
 
-        if (!bindsHttp && !KeySetTypes.AreComparable(driving.Metadata.GetColumn(drivingCol)?.DataType, driven.Metadata.GetColumn(drivenCol)?.DataType))
+        if (!bindsHttp && KeySetTypes.Common(driving.Metadata, drivingCol, driven.Metadata, drivenCol) == KeySetKind.None)
         {
             return null;
         }
