@@ -74,7 +74,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (4.ak1) lists the check for grants approved before this version.
 - Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
   subqueries; stored metric filters follow the same rule.
-- Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
+- Cross-source queries, their analysis and data product loads read every table on its own. Joins between tables of one source run in the
+  gateway and are no longer pushed down to the source, so the staging limits (rows and bytes per table and in total) apply to each table;
+  add filters or raise the limits where a query now exceeds them. `MaxTablesPerSubtree` has no effect. Filters on single tables are still
+  pushed down.
 - Metadata statements on `information_schema` over the Trino protocol are limited to 4,096 characters, 32 nested levels of parentheses and
   `NOT`, and as many sort keys as the view has columns.
 - `simulate_query` counts against the concurrency and duration limits of the caller. It refuses a query whose fragments expand to more than
@@ -83,10 +86,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   selector, a revoked token, a token without a SID, an authentication error. Requests to paths without an endpoint count against the IP
   limit too. Refused requests (4xx) of anonymous callers are audited as denials, one row per route and minute plus a summary with the
   count.
-- Cross-source queries, their analysis and data product loads read every table on its own. Joins between tables of one source run in the
-  gateway and are no longer pushed down to the source, so the staging limits (rows and bytes per table and in total) apply to each table;
-  add filters or raise the limits where a query now exceeds them. `MaxTablesPerSubtree` has no effect. Filters on single tables are still
-  pushed down.
 - SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
   invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
