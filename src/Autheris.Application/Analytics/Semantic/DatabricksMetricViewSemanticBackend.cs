@@ -91,8 +91,16 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
             .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, table, ct)
             .ConfigureAwait(false);
+        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, effectiveMinGroup.Value, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan), ResolveMeasureColumn, ParseAggregateFunction);
+        // The statement on the view keeps the minimum of the view itself, also for a caller whose access to the tables behind it lowers the one of
+        // the plan. The groups are split at the same size here, or the source would drop small groups that nobody accounts for.
+        if (!(mapping.CallerHasRowReadEquivalent && effectiveMinGroup.Value == 1))
+        {
+            var viewMinGroupSize = await MetricViewMinGroupSize.ResolveAsync(table, _analyticsOptions, _protectionProvider, _logger, ct).ConfigureAwait(false);
+            effectiveMinGroup = effectiveMinGroup with { Value = Math.Max(effectiveMinGroup.Value, viewMinGroupSize) };
+        }
+
         int effectiveMinGroupSize = effectiveMinGroup.Value;
-        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, effectiveMinGroupSize, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan), ResolveMeasureColumn, ParseAggregateFunction);
         string? countMeasureCol = effectiveMinGroupSize > 1
             ? ResolveEligibleCountMeasure(plan, table, mapping.Decision)
             : null;

@@ -360,7 +360,8 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             consentRepository: consentRepo);
         await ingestion.ParseAndIngestAsync(manifestJson);
 
-        var analyticsOpts = Options.Create(new AnalyticsOptions());
+        // Without a default minimum both routes return every group; a test about the minimum declares it on the view.
+        var analyticsOpts = Options.Create(new AnalyticsOptions { Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = 1 } });
         var rewriter = new GovernedSqlRewriter(
             opts,
             consentResolution: resolution,
