@@ -75,17 +75,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
   subqueries; stored metric filters follow the same rule.
 - Cross-source queries, their analysis and data product loads read every table on its own. Joins between tables of one source run in the
-  gateway and are no longer pushed down to the source, so the staging limits (rows and bytes per table and in total) apply to each table;
-  add filters or raise the limits where a query now exceeds them. `MaxTablesPerSubtree` has no effect. Filters on single tables are still
-  pushed down.
-- Metadata statements on `information_schema` over the Trino protocol are limited to 4,096 characters, 32 nested levels of parentheses and
-  `NOT`, and as many sort keys as the view has columns.
+  gateway and are no longer pushed down to the source, so the staging limits (rows and bytes per table and in total) apply to each table.
+  A query or product that joins a large table can now exceed them, also when all its tables are in one source: follow section 4.ak5 of the
+  runbook before the upgrade. `MaxTablesPerSubtree` has no effect. Filters on single tables are still pushed down, and an inner join to a
+  filtered or much smaller table reduces the other table to the matching keys, now inside one source too and in any table order.
+- `NATURAL JOIN` over several data sources is refused with a hint (`ON` or `USING`) instead of returning wrong rows. So is a column
+  qualifier that names two tables of one `FROM` clause.
+- Metadata statements on `information_schema` and `system.jdbc` over the Trino protocol may have up to 65,536 characters; a longer one is
+  refused with a message that names the limit. On `information_schema` the `WHERE` clause may nest 32 levels of parentheses and `NOT`, the
+  select list 64 items, and there are at most as many sort keys as the view has columns.
 - `simulate_query` counts against the concurrency and duration limits of the caller. It refuses a query whose fragments expand to more than
   10,000 selections, nest deeper than 32, repeat a name, form a cycle or do not exist.
 - A request that is refused before its caller is known counts against the IP rate limit, also with a bearer token: a rejected tenant
-  selector, a revoked token, a token without a SID, an authentication error. Requests to paths without an endpoint count against the IP
-  limit too. Refused requests (4xx) of anonymous callers are audited as denials, one row per route and minute plus a summary with the
-  count.
+  selector, a revoked token, a token without a SID, an authentication error. Refused requests (4xx) of anonymous callers are audited as
+  denials, one row per route, status and minute plus a summary with the count and the number of client addresses. A refused tenant
+  selector is a denial for known callers too.
 - SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
   invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
@@ -280,6 +284,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A failed signature of an audit anchor is repeated after one interval, not two.
 - Cross-source queries that join several tables of one PostgreSQL source return the rows of the statement when they filter one of these
   tables, join a derived table, start with the table of another source, use a parameter, reuse an alias or select `alias.*`.
+- Cross-source queries resolve names by the SQL scope rules: an alias that equals the name of another table selects its own table, and a
+  table that is read twice under the same alias is read whole.
 
 ## [3.4.0] - 2026-12-20
 

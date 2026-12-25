@@ -13,6 +13,8 @@ using Autheris.Api.Extensions;
 using Autheris.Api.Extensions.DependencyInjection;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Authentication;
@@ -28,17 +30,18 @@ using Xunit;
 /// <summary>
 /// Runs the composed production pipeline (middleware order, routing and endpoints as the host maps them) for every point that answers a
 /// request early: each request is charged to a rate limit budget, an exhausted budget answers 429, and refused anonymous
-/// requests write no required audit row, however many different paths they name.
+/// requests write one audit row and one summary, however many different paths they name. Writer and aggregator are the registered ones.
 /// </summary>
 [Collection("HostStartupSequential")]
 [Trait("Category", "Security")]
 public sealed class RefusedRequestPipelineTests : IAsyncLifetime
 {
     private const int Requests = 12;
+    private const string KnownSid = "S-1-5-21-100-200-300-1001";
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "autheris-pipeline-" + Guid.NewGuid().ToString("N"));
     private readonly CountingLimiter _limiter = new();
-    private readonly CountingAudit _audit = new();
+    private readonly RecordingStore _store = new();
     private WebApplication _app = null!;
     private RequestDelegate _pipeline = null!;
 
@@ -62,12 +65,14 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         { "GET", "/api/v1/data/a/b/c{0}", false, "revocation-unavailable", 503, false },
         { "GET", "/api/v1/data/a/b/c{0}", false, "without-sid", 401, false },
         { "GET", "/api/v1/data/a/b/c{0}?tenant=1", false, "known", 400, false },
+        { "GET", "/scim/v2/workforce-entra/Users/{0}?tenant=1", false, "known", 400, false },
+        { "GET", "/metrics?tenant=1", false, "known", 400, false },
         { "GET", "/no-such-route/{0}", false, "known", 404, false }
     };
 
     [Theory]
     [MemberData(nameof(EarlyExits))]
-    public async Task RefusedRequest_IsCharged_AndNeverARequiredAuditRowForAnonymousCallers(
+    public async Task RefusedRequest_IsCharged_AndAuditedAsOneDenialForAnonymousCallers(
         string method, string path, bool tenantHeader, string? token, int status, bool anonymous)
     {
         for (var i = 0; i < Requests; i++)
@@ -75,16 +80,46 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
             (await SendAsync(method, string.Format(System.Globalization.CultureInfo.InvariantCulture, path, i), tenantHeader, token)).ShouldBe(status);
         }
 
-        // A path without an endpoint is charged to the client IP before authentication, and a known caller to the SID bucket as well.
-        var budgets = !anonymous && path.StartsWith("/no-such-route", StringComparison.Ordinal) ? 2 : 1;
-        _limiter.Charges.ShouldBe(Requests * budgets);
+        _limiter.Charges.ShouldBe(Requests);
         if (anonymous && status < 500)
         {
-            _audit.Required.ShouldBeEmpty();
-            _audit.BestEffort.ShouldBeEmpty();
-            _audit.AggregateKeys.Distinct(StringComparer.Ordinal).Count().ShouldBeLessThanOrEqualTo(1);
-            _audit.Aggregated.ShouldAllBe(e => e.Decision == "DENY");
+            _store.Rows.Count.ShouldBeLessThanOrEqualTo(1);
+            await _app.Services.GetRequiredService<IAuthFailureAggregator>().FlushAsync();
+            _store.Rows.Count.ShouldBeLessThanOrEqualTo(2);
+            _store.Rows.ShouldAllBe(e => e.Decision == "DENY");
         }
+    }
+
+    [Theory]
+    [InlineData("/api/v1/data/a/b/c?tenant=1", false)]
+    [InlineData("/api/v1/data/a/b/c", true)]
+    [InlineData("/scim/v2/workforce-entra/Users/1?tenant=1", false)]
+    public async Task RefusedTenantSelector_OfAKnownCaller_IsADenialOfThatCaller(string path, bool tenantHeader)
+    {
+        (await SendAsync("GET", path, tenantHeader, "known")).ShouldBe(StatusCodes.Status400BadRequest);
+
+        var row = _store.Rows.ShouldHaveSingleItem();
+        row.Decision.ShouldBe("DENY");
+        row.EventType.ShouldBe(AuditEventTypes.AuthzEndpointDenied);
+        row.ActorSid.Value.ShouldBe(KnownSid);
+        row.DetailsJson.ShouldNotBeNull().ShouldContain("TENANT_SELECTOR_REJECTED");
+    }
+
+    [Fact]
+    public async Task RefusedAnonymousRequests_KeepStatusAndNumberOfSourcesInTheSummary()
+    {
+        foreach (var address in new[] { "192.0.2.7", "192.0.2.8", "192.0.2.7" })
+        {
+            await SendAsync("GET", "/api/v1/data/a/b/c?tenant=1", tenantHeader: false, token: null, address);
+        }
+
+        await _app.Services.GetRequiredService<IAuthFailureAggregator>().FlushAsync();
+
+        _store.Rows.Count.ShouldBe(2);
+        var summary = _store.Rows.Last().DetailsJson.ShouldNotBeNull();
+        summary.ShouldContain("\"totalDenialsInWindow\":3");
+        summary.ShouldContain("\"statusCode\":400");
+        summary.ShouldContain("\"distinctSources\":2");
     }
 
     [Theory]
@@ -135,8 +170,7 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         using var bootstrapLoggerFactory = LoggerFactory.Create(static _ => { });
         var (gatewayOptions, _) = builder.AddAutherisGateway(bootstrapLoggerFactory);
         builder.Services.AddSingleton<IRateLimiterService>(_limiter);
-        builder.Services.AddSingleton<IAuditWriter>(_audit);
-        builder.Services.AddSingleton<IAuthFailureAggregator>(_audit);
+        builder.Services.AddSingleton<IAuditLogRepository>(_store);
         builder.Services.AddSingleton<ITokenRevocationService>(new TokenStates());
         builder.Services.AddScoped<IAuthenticationService>(static sp => new KnownTokens(ActivatorUtilities.CreateInstance<AuthenticationService>(sp)));
 
@@ -155,7 +189,7 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         Directory.Delete(_root, recursive: true);
     }
 
-    private async Task<int> SendAsync(string method, string pathAndQuery, bool tenantHeader, string? token)
+    private async Task<int> SendAsync(string method, string pathAndQuery, bool tenantHeader, string? token, string address = "192.0.2.7")
     {
         await using var scope = _app.Services.CreateAsyncScope();
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -165,7 +199,7 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         context.Request.Host = new HostString("gateway.corp.example");
         context.Request.Path = parts[0];
         context.Request.QueryString = parts.Length == 2 ? new QueryString("?" + parts[1]) : QueryString.Empty;
-        context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.7");
+        context.Connection.RemoteIpAddress = IPAddress.Parse(address);
         context.Response.Body = new MemoryStream();
         if (token is not null)
         {
@@ -186,7 +220,7 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         List<Claim> claims = [new Claim("jti", token)];
         if (token != "without-sid")
         {
-            claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-100-200-300-1001"));
+            claims.Add(new Claim(ClaimTypes.PrimarySid, KnownSid));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -259,39 +293,31 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
         }
     }
 
-    private sealed class CountingAudit : IAuditWriter, IAuthFailureAggregator
+    /// <summary>The audit store below the registered writer and aggregator: what it receives are the rows of the chain.</summary>
+    private sealed class RecordingStore : IAuditLogRepository
     {
-        public ConcurrentQueue<AuditLogEntry> Required { get; } = new();
+        public ConcurrentQueue<AuditLogEntry> Rows { get; } = new();
 
-        public ConcurrentQueue<AuditLogEntry> BestEffort { get; } = new();
-
-        public ConcurrentQueue<AuditLogEntry> Aggregated { get; } = new();
-
-        /// <summary>The aggregation keys; the aggregator writes one row per key and minute.</summary>
-        public ConcurrentQueue<string> AggregateKeys { get; } = new();
-
-        public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default) => Add(Required, entry);
-
-        public Task RecordBestEffortAsync(AuditLogEntry entry, CancellationToken ct = default) => Add(BestEffort, entry);
-
-        public Task RecordAsync(AuditLogEntry entry, CancellationToken ct = default) => Add(Required, entry);
-
-        public Task RecordFailureAsync(string sourceIp, string reasonCode, string? principal = null, CancellationToken ct = default) => Add(AggregateKeys, sourceIp + reasonCode);
-
-        public Task RecordRateLimitAsync(string sourceIp, string? sid = null, CancellationToken ct = default) => Add(AggregateKeys, sourceIp);
-
-        public Task RecordForbiddenAsync(AuditLogEntry entry, string path, CancellationToken ct = default)
+        public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default)
         {
-            Aggregated.Enqueue(entry);
-            return Add(AggregateKeys, path);
-        }
-
-        public Task FlushAsync(CancellationToken ct = default) => Task.CompletedTask;
-
-        private static Task Add<T>(ConcurrentQueue<T> queue, T item)
-        {
-            queue.Enqueue(item);
+            Rows.Enqueue(entry);
             return Task.CompletedTask;
         }
+
+        public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => RecordAuditEventAsync(entry, ct);
+
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
+            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(
+            Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<long> GetTableEpochAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<long> IncrementTableEpochAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

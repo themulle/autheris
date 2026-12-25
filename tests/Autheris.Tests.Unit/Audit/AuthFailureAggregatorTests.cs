@@ -120,7 +120,7 @@ public sealed class AuthFailureAggregatorTests
         var aggregator = CreateAggregator(time: new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 14, 10, 0, TimeSpan.Zero)));
         for (var i = 0; i < 4; i++)
         {
-            await aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin");
+            await aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin", 403, "192.0.2.1");
         }
 
         _failWrites = true;
@@ -170,7 +170,7 @@ public sealed class AuthFailureAggregatorTests
     {
         var aggregator = CreateAggregator(time: new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 14, 10, 0, TimeSpan.Zero)));
 
-        await RunConcurrentlyAsync(() => aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin"));
+        await RunConcurrentlyAsync(() => aggregator.RecordForbiddenAsync(ForbiddenEntry(), "/api/v1/admin", 403, "192.0.2.1"));
 
         _recorded.Count.ShouldBe(1);
 

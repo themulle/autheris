@@ -337,7 +337,7 @@ public sealed class AccessAuditMiddleware
     /// <summary>
     /// Counts a denial in the aggregator, which writes the first one of a key and a summary: failed authentication and rate limits per source,
     /// 403 per actor, path and minute. Every other client error of an anonymous caller (<paramref name="anonymousRefusal"/>) is counted per
-    /// route and minute, whatever path the client chose, so it cannot fill the audit queue that governed reads need. False: not aggregated.
+    /// route, status and minute, whatever path the client chose, so it cannot fill the audit queue that governed reads need. False: not aggregated.
     /// </summary>
     private async Task<bool> TryAggregateDenialAsync(HttpContext context, AuditContext auditContext, AuditLogEntry entry, int statusCode, bool anonymousRefusal)
     {
@@ -360,7 +360,7 @@ public sealed class AccessAuditMiddleware
             var path = anonymousRefusal
                 ? (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted"
                 : context.Request.Path.Value ?? "/";
-            await _authFailureAggregator.RecordForbiddenAsync(entry, path, CancellationToken.None).ConfigureAwait(false);
+            await _authFailureAggregator.RecordForbiddenAsync(entry, path, statusCode, auditContext.SourceIp, CancellationToken.None).ConfigureAwait(false);
         }
         else
         {

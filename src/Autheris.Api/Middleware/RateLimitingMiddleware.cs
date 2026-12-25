@@ -56,10 +56,10 @@ public sealed class PreAuthIpRateLimitingMiddleware
         // They are strictly governed downstream by PostAuthSidRateLimitingMiddleware (per-identity SID bucket) and CostQuota.
         // Basic credentials are exempt in the same way. Failed Basic attempts are throttled by the credential guard BEFORE any password
         // hash is computed (per user+IP and per IP) and unauthenticated requests are charged against this budget after authentication.
-        // Only a request that matched an endpoint is exempt: an unmatched path, and a document that an authentication handler serves
-        // itself (OAuth resource metadata), is answered before the checks downstream could charge anybody.
+        // A document that an authentication handler serves itself (OAuth resource metadata, no endpoint) is answered before the checks
+        // downstream could charge anybody, so it is not exempt.
         if (_options.ExemptAuthenticatedRequests &&
-            context.GetEndpoint() is not null &&
+            (context.GetEndpoint() is not null || !context.Request.Path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase)) &&
             context.Request.Headers.TryGetValue("Authorization", out var authHeader) &&
             (authHeader.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ||
              (_gatewayOptions.Authentication.BasicAuth.Enabled &&
@@ -187,7 +187,7 @@ public sealed class PostAuthSidRateLimitingMiddleware
             GatewayAuthSchemes.IsScimPath(context.Request.Path) ||
             _gatewayOptions.IsRateLimitingDisabled)
         {
-            PreAuthIpBudget.Settle(context);
+            // A deferred charge stays open: TenantHeaderRejectionMiddleware charges it when it refuses the request and settles it otherwise.
             await _next(context);
             return;
         }

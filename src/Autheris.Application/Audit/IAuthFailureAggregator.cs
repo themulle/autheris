@@ -16,9 +16,12 @@ public interface IAuthFailureAggregator
         string? sid = null,
         CancellationToken ct = default);
 
+    /// <summary>Counts a refused request per actor, <paramref name="path"/>, <paramref name="statusCode"/> and minute; the summary names the number of sources.</summary>
     Task RecordForbiddenAsync(
         AuditLogEntry entry,
         string path,
+        int statusCode,
+        string? sourceIp,
         CancellationToken ct = default);
 
     Task FlushAsync(CancellationToken ct = default);

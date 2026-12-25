@@ -24,6 +24,9 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
 {
     private const string SecretLookingValue = "tenant-7f3c9e-do-not-echo";
 
+    private static TenantHeaderRejectionMiddleware Create(RequestDelegate next) =>
+        new(next, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()), new Autheris.Infrastructure.RateLimiting.InMemoryRateLimiterService());
+
     public static TheoryData<string, string[]> TenantHeaderForms => new()
     {
         { "X-Tenant-ID", ["contoso"] },
@@ -46,7 +49,7 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
         var headers = new Dictionary<string, StringValues>(StringComparer.OrdinalIgnoreCase) { [headerName] = new StringValues(values) };
         context.Features.Get<IHttpRequestFeature>()!.Headers = new HeaderDictionary(headers);
         var downstreamRan = false;
-        var middleware = new TenantHeaderRejectionMiddleware(_ =>
+        var middleware = Create(_ =>
         {
             // Stands in for authentication, authorization and the endpoint, which run after this middleware.
             downstreamRan = true;
@@ -68,7 +71,7 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
     {
         var context = NewAnonymousContext("/api/v1/governance/consents");
         context.Request.Headers["X-Tenant-ID"] = SecretLookingValue;
-        var middleware = new TenantHeaderRejectionMiddleware(_ => Task.CompletedTask);
+        var middleware = Create(_ => Task.CompletedTask);
 
         await middleware.InvokeAsync(context);
 
@@ -89,7 +92,7 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
         var context = NewAnonymousContext("/api/v1/sql/query");
         context.Request.Headers["X-Tenant-Name"] = "not-the-selector";
         var downstreamRan = false;
-        var middleware = new TenantHeaderRejectionMiddleware(_ =>
+        var middleware = Create(_ =>
         {
             downstreamRan = true;
             return Task.CompletedTask;
@@ -112,7 +115,7 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
         var context = NewAnonymousContext("/api/v1/governance/consents");
         context.Request.QueryString = new QueryString("?" + selector + "=" + SecretLookingValue);
         var downstreamRan = false;
-        var middleware = new TenantHeaderRejectionMiddleware(_ =>
+        var middleware = Create(_ =>
         {
             downstreamRan = true;
             return Task.CompletedTask;
@@ -137,7 +140,7 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
         var context = NewAnonymousContext(path);
         context.Request.Headers["X-Tenant-ID"] = "upstream-tenant";
         var downstreamRan = false;
-        var middleware = new TenantHeaderRejectionMiddleware(_ =>
+        var middleware = Create(_ =>
         {
             downstreamRan = true;
             return Task.CompletedTask;
@@ -159,7 +162,7 @@ public sealed class TenantHeaderRejectionMiddlewareSecurityTests
         var context = NewAnonymousContext(path);
         context.Request.Headers["X-Tenant-ID"] = "contoso";
         var downstreamRan = false;
-        var middleware = new TenantHeaderRejectionMiddleware(_ =>
+        var middleware = Create(_ =>
         {
             downstreamRan = true;
             return Task.CompletedTask;
