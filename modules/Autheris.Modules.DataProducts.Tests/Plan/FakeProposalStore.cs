@@ -31,7 +31,7 @@ internal sealed class FakeProposalStore : IMetadataProposalStore
 
     public Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default)
     {
-        var missing = proposals.Where(p => !Added.Any(a => a.StateHash == p.StateHash && a.ProposedValue == p.ProposedValue)).ToList();
+        var missing = proposals.Where(p => !Added.Any(a => a.StateHash == p.StateHash && a.ProposedValue == p.ProposedValue && a.Justification == p.Justification)).ToList();
         Added.AddRange(missing);
         return Task.FromResult(missing.Count);
     }

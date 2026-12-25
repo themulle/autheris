@@ -27,17 +27,32 @@ internal static class MetadataProposalSetSql
         "INSERT INTO metadata_proposals (id, run_id, qualified_name, column_name, change_kind, current_value, proposed_value, state_hash, status, submitted_by, submitted_at, expires_at, justification) " +
         "SELECT r.id, r.run_id, r.qualified_name, r.column_name, r.change_kind, r.current_value, r.proposed_value, r.state_hash, 'PENDING', r.submitted_by, r.submitted_at, r.expires_at, r.justification ";
 
+    private const string RowsPg =
+        "jsonb_to_recordset(CAST(@rows AS jsonb)) AS r(id text, run_id text, qualified_name text, column_name text, change_kind text, current_value text, proposed_value text, state_hash text, submitted_by text, submitted_at timestamptz, expires_at timestamptz, justification text)";
+    private const string RowsSs =
+        "OPENJSON(@rows) WITH (id NVARCHAR(36), run_id NVARCHAR(36), qualified_name NVARCHAR(512), column_name NVARCHAR(256), change_kind NVARCHAR(64), current_value NVARCHAR(MAX), proposed_value NVARCHAR(MAX), state_hash NVARCHAR(64), submitted_by NVARCHAR(256), submitted_at DATETIMEOFFSET, expires_at DATETIMEOFFSET, justification NVARCHAR(1024)) AS r";
+
+    // The texts are compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
+    private const string SamePg = "p.state_hash = r.state_hash AND p.proposed_value IS NOT DISTINCT FROM r.proposed_value AND p.justification IS NOT DISTINCT FROM r.justification";
+    private const string SameSs =
+        "p.state_hash = r.state_hash AND (CAST(p.proposed_value AS VARBINARY(MAX)) = CAST(r.proposed_value AS VARBINARY(MAX)) OR (p.proposed_value IS NULL AND r.proposed_value IS NULL)) AND " +
+        "(CAST(p.justification AS VARBINARY(MAX)) = CAST(r.justification AS VARBINARY(MAX)) OR (p.justification IS NULL AND r.justification IS NULL))";
+
     private const string NotPending =
-        " WHERE NOT EXISTS (SELECT 1 FROM metadata_proposals p WHERE p.qualified_name = r.qualified_name AND p.status = 'PENDING' AND p.expires_at > r.submitted_at AND p.state_hash = r.state_hash AND ";
+        " WHERE NOT EXISTS (SELECT 1 FROM metadata_proposals p WHERE p.qualified_name = r.qualified_name AND p.status = 'PENDING' AND p.expires_at > r.submitted_at AND ";
 
-    // The proposed value is compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
-    internal const string InsertMissingPg = InsertHead +
-        "FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS r(id text, run_id text, qualified_name text, column_name text, change_kind text, current_value text, proposed_value text, state_hash text, submitted_by text, submitted_at timestamptz, expires_at timestamptz, justification text)" +
-        NotPending + "p.proposed_value IS NOT DISTINCT FROM r.proposed_value)";
+    internal const string InsertMissingPg = InsertHead + "FROM " + RowsPg + NotPending + SamePg + ")";
+    internal const string InsertMissingSs = InsertHead + "FROM " + RowsSs + NotPending + SameSs + ")";
 
-    internal const string InsertMissingSs = InsertHead +
-        "FROM OPENJSON(@rows) WITH (id NVARCHAR(36), run_id NVARCHAR(36), qualified_name NVARCHAR(512), column_name NVARCHAR(256), change_kind NVARCHAR(64), current_value NVARCHAR(MAX), proposed_value NVARCHAR(MAX), state_hash NVARCHAR(64), submitted_by NVARCHAR(256), submitted_at DATETIMEOFFSET, expires_at DATETIMEOFFSET, justification NVARCHAR(1024)) AS r" +
-        NotPending + "(CAST(p.proposed_value AS VARBINARY(MAX)) = CAST(r.proposed_value AS VARBINARY(MAX)) OR (p.proposed_value IS NULL AND r.proposed_value IS NULL)))";
+    // A table has any number of relations, so their proposals never replace each other.
+    private const string ReplaceSet = " SET status = 'EXPIRED', expires_at = r.submitted_at FROM ";
+    private const string ReplaceWhere =
+        " WHERE p.qualified_name = r.qualified_name AND p.status = 'PENDING' AND p.expires_at > r.submitted_at AND p.submitted_at <= r.submitted_at AND p.change_kind = r.change_kind AND p.change_kind <> 'table.relation' " +
+        "AND (LOWER(p.column_name) = LOWER(r.column_name) OR (p.column_name IS NULL AND r.column_name IS NULL)) AND CASE WHEN ";
+
+    /// <summary>Expires the pending proposals of a field for which the rows bring another value or reason. Runs before the insert, in one transaction with it.</summary>
+    internal const string ReplacePg = "UPDATE metadata_proposals p" + ReplaceSet + RowsPg + ReplaceWhere + SamePg + " THEN 1 ELSE 0 END = 0";
+    internal const string ReplaceSs = "UPDATE p" + ReplaceSet + "metadata_proposals p CROSS JOIN " + RowsSs + ReplaceWhere + SameSs + " THEN 1 ELSE 0 END = 0";
 
     private const string FromIdsPg = " FROM metadata_proposals p JOIN jsonb_array_elements_text(CAST(@ids AS jsonb)) AS s(id) ON p.id = s.id";
     private const string FromIdsSs = " FROM metadata_proposals p JOIN OPENJSON(@ids) WITH (id NVARCHAR(36) '$') AS s ON p.id = s.id";

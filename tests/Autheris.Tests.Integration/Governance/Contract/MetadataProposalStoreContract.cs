@@ -125,6 +125,50 @@ public abstract partial class MetadataProposalStoreContract : GovernanceContract
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task A_later_proposal_of_the_same_field_replaces_the_pending_one()
+    {
+        if (!Store.IsAvailable) return;
+
+        MetadataProposal Next(MetadataProposal p, string value, int minutes, string? column = "email") =>
+            p with { Id = Guid.NewGuid().ToString("D"), ColumnName = column, ProposedValue = value, SubmittedAt = T0.AddMinutes(minutes) };
+        async Task<MetadataProposalStatus> StatusAsync(MetadataProposal p) => (await Store.MetadataProposals.FindAsync(p.Id))!.Status;
+        var first = Proposal();
+        var otherColumn = Next(first, "kept", 0, "phone");
+        var otherKind = Next(first, "kept", 0) with { ChangeKind = "OTHER" };
+        var relations = new[] { "a", "b" }.Select(v => Next(first, v, 0, null) with { ChangeKind = "table.relation" }).ToList();
+        (await Store.MetadataProposals.AddMissingAsync([first, otherColumn, otherKind])).ShouldBe(3);
+        foreach (var relation in relations)
+        {
+            (await Store.MetadataProposals.AddMissingAsync([relation])).ShouldBe(1);
+        }
+
+        // Another value, and then the first one again: the last import counts each time.
+        var second = Next(first, "PUBLIC", 1, "Email");
+        var third = Next(first, first.ProposedValue!, 2);
+        (await Store.MetadataProposals.AddMissingAsync([second])).ShouldBe(1);
+        (await StatusAsync(first)).ShouldBe(MetadataProposalStatus.Expired);
+        (await Store.MetadataProposals.AddMissingAsync([third])).ShouldBe(1);
+        (await StatusAsync(second)).ShouldBe(MetadataProposalStatus.Expired);
+
+        // A corrected reason is a new proposal, so a decision that was made on the old one does not go through.
+        var corrected = Next(first, first.ProposedValue!, 3) with { Justification = "corrected" };
+        (await Store.MetadataProposals.AddMissingAsync([corrected])).ShouldBe(1);
+        (await Store.MetadataProposals.TryRecordDecisionAsync(third.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddMinutes(4), null, Hash)).ShouldBe(MetadataTransitionOutcome.Expired);
+        (await Store.MetadataProposals.AddMissingAsync([Next(corrected, corrected.ProposedValue!, 5)])).ShouldBe(0, "nothing changed");
+
+        // An import that was submitted earlier and arrives later replaces nothing, and a decided proposal stays decided.
+        (await Store.MetadataProposals.AddMissingAsync([Next(first, "LATE", 1)])).ShouldBe(1);
+        (await Store.MetadataProposals.TryRecordDecisionAsync(corrected.Id, MetadataProposalStatus.Approved, "S-1-5-21-2000", T0.AddMinutes(6), null, Hash)).ShouldBe(MetadataTransitionOutcome.Decided);
+        (await Store.MetadataProposals.AddMissingAsync([Next(first, "AFTER", 7)])).ShouldBe(1);
+        (await StatusAsync(corrected)).ShouldBe(MetadataProposalStatus.Approved);
+        foreach (var untouched in relations.Append(otherColumn).Append(otherKind))
+        {
+            (await StatusAsync(untouched)).ShouldBe(MetadataProposalStatus.Pending);
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public async Task A_proposal_is_decided_once_and_the_first_decision_wins()
     {
         if (!Store.IsAvailable) return;

@@ -51,6 +51,12 @@ public sealed record StoredAssertion(
         && Severity == other.Severity
         && string.Equals(Column, other.Column, StringComparison.Ordinal)
         && string.Equals(RuleJson, other.RuleJson, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The definition alone. A write that carries a stored contract forward states definitions and no results, so the store keeps the result it has, also one
+    /// that was reported after the contract was read.
+    /// </summary>
+    public StoredAssertion WithoutResult() => this with { State = AssertionState.Unknown, ReasonCode = null, EvaluatedAt = null, ExpiresAt = null };
 }
 
 /// <summary>A data contract of one table as persisted: identity, enforcement, assertions with their latest results.</summary>

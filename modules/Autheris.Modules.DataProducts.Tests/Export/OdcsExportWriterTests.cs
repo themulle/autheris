@@ -117,6 +117,16 @@ public sealed class OdcsExportWriterTests
     }
 
     [Fact]
+    public void The_id_of_a_column_rule_is_exported_as_its_name_because_the_standard_has_no_such_ids()
+    {
+        var contract = Contract() with { Assertions = [new StoredAssertion("id.not_null", AssertionType.Completeness, "id", "{\"description\":\"complete\"}", AssertionSeverity.Critical), new StoredAssertion("id.x#0123456789abcdef", AssertionType.Completeness, "id", "{\"name\":\"X check\"}", AssertionSeverity.Info)] };
+
+        var rules = OdcsReader.Read(WithoutMarker(OdcsExportWriter.Write(contract, "orders", [Id], false)), FixtureFiles.Options()).Contract.Schema.Single().Properties.Single().Quality;
+
+        rules.Select(r => (r.Id, r.Name, r.Description)).ShouldBe([(null, "id.not_null", "complete"), (null, "X check", "X check")]);
+    }
+
+    [Fact]
     public void Values_with_quotes_line_breaks_and_markup_cannot_break_the_document()
     {
         var contract = Contract() with { Version = "1.0.0-\"rc\": 1", SourceContractId = "a: b # c" };

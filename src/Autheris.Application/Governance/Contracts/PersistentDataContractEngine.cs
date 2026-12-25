@@ -180,7 +180,7 @@ public sealed class PersistentDataContractEngine(IDataContractStore store, IData
             return new DataContractAssertion(
                 a.AssertionId,
                 a.Type,
-                rule.Description ?? string.Empty,
+                rule.Description ?? rule.Name ?? string.Empty,
                 a.Column,
                 rule.Expression,
                 rule.Threshold,
@@ -230,7 +230,8 @@ public sealed class PersistentDataContractEngine(IDataContractStore store, IData
         }
     }
 
-    private sealed record LegacyRule(string? Description, string? Expression, string? Threshold);
+    /// <param name="Name">The name an imported rule has in its document, when its id does not show it.</param>
+    private sealed record LegacyRule(string? Description, string? Expression, string? Threshold, string? Name = null);
 
     private sealed record LegacyMetadata(string[]? SchemaColumns, string? OwnerTeam);
 }
