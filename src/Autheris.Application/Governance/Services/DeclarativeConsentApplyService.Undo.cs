@@ -40,6 +40,17 @@ public sealed partial class DeclarativeConsentApplyService
                         ?? throw new InvalidOperationException("A replaced consent was not found.");
                     if (replaced.ValidTo > now)
                     {
+                        GrantPolicyViolationException.ThrowIfDenied(_grantPolicy.Evaluate(new GrantRequest(
+                            replaced.GranteeType,
+                            replaced.GranteeSid?.Value ?? string.Empty,
+                            replaced.GrantSource == ConsentGrantSource.Declarative ? GrantKind.ManifestPolicy : GrantKind.Consent,
+                            replaced.ValidTo,
+                            now,
+                            Requester: actorSid.Value,
+                            Justification: "Restored: the declaring commit was not applied completely.",
+                            Effect: replaced.Effect,
+                            Capacity: replaced.ApproverCapacity,
+                            SelfGrant: replaced.SelfGrant)));
                         await ConsentDescriptionLoader.LoadAsync(consentRepository, [replaced], ct).ConfigureAwait(false);
                         restored.Add(RestoredCopy(replaced));
                     }

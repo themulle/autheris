@@ -10,6 +10,7 @@ using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Security;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestDoubles;
 using Shouldly;
