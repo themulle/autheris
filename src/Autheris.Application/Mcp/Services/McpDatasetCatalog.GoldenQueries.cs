@@ -47,8 +47,7 @@ public sealed partial class McpDatasetCatalog
             (targets, token) => FilterVisibleTargetsAsync(principal, targets, visibleTargets, token),
             async (id, domain, table, mapping, token) =>
             {
-                if (string.Equals(domain, owner.Domain, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(table, owner.TableName, StringComparison.OrdinalIgnoreCase))
+                if (id == owner)
                 {
                     return hiddenColumns;
                 }
@@ -66,6 +65,7 @@ public sealed partial class McpDatasetCatalog
                 return visibleTable is null ? null : ExampleHiddenColumns.Of(visibleTable);
             },
             candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
+            options?.Value.WebSql?.DefaultDataSourceName,
             ct).ConfigureAwait(false);
 
         var context = view.ToContext();

@@ -79,6 +79,7 @@ public sealed class GoldenQueryCallerViewTests
 
         (await Serve(query, hidden: hidden, variables: "{\"w\":{\"salary_band\":{\"eq\":\"E7\"}}}")).ShouldBeEmpty();
         (await Serve(query, hidden: hidden, title: "Orders by salary_band")).ShouldBeEmpty();
+        (await Serve(query, hidden: hidden, title: "Orders by salary\u200B_band")).ShouldBeEmpty();
         (await Serve(query, hidden: hidden, description: "Filters on salary_band")).ShouldBeEmpty();
         (await Serve(query, hidden: hidden, variables: "{\"w\":{\"id\":{\"eq\":1}}}")).Count.ShouldBe(1);
     }
@@ -183,6 +184,7 @@ public sealed class GoldenQueryCallerViewTests
             },
             (_, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
             candidates,
+            defaultDataSource: null,
             CancellationToken.None);
 
         var ctx = view.ToContext();
@@ -216,6 +218,7 @@ public sealed class GoldenQueryCallerViewTests
                         ? cols.ToHashSet(StringComparer.OrdinalIgnoreCase)
                         : new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
                 [entry],
+                defaultDataSource: null,
                 CancellationToken.None);
 
             var ctx = view.ToContext();
@@ -259,6 +262,7 @@ public sealed class GoldenQueryCallerViewTests
             },
             (_, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
             [candidate],
+            defaultDataSource: null,
             CancellationToken.None);
 
         var expectedTarget = new TableIdentifier("warehouse", "dbo", "rel_290");

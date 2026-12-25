@@ -29,6 +29,9 @@ public sealed class GoldenQueryCallerView
     private readonly Dictionary<(string, string), IReadOnlySet<string>> _hidden;
     private readonly IReadOnlyDictionary<string, DocumentNode>? _parsedDocuments;
 
+    /// <summary>SQL examples whose tables are all visible, with the hidden columns of those tables.</summary>
+    private IReadOnlyDictionary<string, IReadOnlySet<string>> _sqlHidden = new Dictionary<string, IReadOnlySet<string>>();
+
     private GoldenQueryCallerView(
         HashSet<(string, string)> visible,
         Dictionary<(string, string), GraphQlTableMapping> mappings,
@@ -58,27 +61,41 @@ public sealed class GoldenQueryCallerView
         Func<IReadOnlyList<TableIdentifier>, CancellationToken, Task<IReadOnlySet<TableIdentifier>>> filterVisible,
         Func<TableIdentifier?, string, string, GraphQlTableMapping?, CancellationToken, Task<IReadOnlySet<string>?>> hiddenColumnsOf,
         CancellationToken ct) =>
-        BuildAsync(seeds, map, filterVisible, hiddenColumnsOf, candidateQueries: null, ct);
+        BuildAsync(seeds, map, filterVisible, hiddenColumnsOf, candidateQueries: null, defaultDataSource: null, ct);
 
     /// <summary>
     /// Builds a caller view scoped to relation paths referenced by <paramref name="candidateQueries"/> when non-null, avoiding
     /// blind graph walks over unrelated relations in densely connected schemas while keeping full closure verification fail-closed.
     /// </summary>
-    public static Task<GoldenQueryCallerView> BuildAsync(
+    public static async Task<GoldenQueryCallerView> BuildAsync(
         IEnumerable<Seed> seeds,
         IGraphQlCatalogMap? map,
         Func<IReadOnlyList<TableIdentifier>, CancellationToken, Task<IReadOnlySet<TableIdentifier>>> filterVisible,
         Func<TableIdentifier?, string, string, GraphQlTableMapping?, CancellationToken, Task<IReadOnlySet<string>?>> hiddenColumnsOf,
         IReadOnlyCollection<GoldenQuery>? candidateQueries,
+        string? defaultDataSource,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(seeds);
         ArgumentNullException.ThrowIfNull(filterVisible);
         ArgumentNullException.ThrowIfNull(hiddenColumnsOf);
 
-        return candidateQueries is null
-            ? BuildUnscopedAsync(seeds, map, filterVisible, hiddenColumnsOf, ct)
-            : BuildForCandidatesAsync(seeds, map, filterVisible, hiddenColumnsOf, candidateQueries, ct);
+        if (candidateQueries is null)
+        {
+            return await BuildUnscopedAsync(seeds, map, filterVisible, hiddenColumnsOf, ct).ConfigureAwait(false);
+        }
+
+        var seedList = seeds.ToList();
+        var seedIds = seedList.Where(s => s.Id is not null).Select(s => s.Id!.Value).ToHashSet();
+        var view = await BuildForCandidatesAsync(seedList, map, filterVisible, hiddenColumnsOf, candidateQueries, ct).ConfigureAwait(false);
+        view._sqlHidden = await SqlExampleTables.HiddenColumnsAsync(
+            candidateQueries.Where(q => !q.FromStore && view._visible.Contains(Key(q.Domain, q.TableName)) && view._parsedDocuments?.ContainsKey(q.QueryText) != true),
+            defaultDataSource,
+            seedIds,
+            filterVisible,
+            (id, token) => hiddenColumnsOf(id, id.Domain, id.TableName, null, token),
+            ct).ConfigureAwait(false);
+        return view;
     }
 
     private static async Task<GoldenQueryCallerView> BuildUnscopedAsync(
@@ -158,16 +175,10 @@ public sealed class GoldenQueryCallerView
             }
 
             list.Add(q);
-            if (!string.IsNullOrWhiteSpace(q.QueryText) && !parsedDocuments.ContainsKey(q.QueryText))
+            if (!parsedDocuments.ContainsKey(q.QueryText) && ParseDocument(q) is { } parsed)
             {
-                try
-                {
-                    parsedDocuments[q.QueryText] = Utf8GraphQLParser.Parse(q.QueryText);
-                }
-                catch (Exception ex) when (ex is SyntaxException or ArgumentException or InvalidOperationException)
-                {
-                    // Non-parseable queries are handled identically by Referenced(GoldenQuery).
-                }
+                // Non-parseable queries are handled identically by Referenced(GoldenQuery).
+                parsedDocuments[q.QueryText] = parsed;
             }
         }
 
@@ -411,14 +422,13 @@ public sealed class GoldenQueryCallerView
         }
         else
         {
-            try
+            document = ParseDocument(query);
+            if (document is null)
             {
-                document = Utf8GraphQLParser.Parse(query.QueryText);
-            }
-            catch (Exception ex) when (ex is SyntaxException or ArgumentException or InvalidOperationException)
-            {
-                // Configured entries may be administrator-authored SQL or non-GraphQL text; stored entries fail closed.
-                return query.FromStore ? null : [];
+                // Configured entries may be administrator-authored SQL: every table must be known and no hidden column named. Stored entries fail closed.
+                return !query.FromStore && _sqlHidden.TryGetValue(query.QueryText, out var hiddenOfTables) && !GoldenQueryService.MentionsHiddenIdentifier(query, hiddenOfTables)
+                    ? []
+                    : null;
             }
         }
 
@@ -464,6 +474,27 @@ public sealed class GoldenQueryCallerView
         }
 
         return reached.Values.ToList();
+    }
+
+    /// <summary>
+    /// The entry as a GraphQL document, or null. A configured text with control or invisible characters is read in the cleaned form in which it
+    /// is served; a stored entry is never repaired.
+    /// </summary>
+    private static DocumentNode? ParseDocument(GoldenQuery query)
+    {
+        return TryParse(query.QueryText) ?? (query.FromStore ? null : TryParse(GoldenQueryService.CleanedText(query.QueryText)));
+
+        static DocumentNode? TryParse(string? text)
+        {
+            try
+            {
+                return string.IsNullOrWhiteSpace(text) ? null : Utf8GraphQLParser.Parse(text);
+            }
+            catch (Exception ex) when (ex is SyntaxException or ArgumentException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
     }
 
     private static bool IsFlatQuery(DocumentNode document)

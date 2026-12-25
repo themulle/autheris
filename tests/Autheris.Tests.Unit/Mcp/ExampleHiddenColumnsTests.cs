@@ -67,6 +67,44 @@ public sealed class ExampleHiddenColumnsTests
         result.Examples.Select(e => e.Title).ShouldBe(["Orders with payroll"]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SqlExample_IsCheckedAgainstEveryTableItReads(bool withDiscovery)
+    {
+        var fixture = new Fixture(ordersNoteHidden: false, noteDenied: false);
+
+        var described = await fixture.Catalog(withDiscovery, [], JoinExamples).DescribeDatasetAsync(DiscoveryTestBuilder.User(Caller), "sales.dbo.orders");
+        var resource = await new SemanticMcpCompiler(
+                fixture.Tables, NullLogger<SemanticMcpCompiler>.Instance, Golden(JoinExamples), fixture.Consents, catalogVisibility: fixture.Visibility())
+            .ReadSemanticResourceAsync(DiscoveryTestBuilder.User(Caller), "examples://sales/orders");
+
+        described.Examples.Select(e => e.Title).ShouldBe(["Clear join"]);
+        var text = resource.ShouldNotBeNull().Text;
+        text.ShouldContain("Clear join");
+        text.ShouldNotContain("salary_band");
+        text.ShouldNotContain("not_registered");
+        text.ShouldNotContain("secrets");
+        text.ShouldNotContain("FROM FROM");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Relations_ShowJoinColumnsOnlyWhenTheTargetColumnIsShownInDiscovery(bool withDiscovery, bool targetHidden)
+    {
+        var fixture = new Fixture(ordersNoteHidden: false, noteDenied: false, payrollIdHidden: targetHidden);
+        var relation = new GraphQlRelationMapping("payroll", Payroll, IsList: false, ["id"], ["id"]);
+        var catalog = fixture.Catalog(withDiscovery, [Mapping(Orders, ["id", "amount"], [relation]), Mapping(Payroll, ["salary_band"], [])]);
+
+        var result = await catalog.DescribeDatasetAsync(DiscoveryTestBuilder.User(Caller), "sales.dbo.orders");
+
+        var shown = result.GraphQl.ShouldNotBeNull().Relations.ShouldHaveSingleItem();
+        (shown.Columns is null).ShouldBe(targetHidden);
+    }
+
     [Fact]
     public async Task ExamplesResource_LeavesOutExamplesNamingAWithheldColumn()
     {
@@ -84,6 +122,17 @@ public sealed class ExampleHiddenColumnsTests
         text.ShouldNotContain("internal_note");
     }
 
+    /// <summary>One example that may be shown, and one each that names a withheld column of the joined table, reads an unknown or an invisible table or is no SQL.</summary>
+    internal static readonly GoldenQueryDefinition[] JoinExamples =
+    [
+        new("join-clear", "sales", "orders", "Clear join", "Plain", "SELECT o.id, p.id FROM sales.dbo.orders o JOIN hr.dbo.payroll p ON p.id = o.id"),
+        new("join-hidden", "sales", "orders", "Hidden join", "Plain", "SELECT o.id, p.salary_band FROM sales.dbo.orders o JOIN hr.dbo.payroll p ON p.id = o.id"),
+        new("join-cte", "sales", "orders", "Hidden in a subquery", "Plain", "WITH p AS (SELECT id, salary_band AS b FROM hr.dbo.payroll) SELECT o.id FROM sales.dbo.orders o JOIN p ON p.id = o.id"),
+        new("join-unknown", "sales", "orders", "Unknown table", "Plain", "SELECT o.id FROM sales.dbo.orders o JOIN hr.dbo.not_registered n ON n.id = o.id"),
+        new("join-invisible", "sales", "orders", "Invisible table", "Plain", "SELECT o.id FROM sales.dbo.orders o JOIN hr.dbo.secrets s ON s.id = o.id"),
+        new("broken", "sales", "orders", "Broken", "Plain", "SELECT id FROM FROM sales.dbo.orders")
+    ];
+
     private static GoldenQueryService Golden(params GoldenQueryDefinition[] queries) => new(
         Options.Create(new GatewayOptions { GoldenQueries = new GoldenQueryOptions { InitialQueries = [.. queries] } }),
         NullLogger<GoldenQueryService>.Instance,
@@ -96,11 +145,12 @@ public sealed class ExampleHiddenColumnsTests
     {
         private readonly bool _noteDenied;
 
-        public Fixture(bool ordersNoteHidden, bool noteDenied)
+        public Fixture(bool ordersNoteHidden, bool noteDenied, bool payrollIdHidden = false)
         {
             _noteDenied = noteDenied;
             Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", columns: [("id", false, false), ("amount", false, false), ("internal_note", false, ordersNoteHidden)]));
-            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("hr", "payroll", columns: [("id", false, false), ("salary_band", false, false)]));
+            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("hr", "payroll", columns: [("id", false, payrollIdHidden), ("salary_band", false, false)]));
+            Tables.Tables.Add(DiscoveryTestBuilder.MakeTable("hr", "secrets"));
             Consents.Active.Add(Grant(Orders, noteDenied ? ["id", "amount"] : ["id", "amount", "internal_note"]));
             Consents.Active.Add(Grant(Payroll, ["id"]));
         }

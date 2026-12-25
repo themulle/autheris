@@ -287,11 +287,22 @@ public sealed class GoldenQueryService : IGoldenQueryService
     }
 
     /// <summary>An entry mentions a hidden identifier in any text it serves: the query, its variables, the title or the description.</summary>
-    private static bool MentionsHiddenIdentifier(GoldenQuery query, IReadOnlySet<string> identifiers) =>
-        MentionsAnyIdentifier(query.QueryText, identifiers) ||
-        MentionsAnyIdentifier(query.VariablesJson, identifiers) ||
-        MentionsAnyIdentifier(query.Title, identifiers) ||
-        MentionsAnyIdentifier(query.Description, identifiers);
+    internal static bool MentionsHiddenIdentifier(GoldenQuery query, IReadOnlySet<string> identifiers) =>
+        MentionsInAnyForm(query.QueryText, identifiers) ||
+        MentionsInAnyForm(query.VariablesJson, identifiers) ||
+        MentionsInAnyForm(query.Title, identifiers) ||
+        MentionsInAnyForm(query.Description, identifiers);
+
+    /// <summary>Checks the text as stored and as served: cleaning removes invisible characters, so only the served form may show a name.</summary>
+    private static bool MentionsInAnyForm(string? text, IReadOnlySet<string> identifiers) =>
+        MentionsAnyIdentifier(text, identifiers) ||
+        MentionsAnyIdentifier(CleanedText(text), identifiers);
+
+    /// <summary>The text without control and invisible characters, uncapped; null when it has none.</summary>
+    internal static string? CleanedText(string? text) =>
+        text is null || text.All(static c => c is >= ' ' and <= '~' or '\n' or '\t')
+            ? null
+            : Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.SanitizeText(text, int.MaxValue, allowNewlinesAndTabs: true);
 
     public static IReadOnlySet<string> BuildHiddenIdentifierSet(
         IReadOnlySet<string>? hiddenColumns,

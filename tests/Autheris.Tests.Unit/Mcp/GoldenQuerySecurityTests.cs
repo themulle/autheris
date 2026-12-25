@@ -208,6 +208,38 @@ public sealed class GoldenQuerySecurityTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public async Task GetGoldenQueries_SqlExample_IsCheckedAgainstEveryTableItReads()
+    {
+        var orders = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable("sales", "orders");
+        var payroll = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable("hr", "payroll", columns: [("id", false, false), ("salary_band", false, false)]);
+        var secrets = Autheris.Tests.Unit.Catalog.Discovery.DiscoveryTestBuilder.MakeTable("hr", "secrets");
+        _metadataRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([orders, payroll, secrets]));
+        foreach (var q in ExampleHiddenColumnsTests.JoinExamples)
+        {
+            _goldenService.RegisterGoldenQuery(new GoldenQuery(q.Id, q.Domain, q.TableName, q.Title, q.Description, q.QueryText));
+        }
+
+        _consentRepo.GetAllActiveConsentsForSubjectsAsync(
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns([Allow(orders), Allow(payroll)]);
+        var session = new McpSessionContext("sess-5", "sp-5", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-AGENT5", Roles: ["AiAgent"], GroupSids: []);
+
+        var result = await CreateGuardrail().ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", session.SessionId), session);
+
+        ExtractQueryIds(result.ContentJson).ShouldBe(["golden-orders", "join-clear"], ignoreOrder: true);
+
+        static Consent Allow(TableMetadata table) => new()
+        {
+            Id = Guid.NewGuid(),
+            TableIdentifier = table.Identifier,
+            Effect = ConsentEffect.Allow,
+            GranteeSid = new Sid("S-1-5-21-AGENT5"),
+            ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
+        };
+    }
+
+    [Fact]
     public async Task GetGoldenQueries_CallerWithConsent_ReturnsGoldenQueries()
     {
         // MCP-5: Caller with active consent for finance.customers receives golden queries

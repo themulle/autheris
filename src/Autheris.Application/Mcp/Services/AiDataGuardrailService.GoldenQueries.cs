@@ -104,7 +104,7 @@ public sealed partial class AiDataGuardrailService
             },
             (id, _, _, _, _) => Task.FromResult(id is { } ident ? decisions.HiddenColumnsOf(ident) : null),
             candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
-            cancellationToken).ConfigureAwait(false);
+            _options.Value.WebSql?.DefaultDataSourceName, cancellationToken).ConfigureAwait(false);
 
         if (failed)
         {
