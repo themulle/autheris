@@ -68,7 +68,8 @@ public sealed class CatalogSearchEmbeddingRetryTests
         }]);
         time.Advance(CatalogSearchEngine.EmbeddingRetryDelay);
 
-        await Should.NotThrowAsync(() => engine.RetryMissingVectorsAsync());
+        // Awaited directly: a cancelled task would not count as a failure for Should.NotThrowAsync.
+        await engine.RetryMissingVectorsAsync();
 
         generator.Calls.ShouldBe(2);
     }
