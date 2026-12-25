@@ -176,7 +176,11 @@ public static class TrinoStatementResolver
         }
 
         var dataSource = walk.Qualify(edits);
-        walk.ShortenQualifiers(edits);
+        if (tree.statement() is SqlBaseParser.StatementDefaultContext)
+        {
+            walk.ShortenQualifiers(edits);
+        }
+
         return new TrinoResolvedStatement(Apply(sql, edits), dataSource, session) { Parameters = parameters };
     }
 
@@ -349,6 +353,9 @@ public static class TrinoStatementResolver
         private readonly List<(IToken Start, IReadOnlyList<SqlIdentifier> Parts, string? Alias)> _tables = [];
         private readonly List<(SqlBaseParser.IdentifierContext[] Names, int TableParts)> _qualifiers = [];
 
+        /// <summary>The names of derived tables, common table expressions and other relations that are no tables.</summary>
+        private readonly HashSet<string> _otherRelations = new(StringComparer.OrdinalIgnoreCase);
+
         public List<(IToken Token, bool IsRowCount)> Placeholders { get; } = [];
 
         public void Visit(IParseTree node, ImmutableHashSet<string> ctes)
@@ -363,6 +370,9 @@ public static class TrinoStatementResolver
                     }
 
                     return;
+                case SqlBaseParser.AliasedRelationContext { } derived when derived.identifier() is { } alias && derived.relationPrimary() is not SqlBaseParser.TableNameContext:
+                    _otherRelations.Add(Name(alias));
+                    break;
                 case SqlBaseParser.TableNameContext table:
                     Add(table.qualifiedName(), (table.Parent as SqlBaseParser.AliasedRelationContext)?.identifier(), ctes);
                     break;
@@ -379,6 +389,7 @@ public static class TrinoStatementResolver
                     foreach (var named in with.namedQuery())
                     {
                         var key = SqlIdentifierHelper.FoldIdentifierForScope(named.name.GetText());
+                        _otherRelations.Add(Name(named.name));
                         Visit(named.query(), with.RECURSIVE() is null ? ctes : ctes.Add(key));
                         ctes = ctes.Add(key);
                     }
@@ -452,7 +463,8 @@ public static class TrinoStatementResolver
 
         /// <summary>
         /// Shortens a column that repeats the schema or catalog of its table (<c>dbo.orders.id</c>, the way SQLAlchemy writes it) to
-        /// <c>orders.id</c>: a governed table may be a derived table under its last name. A name that fits more than one table is left alone.
+        /// <c>orders.id</c>: a governed table may be a derived table under its last name. The short name must mean the same table everywhere in
+        /// the statement; when another relation has it too, the statement is refused.
         /// </summary>
         public void ShortenQualifiers(List<(int Index, int Length, string Text)> edits)
         {
@@ -469,8 +481,14 @@ public static class TrinoStatementResolver
             foreach (var (names, tableParts) in _qualifiers)
             {
                 var qualifier = names.Take(tableParts).Select(Name).ToList();
-                if (tableParts >= 2 && tables.TryGetValue(qualifier[^1], out var known) && known.Count == 1 && EndsWith(known[0], qualifier))
+                if (tableParts >= 2 && tables.TryGetValue(qualifier[^1], out var known) && known.Exists(t => EndsWith(t, qualifier)))
                 {
+                    if (known.Count > 1 || _otherRelations.Contains(qualifier[^1]))
+                    {
+                        throw new TrinoStatementException(
+                            "AMBIGUOUS_NAME", $"The statement has more than one relation called '{qualifier[^1]}'. Use an alias instead of '{string.Join('.', qualifier)}'.");
+                    }
+
                     var start = names[0].Start.StartIndex;
                     edits.Add((start, names[tableParts - 1].Start.StartIndex - start, string.Empty));
                 }

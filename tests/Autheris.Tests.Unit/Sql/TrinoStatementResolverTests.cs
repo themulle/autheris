@@ -192,7 +192,6 @@ public sealed class TrinoStatementResolverTests
     [InlineData("SELECT main.air1.id FROM main.air1 WHERE main.air1.id > 5 ORDER BY main.air1.id", "SELECT air1.id FROM main.air1 WHERE air1.id > 5 ORDER BY air1.id")]
     [InlineData("SELECT \"sales\".main.\"air1\".id FROM main.air1", "SELECT \"air1\".id FROM main.air1")]
     [InlineData("SELECT dbo.orders.* FROM orders", "SELECT orders.* FROM \"dbo\".orders")]
-    [InlineData("SELECT a.x.id, b.x.id FROM a.x JOIN b.x ON a.x.id = b.x.id", "SELECT a.x.id, b.x.id FROM a.x JOIN b.x ON a.x.id = b.x.id")]
     [InlineData("SELECT main.air1.id FROM main.air1 air1", "SELECT main.air1.id FROM main.air1 air1")]
     [InlineData("SELECT o.address.city FROM main.air1 o", "SELECT o.address.city FROM main.air1 o")]
     public void ColumnThatRepeatsTheSchemaOfItsTable_IsShortened(string sql, string expected) => Resolve(sql).Sql.ShouldBe(expected);
@@ -235,6 +234,31 @@ public sealed class TrinoStatementResolverTests
         // the engine refuses the text; it goes to the pipeline unchanged and gets the pipeline's error
         Resolve(nested).Sql.ShouldBe(nested);
         Should.Throw<Exception>(() => Resolve("EXECUTE p", null, ("p", nested))).ShouldNotBeOfType<InsufficientExecutionStackException>();
+    }
+
+    [Theory]
+    [InlineData("SELECT dbo.o.id FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.p WHERE hr.p.id = dbo.o.id)", "SELECT o.id FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.p WHERE p.id = o.id)")]
+    [InlineData("SELECT dbo.o.id FROM dbo.o WHERE dbo.o.id IN (SELECT dbo.o.id FROM dbo.o)", "SELECT o.id FROM dbo.o WHERE o.id IN (SELECT o.id FROM dbo.o)")]
+    [InlineData("SELECT dbo.o.* FROM dbo.o JOIN (SELECT hr.p.id FROM hr.p) x ON x.id = dbo.o.id ORDER BY dbo.o.id", "SELECT o.* FROM dbo.o JOIN (SELECT p.id FROM hr.p) x ON x.id = o.id ORDER BY o.id")]
+    // no table fits: the text stays and the compiler answers
+    [InlineData("SELECT dbo.o.id FROM dbo.o AS a", "SELECT dbo.o.id FROM dbo.o AS a")]
+    [InlineData("SELECT dbo.o.id FROM hr.o", "SELECT dbo.o.id FROM hr.o")]
+    public void QualifiedColumn_IsShortened_WhenTheNameIsUnique(string sql, string expected) => Resolve(sql).Sql.ShouldBe(expected);
+
+    [Theory]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM (SELECT 5 AS id) o WHERE dbo.o.id = o.id)")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (WITH o AS (SELECT 5 AS id) SELECT 1 FROM o WHERE dbo.o.id = 7)")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.p AS o WHERE dbo.o.id = 7)")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM UNNEST(ARRAY[1]) AS O(id) WHERE dbo.o.id = 7)")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.p, LATERAL (SELECT 1) o WHERE dbo.o.id = 7)")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM (hr.p JOIN hr.q ON 1 = 1) o WHERE dbo.o.id = 7)")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.o WHERE dbo.o.id = 7)")]
+    [InlineData("SELECT dbo.o.id FROM dbo.o, hr.o")]
+    [Trait("Category", "Security")]
+    public void QualifiedColumn_WhoseShortNameCouldMeanAnotherRelation_IsRefused(string sql)
+    {
+        Refused(sql).ErrorName.ShouldBe("AMBIGUOUS_NAME");
+        Refused("EXECUTE p", null, ("p", sql)).ErrorName.ShouldBe("AMBIGUOUS_NAME");
     }
 
     [Fact]

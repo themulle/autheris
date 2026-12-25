@@ -259,16 +259,17 @@ public static class TrinoQueryResultsWriter
     }
 
     /// <summary>The number of a Trino standard error that <see cref="TrinoStatementException"/> raises by name.</summary>
+    /// <summary>The error number of Trino for a name of <see cref="Autheris.Application.Sql.TrinoStatementException"/>.</summary>
     private static int? StandardCode(string errorName) => errorName switch
     {
         "NOT_FOUND" => 5,
-        "INVALID_CAST_ARGUMENT" => 9,
         "SCHEMA_NOT_FOUND" => 45,
         "TABLE_NOT_FOUND" => 46,
         "MISSING_CATALOG_NAME" => 56,
         "MISSING_SCHEMA_NAME" => 57,
         "TYPE_MISMATCH" => 58,
         "INVALID_LITERAL" => 59,
+        "AMBIGUOUS_NAME" => 62,
         "INVALID_ARGUMENTS" => 76,
         "TOO_MANY_ARGUMENTS" => 77,
         "INVALID_PARAMETER_USAGE" => 80,
