@@ -177,7 +177,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - MCP requests above the size limit are refused before the body is read. Large bodies of step-up requests are passed on, not buffered.
 - Change cursors of the data API are valid on every replica.
 - Paging by decimal values that may be rounded no longer fails; such a page has no keyset token.
-- SQL Server: `substr` with a negative or zero start returns NULL for NULL, and a predicate in `GROUP BY` compiles.
+- SQL Server and PostgreSQL: `substr` with a negative or zero start returns NULL for NULL. SQL Server and Oracle: a predicate in
+  `GROUP BY` compiles.
 - A consent change and a catalog change at the same time no longer lock each other out in the governance store.
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
