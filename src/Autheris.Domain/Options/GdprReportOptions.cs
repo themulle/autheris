@@ -2,7 +2,7 @@ namespace Autheris.Domain.Options;
 
 using System.ComponentModel.DataAnnotations;
 
-/// <summary>MISC-11: limits of the GDPR Art. 15 disclosure report (<c>Gateway:GdprReport</c>).</summary>
+/// <summary>MISC-11: limits of the table access report (who queried a table; <c>Gateway:GdprReport</c>).</summary>
 public sealed class GdprReportOptions
 {
     public const string SectionName = "Gateway:GdprReport";

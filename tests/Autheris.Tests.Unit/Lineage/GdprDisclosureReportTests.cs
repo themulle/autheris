@@ -20,7 +20,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>MISC-11: the Art. 15 report lists the readers of the subject's table, never filters by the subject as actor, and never claims completeness it lacks.</summary>
+/// <summary>MISC-11: the table access report lists the readers of the subject's table, never filters by the subject as actor, and never claims completeness it lacks.</summary>
 public sealed class GdprDisclosureReportTests
 {
     private static readonly TableIdentifier Salary = new("finance", "dbo", "salary");

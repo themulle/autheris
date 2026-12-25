@@ -102,7 +102,7 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
             {
                 var p = command.CreateParameter();
                 p.ParameterName = name;
-                p.Value = value;
+                p.Value = Autheris.Application.Sql.Tree.GovernedTreeQueryService.ToProviderValue(value, dialect);
                 command.Parameters.Add(p);
             }
 

@@ -4,118 +4,172 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using Autheris.Domain.Model;
 
 /// <summary>One visible object with the outcome of the access decision for the caller (input of the <c>system.jdbc</c> views).</summary>
 internal sealed record TrinoJdbcEntry(DiscoveryObject Object, bool Accessible, IReadOnlySet<string> AllowedColumns);
 
-internal enum TrinoJdbcView
+/// <summary>Where the rows of a metadata relation come from.</summary>
+internal enum TrinoMetadataSource
 {
+    /// <summary>The same rows for every caller (possibly none).</summary>
+    Fixed,
     Catalogs,
-    Schemas,
+    Schemata,
     Tables,
-    TableTypes,
-    Columns
+    Views,
+    Columns,
+    TableComments,
+    JdbcCatalogs,
+    JdbcSchemas,
+    JdbcTables,
+    JdbcColumns
 }
 
-internal enum TrinoJdbcOperator
+/// <summary>A column of a metadata relation; a hidden column is left out of <c>*</c>.</summary>
+internal sealed record TrinoMetadataColumn(string Name, string Type, bool Hidden = false);
+
+/// <summary>A metadata relation the gateway answers itself, with the columns that carry the catalog, schema and table name (-1: none).</summary>
+internal sealed record TrinoMetadataRelation(
+    string Schema,
+    string Name,
+    TrinoMetadataSource Source,
+    TrinoMetadataColumn[] Columns,
+    int CatalogColumn = -1,
+    int SchemaColumn = -1,
+    int TableColumn = -1)
 {
-    Eq,
-    IsNull,
-    Like,
-    In
-}
+    public object?[][] FixedRows { get; init; } = [];
 
-internal sealed record TrinoJdbcCondition(int Column, TrinoJdbcOperator Operator, string[] Values, TrinoLikePattern? Pattern);
-
-internal sealed record TrinoJdbcOrderKey(int Column, bool Descending);
-
-/// <summary>A parsed <c>system.jdbc</c> statement: output columns, conjunctive filters and ordering over the view columns.</summary>
-internal sealed record TrinoJdbcQuery(
-    TrinoJdbcView View,
-    int[] Projection,
-    IReadOnlyList<TrinoJdbcCondition> Conditions,
-    IReadOnlyList<TrinoJdbcOrderKey> OrderBy);
-
-/// <summary>
-/// Equality and <c>IN</c> filters extracted for catalog, schema and table axes so discovery results can be pruned before
-/// loading catalog metadata and deciding access. <c>LIKE</c> predicates are never pushed down.
-/// </summary>
-internal sealed record TrinoJdbcPushdownKeys(
-    IReadOnlySet<string>? Catalogs,
-    IReadOnlySet<string>? Schemas,
-    IReadOnlySet<string>? Tables)
-{
-    public bool Matches(DiscoveryObject item) =>
-        (Catalogs is null || Catalogs.Contains(item.Domain)) &&
-        (Schemas is null || Schemas.Contains(item.Schema)) &&
-        (Tables is null || Tables.Contains(item.Name));
+    /// <summary>The position of a column (case-insensitive), or -1.</summary>
+    public int IndexOf(string column) => Array.FindIndex(Columns, c => string.Equals(c.Name, column, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>
-/// The grammar and the in-memory evaluation of the Trino <c>system.jdbc</c> metadata views. A statement outside the grammar
-/// (any <c>OR</c>, function, join, <c>UNION</c>, subquery, aggregate, <c>LIMIT</c>, unknown view or schema) is rejected with
-/// a fixed <see cref="NotSupportedException"/> and is never forwarded to a source.
+/// The metadata relations of the Trino channel (<c>information_schema</c>, <c>system.jdbc</c>, <c>system.metadata</c>) and the rows of the
+/// <c>system.jdbc</c> views. A statement that names any other relation of these schemas is refused and never forwarded to a source.
 /// </summary>
 internal static class TrinoJdbcMetadataShapes
 {
-    internal const string NotSupportedMessage = "The metadata statement shape is not supported.";
+    /// <summary>Longest metadata statement that is read.</summary>
+    internal const int MaxClauseLength = 4096;
 
-    private const int MaxConjuncts = 8;
-    private const int MaxInValues = 64;
-    private const int MaxClauseLength = 4096;
-
-    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
-
-    internal static readonly Regex JdbcStatementRegex = new(
-        @"^SELECT\s+(?<cols>.+?)\s+FROM\s+system\.jdbc\.(?<view>catalogs|schemas|tables|table_types|columns)\b(?<rest>.*)$",
-        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled,
-        RegexTimeout);
-
-    private static readonly Regex MixedShapeRegex = new(
-        @"\b(?:join|union|intersect|except|select)\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled,
-        RegexTimeout);
-
-    private static readonly Regex FromKeywordRegex = new(
-        @"\bfrom\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled,
-        RegexTimeout);
-
-    private static readonly string[] CatalogsColumns = ["TABLE_CAT"];
-
-    private static readonly string[] SchemasColumns = ["TABLE_SCHEM", "TABLE_CATALOG"];
-
-    private static readonly string[] TableTypesColumns = ["TABLE_TYPE"];
-
-    private static readonly string[] TablesColumns =
-    [
-        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS", "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME",
-        "SELF_REFERENCING_COL_NAME", "REF_GENERATION"
-    ];
-
-    private static readonly string[] ColumnsColumns =
-    [
-        "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE", "BUFFER_LENGTH",
-        "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS", "COLUMN_DEF", "SQL_DATA_TYPE", "SQL_DATETIME_SUB",
-        "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE", "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE",
-        "SOURCE_DATA_TYPE", "IS_AUTOINCREMENT", "IS_GENERATEDCOLUMN"
-    ];
-
+    internal const string NotSupportedMessage = 
+        "This metadata statement is not supported. Supported are the columns of one metadata relation with filters on them, ORDER BY and LIMIT.";
+    internal const string InformationSchema = "information_schema";
+    internal const string SystemCatalog = "system";
     internal const string AccessGranted = "access: granted";
     internal const string AccessNotAccessible = "access: not accessible";
 
-    internal static NotSupportedException NotSupported() => new(NotSupportedMessage);
+    private const string Text = "varchar";
+    private const string Number = "bigint";
+    private const string Flag = "boolean";
 
-    internal static string[] ColumnNames(TrinoJdbcView view) => view switch
+    /// <summary>The schemas of the <c>system</c> catalog that hold a relation listed here.</summary>
+    internal static readonly string[] SystemSchemas = [InformationSchema, "jdbc", "metadata"];
+
+    internal static readonly TrinoMetadataRelation Schemata = new(InformationSchema, "schemata", TrinoMetadataSource.Schemata,
+        Columns("catalog_name", "schema_name"), 0, 1);
+
+    internal static readonly TrinoMetadataRelation Tables = new(InformationSchema, "tables", TrinoMetadataSource.Tables,
+        [.. Columns("table_catalog", "table_schema", "table_name", "table_type"), new("table_comment", Text, Hidden: true)], 0, 1, 2);
+
+    internal static readonly TrinoMetadataRelation TableColumns = new(InformationSchema, "columns", TrinoMetadataSource.Columns,
+        [
+            .. Columns("table_catalog", "table_schema", "table_name", "column_name", "#ordinal_position", "column_default", "is_nullable", "data_type"),
+            new("comment", Text, Hidden: true), new("extra_info", Text, Hidden: true), new("column_comment", Text, Hidden: true)
+        ], 0, 1, 2);
+
+    /// <summary>The catalogs of the tables a caller can query (<c>SHOW CATALOGS</c>); it has no name a query could use.</summary>
+    internal static readonly TrinoMetadataRelation Catalogs = new(string.Empty, "catalogs", TrinoMetadataSource.Catalogs, Columns("catalog_name"), 0);
+
+    private static readonly TrinoMetadataRelation[] InformationSchemaRelations =
+    [
+        Schemata,
+        Tables,
+        new(InformationSchema, "views", TrinoMetadataSource.Views, Columns("table_catalog", "table_schema", "table_name", "view_definition"), 0, 1, 2),
+        TableColumns
+    ];
+
+    private static readonly TrinoMetadataRelation[] SystemRelations =
+    [
+        new("jdbc", "catalogs", TrinoMetadataSource.JdbcCatalogs, Columns("TABLE_CAT"), 0),
+        new("jdbc", "schemas", TrinoMetadataSource.JdbcSchemas, Columns("TABLE_SCHEM", "TABLE_CATALOG"), 1, 0),
+        new("jdbc", "tables", TrinoMetadataSource.JdbcTables, Columns(
+            "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS", "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME",
+            "SELF_REFERENCING_COL_NAME", "REF_GENERATION"), 0, 1, 2),
+        new("jdbc", "columns", TrinoMetadataSource.JdbcColumns, Columns(
+            "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "#DATA_TYPE", "TYPE_NAME", "#COLUMN_SIZE", "#BUFFER_LENGTH",
+            "#DECIMAL_DIGITS", "#NUM_PREC_RADIX", "#NULLABLE", "REMARKS", "COLUMN_DEF", "#SQL_DATA_TYPE", "#SQL_DATETIME_SUB",
+            "#CHAR_OCTET_LENGTH", "#ORDINAL_POSITION", "IS_NULLABLE", "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE",
+            "#SOURCE_DATA_TYPE", "IS_AUTOINCREMENT", "IS_GENERATEDCOLUMN"), 0, 1, 2),
+        new("jdbc", "table_types", TrinoMetadataSource.Fixed, Columns("TABLE_TYPE")) { FixedRows = [["TABLE"], ["VIEW"]] },
+        new("jdbc", "types", TrinoMetadataSource.Fixed, Columns(
+            "TYPE_NAME", "#DATA_TYPE", "#PRECISION", "LITERAL_PREFIX", "LITERAL_SUFFIX", "CREATE_PARAMS", "#NULLABLE", "?CASE_SENSITIVE",
+            "#SEARCHABLE", "?UNSIGNED_ATTRIBUTE", "?FIXED_PREC_SCALE", "?AUTO_INCREMENT", "LOCAL_TYPE_NAME", "#MINIMUM_SCALE", "#MAXIMUM_SCALE",
+            "#SQL_DATA_TYPE", "#SQL_DATETIME_SUB", "#NUM_PREC_RADIX")) { FixedRows = TypeRows() },
+        Empty("procedures", "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "REMARKS", "#PROCEDURE_TYPE", "SPECIFIC_NAME"),
+        Empty("procedure_columns", "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "COLUMN_NAME", "#COLUMN_TYPE", "#DATA_TYPE", "TYPE_NAME",
+            "#PRECISION", "#LENGTH", "#SCALE", "#RADIX", "#NULLABLE", "REMARKS", "COLUMN_DEF", "#SQL_DATA_TYPE", "#SQL_DATETIME_SUB",
+            "#CHAR_OCTET_LENGTH", "#ORDINAL_POSITION", "IS_NULLABLE", "SPECIFIC_NAME"),
+        Empty("pseudo_columns", "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "#DATA_TYPE", "#COLUMN_SIZE", "#DECIMAL_DIGITS",
+            "#NUM_PREC_RADIX", "COLUMN_USAGE", "REMARKS", "#CHAR_OCTET_LENGTH", "IS_NULLABLE"),
+        Empty("udts", "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "CLASS_NAME", "DATA_TYPE", "REMARKS", "BASE_TYPE"),
+        Empty("super_types", "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "SUPERTYPE_CAT", "SUPERTYPE_SCHEM", "SUPERTYPE_NAME"),
+        Empty("super_tables", "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "SUPERTABLE_NAME"),
+        Empty("attributes", "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "ATTR_NAME", "#DATA_TYPE", "ATTR_TYPE_NAME", "#ATTR_SIZE", "#DECIMAL_DIGITS",
+            "#NUM_PREC_RADIX", "#NULLABLE", "REMARKS", "ATTR_DEF", "#SQL_DATA_TYPE", "#SQL_DATETIME_SUB", "#CHAR_OCTET_LENGTH", "#ORDINAL_POSITION",
+            "IS_NULLABLE", "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "#SOURCE_DATA_TYPE"),
+        new("metadata", "table_comments", TrinoMetadataSource.TableComments, Columns("catalog_name", "schema_name", "table_name", "comment"), 0, 1, 2)
+    ];
+
+    internal static TrinoMetadataNotSupportedException NotSupported() => new(NotSupportedMessage);
+
+    /// <summary>
+    /// The metadata relation a qualified name stands for, with the catalog an <c>information_schema</c> name is limited to. A name without a
+    /// catalog or schema takes the session defaults. Null: the name is no metadata relation; a name in a metadata schema that is not
+    /// listed here is refused.
+    /// </summary>
+    internal static (TrinoMetadataRelation Relation, string? Catalog)? Resolve(IReadOnlyList<string> parts, TrinoSession session)
     {
-        TrinoJdbcView.Catalogs => CatalogsColumns,
-        TrinoJdbcView.Schemas => SchemasColumns,
-        TrinoJdbcView.Tables => TablesColumns,
-        TrinoJdbcView.TableTypes => TableTypesColumns,
-        _ => ColumnsColumns
-    };
+        var name = parts[^1];
+        var schema = parts.Count >= 2 ? parts[^2] : session.Schema;
+        var catalog = parts.Count >= 3 ? parts[^3] : session.Catalog;
+        if (Same(schema, InformationSchema))
+        {
+            return (Find(InformationSchemaRelations, schema!, name), catalog);
+        }
+
+        // "jdbc.tables" without a catalog keeps its meaning for a caller without a session catalog only when the catalog is named
+        return Same(catalog, SystemCatalog) && schema is not null ? (Find(SystemRelations, schema, name), null) : null;
+    }
+
+    private static TrinoMetadataRelation Find(TrinoMetadataRelation[] relations, string schema, string name) =>
+        Array.Find(relations, r => Same(r.Schema, schema) && Same(r.Name, name)) ?? throw NotSupported();
+
+    private static bool Same(string? left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Column definitions from names; <c>#</c> marks a bigint and <c>?</c> a boolean column, every other column is varchar.</summary>
+    private static TrinoMetadataColumn[] Columns(params string[] names) =>
+        [.. names.Select(static n => n[0] switch
+        {
+            '#' => new TrinoMetadataColumn(n[1..], Number),
+            '?' => new TrinoMetadataColumn(n[1..], Flag),
+            _ => new TrinoMetadataColumn(n, Text)
+        })];
+
+    private static TrinoMetadataRelation Empty(string name, params string[] columns) => new("jdbc", name, TrinoMetadataSource.Fixed, Columns(columns));
+
+    private static object?[][] TypeRows() =>
+        [.. new[]
+        {
+            "boolean", "tinyint", "smallint", "integer", "bigint", "real", "double", "decimal", "varchar", "varbinary", "date", "time",
+            "timestamp", "timestamp with time zone", "uuid"
+        }.Select(static type => new object?[]
+        {
+            type, JdbcSqlType(type), null, null, null, null, 1L, false, 3L, null, false, null, null, 0L, 0L, null, null,
+            type is "tinyint" or "smallint" or "integer" or "bigint" or "decimal" ? 10L : null
+        })];
 
     /// <summary>
     /// True when the statement references a <c>system.*</c> or <c>information_schema.*</c> relation. Comments are skipped
@@ -179,8 +233,7 @@ internal static class TrinoJdbcMetadataShapes
     }
 
     private static bool IsMetadataName(string name) =>
-        string.Equals(name, "system", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(name, "information_schema", StringComparison.OrdinalIgnoreCase);
+        Same(name, SystemCatalog) || Same(name, InformationSchema);
 
     private static bool FollowedByDot(string sql, int index)
     {
@@ -243,248 +296,32 @@ internal static class TrinoJdbcMetadataShapes
         return sql.Length;
     }
 
-    /// <summary>
-    /// An <c>information_schema</c> statement that also joins, unions or nests another relation is a mixed statement and
-    /// is refused; a plain single-relation statement passes.
-    /// </summary>
-    internal static void EnsureNotMixed(string columnsAndRest)
-    {
-        if (MixedShapeRegex.IsMatch(columnsAndRest) || FromKeywordRegex.Count(columnsAndRest) > 1)
-        {
-            throw NotSupported();
-        }
-    }
+    /// <summary>The Trino type that announces a catalog data type, the same one a result column of that type gets.</summary>
+    internal static TrinoColumnType TrinoType(string dataType) => TrinoColumnTypes.Map(new SqlResultColumn("column", null, DataTypeName: dataType), []);
 
-    /// <exception cref="NotSupportedException">The statement is outside the supported grammar.</exception>
-    internal static TrinoJdbcQuery Parse(Match match)
-    {
-        var view = match.Groups["view"].Value.ToLowerInvariant() switch
-        {
-            "catalogs" => TrinoJdbcView.Catalogs,
-            "schemas" => TrinoJdbcView.Schemas,
-            "tables" => TrinoJdbcView.Tables,
-            "table_types" => TrinoJdbcView.TableTypes,
-            "columns" => TrinoJdbcView.Columns,
-            _ => throw NotSupported()
-        };
-
-        var names = ColumnNames(view);
-        var projection = ParseProjection(match.Groups["cols"].Value, names);
-
-        var rest = match.Groups["rest"].Value;
-        if (rest.Length > MaxClauseLength)
-        {
-            throw NotSupported();
-        }
-
-        var tokens = Tokenize(rest);
-        var projected = new HashSet<int>(projection);
-        var pos = 0;
-        var conditions = new List<TrinoJdbcCondition>();
-        if (IsKeyword(tokens, pos, "WHERE"))
-        {
-            pos++;
-            while (true)
-            {
-                conditions.Add(ParseCondition(tokens, ref pos, names));
-                if (conditions.Count > MaxConjuncts)
-                {
-                    throw NotSupported();
-                }
-
-                if (IsKeyword(tokens, pos, "AND"))
-                {
-                    pos++;
-                    continue;
-                }
-
-                break;
-            }
-        }
-
-        var order = new List<TrinoJdbcOrderKey>();
-        if (IsKeyword(tokens, pos, "ORDER"))
-        {
-            pos++;
-            if (!IsKeyword(tokens, pos, "BY"))
-            {
-                throw NotSupported();
-            }
-
-            pos++;
-            while (true)
-            {
-                var column = ColumnIndex(ExpectIdentifier(tokens, ref pos), names);
-                if (!projected.Contains(column))
-                {
-                    throw NotSupported();
-                }
-
-                var descending = false;
-                if (IsKeyword(tokens, pos, "DESC"))
-                {
-                    descending = true;
-                    pos++;
-                }
-                else if (IsKeyword(tokens, pos, "ASC"))
-                {
-                    pos++;
-                }
-
-                order.Add(new TrinoJdbcOrderKey(column, descending));
-                if (order.Count > names.Length)
-                {
-                    throw NotSupported();
-                }
-
-                if (pos < tokens.Count && tokens[pos].Kind == TokenKind.Comma)
-                {
-                    pos++;
-                    continue;
-                }
-
-                break;
-            }
-        }
-
-        if (pos != tokens.Count)
-        {
-            throw NotSupported();
-        }
-
-        return new TrinoJdbcQuery(view, projection, conditions, order);
-    }
-
-    /// <summary>
-    /// Extracts conjunctive equality and <c>IN</c> sets per catalog, schema and table column from <paramref name="query"/>.
-    /// <c>LIKE</c> and <c>IS NULL</c> predicates are never pushed down.
-    /// </summary>
-    internal static TrinoJdbcPushdownKeys PushdownKeys(TrinoJdbcQuery query)
-    {
-        var (catalogCol, schemaCol, tableCol) = query.View switch
-        {
-            TrinoJdbcView.Catalogs => (0, -1, -1),
-            TrinoJdbcView.Schemas => (1, 0, -1),
-            TrinoJdbcView.Tables or TrinoJdbcView.Columns => (0, 1, 2),
-            _ => (-1, -1, -1)
-        };
-
-        HashSet<string>? catalogs = null;
-        HashSet<string>? schemas = null;
-        HashSet<string>? tables = null;
-
-        foreach (var condition in query.Conditions)
-        {
-            if (condition.Operator is not (TrinoJdbcOperator.Eq or TrinoJdbcOperator.In))
-            {
-                continue;
-            }
-
-            if (condition.Column == catalogCol)
-            {
-                IntersectValues(ref catalogs, condition.Values);
-            }
-            else if (condition.Column == schemaCol)
-            {
-                IntersectValues(ref schemas, condition.Values);
-            }
-            else if (condition.Column == tableCol)
-            {
-                IntersectValues(ref tables, condition.Values);
-            }
-        }
-
-        // system.jdbc.schemas synthesizes an information_schema row for every visible catalog,
-        // so filtering discovery by schema when information_schema is requested would drop catalogs.
-        if (query.View == TrinoJdbcView.Schemas && schemas is not null && schemas.Contains("information_schema"))
-        {
-            schemas = null;
-        }
-
-        return new TrinoJdbcPushdownKeys(catalogs, schemas, tables);
-    }
-
-    private static void IntersectValues(ref HashSet<string>? current, string[] values)
-    {
-        var next = new HashSet<string>(values, StringComparer.OrdinalIgnoreCase);
-        if (current is null)
-        {
-            current = next;
-        }
-        else
-        {
-            current.IntersectWith(next);
-        }
-    }
-
-    /// <summary>Evaluates the query over the visible entries; filtering happens before ordering and optional unordered row capping.</summary>
-    internal static (string[] Columns, List<IReadOnlyDictionary<string, object?>> Rows) Execute(
-        TrinoJdbcQuery query, IReadOnlyList<TrinoJdbcEntry> entries, int? rowLimit = null)
-    {
-        var names = ColumnNames(query.View);
-        var source = BuildRows(query.View, entries);
-
-        IEnumerable<object?[]> rows = source.Where(row => query.Conditions.All(c => Evaluate(c, row)));
-
-        // Canonical order first (the stable tiebreak), then the requested keys.
-        IOrderedEnumerable<object?[]>? ordered = null;
-        foreach (var key in query.OrderBy)
-        {
-            ordered = ordered is null
-                ? (key.Descending ? rows.OrderByDescending(r => r[key.Column], ValueComparer.Instance) : rows.OrderBy(r => r[key.Column], ValueComparer.Instance))
-                : (key.Descending ? ordered.ThenByDescending(r => r[key.Column], ValueComparer.Instance) : ordered.ThenBy(r => r[key.Column], ValueComparer.Instance));
-        }
-
-        IEnumerable<object?[]> selected = ordered ?? rows;
-        if (query.OrderBy.Count == 0 && rowLimit is >= 0 and var limit)
-        {
-            selected = selected.Take((int)Math.Min(int.MaxValue, (long)limit + 1));
-        }
-
-        var result = selected.ToList();
-
-        var outputNames = query.Projection.Select(i => names[i]).ToArray();
-        var outputRows = new List<IReadOnlyDictionary<string, object?>>(result.Count);
-        foreach (var row in result)
-        {
-            var dict = new Dictionary<string, object?>(outputNames.Length, StringComparer.OrdinalIgnoreCase);
-            for (var i = 0; i < query.Projection.Length; i++)
-            {
-                dict[outputNames[i]] = row[query.Projection[i]];
-            }
-
-            outputRows.Add(dict);
-        }
-
-        return (outputNames, outputRows);
-    }
-
-    internal static List<object?[]> BuildForTest(TrinoJdbcView view, IReadOnlyList<TrinoJdbcEntry> entries) =>
-        BuildRows(view, entries).ToList();
-
-    private static IEnumerable<object?[]> BuildRows(TrinoJdbcView view, IReadOnlyList<TrinoJdbcEntry> entries)
+    /// <summary>The rows of a <c>system.jdbc</c> view that lists catalog objects, built from the caller's visible entries.</summary>
+    internal static IEnumerable<object?[]> BuildRows(TrinoMetadataSource source, IReadOnlyList<TrinoJdbcEntry> entries)
     {
         var tables = entries.Where(static e => e.Object.Kind != DiscoveryObjectKind.Procedure);
-        return view switch
+        return source switch
         {
-            TrinoJdbcView.Catalogs => BuildCatalogRows(tables),
-            TrinoJdbcView.Schemas => BuildSchemaRows(tables),
-            TrinoJdbcView.TableTypes => [["TABLE"], ["VIEW"]],
-            TrinoJdbcView.Tables => BuildTableRows(tables),
+            TrinoMetadataSource.JdbcCatalogs => BuildCatalogRows(tables),
+            TrinoMetadataSource.JdbcSchemas => BuildSchemaRows(tables),
+            TrinoMetadataSource.JdbcTables => BuildTableRows(tables),
             _ => BuildColumnRows(tables)
         };
     }
 
     private static IEnumerable<object?[]> BuildCatalogRows(IEnumerable<TrinoJdbcEntry> tables) =>
         tables.Select(static t => t.Object.Domain)
-            .Append("system")
+            .Append(SystemCatalog)
             .Where(static d => !string.IsNullOrWhiteSpace(d))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(static d => d, StringComparer.OrdinalIgnoreCase)
             .Select(static catalog => new object?[] { catalog });
 
     private static IEnumerable<object?[]> BuildSchemaRows(IEnumerable<TrinoJdbcEntry> tables) =>
-        tables.SelectMany(static t => new[] { (t.Object.Domain, t.Object.Schema), (t.Object.Domain, "information_schema") })
+        tables.SelectMany(static t => new[] { (t.Object.Domain, t.Object.Schema), (t.Object.Domain, InformationSchema) })
             .Where(static p => !string.IsNullOrWhiteSpace(p.Domain) && !string.IsNullOrWhiteSpace(p.Item2))
             .Distinct(PairComparer.Instance)
             .OrderBy(static p => p.Domain, StringComparer.OrdinalIgnoreCase)
@@ -520,7 +357,7 @@ internal static class TrinoJdbcMetadataShapes
         foreach (var e in OrderEntries(tables.Where(static x => x.Accessible)))
         {
             var o = e.Object;
-            var ordinal = 1;
+            var ordinal = 1L;
             foreach (var column in o.Columns)
             {
                 if (!Autheris.Application.Catalog.Discovery.DiscoveryColumnVisibility.IsVisible(column.State) || !e.AllowedColumns.Contains(column.Name))
@@ -533,19 +370,20 @@ internal static class TrinoJdbcMetadataShapes
         }
     }
 
-    private static object?[] ColumnRow(DiscoveryObject o, DiscoveryColumn column, int ordinal)
+    private static object?[] ColumnRow(DiscoveryObject o, DiscoveryColumn column, long ordinal)
     {
-        var typeName = string.IsNullOrWhiteSpace(column.DataType) ? "varchar" : column.DataType;
+        var typeName = string.IsNullOrWhiteSpace(column.DataType) ? Text : column.DataType;
+        var type = TrinoType(typeName);
         return
         [
-            o.Domain, o.Schema, o.Name, column.Name, JdbcSqlType(typeName), typeName, null, 0, null, 10, 1, null, null, null, null,
+            o.Domain, o.Schema, o.Name, column.Name, JdbcSqlType(typeName), type.Name, null, 0L, null, 10L, 1L, null, null, null, null,
             null, ordinal, "YES", null, null, null, null, "NO", "NO"
         ];
     }
 
     /// <summary>The JDBC type code of a catalog type name, derived from the same type map that announces the type of a result column.</summary>
-    private static int JdbcSqlType(string dataType) =>
-        TrinoColumnTypes.Map(new SqlResultColumn("column", null, DataTypeName: dataType), []).RawType switch
+    private static long JdbcSqlType(string dataType) =>
+        TrinoType(dataType).RawType switch
         {
             "bigint" => -5,
             "integer" => 4,
@@ -563,256 +401,6 @@ internal static class TrinoJdbcMetadataShapes
             _ => 12
         };
 
-    private static bool Evaluate(TrinoJdbcCondition condition, object?[] row)
-    {
-        var value = row[condition.Column];
-        switch (condition.Operator)
-        {
-            case TrinoJdbcOperator.IsNull:
-                return value is null;
-            case TrinoJdbcOperator.Eq:
-                return value is not null && string.Equals(value.ToString(), condition.Values[0], StringComparison.OrdinalIgnoreCase);
-            case TrinoJdbcOperator.In:
-                return value is not null && condition.Values.Any(v => string.Equals(value.ToString(), v, StringComparison.OrdinalIgnoreCase));
-            default:
-                return value is not null && condition.Pattern!.IsMatch(value.ToString() ?? string.Empty);
-        }
-    }
-
-    private static int[] ParseProjection(string cols, string[] names)
-    {
-        var trimmed = cols.Trim();
-        if (trimmed == "*")
-        {
-            return Enumerable.Range(0, names.Length).ToArray();
-        }
-
-        var parts = trimmed.Split(',');
-        if (parts.Length > names.Length)
-        {
-            throw NotSupported();
-        }
-
-        var projection = new int[parts.Length];
-        for (var i = 0; i < parts.Length; i++)
-        {
-            projection[i] = ColumnIndex(parts[i].Trim(), names);
-        }
-
-        return projection;
-    }
-
-    private static int ColumnIndex(string identifier, string[] names)
-    {
-        for (var i = 0; i < names.Length; i++)
-        {
-            if (string.Equals(names[i], identifier, StringComparison.OrdinalIgnoreCase))
-            {
-                return i;
-            }
-        }
-
-        throw NotSupported();
-    }
-
-    private static TrinoJdbcCondition ParseCondition(List<Token> tokens, ref int pos, string[] names)
-    {
-        var column = ColumnIndex(ExpectIdentifier(tokens, ref pos), names);
-        if (pos < tokens.Count && tokens[pos].Kind == TokenKind.EqualsSign)
-        {
-            pos++;
-            return new TrinoJdbcCondition(column, TrinoJdbcOperator.Eq, [ExpectString(tokens, ref pos)], null);
-        }
-
-        if (IsKeyword(tokens, pos, "IS"))
-        {
-            pos++;
-            if (!IsKeyword(tokens, pos, "NULL"))
-            {
-                throw NotSupported();
-            }
-
-            pos++;
-            return new TrinoJdbcCondition(column, TrinoJdbcOperator.IsNull, [], null);
-        }
-
-        if (IsKeyword(tokens, pos, "LIKE"))
-        {
-            pos++;
-            var pattern = ExpectString(tokens, ref pos);
-            char? escape = null;
-            if (IsKeyword(tokens, pos, "ESCAPE"))
-            {
-                pos++;
-                var esc = ExpectString(tokens, ref pos);
-                if (esc.Length != 1)
-                {
-                    throw NotSupported();
-                }
-
-                escape = esc[0];
-            }
-
-            return new TrinoJdbcCondition(column, TrinoJdbcOperator.Like, [], TrinoLikePattern.Compile(pattern, escape));
-        }
-
-        if (IsKeyword(tokens, pos, "IN"))
-        {
-            pos++;
-            if (pos >= tokens.Count || tokens[pos].Kind != TokenKind.LeftParen)
-            {
-                throw NotSupported();
-            }
-
-            pos++;
-            var values = new List<string>();
-            while (true)
-            {
-                values.Add(ExpectString(tokens, ref pos));
-                if (values.Count > MaxInValues)
-                {
-                    throw NotSupported();
-                }
-
-                if (pos < tokens.Count && tokens[pos].Kind == TokenKind.Comma)
-                {
-                    pos++;
-                    continue;
-                }
-
-                break;
-            }
-
-            if (pos >= tokens.Count || tokens[pos].Kind != TokenKind.RightParen)
-            {
-                throw NotSupported();
-            }
-
-            pos++;
-            return new TrinoJdbcCondition(column, TrinoJdbcOperator.In, [.. values], null);
-        }
-
-        throw NotSupported();
-    }
-
-    private enum TokenKind
-    {
-        Identifier,
-        String,
-        Comma,
-        EqualsSign,
-        LeftParen,
-        RightParen
-    }
-
-    private readonly record struct Token(TokenKind Kind, string Text);
-
-    private static bool IsKeyword(List<Token> tokens, int pos, string keyword) =>
-        pos < tokens.Count && tokens[pos].Kind == TokenKind.Identifier &&
-        string.Equals(tokens[pos].Text, keyword, StringComparison.OrdinalIgnoreCase);
-
-    private static string ExpectIdentifier(List<Token> tokens, ref int pos)
-    {
-        if (pos >= tokens.Count || tokens[pos].Kind != TokenKind.Identifier)
-        {
-            throw NotSupported();
-        }
-
-        return tokens[pos++].Text;
-    }
-
-    private static string ExpectString(List<Token> tokens, ref int pos)
-    {
-        if (pos >= tokens.Count || tokens[pos].Kind != TokenKind.String)
-        {
-            throw NotSupported();
-        }
-
-        return tokens[pos++].Text;
-    }
-
-    private static List<Token> Tokenize(string text)
-    {
-        var tokens = new List<Token>();
-        var i = 0;
-        while (i < text.Length)
-        {
-            var c = text[i];
-            if (char.IsWhiteSpace(c))
-            {
-                i++;
-            }
-            else if (c == ',')
-            {
-                tokens.Add(new Token(TokenKind.Comma, ","));
-                i++;
-            }
-            else if (c == '=')
-            {
-                tokens.Add(new Token(TokenKind.EqualsSign, "="));
-                i++;
-            }
-            else if (c == '(')
-            {
-                tokens.Add(new Token(TokenKind.LeftParen, "("));
-                i++;
-            }
-            else if (c == ')')
-            {
-                tokens.Add(new Token(TokenKind.RightParen, ")"));
-                i++;
-            }
-            else if (c == '\'')
-            {
-                var sb = new StringBuilder();
-                i++;
-                var closed = false;
-                while (i < text.Length)
-                {
-                    if (text[i] == '\'')
-                    {
-                        if (i + 1 < text.Length && text[i + 1] == '\'')
-                        {
-                            sb.Append('\'');
-                            i += 2;
-                            continue;
-                        }
-
-                        closed = true;
-                        i++;
-                        break;
-                    }
-
-                    sb.Append(text[i++]);
-                }
-
-                if (!closed)
-                {
-                    throw NotSupported();
-                }
-
-                tokens.Add(new Token(TokenKind.String, sb.ToString()));
-            }
-            else if (char.IsAsciiLetter(c) || c == '_')
-            {
-                var start = i;
-                while (i < text.Length && (char.IsAsciiLetterOrDigit(text[i]) || text[i] == '_'))
-                {
-                    i++;
-                }
-
-                tokens.Add(new Token(TokenKind.Identifier, text[start..i]));
-            }
-            else
-            {
-                // Anything else (operators, quotes, comments, numbers, semicolons) is outside the grammar.
-                throw NotSupported();
-            }
-        }
-
-        return tokens;
-    }
-
     private sealed class PairComparer : IEqualityComparer<(string Domain, string Schema)>
     {
         public static readonly PairComparer Instance = new();
@@ -823,25 +411,5 @@ internal static class TrinoJdbcMetadataShapes
 
         public int GetHashCode((string Domain, string Schema) obj) =>
             HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Domain), StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Schema));
-    }
-
-    private sealed class ValueComparer : IComparer<object?>
-    {
-        public static readonly ValueComparer Instance = new();
-
-        public int Compare(object? x, object? y)
-        {
-            if (x is null || y is null)
-            {
-                return (x is null ? 0 : 1) - (y is null ? 0 : 1);
-            }
-
-            if (x is int a && y is int b)
-            {
-                return a.CompareTo(b);
-            }
-
-            return StringComparer.OrdinalIgnoreCase.Compare(x.ToString(), y.ToString());
-        }
     }
 }

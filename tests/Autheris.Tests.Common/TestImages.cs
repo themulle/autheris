@@ -48,5 +48,11 @@ public static class TestImages
 
     public const string Ryuk = "testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0";
 
+    /// <summary>Runs the Trino CLI and the Trino JDBC driver against the gateway; the server image of Trino is ten times larger.</summary>
+    public const string JavaDevelopmentKit = "eclipse-temurin:25-jdk-alpine@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78";
+
+    /// <summary>Runs <c>trino-python-client</c> with its SQLAlchemy dialect against the gateway.</summary>
+    public const string Python = "python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f";
+
     public const string Redis = "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe";
 }

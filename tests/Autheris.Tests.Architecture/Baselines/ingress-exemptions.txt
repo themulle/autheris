@@ -20,7 +20,6 @@ route /api/v1/governance/classification/classify-table | governance admin route 
 route /api/v1/governance/classification/config-hash | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/v1/governance/classification/proposals/{proposalId:guid} | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/v1/governance/classification/proposals/{proposalId:guid}/decision | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
-route /api/v1/governance/eu-ai-act/article-10-certificate | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/v1/governance/gdpr/export-pdf | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/v1/governance/hitl/tickets/{ticketId}/decision | governance admin route (CatalogApiEndpoints and siblings); governance repositories only
 route /api/v1/governance/plans | governance admin route (CatalogApiEndpoints and siblings); governance repositories only

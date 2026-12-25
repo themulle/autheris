@@ -2,10 +2,8 @@ namespace Autheris.Application.Sql.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Security.Claims;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
@@ -30,63 +28,38 @@ public static partial class TrinoMetadataQueryHandler
 {
     private const int MaxDiscoveryPages = 1000;
 
-    private static async Task<GovernedSqlResult?> ExecuteJdbcAsync(
-        string rawSql,
-        Match match,
-        ClaimsPrincipal user,
-        ITableMetadataRepository metadataRepository,
-        TrinoMetadataVisibility visibility,
-        int? rowLimit,
-        CancellationToken ct)
+    /// <summary>The rows of a <c>system.jdbc</c> view; names the filter excludes are dropped before the catalog is read and access is decided.</summary>
+    private static async Task<IEnumerable<object?[]>> JdbcRowsAsync(SelectPlan plan, ReadContext context)
     {
-        // The grammar is checked before any data is read; an unsupported shape never gets further than this line.
-        var query = TrinoJdbcMetadataShapes.Parse(match);
-        var pushdown = TrinoJdbcMetadataShapes.PushdownKeys(query);
+        var relation = plan.Relation!;
+        var catalogs = plan.Query.KeysOf(relation.CatalogColumn);
+        var schemas = plan.Query.KeysOf(relation.SchemaColumn);
+        var tables = plan.Query.KeysOf(relation.TableColumn);
 
-        var sw = Stopwatch.StartNew();
-        var discovered = await LoadVisibleObjectsAsync(visibility, user, ct).ConfigureAwait(false);
-        var filtered = FilterDiscovered(discovered, pushdown);
-        var entries = await BuildEntriesAsync(visibility, user, metadataRepository, filtered, ct).ConfigureAwait(false);
-
-        var (columns, rows) = TrinoJdbcMetadataShapes.Execute(query, entries, rowLimit);
-        return BuildResult(rawSql, columns, rows, sw.ElapsedMilliseconds, rowLimit);
-    }
-
-    private static Dictionary<string, DiscoveryObject> FilterDiscovered(
-        Dictionary<string, DiscoveryObject> discovered,
-        TrinoJdbcPushdownKeys pushdown)
-    {
-        if (pushdown.Catalogs is null && pushdown.Schemas is null && pushdown.Tables is null)
+        // system.jdbc.schemas synthesizes an information_schema row for every visible catalog,
+        // so filtering discovery by schema when information_schema is requested would drop catalogs.
+        if (relation.Source == TrinoMetadataSource.JdbcSchemas && schemas?.Contains(TrinoJdbcMetadataShapes.InformationSchema) == true)
         {
-            return discovered;
+            schemas = null;
         }
 
-        var filtered = new Dictionary<string, DiscoveryObject>(StringComparer.Ordinal);
-        foreach (var (key, item) in discovered)
-        {
-            if (pushdown.Matches(item))
-            {
-                filtered[key] = item;
-            }
-        }
-
-        return filtered;
+        var discovered = (await LoadVisibleObjectsAsync(context.Visibility, context.User, context.Ct).ConfigureAwait(false))
+            .Where(p => catalogs?.Contains(p.Value.Domain) != false && schemas?.Contains(p.Value.Schema) != false && tables?.Contains(p.Value.Name) != false)
+            .ToDictionary(StringComparer.Ordinal);
+        var entries = await BuildEntriesAsync(context.Visibility, context.User, context.MetadataRepository, discovered, context.Ct).ConfigureAwait(false);
+        return TrinoJdbcMetadataShapes.BuildRows(relation.Source, entries);
     }
 
     private static GovernedSqlResult BuildResult(
         string rawSql,
-        IReadOnlyList<string> columns,
+        IReadOnlyList<SqlResultColumn> columns,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         long elapsedMs,
         int? rowLimit)
     {
-        if (rowLimit is >= 0 and var limit && rows.Count > limit)
-        {
-            var capped = rows.Take(limit).ToList();
-            return new GovernedSqlResult(rawSql, columns, capped, capped.Count, elapsedMs, Truncated: true);
-        }
-
-        return new GovernedSqlResult(rawSql, columns, rows, rows.Count, elapsedMs);
+        var truncated = rowLimit is >= 0 && rows.Count > rowLimit;
+        var kept = truncated ? rows.Take(rowLimit!.Value).ToList() : rows;
+        return new GovernedSqlResult(rawSql, [.. columns.Select(static c => c.Name)], kept, kept.Count, elapsedMs, truncated, columns);
     }
 
     private static string VisibleKey(string domain, string schema, string name) =>

@@ -46,5 +46,7 @@ public sealed class DateCoercionRGql10Tests
         var bound = GovernedTreeQueryService.ToProviderValue(dto, dialect);
 
         bound.ShouldBe(dto);
+        // Npgsql writes an instant only with offset zero
+        bound.ShouldBeOfType<DateTimeOffset>().Offset.ShouldBe(dialect == DatabaseDialect.PostgreSql ? TimeSpan.Zero : TimeSpan.FromHours(2));
     }
 }

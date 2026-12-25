@@ -148,6 +148,13 @@ public sealed partial class GovernedSqlExecutor
             details.WithField(MaskedAggregatesOption.PropertyName, MaskedAggregatesOption.NullValue);
         }
 
+        var session = new Dictionary<string, object?>();
+        GovernedQueryAuditFields.AddClientSession(session, request);
+        foreach (var (name, value) in session)
+        {
+            details.WithField(name, value);
+        }
+
         // never parsed again on the deny path: the estimate exists only when Stage 1 of this request produced an analysis
         if (dmlContext.Analysis is { } stage1)
         {
