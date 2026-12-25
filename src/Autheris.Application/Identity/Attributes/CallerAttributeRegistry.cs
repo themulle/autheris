@@ -19,9 +19,9 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
     private readonly ICallerAttributeRepository _repository;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _reload = new(1, 1);
-    private CallerAttributeSnapshot? _snapshot;
+    private volatile CallerAttributeSnapshot? _snapshot;
     private long _checkedAt;
-    private volatile bool _invalidated = true;
+    private readonly Autheris.Application.State.Caching.ReloadMark _mark = new();
 
     public CallerAttributeRegistry(ICallerAttributeRepository repository, IOptions<GatewayOptions>? options = null, TimeProvider? time = null)
     {
@@ -30,15 +30,13 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
         _time = time ?? TimeProvider.System;
     }
 
-    public void Invalidate() => _invalidated = true;
+    public void Invalidate() => _mark.Invalidate();
 
     public void Dispose() => _reload.Dispose();
 
     public async ValueTask<CallerAttributeSnapshot> GetAsync(CancellationToken ct)
     {
-        var current = _snapshot;
-        long now = _time.GetTimestamp();
-        if (current != null && !_invalidated && _time.GetElapsedTime(Interlocked.Read(ref _checkedAt), now) < CheckInterval)
+        if (_mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAt)) < CheckInterval)
         {
             return current;
         }
@@ -46,7 +44,7 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
         await _reload.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _invalidated = false;
+            var begun = _mark.Begin();
             long generation = await _repository.GetCallerAttributeGenerationAsync(ct).ConfigureAwait(false);
             if (_snapshot == null || _snapshot.Generation != generation)
             {
@@ -58,11 +56,12 @@ public sealed class CallerAttributeRegistry : ICallerAttributeRegistry, IDisposa
             }
 
             Interlocked.Exchange(ref _checkedAt, _time.GetTimestamp());
+            _mark.Loaded(begun);
             return _snapshot;
         }
         catch
         {
-            _invalidated = true;   // nothing stale is kept after a failed check
+            _mark.Invalidate();   // nothing stale is kept after a failed check
             throw;
         }
         finally
