@@ -40,10 +40,10 @@ public sealed class StreamDecisionSourceTests
 
         var delivered = await Enforcer(pdp).EvaluateAndMaskAsync(Event("US"), Principal());
 
-        delivered.IsAllowed.ShouldBeFalse("the key source of the policy cannot be read for one event");
         var after = await DecideAsync(pdp);
         after.CombinedRowFilterSql.ShouldBe(before.CombinedRowFilterSql);
         after.RowFilterParameters!.Values.ShouldBe(["EU"]);
+        delivered.IsAllowed.ShouldBeFalse("the key source of the policy cannot be read for one event");
     }
 
     [Theory]
