@@ -204,6 +204,36 @@ public sealed class GlossarySearchTests
         ReviewedCatalogTexts.Compare(approved, edits[2]).ShouldBe(ReviewedTextState.InPlace);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void A_table_a_source_creates_has_no_binding_and_a_record_that_is_none_never_stops_the_catalog()
+    {
+        var concepts = new CatalogGlossary(2, [SalesOrder]);
+        var claim = new Dictionary<string, string>
+        {
+            [ReviewedCatalogTexts.MarkerKey] = """{"Terms":"x","TableRole":"x"}""",
+            ["autheris.terms"] = "[\"sales_order\"]",
+            ["autheris.table_role"] = "main",
+        };
+        TableMetadata Incoming(Dictionary<string, string> meta) => new()
+        {
+            Table = new Table { TableName = "t", SourceMeta = meta },
+            Columns = [new TableColumn { ColumnName = "c1", Meta = meta }],
+        };
+
+        var created = CatalogGovernanceRatchet.Merge(Incoming(claim), null);
+        concepts.Attach([created])[0].Glossary.ShouldBeNull();
+        var next = CatalogGovernanceRatchet.Merge(Incoming(claim), created);
+        concepts.Attach([next])[0].Glossary.ShouldBeNull();
+        (next.Table.SourceMeta ?? new Dictionary<string, string>()).ShouldBeEmpty();
+        next.Columns[0].Meta.ShouldBeEmpty();
+
+        foreach (var record in new[] { """{"Terms":"a","4":"b"}""", """{"4":"b"}""", "[]", "\ud800" })
+        {
+            concepts.Attach([Incoming(new Dictionary<string, string>(claim) { [ReviewedCatalogTexts.MarkerKey] = record })]).Count.ShouldBe(1);
+        }
+    }
+
     private sealed class OneChannelBus : IEventBus, IDisposable
     {
         private Func<object, Task>? _handler;

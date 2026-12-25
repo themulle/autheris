@@ -401,14 +401,14 @@ public static class ReviewedCatalogTexts
     }
 
     /// <summary>The keys only an approval writes. The stored metadata is read without letter case, so they are recognized the same way.</summary>
-    private static bool IsReserved(string key) => key.Equals(MarkerKey, StringComparison.OrdinalIgnoreCase) || key.Equals(SourceTextsKey, StringComparison.OrdinalIgnoreCase);
+    private static readonly HashSet<string> ReservedKeys = new([MarkerKey, SourceTextsKey, .. Bindings.Select(BindingKey)], StringComparer.OrdinalIgnoreCase);
 
-    private static bool HasRecord(IReadOnlyDictionary<string, string>? meta) => meta is { Count: > 0 } && meta.Keys.Any(IsReserved);
+    private static bool HasRecord(IReadOnlyDictionary<string, string>? meta) => meta is { Count: > 0 } && meta.Keys.Any(ReservedKeys.Contains);
 
     private static Dictionary<string, string>? Without(IReadOnlyDictionary<string, string> meta)
     {
         var copy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in meta.Where(m => !IsReserved(m.Key)))
+        foreach (var (key, value) in meta.Where(m => !ReservedKeys.Contains(m.Key)))
         {
             copy[key] = value;
         }
