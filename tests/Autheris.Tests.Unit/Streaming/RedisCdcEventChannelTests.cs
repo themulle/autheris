@@ -319,7 +319,7 @@ public sealed class RedisCdcEventChannelTests
         multiplexer.IsConnected.Returns(connected);
         multiplexer.GetSubscriber(Arg.Any<object?>()).Returns(subscriber);
         subscriber.PublishAsync(Arg.Any<RedisChannel>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
-            .Returns(Task.FromException<long>(new RedisConnectionException(ConnectionFailureType.SocketFailure, "failover")));
+            .Returns(Task.FromException<long>(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "failover", innerException: null, CommandStatus.Unknown)));
 
         await using var channel = CreateChannel(CreateKeys().Keys, "node-a", multiplexer: multiplexer);
 

@@ -201,7 +201,7 @@ public sealed class RedisRevocationConversionSecurityTests
         {
             _db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
                 .Returns(ci => Down
-                    ? Task.FromException<RedisValue>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"))
+                    ? Task.FromException<RedisValue>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", innerException: null, CommandStatus.Unknown))
                     : Task.FromResult(_store.TryGetValue(ci.ArgAt<RedisKey>(0).ToString(), out var entry) ? entry.Value : RedisValue.Null));
             _db.KeyTimeToLiveAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
                 .Returns(ci => Task.FromResult<TimeSpan?>(_store.TryGetValue(ci.ArgAt<RedisKey>(0).ToString(), out var entry) ? entry.Ttl : null));

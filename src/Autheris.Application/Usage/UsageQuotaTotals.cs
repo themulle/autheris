@@ -17,7 +17,7 @@ internal readonly record struct UsageQuotaMeasure(UsageQuotaScope Scope, UsageQu
 /// Sums of usage rows per measure and target (user key, group, billing group). The stored rows are summed once when they are read; a request adds
 /// the counters that are not flushed yet, restricted to its own targets.
 /// </summary>
-internal sealed class UsageQuotaTotals(IEnumerable<UsageQuotaMeasure> measures, IReadOnlySet<Sid>? only = null)
+internal sealed class UsageQuotaTotals(IEnumerable<UsageQuotaMeasure> measures, HashSet<Sid>? only = null)
 {
     /// <summary>The one target of the scope <see cref="UsageQuotaScope.Global"/>.</summary>
     public static readonly Sid GlobalTarget = new("*");

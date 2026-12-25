@@ -43,7 +43,7 @@ public sealed class GovernanceWriteOrderTests
             commands.Add(sql);
             return sql switch
             {
-                _ when sql.Contains("QUOTED_IDENTIFIER", StringComparison.Ordinal) => Row(1),
+                _ when sql.Contains("QUOTED_IDENTIFIER", StringComparison.Ordinal) || parameters.ContainsKey("@name") => Row(1),
                 _ when sql.StartsWith("SELECT id, column_name, meta_json", StringComparison.Ordinal) => Row(Guid.NewGuid().ToString(), "id", "{}"),
                 _ when sql.Contains("POLICY_EPOCHS", StringComparison.Ordinal) => Row(2L),
                 _ when parameters.ContainsKey("@structureDelta") => Row(3L, 4L),

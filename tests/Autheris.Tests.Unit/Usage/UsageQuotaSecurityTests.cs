@@ -553,7 +553,7 @@ public sealed class UsageQuotaSecurityTests
 
         var earlier = (new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 13));
         repo.Reads.Count(r => r == earlier).ShouldBe(1);
-        repo.Reads.Where(r => r != earlier).ShouldAllBe(r => r == (today.AddDays(-1), today));
+        repo.Reads.Where(r => r != earlier).ShouldBe(Enumerable.Repeat((today.AddDays(-1), today), 4));
         Evaluate(service).ShouldBe(UsageQuotaDecisionKind.AllowWithWarning, "6 + 2 + 1 of 10");
 
         // a correction of an earlier day counts after the interval, new usage of today with the next refresh

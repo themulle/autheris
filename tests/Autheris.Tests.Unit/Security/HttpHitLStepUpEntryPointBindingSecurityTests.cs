@@ -121,17 +121,6 @@ public sealed class HttpHitLStepUpEntryPointBindingSecurityTests
         await Should.ThrowAsync<IOException>(() => RunChunkedAsync(new ForwardOnlyStream(new byte[40_000], failAt: 20_000)));
     }
 
-    /// <summary>A request body without a declared length, as the server hands it out.</summary>
-    private sealed class ForwardOnlyStream(byte[] content, int failAt = int.MaxValue) : MemoryStream(content)
-    {
-        public override bool CanSeek => false;
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            base.Position >= failAt
-                ? throw new IOException("connection reset")
-                : base.ReadAsync(buffer[..Math.Min(buffer.Length, 5000)], cancellationToken);
-    }
-
     [Fact]
     public async Task ARequestThatHostsTwoReads_NeedsOneApprovalForTheWholeOperation_AndOtherRequestsNeedTheirOwn()
     {
@@ -203,5 +192,36 @@ public sealed class HttpHitLStepUpEntryPointBindingSecurityTests
         }
 
         holders.Except(EnforcerHolders).ShouldBeEmpty("A new holder of the step-up enforcer must be bound to an entry point and listed in this test.");
+    }
+
+    /// <summary>The binding reads the body before the endpoint runs, so the size limit of MCP has to be known to the routing middleware.</summary>
+    [Fact]
+    public async Task TheMcpEndpointCarriesItsSizeLimitAsMetadata()
+    {
+        var options = new Autheris.Domain.Options.GatewayOptions { Mcp = new() { Enabled = true } };
+        var services = new ServiceCollection().AddLogging().AddRouting()
+            .AddSingleton<Microsoft.Extensions.Hosting.IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
+        Autheris.Api.Mcp.GatewayMcpServer.AddGatewayMcpServer(services, options);
+        await using var provider = services.BuildServiceProvider();
+        var routes = new Autheris.Tests.Unit.Catalog.CatalogTestEndpointRouteBuilder(provider);
+
+        Autheris.Api.Endpoints.McpEndpoints.MapMcpEndpoints(routes, options);
+
+        var endpoints = routes.DataSources.SelectMany(d => d.Endpoints)
+            .Where(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .ToList();
+        endpoints.ShouldNotBeEmpty();
+        endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>() != null);
+    }
+
+    /// <summary>A request body without a declared length, as the server hands it out.</summary>
+    private sealed class ForwardOnlyStream(byte[] content, int failAt = int.MaxValue) : MemoryStream(content)
+    {
+        public override bool CanSeek => false;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            base.Position >= failAt
+                ? throw new IOException("connection reset")
+                : base.ReadAsync(buffer[..Math.Min(buffer.Length, 5000)], cancellationToken);
     }
 }

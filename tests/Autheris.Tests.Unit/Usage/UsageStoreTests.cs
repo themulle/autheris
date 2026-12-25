@@ -156,17 +156,45 @@ public sealed class UsageStoreTests
     [InlineData(true)]
     public async Task AccumulateAsync_HandsBackOnlyTheUnstoredRows_WhenAFaultStopsTheRowByRowPass(bool cancel)
     {
-        var tooLong = new string('x', 200);
+        // Whatever the order of a pass is, its second row is refused; the pass row by row then stores the first one and fails at the third.
+        var order = new List<string>();
+        var rowByRow = false;
+        int PositionOf(IReadOnlyDictionary<string, object?> values)
+        {
+            if (values.GetValueOrDefault("table_id") is not string id)
+            {
+                return -1;
+            }
+
+            if (!order.Contains(id))
+            {
+                order.Add(id);
+            }
+
+            return order.IndexOf(id);
+        }
+
         var session = new Session(
             new SqlServerGovernanceDialect("Server=unused"),
-            values => values.TryGetValue("table_id", out var id) && id is string s && s.Length > 128,
-            values => Names(values, "sales.dbo.items") ? (cancel ? new OperationCanceledException() : new TransientDbException()) : null);
-        var snapshot = Snapshot("sales.dbo.orders", tooLong, "sales.dbo.items");
+            values =>
+            {
+                var refused = PositionOf(values) == 1;
+                if (refused && !rowByRow)
+                {
+                    rowByRow = true;
+                    order.Clear();
+                }
+
+                return refused;
+            },
+            values => PositionOf(values) == 2 ? (cancel ? new OperationCanceledException() : new TransientDbException()) : null);
+        var snapshot = Snapshot("sales.dbo.orders", "sales.dbo.regions", "sales.dbo.items");
 
         await Should.ThrowAsync<Exception>(() => UsageStore.AccumulateAsync(session.Db, snapshot, CancellationToken.None));
 
         // the stored row is not handed back, so the retry cannot count it twice
-        snapshot.Series.Keys.Select(k => k.TableId).ShouldBe([tooLong, "sales.dbo.items"], ignoreOrder: true);
+        order.Count.ShouldBe(3);
+        snapshot.Series.Keys.Select(k => k.TableId).ShouldBe(order.Skip(1), ignoreOrder: true);
     }
 
     [Fact]

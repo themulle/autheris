@@ -307,19 +307,6 @@ public sealed class HttpPaginationExecutionTests
         await Should.ThrowAsync<OperationCanceledException>(() => executor.ExecuteAsync(context).WaitAsync(TimeSpan.FromSeconds(20)));
     }
 
-    private sealed class HangingFromPageTwoHandler : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (PageOf(request) > 1)
-            {
-                await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"items\": [{\"val\": 1}]}") };
-        }
-    }
-
     [Fact]
     public async Task ExecutePaged_PayloadExceedsByteLimit_AbortsWithBudgetExceeded()
     {
@@ -364,6 +351,19 @@ public sealed class HttpPaginationExecutionTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(_handler(request));
+        }
+    }
+
+    private sealed class HangingFromPageTwoHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (PageOf(request) > 1)
+            {
+                await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"items\": [{\"val\": 1}]}") };
         }
     }
 }

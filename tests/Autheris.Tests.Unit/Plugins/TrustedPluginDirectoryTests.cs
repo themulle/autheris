@@ -133,7 +133,7 @@ public sealed class TrustedPluginDirectoryTests : IDisposable
     public void Types_that_cannot_be_loaded_are_fatal_for_an_assembly_with_plugin_contracts(bool usesContracts, bool fatal)
     {
         var path = Path.Combine(_dir, "Plugin.dll");
-        WriteAssemblyWithAMissingDependency(path, usesContracts ? typeof(Autheris.Domain.Plugins.Auth.IPluginAuthorizationHook) : typeof(IDisposable));
+        WriteAssemblyWithAMissingDependency(path, usesContracts ? typeof(Autheris.Application.Plugins.Auth.IPluginAuthorizationHook) : typeof(IDisposable));
         var plugins = new PluginsOptions { TrustedPluginHashes = new Dictionary<string, string> { ["Plugin.dll"] = Sha256(File.ReadAllBytes(path)) } };
         using var host = new AuthPluginHost(Options.Create(new GatewayOptions { Plugins = plugins }), new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
 
