@@ -15,7 +15,7 @@ internal static class McpGraphQlTableResolver
     /// <summary>
     /// Returns the tables of all root fields (fragments expanded). Root fields named <c>table</c> must carry literal
     /// <c>domain</c> and <c>name</c> (optional <c>schema</c>) arguments; other root fields map to <c>default.dbo.&lt;field&gt;</c>.
-    /// Returns null (fail-closed) when the document cannot be parsed, has no root field or uses variables for table arguments.
+    /// Returns null (fail-closed) when the document cannot be parsed, has no root field, uses variables for table arguments or exceeds the bounds of <see cref="BoundedFragmentWalk"/>.
     /// </summary>
     public static IReadOnlyList<TableIdentifier>? ResolveTables(string document)
     {
@@ -29,17 +29,16 @@ internal static class McpGraphQlTableResolver
             return null;
         }
 
-        var fragments = doc.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
         var tables = new List<TableIdentifier>();
         var operations = doc.Definitions.OfType<OperationDefinitionNode>().ToList();
-        if (operations.Count == 0)
+        if (operations.Count == 0 || BoundedFragmentWalk.TryCreate(doc) is not { } walk)
         {
             return null;
         }
 
         foreach (var op in operations)
         {
-            if (!Collect(op.SelectionSet, fragments, tables, 0))
+            if (!Collect(op.SelectionSet, walk, tables, 0))
             {
                 return null;
             }
@@ -50,7 +49,7 @@ internal static class McpGraphQlTableResolver
 
     private static bool Collect(
         SelectionSetNode set,
-        Dictionary<string, FragmentDefinitionNode> fragments,
+        BoundedFragmentWalk walk,
         List<TableIdentifier> tables,
         int depth)
     {
@@ -61,6 +60,11 @@ internal static class McpGraphQlTableResolver
 
         foreach (var selection in set.Selections)
         {
+            if (!walk.Visit())
+            {
+                return false;
+            }
+
             switch (selection)
             {
                 case FieldNode field:
@@ -87,15 +91,14 @@ internal static class McpGraphQlTableResolver
 
                     break;
                 case InlineFragmentNode inline:
-                    if (!Collect(inline.SelectionSet, fragments, tables, depth + 1))
+                    if (!Collect(inline.SelectionSet, walk, tables, depth + 1))
                     {
                         return false;
                     }
 
                     break;
                 case FragmentSpreadNode spread:
-                    if (!fragments.TryGetValue(spread.Name.Value, out var frag) ||
-                        !Collect(frag.SelectionSet, fragments, tables, depth + 1))
+                    if (!walk.SpreadOnce(spread.Name.Value, string.Empty, fragment => Collect(fragment.SelectionSet, walk, tables, depth + 1)))
                     {
                         return false;
                     }

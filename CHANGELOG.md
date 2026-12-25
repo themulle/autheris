@@ -77,6 +77,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
 - Metadata statements on `information_schema` over the Trino protocol are limited to 4,096 characters, 32 nested levels of parentheses and
   `NOT`, and as many sort keys as the view has columns.
+- `simulate_query` counts against the concurrency and duration limits of the caller. It refuses a query whose fragments expand to more than
+  10,000 selections, nest deeper than 32, repeat a name, form a cycle or do not exist.
 - SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
   invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
