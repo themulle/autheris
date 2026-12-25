@@ -65,12 +65,7 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
     public static string SanitizeIdentifier(string identifier) =>
         TableCacheMutationHelper.SanitizeIdentifier(identifier);
 
-    public static string GetSafeTableToken(TableIdentifier table)
-    {
-        var raw = $"{table.Domain}_{table.Schema}_{table.TableName}".ToLowerInvariant();
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-        return hash[..16].ToLowerInvariant();
-    }
+    public static string GetSafeTableToken(TableIdentifier table) => TableCacheMutationHelper.GetSafeTableToken(table);
 
     public static string GetActiveViewName(TableIdentifier table)
     {

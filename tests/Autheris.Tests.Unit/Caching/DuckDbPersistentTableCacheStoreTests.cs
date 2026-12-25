@@ -58,6 +58,17 @@ public sealed class DuckDbPersistentTableCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void StorageNames_OfTablesWhoseJoinedNamesAreEqual_Differ()
+    {
+        var first = new TableIdentifier("sales_eu", "core", "orders");
+        var second = new TableIdentifier("sales", "eu_core", "orders");
+
+        InMemoryTableCacheStore.GetActiveViewName(first).ShouldNotBe(InMemoryTableCacheStore.GetActiveViewName(second));
+        _store.GetTableDirectory(first).ShouldNotBe(_store.GetTableDirectory(second));
+        InMemoryTableCacheStore.GetActiveViewName(new TableIdentifier("SALES", "eu_core", "Orders")).ShouldBe(InMemoryTableCacheStore.GetActiveViewName(second), "names are case-insensitive");
+    }
+
+    [Fact]
     public async Task Store_StageShadowGeneration_WritesRowsCorrectly()
     {
         // Arrange
