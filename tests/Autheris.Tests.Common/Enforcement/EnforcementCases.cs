@@ -49,6 +49,7 @@ public static class EnforcementCases
         new("hidden-columns", FactPolicy.Of(Everything.With(CellLevel.Hidden, "note", "secret", "salary")), new()),
         new("denied-column", FactPolicy.Of(Everything.With(CellLevel.Clear, "iban")) with { DeniedColumns = ["iban", "amount"] }, new()),
         new("per-cell-clear", FactPolicy.Of(Scoped(Where("cat", Op.Eq, "a")).With(CellLevel.Clear, "salary", "iban", "born"), Everything), new()),
+        new("per-cell-typed-scope", FactPolicy.Of(Scoped(Where("day", Op.Ge, "2024-10-01")).With(CellLevel.Clear, "salary"), Everything), new()),
         new("per-cell-scope-over-masked", FactPolicy.Of(Scoped(Where("lvl", Op.Ge, "5")), Everything.With(CellLevel.Masked, "lvl")), new()),
         new("per-cell-hidden", FactPolicy.Of(Scoped(Where("cat", Op.Eq, "a")), Everything.With(CellLevel.Hidden, "note", "salary")), new()),
         new("per-cell-pseudonym", FactPolicy.Of(Everything, Scoped(Where("cat", Op.Eq, "a")).With(CellLevel.Hidden, "alias")), new(["id", "alias"])),

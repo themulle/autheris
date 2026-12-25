@@ -19,10 +19,6 @@ public static class KnownDifferences
     public static readonly IReadOnlyList<KnownDifference> All =
     [
         // rows
-        new("typed-scope-in-postgresql", "A row scope on a date, timestamp or uuid column fails in PostgreSQL on every channel, reads and row writes",
-            d => TypedScope(d) && d.Source is { Kind: SourceKind.Sql, FoldsText: false } && Fails(d)),
-        new("typed-scope-in-memory", "A row scope on a date, timestamp or uuid column returns no rows where typed values are filtered in memory: plugin tables, products, change events",
-            d => TypedScope(d) && d.Source.Kind != SourceKind.Http && InMemory(d) && d.Aspect == Aspect.MissingRows),
         new("key-source-scope-in-memory", "A grant scope that reads its keys from another table returns no rows on a relation across sources",
             d => d.Case.Policy.Grants.Any(g => g.Policy) && d is { Channel: "graphql-relation", Aspect: Aspect.MissingRows }),
         new("hard-policy-in-memory", "A mandatory row policy is refused where rows are not filtered by the database: plugin tables and products on all channels, HTTP tables on some, relations and change events",
@@ -32,8 +28,6 @@ public static class KnownDifferences
         new("not-equal-spelling-in-memory", "A row scope with 'not equal' also leaves out values that differ only in case or trailing spaces where rows are filtered in memory",
             d => InMemory(d) && (d.Aspect is Aspect.MissingRows or Aspect.ExtraRows || d is { Aspect: Aspect.Cell, Subject: "n" or "total" })
                 && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => a.Op == Op.Ne && Facts.Column(a.Column).Type == FactType.Text)),
-        new("key-source-writes", "Row writes fail for a caller whose rows depend on keys of another table",
-            d => (d.Case.Policy.Hard != HardPolicy.None || d.Case.Policy.Grants.Any(g => g.Policy)) && d.Channel.StartsWith("write-", StringComparison.Ordinal) && Fails(d)),
         new("sample-count", "The number of sample rows has no effect on HTTP and plugin tables",
             d => d is { Channel: "mcp-sample", Aspect: Aspect.ExtraRows, Source.Kind: SourceKind.Http or SourceKind.Plugin } && d.Case.Request.Limit is not null),
         new("page-offset", "The offset of a page has no effect on HTTP and plugin tables over OData",
@@ -58,8 +52,6 @@ public static class KnownDifferences
             d => d is { Aspect: Aspect.Token, Detail: EnforcementComparer.OtherPseudonymWithHidden }),
         new("mcp-email", "MCP shortens an e-mail address also for a caller who may see it in clear",
             d => d is { Aspect: Aspect.Cell, Subject: "mail" } && d.Channel.StartsWith("mcp-", StringComparison.Ordinal) && d.Detail.Contains("***@", StringComparison.Ordinal)),
-        new("bucket-mask-in-postgresql", "A mask that shows a number in steps fails in PostgreSQL",
-            d => d.Case.Request.Table == Facts.BucketTable && d.Source is { Kind: SourceKind.Sql, FoldsText: false } && Fails(d)),
 
         // hidden and masked columns in the request
         new("hidden-column-in-sql", "SELECT * in SQL returns a hidden column with NULL, the other channels leave it out",
@@ -70,9 +62,6 @@ public static class KnownDifferences
             d => d is { Aspect: Aspect.Answered, Subject: "MaskedColumn" } && Staged(d)),
         new("masked-sum-in-duckdb", "The sum of a masked column over staged data is a server error instead of a refusal",
             d => d is { Aspect: Aspect.RefusalKind, Subject: "MaskedColumn" } && Staged(d) && d.Case.Request.GroupBy is not null),
-        new("scope-over-masked-column", "A server error when the row scope of one grant uses a column that another grant masks or hides",
-            d => (Fails(d) || d is { Channel: "sql-endpoint", Aspect: Aspect.Refused, Subject: "AccessDenied" }) && d.Source.Kind == SourceKind.Sql
-                && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => !EnforcementOracle.ClearInEveryGrant(d.Case.Policy, a.Column))),
 
         new("cell-levels-in-request", "A column cannot be used in a filter, order or group when a grant for some rows does not clear it, although a grant for all rows does",
             d => d is { Aspect: Aspect.Refused, Subject: "MaskedColumn" or "HiddenColumn" or "AccessDenied" or "InvalidRequest" } or { Aspect: Aspect.RefusalKind, Subject: "NegatedFilter" }
@@ -88,19 +77,10 @@ public static class KnownDifferences
             d => d is { Channel: "odata", Aspect: Aspect.ExtraRows or Aspect.MissingRows or Aspect.Order } && d.Case.Request.Filter.Any(a => a.Op == Op.Ne)),
 
         // availability of a request on a source
-        new("uuid-filter", "A filter on a uuid column fails in PostgreSQL",
-            d => d.Case.Request.Filter.Any(a => a.Column == "ref") && d.Source is { Kind: SourceKind.Sql, FoldsText: false } && Fails(d)),
         new("uuid-filter-in-sql-server", "A filter on a uuid column of a table with a row policy is refused in SQL Server as an expression that is not permitted",
             d => d.Case.Request.Filter.Any(a => a.Column == "ref") && d.Source.FoldsText && (d is { Aspect: Aspect.Refused, Subject: "Other" } || (d.Aspect == Aspect.RefusalKind && d.Detail.StartsWith("Other", StringComparison.Ordinal))), Source: "ms"),
         new("text-filter-in-duckdb", "A text filter of a statement that runs over staged data compares exactly, also when SQL Server as the source ignores case and trailing spaces",
             d => Staged(d) && d.Source.FoldsText && d.Case.Request.Filter.Any(a => Facts.Column(a.Column).Type == FactType.Text) && (d.Aspect is Aspect.MissingRows or Aspect.ExtraRows || d is { Aspect: Aspect.Cell, Subject: "n" or "total" }), Source: "ms"),
-        new("odata-timestamp-filter", "An OData filter on a date or timestamp column fails in PostgreSQL",
-            d => d.Channel == "odata" && Fails(d) && d.Case.Request.Filter.Any(a => a.Column is "day" or "at")),
-        new("graphql-product-filter", "A GraphQL filter on a data product is a server error",
-            d => d is { Channel: "graphql" or "graphql-aggregate", Source.Kind: SourceKind.Product } && Fails(d) && d.Case.Request.Filter.Count > 0),
-        new("export-source", "The table form of the Arrow export reads the table of that name in the default data source, whatever source is named; a product is not found",
-            d => d.Channel == "arrow" && d.Source.Key != "pg" && d.Case.Request.Columns is null && d is { Aspect: Aspect.Cell, Subject: "note" } or { Aspect: Aspect.Token } or { Aspect: Aspect.Refused, Subject: "AccessDenied" or "ServerError" }
-                or { Aspect: Aspect.MissingRows or Aspect.ExtraRows or Aspect.Cell, Source.FoldsText: true }),
         new("analytics-typed-filter", "The analytics endpoints refuse a filter with a date, timestamp or uuid literal, the GraphQL aggregate answers",
             d => d is { Channel: "analytics" or "metrics", Aspect: Aspect.Refused or Aspect.RefusalKind } && d.Case.Request.Filter.Any(a => DatabaseTypes.Contains(Facts.Column(a.Column).Type))),
         new("product-analytics", "The analytics endpoint refuses data products, the GraphQL aggregate answers",
@@ -119,8 +99,6 @@ public static class KnownDifferences
 
     /// <summary>The statement of the caller runs in DuckDB over rows that were read before.</summary>
     private static bool Staged(Difference d) => d.Channel is "olap" or "cross-source" || d.Source.Kind != SourceKind.Sql;
-
-    private static bool TypedScope(Difference d) => d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => DatabaseTypes.Contains(Facts.Column(a.Column).Type));
 
     /// <summary>The column of a cell when it has no mask of its own.</summary>
     private static FactColumn? Unprotected(Difference d) => Facts.Columns.SingleOrDefault(c => c.Name == d.Subject && !c.Protected);

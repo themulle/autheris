@@ -127,6 +127,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A second, different time bucket on the same column of an aggregation is refused.
 - The metadata of the Iceberg REST catalog uses the names of the specification.
 - Startup warnings appear in the log, also for settings without effect.
+- A row filter value that does not fit the type of its column (for example `yesterday` for a date) is refused when the grant is saved. A
+  stored value of that kind denies the table (#2066). Accepted date forms are `yyyy-MM-dd`, `yyyyMMdd` and ISO 8601 timestamps; a
+  timestamp with an offset other than zero needs a column with a time zone.
+- A statement that compares values of different types gets status 400 with the code `SQL_TYPE_MISMATCH` instead of 502 (#2066). A filter
+  text with a zero character is refused with status 400.
 
 ### Fixed
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
@@ -267,6 +272,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - WebSocket connections accept tokens of OIDC realms with their own scheme.
 - REST row writes keep all digits of a decimal value. Extreme Trino wait times no longer fail.
 - A failed signature of an audit anchor is repeated after one interval, not two.
+- Row scopes and row policies on date, timestamp and uuid columns work on PostgreSQL, on every channel and for writes, and on HTTP and
+  plugin tables, relations and change events (#2066). The value takes the type of the catalog column.
+- A mask that shows a number in steps, and a mask on a column of type `timestamp with time zone`, produce valid SQL on PostgreSQL, DuckDB
+  and Oracle (#2066). A coordinate mask on a column of whole numbers redacts the value.
+- PostgreSQL: null and text values of client parameters compare with date, time, number and uuid columns; OData filters on dates and uuids
+  and GraphQL filters on uuids and on data products no longer end in a server error (#2066).
+- A row scope of one grant may use a column that another grant masks or hides (#2066).
+- Row writes work for callers whose row policy reads its keys from another table (#2066).
+- A data product over a table with protected columns loads the masked values (#2066).
+- An Arrow export with `?table=` reads the data source that the table name contains (#2066).
 
 ## [3.4.0] - 2026-12-20
 
