@@ -230,7 +230,6 @@ public sealed partial class TableAccessPolicy
         bool preserveOmittedDeny,
         CancellationToken ct)
     {
-
         var updatedColumns = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
         var explicitRestrictions = ExplicitDenyCollector.Collect(applicable.Where(static c => c.Effect == ConsentEffect.Deny).ToList(), callerScopes);
         var hardDenied = explicitRestrictions.DeniedColumns;
@@ -347,6 +346,7 @@ public sealed partial class TableAccessPolicy
         return decision with
         {
             ColumnAccess = updatedColumns,
+            UnreleasedClearColumns = ColumnReleaseRule.WithoutUnmaskedClassified(decision.UnreleasedClearColumns, updatedColumns, query.Metadata),
             ColumnMasks = specs.Count > 0 ? new ColumnMaskPolicy(specs) : decision.ColumnMasks,
             MaskedColumnsAudit = maskedAudit,
             HiddenCatalogTextColumns = hiddenText

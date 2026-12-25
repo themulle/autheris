@@ -9,6 +9,7 @@ using Autheris.Application.Common.Paging;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Paging;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -44,6 +45,10 @@ public sealed record GrantListItem(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Guid>? RowFilterIds { get; init; }
 
+    /// <summary>The columns the grant names in clear, with the reason: only a <c>RELEASE</c> stays in clear once the column is protected.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<GrantClearColumnDto>? ClearColumns { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RenewalCount { get; init; }
 
@@ -68,6 +73,9 @@ public sealed record GrantListItem(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GrantProvisioningDto? Provisioning { get; init; }
 }
+
+/// <summary>A column a grant names in clear; <c>origin</c> is <c>RELEASE</c>, <c>SNAPSHOT</c> or <c>NOT_RECORDED</c> (treated as a snapshot).</summary>
+public sealed record GrantClearColumnDto(string Column, string Origin);
 
 /// <summary>A page of the grant list. <c>groupsTruncated</c> is present only when the own-grants set (own SID plus groups) was in effect.</summary>
 public sealed record GrantListPage(
@@ -126,6 +134,7 @@ internal static class GrantProjection
             ConsentRequestId = c.ConsentRequestId,
             Operations = Operations(c),
             RowFilterIds = c.RowFilters.Select(static f => f.Id).ToArray(),
+            ClearColumns = ClearColumns(c),
             RenewalCount = c.RenewalCount,
             Clamped = clamped,
             Message = clamped ? $"individual grant without expiry/over limit, treated as expiring at {c.EffectiveValidTo(limits):O}" : null
@@ -139,6 +148,16 @@ internal static class GrantProjection
         GrantRecordSeq = c.GrantRecordSeq,
         ProfileAssignmentId = c.ProfileAssignmentId
     };
+
+    private static GrantClearColumnDto[]? ClearColumns(Consent c)
+    {
+        var columns = c.ColumnRules
+            .Where(static r => r.AccessLevel == ColumnAccessLevel.Clear)
+            .OrderBy(static r => r.ColumnName, StringComparer.OrdinalIgnoreCase)
+            .Select(static r => new GrantClearColumnDto(r.ColumnName, r.IsRelease ? "RELEASE" : r.Origin == ColumnRuleOrigin.NotRecorded ? "NOT_RECORDED" : "SNAPSHOT"))
+            .ToArray();
+        return columns.Length == 0 ? null : columns;
+    }
 
     private static List<string> Operations(Consent c)
     {

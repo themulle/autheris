@@ -455,6 +455,9 @@ public sealed class PerCellProtectionMaskTests
             ("notes", ColumnAccessLevel.Clear));
         var vipImplicit = ScopedGrant("tier", "VIP");
 
+        euClear.ColumnRules = euClear.ColumnRules
+            .Select(static r => new ConsentColumnRule { ColumnName = r.ColumnName, AccessLevel = r.AccessLevel, Origin = ColumnRuleOrigin.Release }).ToList();
+
         var meta = OrdersMetadata();
         meta = meta with
         {
@@ -507,6 +510,54 @@ public sealed class PerCellProtectionMaskTests
             sig.ColumnAccess["email"].ShouldBe(ColumnAccessLevel.Mask);
             sig.ColumnAccess["notes"].ShouldBe(ColumnAccessLevel.Clear);
         }
+    }
+
+    /// <summary>Issue #2042: a recorded clear column that every signature masks is still a protected column, which no profile unmasks.</summary>
+    [Fact]
+    public async Task Unmasked_access_profile_cannot_lift_protection_mask_on_a_recorded_clear_column_of_every_signature()
+    {
+        var eu = ScopedGrant("region", "EU", ("id", ColumnAccessLevel.Clear), ("region", ColumnAccessLevel.Clear), ("tier", ColumnAccessLevel.Clear), ("email", ColumnAccessLevel.Clear));
+        var vip = ScopedGrant("tier", "VIP", ("id", ColumnAccessLevel.Mask), ("region", ColumnAccessLevel.Clear), ("tier", ColumnAccessLevel.Clear), ("email", ColumnAccessLevel.Clear));
+        var meta = OrdersMetadata() with
+        {
+            ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["email"] = [new ColumnClassification { TableColumnId = "col-email", Code = ClassificationScopes.PiiCode, Source = "manual" }]
+            }
+        };
+        var profile = new AccessProfile { ProfileId = "prof-unmasked", Name = "Unmasked", MaskingMode = MaskingPolicyMode.Unmasked, TargetTables = ["*.*"] };
+
+        var decision = await CreatePolicy([eu, vip], Protection(ColumnCategories(("email", "PII"))), profiles: [profile])
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+
+        decision.IsAllowed.ShouldBeTrue();
+        decision.PerCellColumns.ShouldNotBeNull();
+        decision.GetEffectiveColumnAccess("email", meta).ShouldBe(ColumnAccessLevel.Mask);
+        decision.PerCellColumns!.Signatures.ShouldAllBe(s => s.ColumnAccess["email"] == ColumnAccessLevel.Mask);
+    }
+
+    /// <summary>Without a protection category the unmasked profile lifts the mask, also when all rows share one signature.</summary>
+    [Theory]
+    [InlineData(true, ColumnAccessLevel.Clear)]
+    [InlineData(false, ColumnAccessLevel.Mask)]
+    public async Task Unmasked_access_profile_lifts_the_mask_of_a_recorded_clear_column(bool unmasked, ColumnAccessLevel expected)
+    {
+        var eu = ScopedGrant("region", "EU", ("region", ColumnAccessLevel.Clear), ("tier", ColumnAccessLevel.Clear), ("notes", ColumnAccessLevel.Clear));
+        var meta = OrdersMetadata() with
+        {
+            ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["notes"] = [new ColumnClassification { TableColumnId = "col-notes", Code = ClassificationScopes.PiiCode, Source = "manual" }]
+            }
+        };
+        var profile = new AccessProfile { ProfileId = "p", Name = "p", MaskingMode = unmasked ? MaskingPolicyMode.Unmasked : MaskingPolicyMode.Default, TargetTables = ["*.*"] };
+
+        var decision = await CreatePolicy([eu, ScopedGrant("tier", "VIP", ("region", ColumnAccessLevel.Clear), ("tier", ColumnAccessLevel.Clear), ("notes", ColumnAccessLevel.Clear))],
+                Protection(ColumnCategories()), profiles: [profile])
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+
+        decision.IsAllowed.ShouldBeTrue();
+        decision.GetEffectiveColumnAccess("notes", meta).ShouldBe(expected);
     }
 
     private sealed class StubUnmaskResolver(UnmaskCoverage coverage) : IUnmaskGrantResolver
