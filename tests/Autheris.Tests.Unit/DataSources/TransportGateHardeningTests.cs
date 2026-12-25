@@ -52,6 +52,31 @@ public sealed class TransportGateHardeningTests
         Profiles = { [SecretSource] = new DataSourceProfileOptions { AllowedTransports = flags } }
     };
 
+    private sealed class ReloadableMonitor<T>(T value) : IOptionsMonitor<T>
+    {
+        private readonly List<Action<T, string?>> _listeners = [];
+        private T _value = value;
+
+        public T CurrentValue => _value;
+
+        public T Get(string? name) => _value;
+
+        public IDisposable? OnChange(Action<T, string?> listener)
+        {
+            _listeners.Add(listener);
+            return null;
+        }
+
+        public void Reload(T next)
+        {
+            _value = next;
+            foreach (var listener in _listeners)
+            {
+                listener(next, null);
+            }
+        }
+    }
+
     // ----- SEC-ATR-04: change detection reads the source, so it is gated -----
 
     private static ClaimsPrincipal User() =>
@@ -230,31 +255,6 @@ public sealed class TransportGateHardeningTests
         {
             lease = default;
             return false;
-        }
-    }
-
-    private sealed class ReloadableMonitor<T>(T value) : IOptionsMonitor<T>
-    {
-        private readonly List<Action<T, string?>> _listeners = [];
-        private T _value = value;
-
-        public T CurrentValue => _value;
-
-        public T Get(string? name) => _value;
-
-        public IDisposable? OnChange(Action<T, string?> listener)
-        {
-            _listeners.Add(listener);
-            return null;
-        }
-
-        public void Reload(T next)
-        {
-            _value = next;
-            foreach (var listener in _listeners)
-            {
-                listener(next, null);
-            }
         }
     }
 }
