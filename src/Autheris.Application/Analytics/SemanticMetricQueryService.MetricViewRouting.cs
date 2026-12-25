@@ -624,7 +624,7 @@ public sealed partial class SemanticMetricQueryService
             if (bDec.RowPolicy is PolicyPredicateRowPolicy backingTyped)
             {
                 if (merged.RowPolicy is PolicyPredicateRowPolicy existingTyped &&
-                    string.Equals(existingTyped.Fingerprint, backingTyped.Fingerprint, StringComparison.Ordinal))
+                    PolicyParameterScope.SamePredicate(existingTyped.Predicate, backingTyped.Predicate))
                 {
                     continue;
                 }

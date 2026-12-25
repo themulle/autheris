@@ -120,6 +120,7 @@ public sealed class GovernancePolicyFactory(
         var consentFiltered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var masked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         TargetSqlDialect? dialect = null;
+        var names = new PolicyParameterScope(); // one statement binds the parameters of all its tables
 
         foreach (var (identity, decision) in input.Decisions)
         {
@@ -144,10 +145,13 @@ public sealed class GovernancePolicyFactory(
             }
 
             // No row policy and not declared without one: deny-all for this table (never "no policy").
-            rowPredicates[identity] = rowPolicy?.Predicate ?? (input.TablesWithoutRls.Contains(identity) || perCellPolicy?.AnySignatureUnfiltered == true ? null : PolicyPredicate.DenyAll);
+            rowPredicates[identity] = rowPolicy is not null ? names.Add(rowPolicy.Predicate) : (input.TablesWithoutRls.Contains(identity) || perCellPolicy?.AnySignatureUnfiltered == true ? null : PolicyPredicate.DenyAll);
             if (perCellPolicy is not null)
             {
-                perCellPolicies[identity] = perCellPolicy;
+                perCellPolicies[identity] = new PerCellTablePolicy(
+                    [.. perCellPolicy.Signatures.Select(s => s with { Scope = names.Add(s.Scope) })],
+                    perCellPolicy.Columns,
+                    perCellPolicy.NarrowingPredicate is { } narrowing ? names.Add(narrowing) : null);
                 if (perCellPolicy.Signatures.Any(static s => PolicySubqueryTables.Names(s.Scope).Count > 0))
                 {
                     consentFiltered.Add(identity.ToString());

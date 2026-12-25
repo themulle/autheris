@@ -227,7 +227,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         if (request.Operation is AccessOperation.Insert or AccessOperation.Update or AccessOperation.Delete)
         {
-            return (await DecideWriteAsync(request, ct).ConfigureAwait(false)).WithSettledColumns(metadata) with { ColumnPolicy = columnPolicy };
+            return (await RowPolicyConflict.DenyAsync(table, DecideWriteAsync(request, ct)).ConfigureAwait(false)).WithSettledColumns(metadata) with { ColumnPolicy = columnPolicy };
         }
 
         var roles = subject.Roles;
@@ -267,7 +267,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 ColumnPolicy = columnPolicy
             };
 
-            var decision = await _policy.DecideAsync(query, ct).ConfigureAwait(false);
+            var decision = await RowPolicyConflict.DenyAsync(table, new(_policy.DecideAsync(query, ct))).ConfigureAwait(false);
             if (isProduct)
             {
                 // Definer semantics: the policy above only looked at grants, denies and hard row policies of the product object itself.
@@ -289,8 +289,8 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         if (consentBypassed)
         {
-            return await ConsentBypassDecision.DecideAsync(
-                request, isProduct, columnPolicy, _rowScopeCompiler, _mandatoryFilters, _typedPolicies, _options.Value.IsColumnMaskingDisabled, ApplyProductColumnClassesAsync, ct).ConfigureAwait(false);
+            return await RowPolicyConflict.DenyAsync(table, ConsentBypassDecision.DecideAsync(
+                request, isProduct, columnPolicy, _rowScopeCompiler, _mandatoryFilters, _typedPolicies, _options.Value.IsColumnMaskingDisabled, ApplyProductColumnClassesAsync, ct)).ConfigureAwait(false);
         }
 
         return TableAccessDecision.Denied(table, $"Access to table '{table.ToQualifiedName()}' denied by policy (policy services unavailable).") with

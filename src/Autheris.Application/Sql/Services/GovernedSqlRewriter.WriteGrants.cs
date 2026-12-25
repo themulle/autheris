@@ -228,26 +228,15 @@ public sealed partial class GovernedSqlRewriter
         var merged = existingDecision;
         if (readDecision.HasRowFilter)
         {
-            if (readDecision.RowPolicy is PolicyPredicateRowPolicy readPolicy)
+            if (readDecision.RowPolicy is not null)
             {
-                if (existingDecision.RowPolicy is PolicyPredicateRowPolicy writePolicy &&
-                    string.Equals(writePolicy.Fingerprint, readPolicy.Fingerprint, StringComparison.Ordinal) &&
-                    PolicyParametersMatch(writePolicy.Predicate.Parameters, readPolicy.Predicate.Parameters))
+                // An identical typed predicate with identical values is not added twice.
+                if (existingDecision.RowPolicy is not PolicyPredicateRowPolicy writePolicy ||
+                    readDecision.RowPolicy is not PolicyPredicateRowPolicy readPolicy ||
+                    !Autheris.Application.Sql.Policy.PolicyParameterScope.SamePredicate(writePolicy.Predicate, readPolicy.Predicate))
                 {
-                    // Identical typed predicate and parameter values: keep existing policy as-is.
+                    merged = merged.WithAdditionalRowPolicy(readDecision.RowPolicy);
                 }
-                else
-                {
-                    var disambiguated = DisambiguatePolicyParameters(
-                        readPolicy,
-                        existingDecision.RowFilterParameters,
-                        (existingDecision.RowPolicy as PolicyPredicateRowPolicy)?.Predicate.Parameters);
-                    merged = merged.WithAdditionalRowPolicy(disambiguated);
-                }
-            }
-            else if (readDecision.RowPolicy is not null)
-            {
-                merged = merged.WithAdditionalRowPolicy(readDecision.RowPolicy);
             }
             else if (!string.IsNullOrWhiteSpace(readDecision.CombinedRowFilterSql))
             {
@@ -390,108 +379,6 @@ public sealed partial class GovernedSqlRewriter
         if (first is null or { Count: 0 }) return second;
         if (second is null or { Count: 0 }) return first;
         return first.Concat(second).DistinctBy(keySelector, comparer).ToList();
-    }
-
-    private static bool PolicyParametersMatch(
-        IReadOnlyDictionary<string, PolicyValue> left,
-        IReadOnlyDictionary<string, PolicyValue> right)
-    {
-        if (left.Count != right.Count) return false;
-        foreach (var (name, value) in left)
-        {
-            if (!right.TryGetValue(name, out var other) || other.Type != value.Type || !PolicyValuesEqual(value.Value, other.Value))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static bool PolicyValuesEqual(object? a, object? b) =>
-        a is byte[] x && b is byte[] y ? x.AsSpan().SequenceEqual(y) : Equals(a, b);
-
-    private static PolicyPredicateRowPolicy DisambiguatePolicyParameters(
-        PolicyPredicateRowPolicy readPolicy,
-        IReadOnlyDictionary<string, object?>? existingDecisionParams,
-        IReadOnlyDictionary<string, PolicyValue>? existingTypedParams)
-    {
-        var predicate = readPolicy.Predicate;
-        if (predicate.Parameters.Count == 0)
-        {
-            return readPolicy;
-        }
-
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (existingDecisionParams is not null)
-        {
-            foreach (var key in existingDecisionParams.Keys)
-            {
-                usedNames.Add(key.TrimStart('@'));
-            }
-        }
-        if (existingTypedParams is not null)
-        {
-            foreach (var key in existingTypedParams.Keys)
-            {
-                usedNames.Add(key.TrimStart('@'));
-            }
-        }
-
-        var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        var updatedParams = new Dictionary<string, PolicyValue>(StringComparer.Ordinal);
-        int counter = 0;
-
-        foreach (var (name, value) in predicate.Parameters)
-        {
-            string trimmed = name.TrimStart('@');
-            bool sameInTyped = existingTypedParams is not null &&
-                existingTypedParams.TryGetValue(name, out var existingVal) &&
-                existingVal.Type == value.Type &&
-                PolicyValuesEqual(existingVal.Value, value.Value);
-
-            if (!sameInTyped && usedNames.Contains(trimmed))
-            {
-                string fresh;
-                do
-                {
-                    fresh = $"__gql_rls_m{counter++}";
-                }
-                while (usedNames.Contains(fresh) || predicate.Parameters.ContainsKey(fresh));
-
-                usedNames.Add(fresh);
-                renameMap[name] = fresh;
-                updatedParams[fresh] = value;
-            }
-            else
-            {
-                usedNames.Add(trimmed);
-                updatedParams[name] = value;
-            }
-        }
-
-        if (renameMap.Count == 0)
-        {
-            return readPolicy;
-        }
-
-        var rewrittenExpr = (Expression)new PolicyParameterRenamer(renameMap).Visit(predicate.Expression);
-        return readPolicy.WithPredicate(PolicyPredicate.Create(rewrittenExpr, updatedParams));
-    }
-
-    private sealed class PolicyParameterRenamer(IReadOnlyDictionary<string, string> renameMap) : SqlAstRewriter
-    {
-        public override SqlNode Visit(SqlNode node)
-        {
-            if (node is PolicyParameterExpression policyParam)
-            {
-                TickVisit();
-                return renameMap.TryGetValue(policyParam.Name, out var nextName)
-                    ? policyParam with { Name = nextName }
-                    : policyParam;
-            }
-
-            return base.Visit(node);
-        }
     }
 
     private static void EnforceTableColumnReferences(

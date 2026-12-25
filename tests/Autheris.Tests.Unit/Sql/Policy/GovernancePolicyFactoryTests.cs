@@ -107,6 +107,23 @@ public sealed class GovernancePolicyFactoryTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Row_policies_of_two_joined_tables_keep_their_own_values()
+    {
+        var request = await AssembleAsync(new Dictionary<TableIdentity, TableAccessDecision>
+        {
+            [Orders] = Allowed(OrdersId, RegionPolicy("EU")),
+            [Invoices] = Allowed(InvoicesId, RegionPolicy("US"))
+        });
+
+        var compiled = _engine.Compile("SELECT o.id FROM orders o JOIN invoices i ON o.id = i.id".AsMemory(), request, CancellationToken.None);
+
+        var bound = compiled.Parameters.Where(static p => p.Value is "EU" or "US").ToList();
+        bound.Select(static p => p.Value).ShouldBe(["EU", "US"], ignoreOrder: true);
+        bound.Select(static p => p.Name).Distinct().Count().ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Create_NeverSetsAWritePermit_UntilWriteGrantsAreWired()
     {
         // SEC-SIMPL-120: nothing derives a write permit from roles or decisions. The policy carries no permit, so every DML
@@ -201,6 +218,7 @@ public sealed class GovernancePolicyFactoryTests
         var foreign = Substitute.For<IRowPolicy>();
         foreign.Project().Returns(new RowPolicyText("region = 'EU'", new Dictionary<string, object?>()));
         foreign.Fingerprint.Returns("x");
+        foreign.DistinctFrom(default!).ReturnsForAnyArgs(foreign);
         var decision = TableAccessDecision.Allowed(OrdersId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
             .WithAdditionalRowPolicy(foreign);
         var request = await AssembleAsync(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = decision });
