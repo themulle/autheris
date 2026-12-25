@@ -347,14 +347,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
-        if (request.GatewayParameters is { Count: > 0 })
-        {
-            throw new WebSqlPolicyException("Gateway-planned parameters are not supported on the federated path.");
-        }
-
         GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters);
 
-        var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, request.Parameters, out _);
+        // The values that a planned read of a data product bound itself (a typed filter) take the way of client values, under their alias.
+        var bindNames = GovernedSqlExecutionService.MergeGatewayParameters(request);
+        var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, bindNames, request.GatewayParameters, out _);
+        request = request with { Parameters = bindNames };
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
 
         if (!transportListed &&
@@ -680,6 +678,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             }
 
             var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, columnAccess, rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
+            // The read of the source needs the masks in their typed form; without them it refuses a table that has a protected column.
+            decision = decision with { ColumnMasks = _typedPolicies?.MaskPolicies?.ForDecision(decision, resolved.Metadata) };
             GovernedSqlExecutionService.EnforceMaskedColumnGuardrails(resolved.Target, resolved.Metadata, decision, metadata);
             decisions[decisionKey] = decision;
         }

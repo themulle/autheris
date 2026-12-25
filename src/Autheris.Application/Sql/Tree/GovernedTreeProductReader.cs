@@ -121,10 +121,11 @@ internal sealed class GovernedTreeProductReader(IGovernedSqlExecutionService gov
     {
         var request = new GovernedSqlQueryRequest(
             planned.Sql,
-            planned.Parameters.Count > 0 ? planned.Parameters : null,
+            Parameters: null,
             Transport: SqlTransports.Rest,
             PlannedTableRead: true)
         {
+            GatewayParameters = planned.Parameters.Count > 0 ? planned.Parameters : null,
             // the tree query records its own table audit entry and usage fact for the product read
             CallerRecords = CallerRecordedFacts.Both
         };

@@ -49,6 +49,21 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task View_product_over_a_table_with_a_protected_column_loads_the_masked_values()
+    {
+        var product = await _host.SeedViewAsync("customer_view", "SELECT id, iban FROM default.main.customers", grant: true);
+
+        (await _host.ReadIdsAsync(product)).ShouldBe(["1", "2"]);
+        var (status, body) = await _host.SqlAsync($"SELECT id, iban FROM {product.ObjectName}");
+        using (body)
+        {
+            status.ShouldBe(HttpStatusCode.OK, body.RootElement.ToString());
+            body.RootElement.ToString().ShouldNotContain("DE8937040044053201");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Caller_without_a_product_grant_cannot_read_the_loaded_product()
     {
         var product = await _host.SeedViewAsync("sales_view_ungranted", "SELECT id, region, amount FROM default.main.sales", grant: false);
@@ -145,6 +160,8 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             var source = PostgresDataSource.Create("vpsrc", """
                 CREATE TABLE sales (id INTEGER PRIMARY KEY, region TEXT, amount NUMERIC(12,2));
                 INSERT INTO sales VALUES (1, 'North', 10.00), (2, 'South', 20.00), (3, 'North', 30.00);
+                CREATE TABLE customers (id INTEGER PRIMARY KEY, iban TEXT);
+                INSERT INTO customers VALUES (1, 'DE89370400440532013000'), (2, 'DE89370400440532013001');
                 CREATE TABLE secrets (id INTEGER PRIMARY KEY, secret TEXT);
                 INSERT INTO secrets VALUES (1, 'hidden');
                 """);
@@ -176,6 +193,7 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
             await RegisterCatalogAsync("sales", ("id", "integer"), ("region", "varchar"), ("amount", "decimal"));
             await RegisterCatalogAsync("secrets", ("id", "integer"), ("secret", "varchar"));
+            await RegisterMaskedAsync("customers", new() { ["iban"] = new MaskingRule { RuleType = "PARTIAL_MASK", KeepSuffix = 4 } }, ("id", "integer"), ("iban", "varchar"));
         }
 
         public Task DisposeAsync()
@@ -217,7 +235,9 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             }
         }
 
-        private async Task RegisterCatalogAsync(string table, params (string Name, string Type)[] columns)
+        private Task RegisterCatalogAsync(string table, params (string Name, string Type)[] columns) => RegisterMaskedAsync(table, [], columns);
+
+        private async Task RegisterMaskedAsync(string table, Dictionary<string, MaskingRule> masks, params (string Name, string Type)[] columns)
         {
             using var scope = Services.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
@@ -236,6 +256,7 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 },
                 Identifier = new TableIdentifier("default", "main", table),
                 Columns = columns.Select(c => new TableColumn { TableId = id, ColumnName = c.Name, DataType = c.Type }).ToList(),
+                ColumnMaskingRules = masks,
             });
         }
 
