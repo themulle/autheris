@@ -149,7 +149,7 @@ public sealed class TrinoClientCompatibilityTests(TrinoClientCompatibilityTests.
                 "\"id\",\"\",\"\",\"\",\"integer\",\"4\",\"false\"", "\"0\",\"unknown\"", "\"7\"", "\"8\"", "\"6\"", "\"1\""
             ],
             output);
-        output.ShouldContain("Access denied");
+        output.ShouldContain("Access to a referenced table or column is denied.");
         var times = output[output.IndexOf("CANCEL", StringComparison.Ordinal)..].Split('\n').Select(static l => long.TryParse(l.Trim(), out var t) ? t : 0).Where(static t => t > 0).ToList();
         (times[1] - times[0]).ShouldBeLessThan(15, output);
     }
