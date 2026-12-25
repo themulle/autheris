@@ -15,8 +15,6 @@ using Autheris.Infrastructure.Persistence.Catalog;
 
 public partial class GovernanceRepository
 {
-    private const int MaxBatchChunkSize = 500;
-
     /// <summary>
     /// Validates and upserts a batch of table metadata entries using parameter-budget chunking, deterministic lock ordering,
     /// per-chunk transactions, persisted-state change classification, and transient conflict retries.
@@ -74,11 +72,7 @@ public partial class GovernanceRepository
             .ThenBy(s => distinct[s].Identifier.TableName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var dbDialect = IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
-        var chunkSize = Math.Clamp(
-            _dialect.ParameterBudget.CalculateEffectiveChunkSize(MaxBatchChunkSize, 3, 0, dbDialect, 50),
-            1,
-            MaxBatchChunkSize);
+        var chunkSize = CatalogBatchUpsertHelper.TablesPerChunk(_dialect);
 
         var writeScope = CatalogWriteScopeContext.TryGetActive(this);
         var distinctResults = new CatalogTableUpsertResult[distinct.Count];

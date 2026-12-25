@@ -210,6 +210,47 @@ public abstract partial class MetadataProposalStoreContract
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
+    public async Task A_bulk_decision_covers_more_tables_than_one_statement_takes()
+    {
+        if (!Store.IsAvailable) return;
+
+        // One proposal per table: a part of the set names more tables than SQL Server accepts parameters for.
+        const int count = 1100;
+        var prefix = "B" + Guid.NewGuid().ToString("N") + "_";
+        var tables = Enumerable.Range(0, count).Select(i => new TableIdentifier("erp", "Dbo", $"{prefix}{i:0000}")).ToList();
+        await Store.TableMetadata.UpsertTableMetadataBatchAsync([.. tables.Select(id => new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table { SourceType = "SqlServer", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = "Old title", IsActive = true },
+            Columns = [new TableColumn { ColumnName = "Id", DataType = "int" }]
+        })]);
+        var run = new MetadataImportRun(Guid.NewGuid().ToString("D"), "odcs", null, null, Hash, 1, "S-1-5-21-1000");
+        await Store.MetadataProposals.RecordRunAsync(run);
+        var now = DateTimeOffset.UtcNow;
+        List<MetadataProposal> Propose(string kind) => [.. tables.Select(DataContractKeys.TableKey).Select(key => new MetadataProposal(
+            Guid.NewGuid().ToString("D"), run.Id, key, null, kind, null, "One row per day", MetadataStateHash.Compute(key, kind), MetadataProposalStatus.Pending, "S-1-5-21-1000", now, now.AddDays(14)))];
+        (await Store.MetadataProposals.AddMissingAsync(Propose(MetadataProposalKinds.TableGranularity))).ShouldBe(count);
+        (await Store.MetadataProposals.AddMissingAsync(Propose(MetadataProposalKinds.TableDescription))).ShouldBe(count);
+
+        foreach (var (kind, approve) in new[] { (MetadataProposalKinds.TableGranularity, true), (MetadataProposalKinds.TableDescription, false) })
+        {
+            var filter = new MetadataProposalFilter(RunId: run.Id, ChangeKind: kind);
+            var preview = await Review.PreviewAsync(Principal(), filter, approve);
+
+            var result = await Review.DecideManyAsync(Principal(), filter, approve, preview.SelectionHash!, "reviewed");
+
+            (result.Failure, result.Status, result.Decided).ShouldBe((null, MetadataBulkStatus.Decided, count));
+        }
+
+        foreach (var id in new[] { tables[0], tables[count - 1] })
+        {
+            var stored = (await ReadAsync(id)).Table;
+            (ReviewedCatalogTexts.GranularityOf(stored), stored.Description).ShouldBe(("One row per day", null));
+        }
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
     public async Task A_decision_that_waits_too_long_for_another_one_is_busy_and_writes_nothing()
     {
         if (!Store.IsAvailable) return;

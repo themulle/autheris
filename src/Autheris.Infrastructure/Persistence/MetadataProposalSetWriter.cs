@@ -19,6 +19,8 @@ public sealed class MetadataProposalSetWriter(IGovernanceDbSession session, ITab
     private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
 
+    public int MaxTablesPerSet { get; } = CatalogBatchUpsertHelper.TablesPerChunk(session.Dialect);
+
     public async Task<IReadOnlyList<MetadataProposalConflict>> ApproveTextsAsync(IReadOnlyList<MetadataProposal> proposals, MetadataDecision decision, CancellationToken ct = default)
     {
         Validate(proposals, decision);
@@ -41,6 +43,7 @@ public sealed class MetadataProposalSetWriter(IGovernanceDbSession session, ITab
             }
         }
 
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(byTable.Count, MaxTablesPerSet, nameof(proposals));
         var stored = await _tables.GetTablesAsync(byTable.Keys, ct).ConfigureAwait(false);
         var found = stored.Select(t => t.Identifier).ToHashSet();
         conflicts.AddRange(byTable.Where(t => !found.Contains(t.Key)).SelectMany(t => t.Value).Select(p => new MetadataProposalConflict(p.Id, MetadataDecisionStatus.TargetNotAvailable)));

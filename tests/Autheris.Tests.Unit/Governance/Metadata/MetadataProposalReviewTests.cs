@@ -250,6 +250,47 @@ public sealed class MetadataProposalReviewTests
     }
 
     [Fact]
+    public async Task A_part_is_split_by_the_number_of_tables_a_catalog_write_takes()
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            await AddAsync($"p{i:00}", $"erp.s.t{i / 2:00}", i % 2 == 0 ? MetadataProposalKinds.TableDisplayName : MetadataProposalKinds.TableDescription);
+        }
+
+        var writes = new FakeProposalWrites { MaxTablesPerSet = 4 };
+        var service = Service(writes);
+        var hash = (await service.PreviewAsync(Governance, new MetadataProposalFilter(), true)).SelectionHash!;
+
+        (await service.DecideManyAsync(Governance, new MetadataProposalFilter(), true, hash, null)).Decided.ShouldBe(12);
+
+        writes.SetTables.ShouldBe([4, 2]);
+        writes.Sets.ShouldBe([8, 4]);
+    }
+
+    [Fact]
+    public async Task The_latest_proposal_of_a_text_is_decided_first_wherever_the_older_one_stands_in_the_set()
+    {
+        // The older proposal is the first of the set and the newer one the last, more than a part apart.
+        await AddAsync("p0000", "erp.s.t", column: "x", value: "older");
+        for (var i = 1; i <= MetadataProposalLimits.ChunkSize; i++)
+        {
+            await AddAsync($"p{i:0000}", "erp.s.t", column: $"c{i}");
+        }
+
+        await _store.AddAsync((await _store.FindAsync("p0000"))! with { Id = "p9999", ColumnName = "X", ProposedValue = "newer", StateHash = MetadataStateHash.Compute("newer"), SubmittedAt = T0.AddMinutes(1) });
+        var written = new HashSet<string>();
+        var writes = new FakeProposalWrites { Outcome = p => written.Add(p.ColumnName!.ToUpperInvariant()) ? MetadataDecisionStatus.Decided : MetadataDecisionStatus.StateChanged };
+        var service = Service(writes);
+        var preview = await service.PreviewAsync(Governance, new MetadataProposalFilter(), true);
+        preview.Selected.ShouldBe(MetadataProposalLimits.ChunkSize + 2);
+
+        var result = await service.DecideManyAsync(Governance, new MetadataProposalFilter(), true, preview.SelectionHash!, null);
+
+        writes.Applied.ShouldContain("p9999");
+        result.Conflicts.Single().ShouldBe(new MetadataProposalConflict("p0000", MetadataDecisionStatus.StateChanged));
+    }
+
+    [Fact]
     public async Task Only_a_governance_admin_previews_or_decides_a_set_and_a_rejection_needs_a_reason()
     {
         await AddAsync("a", "erp.s.t");
