@@ -197,7 +197,7 @@ public sealed class HttpPaginationExecutionTests
     }
 
     [Fact]
-    public async Task ExecutePaged_ExceedsMaxPages_StopsAtConfiguredLimit()
+    public async Task ExecutePaged_ExceedsMaxPages_StopsAtConfiguredLimitAndFails()
     {
         var endpoint = new HttpEndpointDescriptor
         {
@@ -214,8 +214,10 @@ public sealed class HttpPaginationExecutionTests
 
         var context = CreateContext(endpoint);
 
+        var requests = 0;
         var fakeHandler = new FakeHttpMessageHandler(req =>
         {
+            requests++;
             var query = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query);
             var page = query["page"] ?? "1";
             var json = $"{{\"items\": [{{\"val\": {page}}}]}}";
@@ -228,10 +230,94 @@ public sealed class HttpPaginationExecutionTests
         var executor = new DeclarativeHttpDataSourceExecutor(
             _httpClientFactory, NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, _secretProvider, _environment);
 
-        var results = await executor.ExecutePagedRequestsAsync(endpoint, context);
+        await Should.ThrowAsync<ConnectorRowLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context));
 
         // Should stop at MaxPages = 3
-        results.Count.ShouldBe(3);
+        requests.ShouldBe(3);
+    }
+
+    private DeclarativeHttpDataSourceExecutor Executor(HttpMessageHandler handler)
+    {
+        _httpClientFactory.CreateClient("DeclarativeHttp").Returns(new HttpClient(handler));
+        return new DeclarativeHttpDataSourceExecutor(_httpClientFactory, NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, _secretProvider, _environment);
+    }
+
+    private static HttpEndpointDescriptor Paged(int maxPages, TimeSpan? timeout = null) => new()
+    {
+        BaseUrl = "https://api.example.com",
+        PathTemplate = "/items",
+        JsonRootPath = "items",
+        Timeout = timeout ?? TimeSpan.FromSeconds(30),
+        Pagination = new HttpPaginationConfig { Strategy = HttpPaginationStrategy.PageNumber, DefaultPageSize = 1, MaxPages = maxPages }
+    };
+
+    private static int PageOf(HttpRequestMessage request) =>
+        int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"]!, System.Globalization.CultureInfo.InvariantCulture);
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(4, false)]
+    public async Task StagingRead_OfATableLongerThanThePageLimit_Fails(int maxPages, bool fails)
+    {
+        // The connector of federated statements and OLAP staging: a count or an anti-join over a prefix would be wrong without a hint.
+        var context = CreateContext(Paged(maxPages));
+        var executor = Executor(new FakeHttpMessageHandler(req =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PageOf(req) <= 3 ? $"{{\"items\": [{{\"val\": {PageOf(req)}}}]}}" : "{\"items\": []}") }));
+        var session = new Autheris.Domain.Connectors.ConnectorSessionContext(context.Principal, context.AccessDecision, ["val"], context.Arguments);
+        session.Items["TableMetadata"] = context.Metadata;
+        var source = new Autheris.Application.DataSources.Connectors.Adapters.LegacyDataSourceExecutorAdapter(executor, "crm");
+        var split = Autheris.Domain.Connectors.ConnectorSplit.Default("split");
+
+        if (fails)
+        {
+            await Should.ThrowAsync<ConnectorRowLimitExceededException>(() => source.RecordSource.ReadBatchAsync(split, session));
+        }
+        else
+        {
+            (await source.RecordSource.ReadBatchAsync(split, session)).Count.ShouldBe(3);
+        }
+    }
+
+    [Theory]
+    [InlineData("{\"error\": \"internal\"}", true)]
+    [InlineData("{\"items\": []}", false)]
+    [InlineData("{\"items\": null}", false)]
+    public async Task LaterPage_WithoutTheRowsElement_IsAnUpstreamFailure(string body, bool fails)
+    {
+        var context = CreateContext(Paged(5));
+        var executor = Executor(new FakeHttpMessageHandler(req =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PageOf(req) == 1 ? "{\"items\": [{\"val\": 1}]}" : body) }));
+
+        if (fails)
+        {
+            await Should.ThrowAsync<HttpUpstreamException>(() => executor.ExecuteAsync(context));
+        }
+        else
+        {
+            (await executor.ExecuteAsync(context)).ShouldHaveSingleItem();
+        }
+    }
+
+    [Fact]
+    public async Task DeclaredTimeout_EndsAPageThatDoesNotAnswer()
+    {
+        var context = CreateContext(Paged(5, TimeSpan.FromMilliseconds(100)));
+        var executor = Executor(new HangingFromPageTwoHandler());
+
+        await Should.ThrowAsync<OperationCanceledException>(() => executor.ExecuteAsync(context).WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
+    private sealed class HangingFromPageTwoHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (PageOf(request) > 1)
+            {
+                await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"items\": [{\"val\": 1}]}") };
+        }
     }
 
     [Fact]

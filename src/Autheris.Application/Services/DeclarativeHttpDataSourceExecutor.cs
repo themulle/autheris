@@ -99,18 +99,10 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return await ExecuteSingleRequestAsync(descriptor, context, context.Arguments, ct);
     }
 
-    /// <summary>Set in the execution context items when the page limit ended a paged read while the upstream still had pages.</summary>
-    public const string PartialResultItemKey = "Autheris.HttpPagedResultPartial";
-
-    /// <summary>For a caller that cannot carry the partial mark (an aggregate over a prefix, a read without a truncation flag): fails instead of answering from a prefix.</summary>
-    public static void EnsureComplete(DataSourceExecutionContext context)
-    {
-        if (context.Items.TryGetValue(PartialResultItemKey, out var partial) && partial is true)
-        {
-            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(context.Metadata.Identifier, context.Metadata.Table.HttpEndpoint?.Pagination?.MaxStagedRows ?? 0);
-        }
-    }
-
+    /// <summary>
+    /// Reads all pages. A read that the page limit ends while the upstream still has pages fails: a prefix of a table answers counts, joins and
+    /// filters wrongly, and no caller could tell it from the whole table.
+    /// </summary>
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecutePagedRequestsAsync(
         HttpEndpointDescriptor descriptor,
         DataSourceExecutionContext context,
@@ -157,7 +149,15 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 url = BuildPageUrl(descriptor, config, context, pageIndex, currentCursor);
             }
 
-            await ValidateDestinationUrl(url, ct);
+            // The declared timeout covers one request, so it applies to each page.
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (descriptor.Timeout > TimeSpan.Zero)
+            {
+                timeoutCts.CancelAfter(descriptor.Timeout);
+            }
+
+            var pageCt = timeoutCts.Token;
+            await ValidateDestinationUrl(url, pageCt);
             var method = new HttpMethod(descriptor.Method ?? "GET");
 
             using var response = await SendWithAuthAndRetryAsync(
@@ -165,12 +165,12 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 () => new HttpRequestMessage(method, url),
                 descriptor,
                 context,
-                ct);
+                pageCt);
             ThrowIfUpstreamFailed(response);
 
             var rawBytes = response.Content.Headers.ContentLength ?? 0;
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(pageCt);
+            using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: pageCt);
 
             totalBytes += rawBytes > 0 ? rawBytes : ResponseSizeLimitingHandler.BytesRead(stream);
             if (totalBytes > config.MaxStagedBytes)
@@ -178,6 +178,13 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
                     context.Metadata.Identifier,
                     config.MaxStagedRows);
+            }
+
+            if (page > 0 && !TryFindRows(jsonDoc.RootElement, descriptor.JsonRootPath, out _))
+            {
+                // The pages before had the rows element, so this is another answer (an error body with status 200), not the end of the data.
+                _logger.LogWarning("Page {Page} of table '{Table}' does not contain the declared rows element.", page + 1, context.Metadata.Identifier);
+                throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.BadGateway);
             }
 
             var rows = ExtractRowsFromJson(jsonDoc.RootElement, descriptor.JsonRootPath);
@@ -243,8 +250,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         if (morePagesSignalled)
         {
-            // The page limit ended the read while the upstream still had pages: the rows read so far are returned and marked partial.
-            context.Items[PartialResultItemKey] = true;
+            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(context.Metadata.Identifier, allRows.Count);
         }
 
         return allRows;
@@ -890,22 +896,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         JsonElement root,
         string? jsonRootPath)
     {
-        var targetElement = root;
-
-        if (!string.IsNullOrWhiteSpace(jsonRootPath))
+        if (!TryFindRows(root, jsonRootPath, out var targetElement))
         {
-            var segments = jsonRootPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (var segment in segments)
-            {
-                if (targetElement.ValueKind == JsonValueKind.Object && targetElement.TryGetProperty(segment, out var prop))
-                {
-                    targetElement = prop;
-                }
-                else
-                {
-                    return Array.Empty<IReadOnlyDictionary<string, object?>>();
-                }
-            }
+            return Array.Empty<IReadOnlyDictionary<string, object?>>();
         }
 
         var results = new List<IReadOnlyDictionary<string, object?>>();
@@ -926,6 +919,22 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
 
         return results;
+    }
+
+    private static bool TryFindRows(JsonElement root, string? jsonRootPath, out JsonElement rows)
+    {
+        rows = root;
+        foreach (var segment in (jsonRootPath ?? string.Empty).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (rows.ValueKind != JsonValueKind.Object || !rows.TryGetProperty(segment, out var next))
+            {
+                return false;
+            }
+
+            rows = next;
+        }
+
+        return true;
     }
 
     internal static IReadOnlyDictionary<string, object?> FlattenJsonObject(JsonElement obj)
