@@ -67,9 +67,15 @@ public sealed class InMemoryMetadataProposalStore : IMetadataProposalStore
             var added = 0;
             foreach (var p in proposals)
             {
-                var pending = _proposals.Values.Any(o => o.Status == MetadataProposalStatus.Pending && o.ExpiresAt > p.SubmittedAt
-                    && o.TableKey == p.TableKey && o.StateHash == p.StateHash && string.Equals(o.ProposedValue, p.ProposedValue, StringComparison.Ordinal));
-                if (!pending)
+                var pending = _proposals.Values.Where(o => o.Status == MetadataProposalStatus.Pending && o.ExpiresAt > p.SubmittedAt && o.TableKey == p.TableKey).ToList();
+                bool Same(MetadataProposal o) => o.StateHash == p.StateHash && o.ProposedValue == p.ProposedValue && o.Justification == p.Justification;
+                foreach (var old in pending.Where(o => !Same(o) && o.SubmittedAt <= p.SubmittedAt && o.ChangeKind == p.ChangeKind && p.ChangeKind != "table.relation"
+                    && string.Equals(o.ColumnName, p.ColumnName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _proposals[old.Id] = old with { Status = MetadataProposalStatus.Expired, ExpiresAt = p.SubmittedAt };
+                }
+
+                if (!pending.Any(Same))
                 {
                     _proposals.Add(p.Id, p);
                     added++;

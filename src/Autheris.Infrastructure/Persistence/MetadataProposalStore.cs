@@ -30,10 +30,22 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         "INSERT INTO metadata_proposals (" + Columns + ") SELECT @id, @runId, @tableKey, @column, @kind, @current, @proposed, @stateHash, @status, @submittedBy, @submittedAt, @expiresAt, @decidedBy, @decidedAt, @reason, @justification " +
         "WHERE NOT EXISTS (SELECT 1 FROM metadata_proposals WHERE qualified_name = @tableKey AND status = 'PENDING' AND expires_at > @submittedAt AND state_hash = @stateHash AND ";
 
-    // The proposed value is compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
-    internal const string InsertMissingPgSql = InsertMissingHead + "proposed_value IS NOT DISTINCT FROM @proposed)";
-    internal const string InsertMissingSqlServerSql =
-        InsertMissingHead + "(CAST(proposed_value AS VARBINARY(MAX)) = CAST(@proposed AS VARBINARY(MAX)) OR (proposed_value IS NULL AND @proposed IS NULL)))";
+    // The texts are compared exactly on both engines; the default collation of SQL Server ignores case and trailing spaces.
+    private const string SameTextsPg = "proposed_value IS NOT DISTINCT FROM @proposed AND justification IS NOT DISTINCT FROM @justification";
+    private const string SameTextsSqlServer =
+        "(CAST(proposed_value AS VARBINARY(MAX)) = CAST(@proposed AS VARBINARY(MAX)) OR (proposed_value IS NULL AND @proposed IS NULL)) AND " +
+        "(CAST(justification AS VARBINARY(MAX)) = CAST(@justification AS VARBINARY(MAX)) OR (justification IS NULL AND @justification IS NULL))";
+
+    internal const string InsertMissingPgSql = InsertMissingHead + SameTextsPg + ")";
+    internal const string InsertMissingSqlServerSql = InsertMissingHead + SameTextsSqlServer + ")";
+
+    private const string ReplaceHead =
+        "UPDATE metadata_proposals SET status = 'EXPIRED', expires_at = @submittedAt WHERE qualified_name = @tableKey AND status = 'PENDING' AND expires_at > @submittedAt " +
+        "AND submitted_at <= @submittedAt AND change_kind = @kind AND change_kind <> 'table.relation' AND (LOWER(column_name) = LOWER(@column) OR (column_name IS NULL AND @column IS NULL)) " +
+        "AND CASE WHEN state_hash = @stateHash AND ";
+
+    internal const string ReplacePendingPgSql = ReplaceHead + SameTextsPg + " THEN 1 ELSE 0 END = 0";
+    internal const string ReplacePendingSqlServerSql = ReplaceHead + SameTextsSqlServer + " THEN 1 ELSE 0 END = 0";
 
     private const int InsertBatchSize = 500;
 
@@ -93,7 +105,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
     {
         Validate(proposal);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await InsertAsync(conn, null, InsertProposalSql, proposal, ct).ConfigureAwait(false);
+        await ExecuteAsync(conn, null, InsertProposalSql, proposal, ct).ConfigureAwait(false);
     }
 
     public async Task<int> AddMissingAsync(IReadOnlyList<MetadataProposal> proposals, CancellationToken ct = default)
@@ -105,14 +117,16 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         }
 
         var added = 0;
-        var sql = _dialect.SelectSql(InsertMissingPgSql, InsertMissingSqlServerSql);
+        var replace = _dialect.SelectSql(ReplacePendingPgSql, ReplacePendingSqlServerSql);
+        var insert = _dialect.SelectSql(InsertMissingPgSql, InsertMissingSqlServerSql);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         foreach (var batch in proposals.Chunk(InsertBatchSize))
         {
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             foreach (var proposal in batch)
             {
-                added += await InsertAsync(conn, tx, sql, proposal, ct).ConfigureAwait(false);
+                await ExecuteAsync(conn, tx, replace, proposal, ct).ConfigureAwait(false);
+                added += await ExecuteAsync(conn, tx, insert, proposal, ct).ConfigureAwait(false);
             }
 
             await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -140,7 +154,7 @@ public sealed class MetadataProposalStore(IGovernanceSqlDialect dialect) : IMeta
         }
     }
 
-    private static async Task<int> InsertAsync(DbConnection conn, DbTransaction? tx, string sql, MetadataProposal proposal, CancellationToken ct)
+    private static async Task<int> ExecuteAsync(DbConnection conn, DbTransaction? tx, string sql, MetadataProposal proposal, CancellationToken ct)
     {
         await using var cmd = conn.CreateGovernanceCommand(tx, sql);
         cmd.AddBound("@id", proposal.Id);
