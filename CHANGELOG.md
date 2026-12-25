@@ -52,7 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Change events are delivered by the same access decision as queries, and by nothing else. A table of a delegated data source delivers no
   change events, because the row rules of its source cannot be applied to an event. Events of a table with a mandatory row policy, or whose
-  row policy reads keys from another table, stay undelivered.
+  row policy reads keys from another table, stay undelivered, and so do events with a filter of an authorization hook that queries refuse.
+  A subscription on one such table ends with `CHANGE_EVENTS_NOT_ENFORCEABLE` instead of staying silent.
 - An access plan with a `rowFilter`, or with a grant that names no column, is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`,
   `ACCESS_PLAN_COLUMNS_REQUIRED`), when it is made and when a stored plan is applied. Earlier versions accepted the filter without applying
   it: list the grants that access plans created and review them (runbook, section 4.ak6).
