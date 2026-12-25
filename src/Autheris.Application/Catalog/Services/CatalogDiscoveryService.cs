@@ -551,7 +551,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         var mode = query.Mode.ToString();
         var lang = query.Language ?? context.Language;
         var searchOpts = new Autheris.Application.Catalog.Discovery.DiscoverySearchOptions(
-            query.DomainFilter, query.Limit, mode, lang, Autheris.Application.Catalog.Discovery.DiscoverySurface.Search, query.AccessStatus);
+            query.DomainFilter, query.Limit, mode, lang, Autheris.Application.Catalog.Discovery.DiscoverySurface.Search, query.AccessStatus, GroupCopies: true);
         var objs = await _discovery!.SearchAsync(trimmed, searchOpts, CallerOf(context), ct).ConfigureAwait(false);
         var hits = new List<CatalogSearchHit>(objs.Count);
         var own = new Dictionary<TableIdentifier, IReadOnlySet<string>>();

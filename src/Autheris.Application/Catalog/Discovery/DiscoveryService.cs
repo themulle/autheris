@@ -351,7 +351,7 @@ sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait
             await WriteDiscoveryAuditAsync(
 sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).ConfigureAwait(false);
 
-            return objects.Count > 0 ? objects[0] : null;
+            return objects.Count > 0 ? await WithVisibleCopiesAsync(objects[0], match, caller, sid, ct).ConfigureAwait(false) : null;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -461,39 +461,7 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
                         isColumnRestricted: null,
                         ct).ConfigureAwait(false);
 
-                    var directCandidates = new List<TableMetadata>(hits.Count + unindexed.Count);
-                    var sourceOnlyCandidates = new List<TableMetadata>();
-                    var seen = new HashSet<TableIdentifier>();
-                    foreach (var hit in hits)
-                    {
-                        if (visibleById.TryGetValue(hit.TableIdentifier, out var meta) && seen.Add(meta.Identifier))
-                        {
-                            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(meta, trimmed))
-                            {
-                                directCandidates.Add(meta);
-                            }
-                            else
-                            {
-                                sourceOnlyCandidates.Add(meta);
-                            }
-                        }
-                    }
-
-                    foreach (var table in unindexed)
-                    {
-                        if (seen.Add(table.Identifier))
-                        {
-                            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, trimmed))
-                            {
-                                directCandidates.Add(table);
-                            }
-                            else
-                            {
-                                sourceOnlyCandidates.Add(table);
-                            }
-                        }
-                    }
-
+                    var (directCandidates, sourceOnlyCandidates) = SplitByDirectText(hits, unindexed, visibleById, trimmed);
                     restrictedScores.Clear();
                     matchedTables = [];
                     if (directCandidates.Count > 0)
@@ -513,7 +481,7 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
                             restrictedScores, (table, projected) => DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, projected, trimmed)).ConfigureAwait(false);
                     }
 
-                    if (matchedTables.Count >= limit || hits.Count < window)
+                    if ((options.GroupCopies ? Glossary.LogicalTableGroups.Collapse(matchedTables) : matchedTables).Count >= limit || hits.Count < window)
                     {
                         break;
                     }
@@ -532,11 +500,6 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
                         .ThenBy(t => t.Identifier.ToString(), StringComparer.OrdinalIgnoreCase);
                     matchedTables = unrestricted.Concat(restrictedOrdered).ToList();
                 }
-
-                if (matchedTables.Count > limit)
-                {
-                    matchedTables.RemoveRange(limit, matchedTables.Count - limit);
-                }
             }
             else
             {
@@ -544,7 +507,7 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
 
                 if (string.IsNullOrWhiteSpace(trimmed))
                 {
-                    matchedTables = q.Take(limit).ToList();
+                    matchedTables = q.ToList();
                 }
                 else
                 {
@@ -572,12 +535,14 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
                                 alwaysVisibleTableMatch: table => DiscoveryVisibleTextMatcher.MatchesAlwaysVisibleTableLevel(table, trimmed, includeSourceText: true)).ConfigureAwait(false);
                         }
                     }
-
-                    if (matchedTables.Count > limit)
-                    {
-                        matchedTables.RemoveRange(limit, matchedTables.Count - limit);
-                    }
                 }
+            }
+
+            // Copies are grouped over what the caller may discover and before the limit, so a copy that is not visible changes nothing.
+            matchedTables = options.GroupCopies ? Glossary.LogicalTableGroups.Collapse(matchedTables) : matchedTables;
+            if (matchedTables.Count > limit)
+            {
+                matchedTables.RemoveRange(limit, matchedTables.Count - limit);
             }
 
             var remainingForProcs = Math.Max(0, limit - matchedTables.Count);
@@ -609,7 +574,7 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
                 caller, sid, scopeKey, matchedProcedures, ct).ConfigureAwait(false);
 
             var objects = new List<DiscoveryObject>(tableObjects.Count + procObjects.Count);
-            objects.AddRange(tableObjects);
+            objects.AddRange(options.GroupCopies ? WithVisibleCopies(tableObjects, matchedTables, searchable) : tableObjects);
             objects.AddRange(procObjects);
 
             await WriteDiscoveryAuditAsync(

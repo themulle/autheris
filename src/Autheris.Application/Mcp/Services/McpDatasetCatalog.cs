@@ -597,7 +597,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                 Warnings = shape == CatalogOutputShape.Full && Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(table)
                     ? [McpDatasetDescription.UnpagedHttpNotice]
                     : null,
-                OperationArguments = shape == CatalogOutputShape.Full ? MapHttpOperationArguments(table) : null
+                OperationArguments = shape == CatalogOutputShape.Full ? McpDescribedOperations.MapHttpOperationArguments(table) : null
             };
             LogDescribeTiming(brief: true, examplesMs: 0, graphQlMs: 0, totalStart, relationCount: 0, exampleCount: 0);
             return narrowing is null ? briefResult : McpDescribeNarrowing.Apply(briefResult, narrowing);
@@ -699,7 +699,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             Warnings = shape == CatalogOutputShape.Full && Autheris.Application.Catalog.Discovery.DiscoveryAccessMapper.IsUnpagedHttpTable(table)
                 ? [McpDatasetDescription.UnpagedHttpNotice]
                 : null,
-            OperationArguments = shape == CatalogOutputShape.Full ? MapHttpOperationArguments(table) : null
+            OperationArguments = shape == CatalogOutputShape.Full ? McpDescribedOperations.MapHttpOperationArguments(table) : null
         };
 
         LogDescribeTiming(brief: false, examplesMs, graphQlMs, totalStart, graphQlAccess?.Relations.Count ?? 0, examples.Count);

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Endpoints.Paging;
 using Autheris.Api.Errors;
+using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
 using Autheris.Modules.Abstractions;
@@ -68,8 +69,17 @@ public sealed class ModuleRequestContext : IModuleRequestContext
             ?? Results.Ok(query.Slice(authorizedRows, key, static row => row, withTotal: true));
     }
 
+    public IResult OkStorePage<T>(HttpContext context, ModuleListPage page, IReadOnlyList<T> rows, string? nextPosition) =>
+        page is HostListPage host
+            ? Results.Ok(new Page<T>(rows, host.Query.NextCursor(nextPosition), null))
+            : throw new ArgumentException("The list page was not issued by the host.", nameof(page));
+
     private sealed class HostListPage(InMemoryListPaging query) : ModuleListPage
     {
         public InMemoryListPaging Query { get; } = query;
+
+        public override int Limit => Query.Page.Limit;
+
+        public override string? Position => Query.Position;
     }
 }

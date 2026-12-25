@@ -390,6 +390,7 @@ public sealed class ModuleEndpointSecurityTests
             ["dbt"] = "/api/v1/integrations/dbt",
             ["lineage"] = "/api/v1/lineage",
             ["events"] = "/api/v1/cdc",
+            ["dataproducts"] = "/api/v1/integrations/data-products",
         }, ignoreOrder: true);
     }
 

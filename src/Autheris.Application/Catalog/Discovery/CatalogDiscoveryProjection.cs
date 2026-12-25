@@ -81,7 +81,7 @@ public static class CatalogDiscoveryProjection
 
     /// <param name="query">Issue #1753: the search text; names the metrics of a semantic model it matched (from the caller's projection only).</param>
     public static CatalogSearchHit ToSearchHit(DiscoveryObject obj, string? effectiveMode, string? language, string? query = null) =>
-        new(
+        Glossary.GlossaryView.ToHit(new(
             TableIdentifier: new TableIdentifier(obj.Domain, obj.Schema, obj.Name),
             DisplayName: obj.DisplayName ?? $"{obj.Domain}.{obj.Name}",
             Description: obj.Description,
@@ -100,7 +100,7 @@ public static class CatalogDiscoveryProjection
             Kind: obj.Kind.ToWireName(),
             DatasetId: CatalogObjectNames.ShortName(obj.Domain, obj.Schema, obj.Name),
             AccessStatus: CatalogAccessStatus.Of(obj.Access),
-            MatchedMetrics: Semantic.SemanticMetricSearch.MatchedMetricNames(obj.Semantic?.Metrics, query));
+            MatchedMetrics: Semantic.SemanticMetricSearch.MatchedMetricNames(obj.Semantic?.Metrics, query)), obj.Glossary, query);
 
     public static IReadOnlyList<CatalogDatasetSummary> FilterProcedureSummaries(
         IReadOnlyList<RegisteredProcedure> visibleProcedures,

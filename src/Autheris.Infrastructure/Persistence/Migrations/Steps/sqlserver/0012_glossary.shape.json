@@ -1,0 +1,140 @@
+{
+ "ops": [
+  {
+   "op": "addTable",
+   "table": "glossaries",
+   "newTable": {
+    "name": "glossaries",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "glossary_version",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "row_version",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "updated_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "updated_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "glossary_concepts",
+   "newTable": {
+    "name": "glossary_concepts",
+    "columns": [
+     {
+      "name": "concept_ref",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "glossary_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "position",
+      "type": "INT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "concept_json",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "concept_ref"
+    ],
+    "indexes": [
+     {
+      "name": "ix_glossary_concepts_glossary",
+      "unique": false,
+      "columns": [
+       "glossary_id",
+       "position"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "glossary_id"
+      ],
+      "referencedTable": "glossaries",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "glossary_state",
+   "newTable": {
+    "name": "glossary_state",
+    "columns": [
+     {
+      "name": "id",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "generation",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": [
+     {
+      "name": "ck_glossary_state_singleton",
+      "definition": "([id]=(1))"
+     }
+    ]
+   }
+  }
+ ]
+}

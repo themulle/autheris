@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.Search;
+using Autheris.Application.Catalog.Services;
 using Autheris.Domain.Model;
 
 /// <summary>
@@ -41,6 +42,13 @@ internal static class DbtCatalogTitles
     /// <summary>The title the last sync applied from the manifest to <paramref name="stored"/>, or null.</summary>
     internal static string? AppliedTitle(Table stored) =>
         stored.SourceMeta is { } meta && meta.TryGetValue(AppliedTitleMetaKey, out var title) && !string.IsNullOrWhiteSpace(title) ? title : null;
+
+    /// <summary>
+    /// For a table whose title a person approved: the manifest title, or the approved one when the manifest declares none. The catalog merge keeps the
+    /// approved title and records the other one. Null for every other table, whose title follows the rules of the sync.
+    /// </summary>
+    internal static string? TitleBesideApproved(Table stored, string? manifestTitle) =>
+        ReviewedCatalogTexts.Origins(stored.SourceMeta).ContainsKey(ReviewedText.DisplayName) ? manifestTitle ?? stored.DisplayName : null;
 
     /// <summary>
     /// <paramref name="sourceMeta"/> with the managed keys replaced: the applied dbt title (when the entry shows it) and the normalized
@@ -91,6 +99,11 @@ internal static class DbtCatalogTitles
         }
 
         var title = ReadDisplayName(incoming.Meta);
+        if (ReviewedCatalogTexts.Origins(stored.Meta).ContainsKey(ReviewedText.DisplayName))
+        {
+            return title ?? stored.DisplayName;
+        }
+
         var previous = ReadDisplayName(stored.Meta);
         var fromManifest = previous is not null && string.Equals(stored.DisplayName, previous, StringComparison.Ordinal);
         if (title is not null)
