@@ -552,25 +552,7 @@ public sealed partial class DeclarativeConsentApplyService(
                 GrantSource = ConsentGrantSource.Declarative
             };
 
-            // Build column rules
-            if (policy.ColumnRules != null && policy.ColumnRules.Count > 0)
-            {
-                var colRules = new List<ConsentColumnRule>();
-                foreach (var cr in policy.ColumnRules)
-                {
-                    var colMeta = metadata.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, cr.ColumnName, StringComparison.OrdinalIgnoreCase));
-                    colRules.Add(new ConsentColumnRule
-                    {
-                        Id = Guid.NewGuid(),
-                        ConsentId = consentId,
-                        TableColumnId = colMeta?.Id ?? Guid.NewGuid(),
-                        ColumnName = cr.ColumnName,
-                        AccessLevel = ParseAccessLevel(cr.AccessLevel),
-                        ApplicableScopes = cr.ApplicableScopes ?? Array.Empty<string>()
-                    });
-                }
-                newConsent.ColumnRules = colRules;
-            }
+            newConsent.ColumnRules = BuildColumnRules(policy, metadata, consentId, activeExisting);
 
             // Build row filters
             if (policy.RowFilters != null && policy.RowFilters.Count > 0)

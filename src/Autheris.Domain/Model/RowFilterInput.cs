@@ -28,21 +28,6 @@ public sealed class RowFilterPredicateInput
 }
 
 /// <summary>
-/// Approver column masking override specification.
-/// </summary>
-public sealed class ColumnMaskingInput
-{
-    public List<ColumnMaskRuleInput>? Rules { get; init; }
-}
-
-public sealed class ColumnMaskRuleInput
-{
-    public string ColumnName { get; init; } = string.Empty;
-    public string? MaskingType { get; init; }
-    public ColumnAccessLevel MaskingLevel { get; init; } = ColumnAccessLevel.Deny;
-}
-
-/// <summary>
 /// Structured operational context provided by a requester.
 /// </summary>
 public sealed class AccessRequestContextInput
