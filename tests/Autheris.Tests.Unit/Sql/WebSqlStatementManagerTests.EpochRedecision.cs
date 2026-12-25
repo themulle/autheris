@@ -66,11 +66,11 @@ public sealed partial class WebSqlStatementManagerTests
             hasUnconstrainedColumnAllow: false);
 
     private async Task<(string Id, StubEpochStore Store, Autheris.Application.Governance.Caching.GovernanceEpochProvider Provider, CountingDecisionPoint Pdp)> RunAndChangeEpochAsync(
-        Func<TableAccessDecision> current, bool active = true, bool captured = true)
+        Func<TableAccessDecision> current, bool active = true, bool captured = true, TableAccessDecision? executed = null)
     {
         var meta = BigTableMeta();
         var snapshots = captured
-            ? new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(meta, Decision()) }
+            ? new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(meta, executed ?? Decision()) }
             : null;
         var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
         var pdp = new CountingDecisionPoint(current);
@@ -91,6 +91,38 @@ public sealed partial class WebSqlStatementManagerTests
         (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
 
         pdp.Calls.ShouldBe(1);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("EU", true)]
+    [InlineData("US", false)]
+    public async Task RowScopeWithAnotherValueAfterAnEpochChange_ServesNoRows(string current, bool served)
+    {
+        // The filter has the same text and the same parameter name for every value.
+        static TableAccessDecision Scoped(string region)
+        {
+            var namer = new Autheris.Application.Sql.Policy.PolicyParameterNamer();
+            var predicate = TrinoSqlEngine.Governance.PolicyPredicate.Create(
+                new TrinoSqlEngine.Ast.Nodes.BinaryExpression(
+                    Autheris.Application.Sql.Policy.PolicyParameterNamer.Column("name"),
+                    TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal,
+                    namer.Add(new TrinoSqlEngine.Governance.PolicyValue(region, TrinoSqlEngine.Ast.Emit.SqlParameterType.String))),
+                namer.Values);
+            return Decision().WithAdditionalRowPolicy(new Autheris.Application.Policy.PolicyPredicateRowPolicy(
+                predicate, TrinoSqlEngine.TargetSqlDialect.SqlServer, new Autheris.Application.Sql.Policy.PolicyPredicateRenderer()));
+        }
+
+        var (id, _, _, _) = await RunAndChangeEpochAsync(() => Scoped(current), executed: Scoped("EU"));
+
+        if (served)
+        {
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        }
+        else
+        {
+            await AssertNoRowsAsync(id);
+        }
     }
 
     [Fact]

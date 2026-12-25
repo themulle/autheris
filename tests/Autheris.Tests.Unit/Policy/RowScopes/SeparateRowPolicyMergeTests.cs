@@ -198,6 +198,76 @@ public sealed class SeparateRowPolicyMergeTests
         cells.NarrowingPredicate!.Parameters.Values.Select(static v => v.Value).ShouldContain("WRITE");
     }
 
+    public static TheoryData<string, bool> PolicyChanges => new()
+    {
+        { "none", true },
+        { "grant order", true },
+        { "grant value", false },
+        { "profile value", false },
+        { "cell value", false }
+    };
+
+    [Theory]
+    [MemberData(nameof(PolicyChanges))]
+    public async Task Stored_result_is_compatible_only_while_the_bound_values_are_the_same(string change, bool compatible)
+    {
+        async Task<TableAccessDecision> Decide(string now)
+        {
+            Consent[] grants =
+            [
+                Grant(Orders, ["id"], Scope("client_scope", now == "grant value" ? "EU-2" : "EU")),
+                Grant(Orders, ["id", "amount"], Scope("client_scope", now == "cell value" ? "US-2" : "US"))
+            ];
+            return await Pdp(now == "grant order" ? [grants[1], grants[0]] : grants, [Profile(Scope("org_scope", now == "profile value" ? "ACME-2" : "ACME"))])
+                .DecideAsync(Request(Table(Orders)));
+        }
+
+        var before = await Decide("none");
+        var after = await Decide(change);
+        before.PerCellColumns.ShouldNotBeNull();
+        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), before);
+
+        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, after, Table(Orders)).ShouldBe(compatible);
+        var stored = JsonSerializer.Serialize(snapshot);
+        foreach (var value in new[] { "EU", "US", "ACME" })
+        {
+            stored.ShouldNotContain($"\"{value}");
+            stored.ShouldNotContain($"'{value}");
+        }
+    }
+
+    [Theory]
+    [InlineData("EU", true)]
+    [InlineData("US", false)]
+    public async Task Stored_result_with_a_row_scope_is_compatible_only_with_the_same_value(string current, bool compatible)
+    {
+        var before = await Pdp([Grant(Orders, scope: Scope("client_scope", "EU"))], []).DecideAsync(Request(Table(Orders)));
+        var after = await Pdp([Grant(Orders, scope: Scope("client_scope", current))], []).DecideAsync(Request(Table(Orders)));
+
+        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), before);
+
+        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, after, Table(Orders)).ShouldBe(compatible);
+    }
+
+    [Theory]
+    [InlineData("***", true)]
+    [InlineData("hidden", false)]
+    public void Stored_result_with_a_mask_is_compatible_only_with_the_same_mask_values(string current, bool compatible)
+    {
+        static TableAccessDecision Masked(string replacement) =>
+            TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel> { ["region"] = ColumnAccessLevel.Mask }) with
+            {
+                ColumnMasks = new ColumnMaskPolicy(new Dictionary<string, MaskSpec>
+                {
+                    ["region"] = SqlDataMaskingProvider.BuildUnkeyedMaskSpec(new MaskingRule { RuleType = "REDACT", Replacement = replacement }, "region", DatabaseDialect.PostgreSql)
+                })
+            };
+
+        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), Masked("***"));
+
+        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, Masked(current), Table(Orders)).ShouldBe(compatible);
+    }
+
     [Fact]
     public async Task Only_grants_that_do_not_cover_the_table_deny_it()
     {
