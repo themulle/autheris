@@ -215,8 +215,17 @@ gateway:
     #     kind: EntraWorkforce
     #     allowedGatewayRoles: [Consumer, DataSteward]
     #     admission: { claimName: "tid", allowedValues: ["<directory id>"] }
-    #     # optional: provisioning (default None), userKeyClaim, upnClaim, groupSource, metadataAddress, issuers[], audiences[], resolverChain[]
+    # Every option of Authentication:Realms:Realms:<id> has a key of the same name; an unknown key fails the render.
+    #     # optional: provisioning (default None), userKeyClaim, upnClaim, groupSource, metadataAddress, delegable, allowPrivilegedSubjectRoles,
+    #     #   issuers[], audiences[], resolverChain[], allowedClientIds[], readOnlyScopes[]
+    #     # optional: jwks: { file, reloadIntervalMinutes }, subjectRoles: [{ subject, roles[] }]
+    #     # optional: scim: { existingSecret, primarySecretKey (default primarySecret), secondarySecretKey, allowUpnCorrelation, requireCorrelation,
+    #     #   maxSyncAgeMinutes, staleSyncBehavior, requestsPerMinute }; the bearer secrets are read from existingSecret only
     realms: {}
+    # Settings for all realms (Authentication:Realms). Keys: defaultRealm, allowMixedAudiences,
+    # scim: { allowedIpRanges[], requestsPerMinute, massChangeProtection: { enabled, maxDestructiveOperations, windowMinutes } }.
+    # The gateway requires scim.allowedIpRanges when a realm uses provisioning: Scim.
+    realmSettings: {}
 
   # Gateway:Hosting:AllowedHosts (SR-L-02): Host values the gateway accepts and the CSRF Origin allow-list.
   # Required outside Development (the gateway refuses to start without it). When empty, the ingress hosts are used.
