@@ -34,12 +34,15 @@ public static class PolicyValueTypes
     /// </summary>
     /// <param name="predicate">The predicate over the protected table.</param>
     /// <param name="columnType">The catalog type of a column of the protected table.</param>
+    /// <param name="dialect">The database of the table: the same type name has a zone in one database and none in another.</param>
     /// <param name="relateTextAndNumbers">
     /// Convert a number written as text for a numeric column, and a number for a text column. The policy of a decision does, because the database
-    /// would convert one side; the evaluator for a predicate without a decision keeps them apart and denies.
+    /// would convert one side; the evaluator for a predicate without a decision keeps them apart and denies. A number fits a text column only
+    /// where it selects rows that equal it: <c>10000</c> is between <c>1000</c> and <c>1999</c> as text, and a row that is excluded with
+    /// <c>5</c> can be stored as <c>005</c>. Any other comparison, and any comparison under <c>NOT</c> (a deny grant), does not fit.
     /// </param>
     /// <exception cref="PolicyValueTypeException">A value does not fit its column.</exception>
-    public static PolicyPredicate Bind(PolicyPredicate predicate, Func<string, string?> columnType, bool relateTextAndNumbers = false)
+    public static PolicyPredicate Bind(PolicyPredicate predicate, Func<string, string?> columnType, TargetSqlDialect dialect, bool relateTextAndNumbers = false)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(columnType);
@@ -48,15 +51,26 @@ public static class PolicyValueTypes
             return predicate;
         }
 
-        var binder = new PolicyValueBinder(predicate.Parameters, columnType, relateTextAndNumbers);
+        var binder = new PolicyValueBinder(predicate.Parameters, columnType, dialect, relateTextAndNumbers);
         var expression = (Expression)binder.Visit(predicate.Expression);
         return binder.Changed ? PolicyPredicate.Create(expression, binder.Values) : predicate;
     }
 
+    /// <summary>The column holds text, so a number is compared with it as text.</summary>
+    public static bool IsTextColumn(string? columnType) => CatalogValueNormalizer.IsText(columnType);
+
+    /// <summary>A LIKE pattern compares with text only; an unknown type is not judged.</summary>
+    public static bool IsPatternColumn(string? columnType) =>
+        CatalogValueNormalizer.KindOf(columnType) is CatalogValueNormalizer.Kind.Text or CatalogValueNormalizer.Kind.Unsupported;
+
+    /// <summary>True when the text of a number compares with the column like the number does only for equality: the column holds text.</summary>
+    private static bool IsNumberForText(PolicyValue value, string? columnType) =>
+        value.Type is SqlParameterType.Int32 or SqlParameterType.Int64 or SqlParameterType.Decimal or SqlParameterType.Double && CatalogValueNormalizer.IsText(columnType);
+
     /// <summary>One value for a column of <paramref name="columnType"/>; a type without a rule keeps the value.</summary>
     /// <exception cref="FormatException">The value does not fit.</exception>
     /// <exception cref="OverflowException">The value is outside the range of the type.</exception>
-    internal static PolicyValue Convert(PolicyValue value, string? columnType, bool relateTextAndNumbers)
+    internal static PolicyValue Convert(PolicyValue value, string? columnType, TargetSqlDialect dialect, bool relateTextAndNumbers)
     {
         if (value.Value is null or DBNull)
         {
@@ -70,12 +84,16 @@ public static class PolicyValueTypes
             case CatalogValueNormalizer.Kind.Date:
                 return new PolicyValue((DateOnly)CatalogValueNormalizer.Normalize(Temporal(value.Value), columnType)!, SqlParameterType.Date);
             case CatalogValueNormalizer.Kind.DateTime:
-                return Timestamp(CatalogValueNormalizer.Normalize(Temporal(value.Value), columnType)!, columnType!);
+                bool zoned = IsZoned(dialect, columnType!);
+                var stamp = Timestamp(CatalogValueNormalizer.Normalize(Temporal(value.Value), zoned ? ZonedType : columnType)!, zoned);
+                return dialect == TargetSqlDialect.SqlServer && string.Equals(columnType!.Trim(), "datetime", StringComparison.OrdinalIgnoreCase)
+                    ? stamp with { Value = InDatetimeSteps((DateTime)stamp.Value!) }
+                    : stamp;
             case CatalogValueNormalizer.Kind.Integer or CatalogValueNormalizer.Kind.Decimal or CatalogValueNormalizer.Kind.Float when relateTextAndNumbers && value.Value is string text:
                 return Number(text);
             case CatalogValueNormalizer.Kind.Boolean when relateTextAndNumbers && value.Value is not bool:
                 return new PolicyValue(value.Value is string flag ? bool.Parse(flag) : CatalogValueNormalizer.Normalize(value.Value, columnType), SqlParameterType.Boolean);
-            case CatalogValueNormalizer.Kind.Text when relateTextAndNumbers && value.Type is SqlParameterType.Int32 or SqlParameterType.Int64 or SqlParameterType.Decimal:
+            case CatalogValueNormalizer.Kind.Text when relateTextAndNumbers && IsNumberForText(value, columnType):
                 // The number is compared as text: the column is never converted, which would fail on the first value that is not a number.
                 return new PolicyValue(System.Convert.ToString(value.Value, CultureInfo.InvariantCulture), SqlParameterType.String);
             default:
@@ -87,7 +105,7 @@ public static class PolicyValueTypes
     /// The value of a row for a column of <paramref name="columnType"/>, so that it compares with a converted policy value: sources that carry
     /// JSON deliver dates and uuids as text. False when the value is not one of the type (the row cannot be judged).
     /// </summary>
-    internal static bool TryReadRowValue(object? value, string? columnType, out object? typed)
+    internal static bool TryReadRowValue(object? value, string? columnType, TargetSqlDialect dialect, out object? typed)
     {
         typed = value;
         if (value is not (string or DateTimeOffset or DateOnly))
@@ -102,7 +120,7 @@ public static class PolicyValueTypes
 
         try
         {
-            typed = Convert(new PolicyValue(value, SqlParameterType.String), columnType, relateTextAndNumbers: false).Value;
+            typed = Convert(new PolicyValue(value, SqlParameterType.String), columnType, dialect, relateTextAndNumbers: false).Value;
             return true;
         }
         catch (Exception ex) when (ex is FormatException or OverflowException)
@@ -114,10 +132,23 @@ public static class PolicyValueTypes
     private static object Temporal(object value) =>
         value is string text && DateTime.TryParseExact(text, ShortFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : value;
 
-    /// <summary>A text without an offset is UTC for a column with a zone; a column without a zone takes the wall time.</summary>
-    private static PolicyValue Timestamp(object value, string columnType)
+    /// <summary>SQL Server stores <c>datetime</c> in steps of 1/300 second and compares it exactly: <c>.333</c> means the stored <c>.3333333</c>.</summary>
+    private static DateTime InDatetimeSteps(DateTime value)
     {
-        bool zoned = CatalogValueNormalizer.IsZoneAware(columnType);
+        long fraction = value.Ticks % TimeSpan.TicksPerSecond;
+        var steps = Math.Round(fraction * 300m / TimeSpan.TicksPerSecond, MidpointRounding.AwayFromZero);
+        return value.AddTicks((long)Math.Round(steps * TimeSpan.TicksPerSecond / 300m, MidpointRounding.AwayFromZero) - fraction);
+    }
+
+    private const string ZonedType = "timestamptz";
+
+    /// <summary>The column holds an instant: by its name in most databases, and TIMESTAMP itself on Databricks (its type without a zone is TIMESTAMP_NTZ).</summary>
+    private static bool IsZoned(TargetSqlDialect dialect, string columnType) =>
+        CatalogValueNormalizer.IsZoneAware(columnType) || ColumnBindAdapter.TemporalKind(dialect, columnType) == ColumnTemporalKind.WithZone;
+
+    /// <summary>A text without an offset is UTC for a column with a zone; a column without a zone takes the wall time.</summary>
+    private static PolicyValue Timestamp(object value, bool zoned)
+    {
         return value switch
         {
             DateTimeOffset offset when zoned => new PolicyValue(offset.ToUniversalTime(), SqlParameterType.TimestampTz),
@@ -136,9 +167,11 @@ public static class PolicyValueTypes
             : new PolicyValue(number, SqlParameterType.Decimal);
     }
 
-    private sealed class PolicyValueBinder(IReadOnlyDictionary<string, PolicyValue> values, Func<string, string?> columnType, bool relateTextAndNumbers) : SqlAstRewriter
+    private sealed class PolicyValueBinder(
+        IReadOnlyDictionary<string, PolicyValue> values, Func<string, string?> columnType, TargetSqlDialect dialect, bool relateTextAndNumbers) : SqlAstRewriter
     {
         private int _subqueryDepth;
+        private bool _negated;
 
         public Dictionary<string, PolicyValue> Values { get; } = new(values, StringComparer.Ordinal);
 
@@ -152,7 +185,8 @@ public static class PolicyValueTypes
                 return base.VisitBinaryExpression(node);
             }
 
-            var (left, right) = (Typed(node.Left, node.Right), Typed(node.Right, node.Left));
+            bool equality = node.Operator == BinaryOperator.Equal;
+            var (left, right) = (Typed(node.Left, node.Right, equality), Typed(node.Right, node.Left, equality));
             return ReferenceEquals(left, node.Left) && ReferenceEquals(right, node.Right)
                 ? base.VisitBinaryExpression(node)
                 : node with { Left = left, Right = right };
@@ -160,13 +194,13 @@ public static class PolicyValueTypes
 
         public override SqlNode VisitInListExpression(InListExpression node)
         {
-            var items = node.Items.Select(item => Typed(item, node.Operand)).ToList();
+            var items = node.Items.Select(item => Typed(item, node.Operand, equality: !node.IsNotIn)).ToList();
             return items.SequenceEqual(node.Items, ReferenceEqualityComparer.Instance) ? base.VisitInListExpression(node) : node with { Items = items };
         }
 
         public override SqlNode VisitBetweenExpression(BetweenExpression node)
         {
-            var (lower, upper) = (Typed(node.Lower, node.Operand), Typed(node.Upper, node.Operand));
+            var (lower, upper) = (Typed(node.Lower, node.Operand, equality: false), Typed(node.Upper, node.Operand, equality: false));
             return ReferenceEquals(lower, node.Lower) && ReferenceEquals(upper, node.Upper)
                 ? base.VisitBetweenExpression(node)
                 : node with { Lower = lower, Upper = upper };
@@ -174,10 +208,30 @@ public static class PolicyValueTypes
 
         public override SqlNode VisitIsDistinctFromExpression(IsDistinctFromExpression node)
         {
-            var (left, right) = (Typed(node.Left, node.Right), Typed(node.Right, node.Left));
+            var (left, right) = (Typed(node.Left, node.Right, node.IsNotDistinctFrom), Typed(node.Right, node.Left, node.IsNotDistinctFrom));
             return ReferenceEquals(left, node.Left) && ReferenceEquals(right, node.Right)
                 ? base.VisitIsDistinctFromExpression(node)
                 : node with { Left = left, Right = right };
+        }
+
+        /// <summary>Everything under NOT excludes rows; a second NOT does not restore the plain comparison, so it stays refused.</summary>
+        public override SqlNode VisitUnaryExpression(UnaryExpression node)
+        {
+            if (node.Operator != UnaryOperator.Not)
+            {
+                return base.VisitUnaryExpression(node);
+            }
+
+            bool outer = _negated;
+            _negated = true;
+            try
+            {
+                return base.VisitUnaryExpression(node);
+            }
+            finally
+            {
+                _negated = outer;
+            }
         }
 
         public override SqlNode VisitSelectStatement(SelectStatement node)
@@ -194,7 +248,7 @@ public static class PolicyValueTypes
         }
 
         /// <summary><paramref name="operand"/> with the type of the column on the other side; the same instance when nothing changes.</summary>
-        private Expression Typed(Expression operand, Expression other)
+        private Expression Typed(Expression operand, Expression other, bool equality)
         {
             if (operand is not PolicyParameterExpression { Origin: ParameterOrigin.Policy } parameter
                 || !values.TryGetValue(parameter.Name, out var value)
@@ -203,10 +257,16 @@ public static class PolicyValueTypes
                 return operand;
             }
 
+            var type = columnType(column);
+            if (relateTextAndNumbers && (!equality || _negated) && IsNumberForText(value, type))
+            {
+                throw new PolicyValueTypeException(column);
+            }
+
             PolicyValue typed;
             try
             {
-                typed = Convert(value, columnType(column), relateTextAndNumbers);
+                typed = Convert(value, type, dialect, relateTextAndNumbers);
             }
             catch (Exception ex) when (ex is FormatException or OverflowException)
             {

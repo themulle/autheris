@@ -18,7 +18,7 @@ public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner sign
         ArgumentNullException.ThrowIfNull(consent);
 
         // Every stored consent row passes the one materialisation guard, whichever path created it.
-        await _materializationGuard.EnsureMayMaterializeAsync(consent.TableIdentifier, consent.RowFilters, ct).ConfigureAwait(false);
+        await _materializationGuard.EnsureMayMaterializeAsync(consent, ct).ConfigureAwait(false);
         var type = input?.RecordType is GrantRecordType.Renewed ? GrantRecordType.Renewed : GrantRecordType.Issued;
         var signed = await AppendAsync(transaction, BuildRecord(consent, input, type), null, ct).ConfigureAwait(false);
         await _store.InsertConsentRowAsync(transaction, consent, signed.Seq, ct).ConfigureAwait(false);

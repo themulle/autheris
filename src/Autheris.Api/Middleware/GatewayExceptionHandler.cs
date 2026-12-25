@@ -210,6 +210,7 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         BadHttpRequestException => (StatusCodes.Status400BadRequest, "The request is malformed.", null),
         Autheris.Application.Catalog.Services.CatalogReservedSourceNameException => (StatusCodes.Status400BadRequest, "The dataset references a reserved system or catalog name.", null),
         GatewayInvalidQueryException => (StatusCodes.Status400BadRequest, "The query is invalid.", null),
+        Autheris.Domain.Model.RowFilterValueException => (StatusCodes.Status400BadRequest, "A row filter value does not fit the type of its column.", null),
         GatewayThrottledException e => (StatusCodes.Status429TooManyRequests, "Too many concurrent requests. Retry later.", e.RetryAfterSeconds),
         ScopeConcurrencyExceededException e => (StatusCodes.Status429TooManyRequests, "Too many concurrent queries are active for this client scope. Retry later.", e.RetryAfterSeconds),
         Autheris.Application.Audit.AuditUnavailableException => (StatusCodes.Status503ServiceUnavailable, "The audit store is temporarily unavailable. Retry later.", UnavailableRetryAfterSeconds),

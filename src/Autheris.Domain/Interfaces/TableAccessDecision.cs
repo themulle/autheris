@@ -50,6 +50,9 @@ public sealed record TableAccessDecision(
     /// <summary>129 (BC-129-15): the caller attributes resolved for this decision (audit only; ids, outcomes and reason codes, no values).</summary>
     public IReadOnlyList<Autheris.Domain.Model.CallerAttributeAuditEntry>? CallerAttributes { get; init; }
 
+    /// <summary>Set on a decision that was denied because a row policy value does not fit its column: for the log of the gateway, never for the caller.</summary>
+    internal RowPolicyMisfit? RowPolicyMisfit { get; init; }
+
     /// <summary>Catalog epoch (structure + content version) under which this access decision was evaluated.</summary>
     public long? CatalogEpoch { get; init; }
 
@@ -830,3 +833,5 @@ public sealed record MaskedColumnAuditEntry(
     [property: System.Text.Json.Serialization.JsonPropertyName("maskFunction")] string MaskFunction,
     [property: System.Text.Json.Serialization.JsonPropertyName("keyRef")] string? KeyRef = null);
 
+/// <summary>The column whose row policy value does not fit, and the grants that contributed to the decision.</summary>
+internal sealed record RowPolicyMisfit(string Column, IReadOnlyList<string> GrantIds);

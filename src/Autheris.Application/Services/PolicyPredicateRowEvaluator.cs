@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Autheris.Domain.Model;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
@@ -95,9 +96,10 @@ internal static class PolicyPredicateRowEvaluator
     private static Context? Prepare(PolicyPredicate predicate, TableMetadata metadata)
     {
         var columns = ColumnsOf(metadata);
+        var dialect = Autheris.Application.Policy.ColumnTypedRowPolicies.DialectOf(metadata);
         try
         {
-            return new Context(PolicyValueTypes.Bind(predicate, name => columns.TryGetValue(name, out var column) ? column.DataType : null), columns);
+            return new Context(PolicyValueTypes.Bind(predicate, name => columns.TryGetValue(name, out var column) ? column.DataType : null, dialect), columns, dialect);
         }
         catch (PolicyValueTypeException)
         {
@@ -138,8 +140,10 @@ internal static class PolicyPredicateRowEvaluator
     {
     }
 
-    private sealed class Context(PolicyPredicate predicate, Dictionary<string, TableColumn> columns)
+    private sealed class Context(PolicyPredicate predicate, Dictionary<string, TableColumn> columns, TargetSqlDialect dialect)
     {
+        public TargetSqlDialect Dialect { get; } = dialect;
+
         public PolicyPredicate Predicate { get; } = predicate;
 
         public Dictionary<string, TableColumn> Columns { get; } = columns;
@@ -275,7 +279,7 @@ internal static class PolicyPredicateRowEvaluator
             throw new UnsupportedPredicateException();
         }
 
-        if (!context.Row.TryGetValue(catalogColumn.ColumnName, out var value) || !PolicyValueTypes.TryReadRowValue(value, catalogColumn.DataType, out value))
+        if (!context.Row.TryGetValue(catalogColumn.ColumnName, out var value) || !PolicyValueTypes.TryReadRowValue(value, catalogColumn.DataType, context.Dialect, out value))
         {
             throw new MissingColumnException();
         }

@@ -699,8 +699,8 @@ public static partial class StreamingRowFilterAstEvaluator
     private static int? CompareTyped(object? left, object? right)
     {
         if ((ColumnTypeOf(left) ?? ColumnTypeOf(right)) is not { } type ||
-            !TrinoSqlEngine.Governance.PolicyValueTypes.TryReadRowValue(left, type, out var l) ||
-            !TrinoSqlEngine.Governance.PolicyValueTypes.TryReadRowValue(right, type, out var r))
+            !TrinoSqlEngine.Governance.PolicyValueTypes.TryReadRowValue(left, type, TargetSqlDialect.Ansi, out var l) ||
+            !TrinoSqlEngine.Governance.PolicyValueTypes.TryReadRowValue(right, type, TargetSqlDialect.Ansi, out var r))
         {
             return null;
         }

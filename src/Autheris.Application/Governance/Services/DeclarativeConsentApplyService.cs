@@ -420,6 +420,12 @@ public sealed partial class DeclarativeConsentApplyService(
                 continue;
             }
 
+            // The type of the column and the effect are known here: a value that a decision could not compare is refused with the manifest.
+            if ((policy.RowFilters ?? []).Any(filter => !Autheris.Application.Policy.ColumnTypedRowPolicies.FitsWhenStored(StoredFilter(filter), metadata, effect == ConsentEffect.Deny)))
+            {
+                throw new DeclarativeManifestValidationException(policyIndex, DeclarativeManifestViolation.RowFilterValue);
+            }
+
             Sid? granteeSid = null;
             granteeSid = new Sid(policy.GranteeRef);
             manifestGrantees.Add((granteeType, granteeSid.Value));

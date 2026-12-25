@@ -81,8 +81,11 @@ public sealed class InMemoryConsentRepository : IConsentRepository
     public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default)
         => throw Unsupported();
 
+    /// <summary>One page with every active consent; only an unfiltered query is supported.</summary>
     public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default)
-        => throw Unsupported();
+        => query.Table is not null || query.Grantee is not null || query.Grantees is not null || query.DomainId is not null
+            ? throw Unsupported()
+            : Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage(Snapshot().Where(c => c.IsActive(DateTimeOffset.UtcNow, GrantLimits)).ToList(), null));
 
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default)
         => throw Unsupported();

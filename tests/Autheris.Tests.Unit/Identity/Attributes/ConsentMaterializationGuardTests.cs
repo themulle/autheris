@@ -54,6 +54,18 @@ public sealed class ConsentMaterializationGuardTests
         }
     }
 
+    /// <summary>A number excludes too few rows of a text column, so a deny consent with one is refused while the same allow consent is stored.</summary>
+    [Fact]
+    public async Task NumberForATextColumn_InADenyConsent_Refused()
+    {
+        var metadata = new TableMetadata { Identifier = Source, Columns = [new TableColumn { ColumnName = "code", DataType = "varchar" }] };
+        Consent With(ConsentEffect effect) => new() { TableIdentifier = Source, Effect = effect, RowFilters = [new ConsentRowFilter { ColumnName = "code", Operator = "EQ", ValueJson = "5" }] };
+        var guard = Guard(() => CallerAttributeSnapshot.Empty, Options(false), metadata);
+
+        await guard.EnsureMayMaterializeAsync(With(ConsentEffect.Allow));
+        (await Should.ThrowAsync<RowFilterValueException>(async () => await guard.EnsureMayMaterializeAsync(With(ConsentEffect.Deny)))).Column.ShouldBe("code");
+    }
+
     [Fact]
     public async Task AttributeSourceOfOtherTenant_Refused()
     {

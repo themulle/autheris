@@ -148,9 +148,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A second, different time bucket on the same column of an aggregation is refused.
 - The metadata of the Iceberg REST catalog uses the names of the specification.
 - Startup warnings appear in the log, also for settings without effect.
-- A row filter value that does not fit the type of its column (for example `yesterday` for a date) is refused when the grant is saved. A
-  stored value of that kind denies the table (#2066). Accepted date forms are `yyyy-MM-dd`, `yyyyMMdd` and ISO 8601 timestamps; a
-  timestamp with an offset other than zero needs a column with a time zone.
+- A row filter value that does not fit the type of its column (for example `yesterday` for a date) is refused with status 400 when the grant
+  or the consent manifest is saved, also in a dry run. A stored value of that kind denies the table (#2066). **Before the upgrade, run the
+  query in section 4.ak7 of the runbook.** Afterwards `GET /api/v1/admin/authz/migration-report` lists such grants, write rules and row
+  policies.
+- A number in a row filter on a text column is compared as text, on every database (#2066). SQL Server, DuckDB and Databricks converted the
+  column before. A number is therefore valid only with `EQ` and `IN` in an allow grant, where it selects the rows with exactly its text;
+  `LT`, `LTE`, `GT`, `GTE`, `NEQ` and every deny grant need a text value.
 - A statement that compares values of different types gets status 400 with the code `SQL_TYPE_MISMATCH` instead of 502 (#2066). A filter
   text with a zero character is refused with status 400.
 
@@ -316,7 +320,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and GraphQL filters on uuids and on data products no longer end in a server error (#2066).
 - A row scope of one grant may use a column that another grant masks or hides (#2066).
 - Row writes work for callers whose row policy reads its keys from another table (#2066).
-- A data product over a table with protected columns loads the masked values (#2066).
+- A data product over a table with protected columns loads the masked values. The load of a data product applies the same column policy as a
+  query, and a result belongs to the masks it was loaded with (#2066).
+- Subgraph results and catalog samples use the masking rule of the access decision (#2066).
 - An Arrow export with `?table=` reads the data source that the table name contains (#2066).
 
 ## [3.4.0] - 2026-12-20

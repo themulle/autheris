@@ -52,7 +52,7 @@ public abstract partial class GovernanceUpgradeTestsBase
         await ExecAsync(cs, "INSERT INTO CONSENTS (id, table_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, grant_kind, target_columns) " +
             "VALUES ('unmask', 't2042', 'ALLOW', 'USER', 'u-request', '2026-07-01T00:00:00+00:00', '2099-01-01T00:00:00+00:00', 0, 'UNMASK', '[\"Salary\"]')");
 
-        var query = RunbookQuery();
+        var query = RunbookQuery("4.ak4");
         (await CountAsync(cs, $"SELECT COUNT(*) FROM ({query}) q")).ShouldBe(5);
         (await QueryAsync(cs, $"SELECT q.id FROM ({query}) q WHERE q.covered_by_unmask_grant = 1")).ShouldBe("request");
 
@@ -69,8 +69,8 @@ public abstract partial class GovernanceUpgradeTestsBase
         await RunAsync(cs, GovernanceMigrationMode.Verify);
     });
 
-    /// <summary>The first query of runbook section 4.ak4 without its ORDER BY (SQL Server refuses one in a derived table).</summary>
-    private static string RunbookQuery()
+    /// <summary>A query of a runbook section without its ORDER BY (SQL Server refuses one in a derived table).</summary>
+    private static string RunbookQuery(string sectionNumber, int index = 0)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Autheris.sln")))
@@ -79,8 +79,13 @@ public abstract partial class GovernanceUpgradeTestsBase
         }
 
         var runbook = File.ReadAllText(Path.Combine(dir.ShouldNotBeNull().FullName, "docs", "operations-runbook.md"));
-        var section = runbook[runbook.IndexOf("### 4.ak4 ", StringComparison.Ordinal)..];
-        var start = section.IndexOf("```sql", StringComparison.Ordinal) + "```sql".Length;
+        var section = runbook[runbook.IndexOf($"### {sectionNumber} ", StringComparison.Ordinal)..];
+        var start = 0;
+        for (var i = 0; i <= index; i++)
+        {
+            start = section.IndexOf("```sql", start, StringComparison.Ordinal) + "```sql".Length;
+        }
+
         return section[start..section.IndexOf("ORDER BY", start, StringComparison.Ordinal)];
     }
 }

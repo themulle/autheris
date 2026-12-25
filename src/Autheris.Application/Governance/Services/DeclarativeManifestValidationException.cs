@@ -16,7 +16,10 @@ public enum DeclarativeManifestViolation
     Pattern = 3,
 
     /// <summary>A row filter has an invalid column name, value source, operator or a value that does not fit the operator.</summary>
-    RowFilter = 4
+    RowFilter = 4,
+
+    /// <summary>The value of a row filter does not fit the type of its column.</summary>
+    RowFilterValue = 5
 }
 
 /// <summary>
@@ -41,6 +44,8 @@ public sealed class DeclarativeManifestValidationException(int policyIndex, Decl
             $"Manifest policy at index {policyIndex} names its object by a pattern; a proposal must name every domain, schema and table explicitly.",
         DeclarativeManifestViolation.RowFilter =>
             $"Manifest policy at index {policyIndex} has an invalid row filter; use a supported operator (EQ, NEQ, LT, LTE, GT, GTE, LIKE, IN) with a JSON scalar value (a non-empty JSON array for IN) on a valid column name.",
+        DeclarativeManifestViolation.RowFilterValue =>
+            $"Manifest policy at index {policyIndex} has a row filter whose value does not fit the type of its column; for a text column a number needs quotes in every filter except EQ and IN of an allow policy.",
         _ => $"Manifest policy at index {policyIndex} has an invalid description.",
     };
 }

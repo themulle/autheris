@@ -145,7 +145,7 @@ Governance step `0011_role_grantee_and_profile_assignment_retirement` ran once o
 - Role `Deny` consents are not touched and keep restricting access.
 - Access profile assignments are deactivated: role assignments with `ADR020_ROLE_GRANTEE_UNSUPPORTED`, all other assignments with `OD32_PROFILE_ASSIGNMENT_REQUIRES_APPROVAL`.
 
-A `GatewayAdmin` lists what the step deactivated with `GET /api/v1/admin/authz/migration-report` (`deactivatedProfileAssignments`, `revokedRowFilterConsents`). Use the report to re-create the access as group grants.
+A `GatewayAdmin` lists what the step deactivated with `GET /api/v1/admin/authz/migration-report` (`deactivatedProfileAssignments`, `revokedRowFilterConsents`). Use the report to re-create the access as group grants. The report also lists the stored row filter values that do not fit the type of their column (`rowFilterValuesThatDoNotFit`, see section 4.ak7 of the operations runbook).
 
 ### Removal of the role grantee (governance step `0029_drop_role_grantee`)
 

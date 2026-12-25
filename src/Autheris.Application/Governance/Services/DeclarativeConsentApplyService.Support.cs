@@ -269,16 +269,7 @@ public sealed partial class DeclarativeConsentApplyService
             return false;
         }
 
-        var stored = new ConsentRowFilter
-        {
-            ColumnName = filter.ColumnName,
-            Operator = filter.Operator,
-            ValueType = filter.ValueType,
-            ValueJson = filter.ValueJson,
-            ValueSource = filter.ValueSource ?? ConsentRowFilterShape.LiteralSource,
-            UserAttribute = filter.UserAttribute,
-            FilterType = RowFilterType.SimpleColumnPredicate,
-        };
+        var stored = StoredFilter(filter);
 
         try
         {
@@ -298,6 +289,17 @@ public sealed partial class DeclarativeConsentApplyService
 
         return RowFilterSqlBuilder.IsEvaluatedOperator(filter.Operator);
     }
+
+    private static ConsentRowFilter StoredFilter(DeclarativeRowFilter filter) => new()
+    {
+        ColumnName = filter.ColumnName,
+        Operator = filter.Operator,
+        ValueType = filter.ValueType,
+        ValueJson = filter.ValueJson,
+        ValueSource = filter.ValueSource ?? ConsentRowFilterShape.LiteralSource,
+        UserAttribute = filter.UserAttribute,
+        FilterType = RowFilterType.SimpleColumnPredicate,
+    };
 
     private void AuthorizeCaller(ClaimsPrincipal caller, out Sid actorSid)
     {

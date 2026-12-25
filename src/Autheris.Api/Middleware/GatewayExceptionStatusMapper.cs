@@ -44,6 +44,7 @@ internal static class GatewayExceptionStatusMapper
     {
         Autheris.Application.Catalog.Services.CatalogReservedSourceNameException => StatusCodes.Status400BadRequest,
         GatewayInvalidQueryException => StatusCodes.Status400BadRequest,
+        Autheris.Domain.Model.RowFilterValueException => StatusCodes.Status400BadRequest,
         GatewayThrottledException => StatusCodes.Status429TooManyRequests,
         ScopeConcurrencyExceededException => StatusCodes.Status429TooManyRequests,
         Autheris.Application.Audit.AuditUnavailableException => StatusCodes.Status503ServiceUnavailable,
