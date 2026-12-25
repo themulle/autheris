@@ -109,6 +109,11 @@ GET /api/v1/governance/system/metrics
 GET /api/v1/governance/system/resource-groups
 GET /api/v1/governance/virtual-filters
 GET /api/v1/grants
+GET /api/v1/integrations/data-products/contracts/{contractId}/evaluations
+GET /api/v1/integrations/data-products/contracts/{datasetId}/export
+GET /api/v1/integrations/data-products/products/kpis
+GET /api/v1/integrations/data-products/products/{productId:guid}/kpis
+GET /api/v1/integrations/data-products/proposals
 GET /api/v1/integrations/dbt/exposures
 GET /api/v1/integrations/dbt/health
 GET /api/v1/integrations/dbt/proposals
@@ -226,6 +231,11 @@ POST /api/v1/governance/sunsetting/evaluate
 POST /api/v1/governance/sunsetting/rules
 POST /api/v1/governance/virtual-filters/sync/apply
 POST /api/v1/governance/virtual-filters/sync/webhook
+POST /api/v1/integrations/data-products/contracts/import
+POST /api/v1/integrations/data-products/contracts/results
+POST /api/v1/integrations/data-products/glossary/import
+POST /api/v1/integrations/data-products/proposals/decisions
+POST /api/v1/integrations/data-products/proposals/{proposalId}/decision
 POST /api/v1/integrations/dbt/governance
 POST /api/v1/integrations/dbt/health/reset
 POST /api/v1/integrations/dbt/proposals/{id:guid}/decision

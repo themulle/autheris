@@ -135,6 +135,8 @@ src/Autheris.Application/Docs/  @themulle
 
 # Modules
 # subsystem: modules | primary: @themulle | backup: vacant
+modules/Autheris.Modules.DataProducts/      @themulle
+modules/Autheris.Modules.DataProducts.Tests/ @themulle
 modules/Autheris.Modules.Dbt/               @themulle
 modules/Autheris.Modules.Dbt.Tests/         @themulle
 modules/Autheris.Modules.Events/            @themulle

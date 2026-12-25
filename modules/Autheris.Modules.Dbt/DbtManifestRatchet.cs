@@ -260,7 +260,7 @@ internal static class DbtManifestRatchet
         {
             foreach (var storedKey in stored.Keys)
             {
-                if (!result.ContainsKey(storedKey))
+                if (!result.ContainsKey(storedKey) && !ReviewedCatalogTexts.IsRecordKey(stored, storedKey))
                 {
                     removedKeys.Add(storedKey);
                 }

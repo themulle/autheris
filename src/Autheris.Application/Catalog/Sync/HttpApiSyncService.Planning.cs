@@ -8,6 +8,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common;
 using Autheris.Domain.Model;
 
@@ -267,7 +268,7 @@ public sealed partial class HttpApiSyncService
             return false;
         }
 
-        return ClassificationsEqual(existing.ColumnClassifications, candidate.ColumnClassifications) &&
+        return ReviewedCatalogTexts.SameSourceTexts(existing, candidate) && ClassificationsEqual(existing.ColumnClassifications, candidate.ColumnClassifications) &&
                HttpApiSyncGovernanceDeclarations.MaskingRulesEqual(existing.ColumnMaskingRules, candidate.ColumnMaskingRules);
     }
 

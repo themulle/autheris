@@ -354,6 +354,13 @@ public sealed record TableMetadata
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<SemanticMetricSearchText> SemanticMetrics { get; init; } = Array.Empty<SemanticMetricSearchText>();
 
+    /// <summary>
+    /// The approved glossary bindings, resolved in memory from the catalog snapshot for search and description. Never persisted and never serialized;
+    /// null for a table without a binding. It has no effect on classification, masking or grants.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TableGlossary? Glossary { get; init; }
+
     /// <summary>Write intent: the upsert replaces the stored key/index definition only when true; otherwise it keeps it.</summary>
     public bool ReplaceKeyDefinition { get; init; }
 

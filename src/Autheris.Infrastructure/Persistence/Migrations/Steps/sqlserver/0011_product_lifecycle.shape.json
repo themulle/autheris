@@ -1,0 +1,292 @@
+{
+ "ops": [
+  {
+   "op": "addColumn",
+   "table": "DATA_PRODUCTS",
+   "column": {
+    "name": "lifecycle",
+    "type": "NVARCHAR",
+    "family": "string",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addColumn",
+   "table": "DATA_PRODUCTS",
+   "column": {
+    "name": "sunset_at",
+    "type": "DATETIMEOFFSET",
+    "family": "datetime",
+    "nullable": true
+   }
+  },
+  {
+   "op": "addColumn",
+   "table": "DATA_PRODUCTS",
+   "column": {
+    "name": "replacement_schema",
+    "type": "NVARCHAR",
+    "family": "string",
+    "nullable": true
+   }
+  },
+  {
+   "op": "addColumn",
+   "table": "DATA_PRODUCTS",
+   "column": {
+    "name": "replacement_name",
+    "type": "NVARCHAR",
+    "family": "string",
+    "nullable": true
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "DATA_PRODUCTS",
+   "check": {
+    "name": "ck_data_products_lifecycle",
+    "definition": "([lifecycle]=N'DEPRECATED' OR [lifecycle]=N'PUBLISHED' OR [lifecycle]=N'REJECTED' OR [lifecycle]=N'DEFERRED' OR [lifecycle]=N'IN_REVIEW' OR [lifecycle]=N'PROPOSED')"
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_product_intake_decisions",
+   "newTable": {
+    "name": "data_product_intake_decisions",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "product_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "decision",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "reason",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "decided_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "decided_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ix_data_product_intake_decisions_product",
+      "unique": false,
+      "columns": [
+       "product_id",
+       "decided_at"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "product_id"
+      ],
+      "referencedTable": "data_products",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": [
+     {
+      "name": "ck_data_product_intake_decisions_decision",
+      "definition": "([decision]=N'REJECT' OR [decision]=N'DEFER' OR [decision]=N'EXTEND' OR [decision]=N'BUILD')"
+     }
+    ]
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_product_load_runs",
+   "newTable": {
+    "name": "data_product_load_runs",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "product_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "node_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "trigger_kind",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "started_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "duration_ms",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "row_count",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     },
+     {
+      "name": "byte_count",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     },
+     {
+      "name": "succeeded",
+      "type": "BIT",
+      "family": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "error_code",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "cost_micros",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ix_data_product_load_runs_product",
+      "unique": false,
+      "columns": [
+       "product_id",
+       "started_at"
+      ]
+     },
+     {
+      "name": "ix_data_product_load_runs_started",
+      "unique": false,
+      "columns": [
+       "started_at"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "product_id"
+      ],
+      "referencedTable": "data_products",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_product_refresh_requests",
+   "newTable": {
+    "name": "data_product_refresh_requests",
+    "columns": [
+     {
+      "name": "product_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "reason",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "requested_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "requested_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "not_before",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "product_id"
+    ],
+    "indexes": [],
+    "foreignKeys": [
+     {
+      "columns": [
+       "product_id"
+      ],
+      "referencedTable": "data_products",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": []
+   }
+  }
+ ]
+}

@@ -23,6 +23,9 @@ public interface ICatalogSnapshotProvider
     /// </summary>
     ValueTask<CatalogSnapshot> GetSnapshotAsync(CancellationToken ct = default);
 
+    /// <summary>The glossary whose bindings <see cref="GetSnapshotAsync"/> attaches to the tables, for tables that are read elsewhere.</summary>
+    ValueTask<Glossary.CatalogGlossary> GetGlossaryAsync(CancellationToken ct = default) => ValueTask.FromResult(Glossary.CatalogGlossary.Empty);
+
     /// <summary>
     /// Gets whether the snapshot provider is degraded after consecutive refresh failures.
     /// </summary>
