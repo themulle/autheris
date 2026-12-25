@@ -13,7 +13,7 @@ To prevent tight coupling between core gateway orchestration and backend data st
 ## 2. Business Value
 
 - **Modular Architecture**: Engineering teams can build and test custom database connectors independently from core gateway releases.
-- **Guaranteed Governance Consistency**: Every connector automatically benefits from centralized RLS injection, PII column masking, and WORM audit logging.
+- **Guaranteed Governance Consistency**: Every connector automatically benefits from centralized RLS injection, PII column masking, and audit logging.
 - **Reduced Maintenance Overhead**: Consistent error handling, health probing, and connection pooling across all heterogeneous sources.
 
 ---

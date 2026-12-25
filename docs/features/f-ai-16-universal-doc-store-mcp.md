@@ -150,5 +150,5 @@ For a registered code the answer carries the code as emitted, its fixed client m
    - Identifiers (`appId`, `category`, `docId`) are validated against `^[a-zA-Z0-9_\-\.]+$` and reject traversal characters (`..`, `/`, `\`).
 3. **Payload Size Guardrails:**
    - Bundles are limited to 50 MB; individual document uploads are limited to 5 MB.
-4. **WORM / KMS Audit Chain:**
+4. **Audit Chain:**
    - Every bundle and document deposit logs an immutable audit entry (`DOC_INGESTION_BUNDLE_APPLIED`, `DOC_INGESTION_DOCUMENT_APPLIED`).

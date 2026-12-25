@@ -12,7 +12,7 @@ When autonomous AI agents perform high-impact actions—such as requesting sensi
 
 ## 2. Business Value
 
-- **Regulatory Compliance**: Satisfies EU AI Act Article 14 (human oversight for high-risk AI systems) and GDPR Art. 9 safeguards.
+- **Human Oversight**: A person approves an operation on sensitive data before it runs, and the approval is recorded in the audit log.
 - **Risk Mitigation**: Prevents unintended data leaks or unauthorized bulk mutations initiated by autonomous agents.
 - **Seamless Agent Resumption**: Employs long-polling or webhook callbacks allowing the agent to suspend and resume without losing session context.
 

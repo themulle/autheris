@@ -4,7 +4,7 @@
 
 The Autheris governance database maintains an append-only audit trail in `AUDIT_LOG_ENTRIES` secured by database-level triggers and continuous cryptographic HMAC-SHA256 hash chains ([F-AUDIT-01](f-audit-01-hardened-cryptographic-audit.md)). Every data read, administrative mutation, consent request, and security denial writes an immutable audit record linking to the hash of the preceding entry.
 
-While enterprise compliance regulations (such as GDPR Art. 5(1)(e) Storage Limitation) require purging historical audit records beyond configured retention horizons (e.g., 90 or 400 days), naively deleting expired rows introduces three critical failure modes:
+Operators often have to remove audit records after a retention period (e.g., 90 or 400 days). Naively deleting expired rows introduces three critical failure modes:
 1. **Cryptographic Verification Breakdown:** Traditional verification algorithms walk the hash chain sequentially from the genesis sequence (position 1). Deleting historical prefix records `[1..K]` causes chain verification to fail with a missing sequence error, triggering a system-wide audit violation latch that denies all subsequent data queries (`AuditChainViolationPolicy.DenyDataAccess`).
 2. **Trigger-Level Abort:** Database-level append-only triggers in PostgreSQL (`autheris_audit_append_only`, error code `42501`) and SQL Server (`trg_audit_append_only`, error code `50042`) unconditionally block all `DELETE` and `TRUNCATE` commands.
 3. **Transaction Log Saturation & Lock Contention:** Deleting millions of historical records in a single monolithic transaction causes table lock escalation, blocking concurrent incoming audit writes and exhausting database transaction logs.

@@ -112,11 +112,11 @@ public abstract class AuditContract : GovernanceContractBase
 
         var entry = NewAuditEntry(ActorA, "sales.dbo.idem");
         await Store.AuditLogs.RecordAuditEventAsync(entry);
-        var anchorBefore = Store.AuditExport.GetVerifiedChainAnchor();
+        var anchorBefore = Store.AuditAnchorStore.Load();
         anchorBefore.Should().NotBeNull();
 
         await Store.AuditLogs.RecordAuditEventsAsync([]);
-        var anchorAfter = Store.AuditExport.GetVerifiedChainAnchor();
+        var anchorAfter = Store.AuditAnchorStore.Load();
         anchorAfter.Should().Be(anchorBefore);
     }
 
@@ -323,7 +323,7 @@ public abstract class AuditContract : GovernanceContractBase
             byInsert[i].PrevHash.Should().Be(byInsert[i - 1].EntryHash);
         }
 
-        var anchor = Store.AuditExport.GetVerifiedChainAnchor();
+        var anchor = Store.AuditAnchorStore.Load();
         anchor.Should().NotBeNull();
         anchor!.Sequence.Should().Be(byInsert[^1].ChainSequence!.Value);
         anchor.EntryHash.Should().Be(byInsert[^1].EntryHash);

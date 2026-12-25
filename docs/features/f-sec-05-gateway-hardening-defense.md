@@ -7,7 +7,7 @@ High-throughput enterprise API gateways encounter targeted denial-of-service, pr
 1. **Pre-Authentication Rate Limiter Starvation:** When unauthenticated IP rate limiting indiscriminately limits high-volume API consumers (such as batch analytical workers or internal microservices sharing an egress NAT IP), legitimate authenticated clients with valid Bearer credentials are unintentionally throttled.
 2. **Protocol Attack Surface Sprawl:** Enterprise environments that do not require legacy OData, bulk Arrow IPC export, Arrow IPC over HTTP, or Iceberg REST Catalog endpoints require zero-overhead protocol kill-switches that fail closed (HTTP 404) and hide disabled protocols from agentic MCP catalogs.
 3. **Kerberos/Negotiate Challenge Leakage:** When Kerberos is not configured on Linux/container environments, unauthenticated 401 challenges should cleanly default to JWT Bearer authentication rather than emitting SPNEGO `Negotiate` headers, and malformed SPNEGO tokens must fail with clean 401 Unauthorized status codes rather than 500 exceptions.
-4. **Caller Application Attribution in WORM Audit Logs:** Services operating on behalf of end users need to record upstream application identity, version, and curated query operations within the tamper-evident HMAC audit log.
+4. **Caller Application Attribution in Audit Logs:** Services operating on behalf of end users need to record upstream application identity, version, and curated query operations within the tamper-evident HMAC audit log.
 5. **Machine-Readable Error Codes Without an Existence Oracle:** Clients require distinguishable GraphQL/REST error codes (`COLUMN_NOT_RELEASED`, `FILTER_ON_MASKED_COLUMN`, `COST_LIMIT`, `ROW_LIMIT`, `RATE_LIMIT`), while queries against unknown datasets must remain indistinguishable from unauthorized ones (`FORBIDDEN` / `Access denied.`).
 
 `F-SEC-05` delivers an integrated gateway hardening suite resolving these challenges.
@@ -29,7 +29,7 @@ flowchart TD
     JwtDefault --> SecFactory["SecurityContextFactory"]
     SecFactory -->|"Extract X-Caller-* Headers"| SecCtx["SecurityPrincipalContext (CallerContext)"]
     SecCtx --> Audit["PostgreSQL / SQL Server Governance Repository"]
-    Audit -->|"Merge 'caller' into details_json"| WormChain["WORM HMAC-SHA256 Audit Chain"]
+    Audit -->|"Merge 'caller' into details_json"| WormChain["HMAC-SHA256 Audit Chain"]
 
     SecCtx --> GqlFilter["ErrorSanitizingFilter"]
     GqlFilter -->|"Known Table + Denied/Masked Column"| FineGrained["Whitelisted Code (COLUMN_NOT_RELEASED, etc.)"]
@@ -99,7 +99,7 @@ Content-Type: application/json
 {"query": "{ invoices(first: 50) { id amount status } }"}
 ```
 
-The resulting WORM audit record in `AUDIT_LOG_ENTRIES` automatically reflects the caller context in `details_json`:
+The resulting audit record in `AUDIT_LOG_ENTRIES` automatically reflects the caller context in `details_json`:
 
 ```json
 {
@@ -131,5 +131,5 @@ The resulting WORM audit record in `AUDIT_LOG_ENTRIES` automatically reflects th
      ]
    }
    ```
-3. **WORM Hash Chain Integrity:** The `caller` metadata object is merged into `entry.DetailsJson` before `entry.EntryHash` is computed via HMAC-SHA256. Any post-hoc modification of caller information invalidates the cryptographic verification chain.
+3. **Hash Chain Integrity:** The `caller` metadata object is merged into `entry.DetailsJson` before `entry.EntryHash` is computed via HMAC-SHA256. Any post-hoc modification of caller information invalidates the cryptographic verification chain.
 4. **Clean 401 Error Handling:** Malformed SPNEGO/Negotiate tokens fail closed with HTTP 401 Unauthorized without triggering unhandled 500 Internal Server Errors or leaking server-side Kerberos state.

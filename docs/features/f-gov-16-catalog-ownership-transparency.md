@@ -250,7 +250,7 @@ query GetOrderDetails {
    - Tables configured with `DatasetVisibility.Hidden` where the caller has no active Allow consent fail closed. They do not appear in `search_catalog`, GraphQL `catalog`, or search queries. Direct lookups (`describe_dataset`, `sample_rows`) throw `TableNotFoundException`, returning an identical response to non-existent tables.
 2. **Graduated Discoverability (OWASP API3:2023), applies once visibility tiers can be stored (see limitation above):**
    - Tables with `DatasetVisibility.Summary` allow consumers to discover dataset existence and contact the data owner (`DataOwner`), while column schemas remain completely withheld (`Columns: []`) until consent is requested and approved.
-3. **Tamper-Proof Response Masking Metadata:**
+3. **Response Masking Metadata without Values:**
    - `extensions.maskedFields` records strictly abstract field paths. It never discloses raw cleartext values, HMAC salts, masking algorithms, or cryptographic keys.
 4. **Performance & Zero Overhead:**
    - If a GraphQL query executes without triggering any `ColumnAccessLevel.Mask` rules, `extensions.maskedFields` is omitted completely, adding zero bytes and 0B memory overhead to the response payload.

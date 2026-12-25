@@ -10,8 +10,7 @@ using Autheris.Application.Audit;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Audit and PDF exporter for external Data Protection Officers (Datenschutzbeauftragte / DSB).
-/// Generates PDF 1.4 documents containing the Art. 15 Abs. 1 Bst. c recipient disclosures, sensitivity categories and masking rules.
+/// PDF exporter of the table access report: who queried a table, with the sensitivity categories and masking rules of that table.
 /// MISC-12: the rendered text model is the single source for both the document and the seal; the seal is a keyed signature from
 /// <see cref="IAuditAnchorSigner"/> over exactly that text. Without a signer the document carries no seal and no tamper-evidence claim.
 /// All recipients are rendered (paginated), and an incomplete report says so.
@@ -30,7 +29,7 @@ public sealed class GdprAuditReportPdfExporter(IAuditAnchorSigner? signer = null
         var lines = BuildLines(report);
         var seal = Seal(lines);
         var pdfBytes = GeneratePdfDocument(lines, seal);
-        var fileName = $"GDPR_Art15_Disclosure_{SanitizeFileName(report.SubjectSid ?? "ALL")}_{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.pdf";
+        var fileName = $"Table_Access_Report_{SanitizeFileName(report.SubjectSid ?? "ALL")}_{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.pdf";
 
         return new GdprAuditExportResult(
             pdfBytes,
@@ -51,7 +50,7 @@ public sealed class GdprAuditReportPdfExporter(IAuditAnchorSigner? signer = null
     {
         var lines = new List<string>
         {
-            "AUTHERIS - GDPR ARTICLE 15 AUDIT DISCLOSURE REPORT",
+            "AUTHERIS - TABLE ACCESS REPORT",
             $"Generated At: {report.GeneratedAt:yyyy-MM-dd HH:mm:ss 'UTC'}",
             $"Target Table: {report.TargetTable ?? "ALL TABLES"}",
             $"Data Subject SID: {report.SubjectSid ?? "ALL SUBJECTS"}",
@@ -59,7 +58,7 @@ public sealed class GdprAuditReportPdfExporter(IAuditAnchorSigner? signer = null
             $"Total Access Events: {report.TotalAccessEvents}",
             $"Evidence Level: {report.EvidenceLevel}",
             $"Complete: {(report.IsComplete ? "yes" : "NO")}",
-            $"Legal Basis Notice: {report.LegalBasisNotice}"
+            $"Scope: {report.LegalBasisNotice}"
         };
 
         if (!report.IsComplete)
@@ -72,11 +71,11 @@ public sealed class GdprAuditReportPdfExporter(IAuditAnchorSigner? signer = null
         }
 
         lines.Add(string.Empty);
-        lines.Add("DATA SENSITIVITY CLASSIFICATIONS (Art. 9 DSGVO):");
+        lines.Add("DATA SENSITIVITY CLASSIFICATIONS:");
         lines.AddRange(report.SensitivityCategories.Select(c => $"  - {c}"));
         lines.Add(string.Empty);
-        lines.Add("POTENTIAL RECIPIENTS (accessed tables containing the subject's data; Art. 15 Abs. 1 Bst. c DSGVO):");
-        lines.Add("Recipient SID | Category | Queries | Masking Rule");
+        lines.Add("CALLERS THAT QUERIED THE TABLE:");
+        lines.Add("Caller SID | Category | Queries | Masking Rule");
         foreach (var r in report.DisclosedRecipients)
         {
             lines.Add($"{r.RecipientSid} | {r.RecipientCategory} | {r.TotalQueries} | {r.MaskingRuleApplied ?? "None (Clear)"}");
