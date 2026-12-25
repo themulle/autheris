@@ -96,6 +96,35 @@ public sealed class HealthDegradationModelTests
         status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
     }
 
+    [Theory]
+    [InlineData(true, StatusCodes.Status200OK)]
+    [InlineData(false, StatusCodes.Status503ServiceUnavailable)]
+    public async Task Ready_endpoint_follows_AllowNewerSchema_for_a_newer_schema(bool allowNewerSchema, int expected)
+    {
+        var dialect = new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused");
+        var options = Options.Create(new GatewayOptions
+        {
+            GovernanceDb = new GovernanceDbOptions { Migrations = new GovernanceMigrationOptions { AllowNewerSchema = allowNewerSchema } }
+        });
+        var schema = new GovernanceSchemaVersionReadinessCheck(new NewerSchemaStore(dialect), dialect, options);
+        var service = SharedOutageService(schema);
+
+        var (status, _) = await ExecuteReadyAsync(new ReadinessProbe(service, NullLogger<ReadinessProbe>.Instance));
+
+        status.ShouldBe(expected);
+        var component = (await service.CheckReadinessAsync()).Components.Single(c => c.Name == GovernanceSchemaVersionReadinessCheck.ComponentName);
+        component.IsHealthy.ShouldBe(allowNewerSchema);
+        component.Description!.StartsWith("degraded:", StringComparison.Ordinal).ShouldBe(allowNewerSchema);
+    }
+
+    [Fact]
+    public async Task AllowNewerSchema_does_not_replace_the_first_verification()
+    {
+        var schema = new GovernanceSchemaVersionReadinessCheck(_ => throw new InvalidOperationException(Secret), highestKnownVersion: 5) { AllowNewerSchema = true };
+
+        (await schema.EvaluateAsync()).IsHealthy.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Schema_never_verified_is_not_ready_but_a_later_db_outage_keeps_the_last_verdict()
     {
@@ -325,5 +354,13 @@ public sealed class HealthDegradationModelTests
     private sealed class ReadyWarmup : IStartupWarmupState
     {
         public WarmupPhase Phase => WarmupPhase.Ready;
+    }
+
+    /// <summary>A database one step ahead of this build.</summary>
+    private sealed class NewerSchemaStore(Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect dialect) : MigrationPurgeStore(dialect)
+    {
+        private readonly int _version = GovernanceSchemaVersionReadinessCheck.ResolveHighestKnownVersion(dialect) + 1;
+
+        public override Task<int> GetAppliedSchemaMaxVersionAsync(CancellationToken ct = default) => Task.FromResult(_version);
     }
 }
