@@ -41,6 +41,14 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
                 realmId);
         }
 
+        if (config is { Kind: IdentityRealmKind.GenericOidc, Issuers.Count: > 0 }
+            && (config.Audiences is not { Count: > 0 } || (config.Jwks is null && string.IsNullOrWhiteSpace(config.MetadataAddress))))
+        {
+            logger?.LogWarning(
+                "Authentication:Realms:Realms:{RealmId} lists issuers without Audiences and MetadataAddress (or Jwks). Its tokens are only accepted when the enabled Entra ID or AD FS provider has the same issuer.",
+                realmId);
+        }
+
         var prefix = $"Authentication:Realms:Realms:{realmId}";
         var subjectRoles = config.SubjectRoles ?? [];
 

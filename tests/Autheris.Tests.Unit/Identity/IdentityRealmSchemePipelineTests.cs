@@ -136,6 +136,46 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         invalidResult.FailureMessage.ShouldContain("EntraWorkforce");
     }
 
+    [Theory]
+    [InlineData(Issuer, true, true)] // an identity provider of its own
+    [InlineData(Issuer, false, false)] // no signing keys: nothing to validate with
+    [InlineData("https://login.microsoftonline.com/tenant-1/v2.0", true, false)] // refines tokens of the enabled Entra ID provider
+    public void GenericOidc_realm_with_a_metadata_address_gets_its_own_scheme(string issuer, bool hasMetadata, bool expected)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Gateway:Authentication:EntraId:Enabled"] = "true",
+            ["Gateway:Authentication:EntraId:TenantId"] = "tenant-1",
+            [$"Authentication:Realms:Realms:{RealmId}:Kind"] = nameof(IdentityRealmKind.GenericOidc),
+            [$"Authentication:Realms:Realms:{RealmId}:Issuers:0"] = issuer,
+            [$"Authentication:Realms:Realms:{RealmId}:Audiences:0"] = ClientId,
+            [$"Authentication:Realms:Realms:{RealmId}:MetadataAddress"] = hasMetadata ? "https://group-exit-idp.example.org/.well-known/openid-configuration" : null
+        };
+        var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var env = new TestHostEnvironment(Environments.Production);
+        var gatewayOptions = new GatewayOptions();
+        config.GetSection(GatewaySections.Root).Bind(gatewayOptions);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(env);
+        services.AddGatewayAuth(gatewayOptions, env, config);
+        using var provider = services.BuildServiceProvider();
+        var map = provider.GetRequiredService<GenericOidcSchemeMap>();
+
+        map.TryGetScheme(issuer, out var scheme).ShouldBe(expected);
+
+        var realms = config.GetSection(IdentityRealmsOptions.SectionName).Get<IdentityRealmsOptions>()!;
+        new GenericOidcSchemeCoverageValidator(map).Validate(null, realms).Succeeded.ShouldBeTrue();
+        if (expected)
+        {
+            var options = provider.GetRequiredService<IOptionsMonitor<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>>().Get(scheme);
+            options.MetadataAddress.ShouldBe(settings[$"Authentication:Realms:Realms:{RealmId}:MetadataAddress"]);
+            options.RequireHttpsMetadata.ShouldBeTrue();
+            options.TokenValidationParameters.ValidIssuers.ShouldBe([Issuer]);
+            options.TokenValidationParameters.ValidAudiences.ShouldBe([ClientId]);
+        }
+    }
+
     [Fact]
     public async Task GenericOidc_pipeline_with_di_cache_bounds_group_membership_to_ttl()
     {
