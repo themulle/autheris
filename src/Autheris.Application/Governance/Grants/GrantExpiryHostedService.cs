@@ -212,9 +212,10 @@ public sealed class GrantExpiryHostedService : BackgroundService
                         expired++;
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException && !GovernanceStoreFailure.IsMarked(ex))
+                catch (Exception ex) when (!ct.IsCancellationRequested && !GovernanceStoreFailure.IsMarked(ex))
                 {
-                    // One request that cannot be handled never keeps the requests behind it open; an unavailable store ends the sweep.
+                    // One request that cannot be handled (also one whose own call timed out) never keeps the requests behind it open; a host
+                    // that stops and an unavailable store end the sweep.
                     _logger.LogWarning(ex, "The timeout of permission request {RequestId} could not be evaluated; the sweep continues.", request.Id);
                 }
             }

@@ -103,14 +103,16 @@ public sealed class RequestsWithoutTableRoutingTests
         store.Expired.ShouldBe([store.Requests[0].Id]);
     }
 
-    [Fact]
-    public async Task Sweep_continues_after_a_request_that_fails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the call of one request ran into its own time limit; the host does not stop
+    public async Task Sweep_continues_after_a_request_that_fails(bool timedOut)
     {
         // More requests than one sweep reads; the first of every page cannot be expired.
         var requests = Enumerable.Range(0, (GrantExpiryHostedService.MaxPagesPerSweep * GrantExpiryHostedService.SweepPageSize) + 5)
             .Select(i => Request(ConsentRequestKind.Data, Now.AddDays(-60).AddMinutes(i), Orders)).ToList();
         var failing = requests.Where((_, i) => i % GrantExpiryHostedService.SweepPageSize == 0).Select(static r => r.Id).ToHashSet();
-        var store = new SweepStore(requests) { Failing = failing };
+        var store = new SweepStore(requests) { Failing = failing, FailsWithTimeout = timedOut };
         var sweep = Sweep(store, new FixedRouter());
 
         await sweep.RunSweepAsync();
@@ -186,6 +188,7 @@ public sealed class RequestsWithoutTableRoutingTests
         public HashSet<Guid> Expired { get; } = [];
         public HashSet<Guid> Failing { get; set; } = [];
         public bool StoreIsDown { get; init; }
+        public bool FailsWithTimeout { get; init; }
         public int Attempts { get; private set; }
 
         public IGrantExpiryStore AsStore() => NullFake.Create<IGrantExpiryStore>((m, args) => m.Name switch
@@ -204,7 +207,7 @@ public sealed class RequestsWithoutTableRoutingTests
             Attempts++;
             if (Failing.Contains(request.Id))
             {
-                var failure = new InvalidOperationException("The request could not be expired.");
+                Exception failure = FailsWithTimeout ? new OperationCanceledException() : new InvalidOperationException("The request could not be expired.");
                 if (StoreIsDown)
                 {
                     Autheris.Application.Common.GovernanceStoreFailure.Mark(failure);
