@@ -298,9 +298,10 @@ public static class BoundedWriteSqlBuilder
         List<BoundedWriteParameter> targetParameters,
         ParameterMarkerStyle style)
     {
-        Expression expr = targetAlias is not null
-            ? QualifyColumns(rowPolicy.Expression, targetAlias)
-            : rowPolicy.Expression;
+        // A policy that reads its keys from another table names the protected table by the reserved alias; the statement has no such alias, so the
+        // reference takes the name the statement gives the table.
+        var expr = (Expression)new TargetReferenceRewriter(
+            new SqlIdentifier(targetAlias ?? metadata.Identifier.TableName, IsQuoted: true), qualifyPlainColumns: targetAlias is not null).Visit(rowPolicy.Expression);
 
         var tableName = BuildQualifiedTableName(metadata);
         var aliasIdent = targetAlias is not null ? new SqlIdentifier(targetAlias, IsQuoted: true) : null;
@@ -375,22 +376,43 @@ public static class BoundedWriteSqlBuilder
     private static string ReplaceMarker(string sql, string marker, string replacement) =>
         Regex.Replace(sql, Regex.Escape(marker) + @"(?![A-Za-z0-9_])", replacement, RegexOptions.CultureInvariant);
 
-    private static Expression QualifyColumns(Expression expr, string alias)
+    /// <summary>
+    /// References to the protected table in a row policy: the reserved target alias everywhere, and (<paramref name="qualifyPlainColumns"/>) a column
+    /// without a qualifier outside of subqueries. Columns of the tables a subquery reads keep their own alias.
+    /// </summary>
+    private sealed class TargetReferenceRewriter(SqlIdentifier target, bool qualifyPlainColumns) : TrinoSqlEngine.Ast.Visitors.SqlAstRewriter
     {
-        var rewriter = new AliasQualifyingRewriter(new SqlIdentifier(alias, IsQuoted: true));
-        return (Expression)rewriter.Visit(expr);
-    }
+        private int _subqueryDepth;
 
-    private sealed class AliasQualifyingRewriter(SqlIdentifier alias) : TrinoSqlEngine.Ast.Visitors.SqlAstRewriter
-    {
         public override SqlNode VisitColumnReference(ColumnReference node)
         {
-            if (node.Name.Parts.Count == 1)
-            {
-                return new ColumnReference(new SqlQualifiedName([alias, new SqlIdentifier(node.Name.SimpleName, IsQuoted: true)]));
-            }
+            var parts = node.Name.Parts;
+            bool named = parts.Count > 1 && string.Equals(parts[^2].Value, RowFilterAliases.Target, StringComparison.OrdinalIgnoreCase);
+            return named || (_subqueryDepth == 0 && (qualifyPlainColumns || parts.Count > 1))
+                ? new ColumnReference(new SqlQualifiedName([target, new SqlIdentifier(node.Name.SimpleName, IsQuoted: true)]))
+                : node;
+        }
 
-            return new ColumnReference(new SqlQualifiedName([alias, new SqlIdentifier(node.Name.SimpleName, IsQuoted: true)]));
+        public override SqlNode VisitSelectStatement(SelectStatement node)
+        {
+            _subqueryDepth++;
+            try
+            {
+                return base.VisitSelectStatement(node);
+            }
+            finally
+            {
+                _subqueryDepth--;
+            }
+        }
+
+        public override SqlNode VisitNamedTableSource(NamedTableSource node)
+        {
+            // A table of the subquery under the same name would capture the reference to the protected table.
+            var name = node.Alias?.Value ?? node.Name.Parts[^1].Value;
+            return string.Equals(name, target.Value, StringComparison.OrdinalIgnoreCase)
+                ? throw new SecurityException("The row policy reads a table under the name of the protected table.")
+                : base.VisitNamedTableSource(node);
         }
     }
 
