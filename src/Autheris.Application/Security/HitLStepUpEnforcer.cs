@@ -315,6 +315,7 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
 
         if (firstChallengeId is not null && firstChallengeTable is { } blocked)
         {
+            GatewayMintedValues.Mark(firstChallengeId);
             if (request.ThrowOnDeny)
             {
                 throw new HitLStepUpRequiredException(firstChallengeId, blocked);

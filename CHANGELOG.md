@@ -129,6 +129,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Startup warnings appear in the log, also for settings without effect.
 
 ### Fixed
+- Continuation tokens, cursors, materialization handles, change tokens and step-up tickets arrive unchanged in MCP answers and in answers to
+  agent tokens. Rarely, the output filter took a part of such a token for an IBAN and replaced it, and the next page failed with
+  `SQL_PAGING_TOKEN_INVALID`. A cursor behind a result above the inspection budget is kept as well. Values from data are filtered as before.
+- WebSQL paging tokens and materialization handles use the audit key that was read first, like every other digest: they stay valid while the
+  key source is unavailable. A rotated audit key applies to them after a restart.
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
 - Oracle results with more than 28 digits (`AVG`, `STDDEV`, divisions, wide `NUMBER` columns) arrive rounded to 28 digits instead of failing
