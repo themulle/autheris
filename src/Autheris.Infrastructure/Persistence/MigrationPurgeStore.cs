@@ -54,6 +54,19 @@ public class MigrationPurgeStore
     private const string SelectMaxVersionPgSql = "SELECT COALESCE(MAX(version), 0) FROM autheris_schema_migrations";
     private const string SelectMaxVersionSsSql = "SELECT COALESCE(MAX(version), 0) FROM dbo.autheris_schema_migrations";
 
+    private const string ExistsCompatibilityColumnPgSql =
+        "SELECT COUNT(*) FROM pg_attribute WHERE attrelid = to_regclass('autheris_schema_migrations') AND attname = 'min_compatible_version' AND NOT attisdropped";
+
+    private const string ExistsCompatibilityColumnSsSql =
+        "SELECT CASE WHEN COL_LENGTH(N'dbo.autheris_schema_migrations', N'min_compatible_version') IS NULL THEN 0 ELSE 1 END";
+
+    // A step without a value counts as its own version: only builds that know the step are compatible with it.
+    private const string SelectRequiredVersionPgSql =
+        "SELECT COALESCE(MAX(COALESCE(min_compatible_version, version)), 0) FROM autheris_schema_migrations WHERE version > @known";
+
+    private const string SelectRequiredVersionSsSql =
+        "SELECT COALESCE(MAX(COALESCE(min_compatible_version, version)), 0) FROM dbo.autheris_schema_migrations WHERE version > @known";
+
     private readonly IGovernanceSqlDialect? _dialect;
     private readonly TimeProvider _time;
 
@@ -162,6 +175,24 @@ public class MigrationPurgeStore
         cmd.CommandText = IsSqlServer ? SelectMaxVersionSsSql : SelectMaxVersionPgSql;
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return scalar is null or DBNull ? 0 : Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The lowest schema version a build must know to serve next to the applied steps above <paramref name="knownVersion"/>: the highest
+    /// <c>min_compatible_version</c> of those steps. A step without a value requires itself; a history without the column answers with a version no build knows.
+    /// </summary>
+    public virtual async Task<int> GetRequiredSchemaVersionAsync(int knownVersion, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        if (!await TableExistsAsync(conn, IsSqlServer ? ExistsCompatibilityColumnSsSql : ExistsCompatibilityColumnPgSql, ct).ConfigureAwait(false))
+        {
+            return int.MaxValue;
+        }
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = IsSqlServer ? SelectRequiredVersionSsSql : SelectRequiredVersionPgSql;
+        cmd.AddBound("@known", knownVersion);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
     }
 
     public static string ComputeArchivedHeadDigest(IReadOnlyList<GrantRecordHeadArchiveEntry> heads)

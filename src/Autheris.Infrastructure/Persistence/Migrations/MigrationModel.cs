@@ -92,6 +92,12 @@ public sealed record MigrationStep(int Version, string Name, string Checksum, Fu
     /// <summary>The shape change of the step (version 2 and higher; the frozen baseline has none). Folded onto the v0001 shape (plan D-5).</summary>
     internal GovernanceSchemaShapeDelta? ShapeDelta { get; init; }
 
+    /// <summary>
+    /// The lowest schema version a build must know to keep serving next to this step. It is stored with the applied step, where an older build
+    /// reads it (<see cref="Autheris.Infrastructure.Health.GovernanceSchemaVersionReadinessCheck"/>). Null: not stated, so no older build may.
+    /// </summary>
+    internal int? MinCompatibleVersion { get; init; }
+
     public static string ComputeChecksum(string identity)
     {
         ArgumentNullException.ThrowIfNull(identity);

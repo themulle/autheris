@@ -16,6 +16,8 @@ namespace Autheris.Infrastructure.Health;
 /// running the newer binary can serve). The governance database itself is shared by all replicas: when a re-read fails or times
 /// out, the last verdict stands, so a database outage never fails readiness once the schema was verified. Before the first
 /// successful read the check is not ready.
+/// Every step states the lowest schema version a build must know to serve next to it (<c>min_compatible_version</c> of the history). A
+/// replica that satisfies all steps it does not know stays ready and reports degraded; a step without that statement is not compatible.
 /// </summary>
 public sealed class GovernanceSchemaVersionReadinessCheck
 {
@@ -34,6 +36,7 @@ public sealed class GovernanceSchemaVersionReadinessCheck
             ResolveHighestKnownVersion(dialect ?? throw new ArgumentNullException(nameof(dialect))),
             logger)
     {
+        ReadRequiredVersionAsync = purgeStore.GetRequiredSchemaVersionAsync;
     }
 
     public GovernanceSchemaVersionReadinessCheck(
@@ -51,18 +54,27 @@ public sealed class GovernanceSchemaVersionReadinessCheck
     /// <summary>Limit of one schema version read, well below the 5 s readiness probe timeout.</summary>
     internal TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
-    // last successfully read version; 0 = never verified in this process
-    private int _lastAppliedVersion;
+    /// <summary>The lowest version a build must know to serve next to the steps above the given version. Null: no step above it is compatible.</summary>
+    internal Func<int, CancellationToken, Task<int>>? ReadRequiredVersionAsync { get; init; }
+
+    private sealed record SchemaState(int Applied, int Required);
+
+    // last successful read; null = never verified in this process
+    private SchemaState? _last;
 
     public async Task<HealthCheckComponentResult> EvaluateAsync(CancellationToken ct = default)
     {
-        int appliedMax;
+        SchemaState state;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(ReadTimeout);
         try
         {
-            appliedMax = await _readAppliedMaxVersionAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
-            Volatile.Write(ref _lastAppliedVersion, Math.Max(1, appliedMax));
+            var applied = await _readAppliedMaxVersionAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+            var required = applied > _highestKnownVersion && ReadRequiredVersionAsync is { } readRequired
+                ? await readRequired(_highestKnownVersion, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false)
+                : applied;
+            state = new SchemaState(applied, required);
+            Volatile.Write(ref _last, state);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -70,23 +82,33 @@ public sealed class GovernanceSchemaVersionReadinessCheck
         }
         catch (Exception ex)
         {
-            var last = Volatile.Read(ref _lastAppliedVersion);
-            if (last == 0)
+            var last = Volatile.Read(ref _last);
+            if (last is null)
             {
                 _logger?.LogWarning(ex, "Governance schema version readiness check failed before the first successful verification.");
                 return new HealthCheckComponentResult(ComponentName, false, "Governance schema version not verified yet.", AffectsReadiness: true);
             }
 
             // The shared governance database is unreachable: keep the last verdict (degraded detail, no readiness change).
-            _logger?.LogDebug(ex, "Governance schema version re-read failed; keeping the last verified version {AppliedVersion}.", last);
+            _logger?.LogDebug(ex, "Governance schema version re-read failed; keeping the last verified version {AppliedVersion}.", last.Applied);
             return Verdict(last, reread: false);
         }
 
-        return Verdict(appliedMax, reread: true);
+        return Verdict(state, reread: true);
     }
 
-    private HealthCheckComponentResult Verdict(int appliedMax, bool reread)
+    private HealthCheckComponentResult Verdict(SchemaState state, bool reread)
     {
+        var appliedMax = state.Applied;
+        if (appliedMax > _highestKnownVersion && state.Required <= _highestKnownVersion)
+        {
+            return new HealthCheckComponentResult(
+                ComponentName,
+                true,
+                $"degraded: governance schema version {appliedMax} is newer than this binary (max {_highestKnownVersion}); every newer step states that this binary may keep serving.",
+                AffectsReadiness: true);
+        }
+
         if (appliedMax > _highestKnownVersion)
         {
             if (reread)

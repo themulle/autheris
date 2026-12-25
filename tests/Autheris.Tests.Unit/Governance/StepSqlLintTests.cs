@@ -195,4 +195,38 @@ public sealed class StepSqlLintTests
         postgres.Select(static s => s.Version).ShouldBe(Enumerable.Range(2, postgres.Count));
         sqlServer.ShouldBe(postgres);
     }
+
+    [Theory]
+    [InlineData("-- min-compatible-version: 0012 (adds a nullable column that older builds do not read)", 12)]
+    [InlineData("-- min-compatible-version: 0013 (brings a restriction that older builds do not enforce)", 13)]
+    public void CompatibilityHeader_StatesTheLowestVersionThatMayKeepServing(string header, int expected)
+    {
+        var step = SqlMigrationStep.Parse("postgresql", 13, "new_step", header + "\nCREATE TABLE X (a INT);", EmptyDelta);
+
+        step.MinCompatibleVersion.ShouldBe(expected);
+        step.ToMigrationStep().MinCompatibleVersion.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("CREATE TABLE X (a INT);", "needs a '-- min-compatible-version")]
+    [InlineData("-- min-compatible-version: 0012\nCREATE TABLE X (a INT);", "must read NNNN (reason)")]
+    [InlineData("-- min-compatible-version: 0012 ()\nCREATE TABLE X (a INT);", "must read NNNN (reason)")]
+    [InlineData("-- min-compatible-version: additive\nCREATE TABLE X (a INT);", "must read NNNN (reason)")]
+    [InlineData("-- min-compatible-version: 0014 (later than the step)\nCREATE TABLE X (a INT);", "must name a step from 0001 up to the step itself")]
+    [InlineData("-- min-compatible-version: 0000 (no such step)\nCREATE TABLE X (a INT);", "must name a step from 0001 up to the step itself")]
+    [InlineData("CREATE TABLE X (a INT);\n-- min-compatible-version: 0012 (not in the header)", "needs a '-- min-compatible-version")]
+    public void NewStep_WithoutAUsableCompatibilityHeader_IsRefused(string sql, string violation) =>
+        Should.Throw<InvalidOperationException>(() => SqlMigrationStep.Parse("postgresql", 13, "new_step", sql, EmptyDelta)).Message.ShouldContain(violation);
+
+    [Fact]
+    public void ShippedCatalogues_StateTheSameCompatibilityOnBothEngines()
+    {
+        var postgres = SqlMigrationStep.LoadEmbedded("postgresql").ToDictionary(static s => s.Version, static s => s.MinCompatibleVersion);
+
+        SqlMigrationStep.LoadEmbedded("sqlserver").ShouldAllBe(s => s.MinCompatibleVersion == postgres[s.Version]);
+        postgres.Where(static p => p.Key > 7).ShouldAllBe(static p => p.Value != null && p.Value <= p.Key);
+        postgres[8].ShouldBe(8, "older builds do not know why a column is clear");
+        postgres[9].ShouldBe(9, "older builds do not enforce the block of a data contract");
+        postgres[7].ShouldBeNull("steps from before the statement stay incompatible with every older build");
+    }
 }

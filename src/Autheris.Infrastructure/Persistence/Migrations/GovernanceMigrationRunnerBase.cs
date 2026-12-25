@@ -53,6 +53,13 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
 
     protected abstract string InsertVersionSql { get; }
 
+    /// <summary>
+    /// Adds the column <c>min_compatible_version</c> to a history table that an earlier build created (idempotent). The runner owns the history
+    /// table, so the column is not a step: it must exist before the first step that is recorded with a value. It is nullable and builds that do not
+    /// know it neither read nor write it.
+    /// </summary>
+    protected abstract string AddCompatibilityColumnSql { get; }
+
     /// <summary>Returns a positive count when the history table exists.</summary>
     protected abstract string HistoryTableExistsSql { get; }
 
@@ -348,6 +355,10 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
             Trace?.Invoke("ddl:create-history");
             await ExecuteAsync(connection, null, CreateVersionTableSql, ct).ConfigureAwait(false);
         }
+        else if (pending.Length > 0)
+        {
+            await AddCompatibilityColumnAsync(connection, ct).ConfigureAwait(false);
+        }
 
         foreach (var step in pending)
         {
@@ -369,6 +380,26 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         if (pending.Length > 0 && IsProduction && RunsDdlWithRuntimeLogin)
         {
             Interlocked.Exchange(ref _pendingRuntimeDdlAuditSteps, pending.Length);
+        }
+    }
+
+    /// <summary>Runs only when a step is about to be recorded, with the DDL login and the lock timeout of a step: running replicas read the table.</summary>
+    private async Task AddCompatibilityColumnAsync(DbConnection connection, CancellationToken ct)
+    {
+        Trace?.Invoke("ddl:extend-history");
+        try
+        {
+            await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await BeginStepBoundsAsync(connection, tx, ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, tx, AddCompatibilityColumnSql, ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbException ex)
+        {
+            throw new GovernanceSchemaDriftException(
+                GovernanceMigrationCodes.StepFailed,
+                $"The migration history table of the {EngineDisplayName} database could not be extended ({DescribeFailure(ex)}); no step was applied. " +
+                "Check that the migration login owns the governance objects (GovernanceDb:MigrationConnectionString) and see the operations runbook.");
         }
     }
 
@@ -714,6 +745,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         AddParameter(cmd, "@checksum", step.Checksum);
         AddParameter(cmd, "@applied_at", UtcTimestamp.ToText(DateTimeOffset.UtcNow));
         AddParameter(cmd, "@applied_by", Environment.MachineName + "/" + Environment.UserName);
+        AddParameter(cmd, "@min_compatible_version", step.MinCompatibleVersion);
         try
         {
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -794,11 +826,11 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         }
     }
 
-    private static void AddParameter(DbCommand cmd, string name, object value)
+    private static void AddParameter(DbCommand cmd, string name, object? value)
     {
         var p = cmd.CreateParameter();
         p.ParameterName = name;
-        p.Value = value;
+        p.Value = value ?? DBNull.Value;
         cmd.Parameters.Add(p);
     }
 }

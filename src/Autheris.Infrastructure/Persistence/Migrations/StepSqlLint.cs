@@ -197,6 +197,35 @@ internal static class StepSqlLint
         return violations.Distinct().ToArray();
     }
 
+    private static readonly Regex CompatibilityHeader = new(@"^(?<version>\d{4})\s+\((?<reason>[^()]*\w[^()]*)\)$", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The header <c>-- min-compatible-version: NNNN (reason)</c>. Whether an older build misses a rule cannot be read from the SQL (a step that only
+    /// adds a table can bring one), so every new step has to state it with its reason instead of only the ones that look risky.
+    /// </summary>
+    internal static IReadOnlyList<string> ValidateCompatibility(int version, string? header, bool required, ref int? minCompatibleVersion)
+    {
+        if (header is null)
+        {
+            return required ? ["the step needs a '-- min-compatible-version: NNNN (reason)' header"] : [];
+        }
+
+        var match = CompatibilityHeader.Match(header);
+        if (!match.Success)
+        {
+            return ["the '-- min-compatible-version:' header must read NNNN (reason)"];
+        }
+
+        var stated = int.Parse(match.Groups["version"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        if (stated < 1 || stated > version)
+        {
+            return ["the '-- min-compatible-version:' header must name a step from 0001 up to the step itself"];
+        }
+
+        minCompatibleVersion = stated;
+        return [];
+    }
+
     private static void ValidateOnlineIndex(IReadOnlyList<string> statements, string onlineIndex, bool postgreSql, string? guardSql, List<string> violations)
     {
         if (statements.Count != 1)

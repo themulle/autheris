@@ -67,7 +67,10 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
     protected override string EngineDisplayName => "PostgreSQL";
 
     protected override string CreateVersionTableSql =>
-        "CREATE TABLE IF NOT EXISTS autheris_schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL, applied_by TEXT NOT NULL)";
+        "CREATE TABLE IF NOT EXISTS autheris_schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL, applied_by TEXT NOT NULL, min_compatible_version INTEGER NULL)";
+
+    protected override string AddCompatibilityColumnSql =>
+        "ALTER TABLE autheris_schema_migrations ADD COLUMN IF NOT EXISTS min_compatible_version INTEGER NULL";
 
     protected override string SelectVersionsSql => "SELECT version, checksum, name FROM autheris_schema_migrations ORDER BY version";
 
@@ -75,7 +78,7 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'autheris_schema_migrations'";
 
     protected override string InsertVersionSql =>
-        "INSERT INTO autheris_schema_migrations (version, name, checksum, applied_at, applied_by) VALUES (@version, @name, @checksum, @applied_at, @applied_by)";
+        "INSERT INTO autheris_schema_migrations (version, name, checksum, applied_at, applied_by, min_compatible_version) VALUES (@version, @name, @checksum, @applied_at, @applied_by, @min_compatible_version)";
 
     protected override async Task<DbConnection> OpenConnectionAsync(bool verifyOnly, CancellationToken ct)
     {
