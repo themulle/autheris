@@ -360,7 +360,9 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 ConfigureAnsiString(parameter, adapted);
             }
 
-            if (adapted.ServerInferredType)
+            // A UUID is bound as text; PostgreSQL has no comparison of a uuid column with a text value, so the server infers the type.
+            bool inferUuid = value is Guid && bound.Origin == ParameterOrigin.ClientNamed && ColumnStyle == ColumnBindStyle.PostgreSql;
+            if (adapted.ServerInferredType || inferUuid)
             {
                 ConfigureServerInferredType(parameter);
             }
