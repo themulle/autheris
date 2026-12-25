@@ -99,7 +99,6 @@ internal static partial class CatalogBatchUpsertHelper
         CatalogWriteScope? writeScope,
         CancellationToken ct)
     {
-        item = CatalogGovernanceRatchet.Merge(item, null);
         var tableId = item.Table.Id == Guid.Empty ? Guid.NewGuid() : item.Table.Id;
         var inserted = false;
 
@@ -115,6 +114,7 @@ internal static partial class CatalogBatchUpsertHelper
                 return new ChunkItemOutcome(found.Id, false, CatalogWriteClassification.Unchanged);
             }
 
+            item = MergeWithStoredState([item], existingTables, default)[0];
             var docs = new CatalogRowHydrator.TableDocumentation(
                 item.Table.Description,
                 item.Table.LongDescription,
