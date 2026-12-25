@@ -134,7 +134,7 @@ public abstract partial class MetadataProposalStoreContract : GovernanceContract
         async Task<MetadataProposalStatus> StatusAsync(MetadataProposal p) => (await Store.MetadataProposals.FindAsync(p.Id))!.Status;
         var first = Proposal();
         var otherColumn = Next(first, "kept", 0, "phone");
-        var otherKind = Next(first, "kept", 0) with { ChangeKind = "OTHER" };
+        var otherKind = Next(first, "other", 0) with { ChangeKind = "OTHER" };
         var relations = new[] { "a", "b" }.Select(v => Next(first, v, 0, null) with { ChangeKind = "table.relation" }).ToList();
         (await Store.MetadataProposals.AddMissingAsync([first, otherColumn, otherKind])).ShouldBe(3);
         foreach (var relation in relations)
