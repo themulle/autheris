@@ -89,7 +89,6 @@ public sealed partial class TableAccessPolicy
             timeProvider: _timeProvider);
         var callerBaseline = isInternal ? ProtectionClass.Internal : ProtectionClass.Public;
         var baselineSatisfied = !effectiveTableClass.IsStricterThan(callerBaseline);
-
         if (query.Unmask is null && (!query.AllowOnly || AuthorizationHooksActive))
         {
             // Before the consent stage, which compiles grants with a row scope; an allow-only decision carries no column levels.
