@@ -443,10 +443,7 @@ public sealed partial class ProductSyncService(
             if (_procedureRepository is not null)
             {
                 var persisted = await _procedureRepository.GetAsync(entry.Name, ct).ConfigureAwait(false);
-                procedureChanged = persisted is null ||
-                                   !string.Equals(persisted.ProductSchema, entry.Schema, StringComparison.OrdinalIgnoreCase) ||
-                                   !string.Equals(persisted.State, SyncedProcedureStates.Active, StringComparison.Ordinal) ||
-                                   !string.Equals(persisted.YamlHash, entry.RawYamlHash, StringComparison.Ordinal);
+                procedureChanged = persisted is null || !IsStoredAs(persisted, entry.Schema, entry.RawYamlHash);
             }
             else if (_procedures is not null)
             {

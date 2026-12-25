@@ -202,6 +202,11 @@ public sealed partial class ProductSyncService
         }
     }
 
+    private static bool IsStoredAs(SyncedProcedureDefinition stored, string schema, string? yamlHash) =>
+        string.Equals(stored.ProductSchema, schema, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(stored.State, SyncedProcedureStates.Active, StringComparison.Ordinal) &&
+        string.Equals(stored.YamlHash, yamlHash, StringComparison.Ordinal);
+
     /// <summary>The product schema that holds a procedure name, empty for a procedure of the directory without a product, null when the name is free.</summary>
     private async Task<string?> FindProcedureHolderAsync(string name, CancellationToken ct)
     {
