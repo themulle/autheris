@@ -260,7 +260,7 @@ internal static class ProposalEndpoints
     private static string Explain(MetadataDecisionStatus status) => status switch
     {
         MetadataDecisionStatus.AlreadyDecided => "The proposal was already decided.",
-        MetadataDecisionStatus.Expired => "The proposal has expired. Import the document again.",
+        MetadataDecisionStatus.Expired => "The proposal has expired or was replaced by a later import. List the proposals again, or import the document again.",
         MetadataDecisionStatus.SelfDecision => "A proposal is decided by somebody other than its submitter.",
         MetadataDecisionStatus.StateChanged => "The catalog value changed since the proposal was made. Nothing was written. Import the document again.",
         MetadataDecisionStatus.TargetNotAvailable => "The object the proposal is for is not available. Nothing was written.",

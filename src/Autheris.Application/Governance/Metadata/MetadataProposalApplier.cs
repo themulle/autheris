@@ -468,7 +468,7 @@ public sealed class MetadataProposalApplier(
         }
 
         var result = await _contracts.UpsertAsync(
-            changed with { UpdatedBy = decider.Context.UserSid.Value, UpdatedAt = decider.At }, contract.RowVersion, ct).ConfigureAwait(false);
+            changed with { Assertions = [.. changed.Assertions.Select(a => a.WithoutResult())], UpdatedBy = decider.Context.UserSid.Value, UpdatedAt = decider.At }, contract.RowVersion, ct).ConfigureAwait(false);
         _contractSnapshots.Invalidate();
         return result.Status == ContractWriteStatus.Conflict ? MetadataDecisionStatus.StateChanged : MetadataDecisionStatus.Decided;
     }

@@ -94,7 +94,8 @@ An entry holds the value the proposal was based on, the proposed value, the `jus
 | `reason` | Meaning |
 |---|---|
 | `STATE_CHANGED` | The catalog holds neither the value the proposal was based on nor the proposed one. Import the document again. |
-| `ALREADY_DECIDED`, `EXPIRED` | The proposal is no longer pending |
+| `ALREADY_DECIDED` | The proposal is no longer pending |
+| `EXPIRED` | The proposal expired, or a later import replaced it with another value or reason |
 | `SELF_DECISION` | The caller submitted the proposal |
 | `TARGET_NOT_AVAILABLE` | The table, column or contract is not available |
 | `NOT_APPLICABLE` | A rule of the direct edit refuses the value |
