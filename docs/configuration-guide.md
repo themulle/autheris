@@ -905,7 +905,7 @@ Every DuckDB session of the gateway (cross-source statements, OLAP requests, the
 
 ### 2.19 `WebSql` (Governed SQL & Trino REST Protocol)
 
-Autheris provides an integrated, secured WebSQL interface that parses the Trino SQL grammar and speaks a subset of the Trino client protocol. Queries can be submitted over standard HTTP/HTTPS without opening database ports to the outside.
+Autheris accepts read-only SQL in the Trino grammar over HTTP, on its own endpoint and through the Trino client protocol. A subset of Trino is supported; the tested clients and the known differences are listed below and in [F-DATA-02](features/f-data-02-governed-websql.md).
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -984,27 +984,25 @@ Results that reach the limit are reported as truncated: a `truncated` body flag 
 }
 ```
 
-#### Trino REST Client Protocol (`/v1/statement`) & `wait_timeout`
+#### Trino Client Protocol (`/v1/statement`)
 
-Autheris supports the native Trino REST client protocol, so standard Trino tools (Trino CLI, Python `trino-python-client`, DBeaver, Apache Superset) can be connected directly:
+Trino clients connect to the gateway as to a Trino coordinator. The tested clients with their versions, the supported statements and the known differences from Trino are listed in [F-DATA-02, section 4.1](features/f-data-02-governed-websql.md#41-trino-client-protocol-post-v1statement). The channel is switched with `WebSql:Enabled`; it has no switch of its own.
 
-- **Endpoints:**
-  - `POST /v1/statement` (or `POST /api/v1/sql`): Accepts the query in the request body (text or JSON).
-  - `GET /v1/statement/queued/{id}` (or `GET /api/v1/sql/statements/{id}`): Polls the status of long-running queries.
-  - `DELETE /v1/statement/{id}` (or `DELETE /api/v1/sql/statements/{id}`): Cancels a running query (`204 No Content`).
-- **Synchronous Fast-Path via `X-Trino-Wait-Timeout`:**
-  - If a timeout is passed (e.g. `X-Trino-Wait-Timeout: 5s` or URL parameter `?wait_timeout=5s`) and the query finishes within this window, the gateway responds immediately with HTTP 200 and status `FINISHED`, including all rows.
-- **Asynchronous Continuation Path:**
-  - If the query takes longer than the timeout, the gateway responds immediately with status `RUNNING` and a `nextUri` (`/v1/statement/queued/{id}`) to prevent timeouts at load balancers and proxies.
-- **Three-part identifiers (`<catalog>.<schema>.<table>`):**
-  - Tables can be addressed as `catalog.schema.table` by default.
-  - The `catalog` part is validated against the data source or automatically inferred as the target data source.
-  - The dialect generator strips the catalog prefix before execution on PostgreSQL (`"schema"."table"`) or SQL Server (`[schema].[table]`), which prevents cross-database and DB-escape collisions.
-- **Header support:**
-  - `X-Trino-Catalog`: Selects the target data source.
-  - `X-Trino-Schema`: Default schema.
+- **Routes:**
+  - `POST /v1/statement`: the statement in the request body as text.
+  - `GET /v1/statement/executing/{id}/{token}` and `GET /v1/statement/queued/{id}/{token}`: the next result. Clients follow the absolute `nextUri` of the last response and do not build these paths themselves.
+  - `DELETE` on the same two paths: cancels the statement (`204 No Content`).
+- **Waiting for a result:** a response waits up to one second for the statement by default. `X-Trino-Wait-Timeout` or the query parameter `maxWait` changes this (at most 300 seconds). A statement that needs longer answers with the state `RUNNING` and a `nextUri`.
+- **Request headers:**
+  - `X-Trino-User`: Required by the protocol. It is not an identity: the caller is always the authenticated user.
+  - `X-Trino-Catalog`: Default catalog (data source) of table names without a catalog, of `SHOW` statements and of `information_schema`.
+  - `X-Trino-Schema`: Default schema of table names without a schema.
+  - `X-Trino-Prepared-Statement`: The prepared statements of the client session. The gateway stores none. At most 64 statements and 24,576 encoded characters.
+  - `X-Trino-Source`: Recorded as `clientSource` in the audit entry of the statement (at most 128 characters). It is a label chosen by the client.
   - `X-Trino-Wait-Timeout`: How long a request waits for a synchronous result (e.g. `5s`, `500ms`, `1m`).
-  - `X-Trino-User` & `X-Trino-Source`: Identity and auditing context.
+  - Every other `X-Trino-*` header (session properties, roles, transaction, time zone, client tags, spooled encodings) is accepted and has no effect.
+- **Response headers:** `X-Trino-Added-Prepare`, `X-Trino-Deallocated-Prepare`, `X-Trino-Set-Catalog` and `X-Trino-Set-Schema` announce the session changes of `PREPARE`, `DEALLOCATE PREPARE` and `USE`.
+- **Table names:** `<catalog>.<schema>.<table>`, `<schema>.<table>` or `<table>` with the session defaults. A statement may name another catalog than the session; tables of more than one catalog need `WebSql:CrossSource`. The catalog is removed before the statement is sent to the source.
 
 ### 2.20 `VirtualFilters` (Virtual Filters & Access Profiles)
 

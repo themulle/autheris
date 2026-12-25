@@ -174,6 +174,11 @@ public static class SqlFailureClassifier
             return new SqlFailure(SqlFailureKind.Throttled, GenericThrottledMessage, "TOO_MANY_REQUESTS");
         }
 
+        if (ex is TrinoStatementException statement)
+        {
+            return new SqlFailure(statement.Kind, statement.Message, statement.ErrorName);
+        }
+
         if (ex is GatewayNotImplementedException)
         {
             return new SqlFailure(SqlFailureKind.NotSupported, GenericNotImplementedMessage, "NOT_IMPLEMENTED");

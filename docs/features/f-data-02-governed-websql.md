@@ -6,7 +6,7 @@
 
 ## 1. Overview & Problem Statement
 
-Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) that parses the Trino SQL grammar and speaks a subset of the Trino client protocol.
+Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) that parses the Trino SQL grammar and speaks the Trino client protocol.
 
 Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-dialect-02-ast-sql-compiler.md)): parsed with an ANTLR4 parser, checked against AST security rules, secured with typed consent and row filters and column masks, emitted for the target dialect (PostgreSQL, SQL Server, Oracle) with every value bound as a parameter, and executed over standard HTTPS.
 
@@ -15,11 +15,11 @@ Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-d
 ## 2. Business Value
 
 - **Zero Exposed Database Ports**: Operational databases remain isolated within private subnets; all analytics traffic passes through standard HTTPS (port 443).
-- **Trino Client Protocol**: `POST /v1/statement` accepts Trino clients. A subset of Trino is supported.
-- **Synchronous & Asynchronous Long-Polling (`wait_timeout`)**:
-  - **Synchronous Fast-Path**: When queries finish within `X-Trino-Wait-Timeout` (or `?wait_timeout=...`), the server responds immediately with HTTP 200 and status `FINISHED` including all rows.
-  - **Asynchronous Continuation**: Queries exceeding the timeout respond immediately with status `RUNNING` and a continuation `nextUri` (`GET /v1/statement/queued/{id}`), preventing gateway/proxy timeouts on long-running queries.
-  - **Cancellation**: Running queries can be aborted via `DELETE /v1/statement/{id}`.
+- **Trino Client Protocol**: `POST /v1/statement` accepts Trino clients. Section 4.1 lists the tested clients, the supported statements and the known differences from Trino.
+- **Synchronous & Asynchronous Long-Polling**:
+  - **Synchronous Fast-Path**: a statement that finishes within the wait time (`X-Trino-Wait-Timeout` or `?maxWait=` on `/v1/statement`, `?wait_timeout=` on `/api/v1/sql`) answers HTTP 200 with the state `FINISHED` and the rows.
+  - **Asynchronous Continuation**: a statement that needs longer answers with the state `RUNNING` and a `nextUri`, which the client polls.
+  - **Cancellation**: `DELETE` on the `nextUri` cancels a running statement.
 - **Canonical 3-Part Table Names (`<catalog>.<schema>.<table>`)**:
   - Queries can reference tables as `finance.dbo.invoices` or `schema.table`.
   - The `catalog` part selects or validates against the target data source.
@@ -100,12 +100,52 @@ The federated planner (`CrossSourcePlanner`) pushes eligible work down to the so
 
 ## 4. Usage Examples
 
-### 4.1 Native Trino Protocol (`POST /v1/statement`)
+### 4.1 Trino Client Protocol (`POST /v1/statement`)
+
+**Tested clients.** `TrinoClientCompatibilityTests` runs these clients against the gateway on every full CI run. Other clients that speak the protocol may work but are not tested.
+
+| Client | Version | Tested |
+| :--- | :--- | :--- |
+| `trino-python-client` with SQLAlchemy (the dialect Apache Superset uses) | 0.341.0 with SQLAlchemy 2.1.10 | connect, version, catalogs, schemas, tables, views, columns, comments, queries with bound parameters (immediate and prepared), typed values, paging, describe, cancel, errors |
+| `trino-jdbc` driver (used by DBeaver) | 484 | connect, `DatabaseMetaData` (catalogs, schemas, tables, columns, keys, procedures, types), queries, `PreparedStatement` with and without `explicitPrepare`, result and parameter metadata, `USE`, paging, cancel, errors |
+| Trino CLI | 484 | `SHOW`, `DESCRIBE`, `USE`, `PREPARE`, `EXECUTE`, queries, cancel, errors |
+
+**Connection settings.** Use HTTPS and a login the gateway accepts: a bearer token (`access_token` / `accessToken` / `--access-token`) or, where basic authentication is enabled, user and password.
+
+```python
+from sqlalchemy import create_engine, text
+engine = create_engine("trino://ada:secret@gateway.corp.example:443/sales/dbo")
+with engine.connect() as connection:
+    rows = connection.execute(text("SELECT id FROM orders WHERE id = :id"), {"id": 7}).fetchall()
+```
+
+**Supported statements.**
+
+- `SELECT` through the governed pipeline: the same grants, row filters, masks, limits, prices and audit records as `POST /api/v1/sql`.
+- `PREPARE`, `EXECUTE ... USING`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`, `DESCRIBE INPUT` and `DESCRIBE OUTPUT`. An `EXECUTE` runs as the statement it stands for. `USING` values must be literals (numbers, text, boolean, `NULL`, `DATE`, `TIME`, `TIMESTAMP` with or without a zone, `DECIMAL`, `UUID`, binary); they are sent to the source as typed bind parameters. The grammar allows no expression after `LIMIT` and `OFFSET`, so a parameter there must be a whole number and is written as that number.
+- `USE`, `SHOW CATALOGS`, `SHOW SCHEMAS`, `SHOW TABLES`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW FUNCTIONS`, `SHOW SESSION` (always empty).
+- Queries over one relation of `information_schema` (`schemata`, `tables`, `views`, `columns`), `system.jdbc` or `system.metadata.table_comments`, with aliases, `DISTINCT`, `WHERE`, `ORDER BY`, `OFFSET`, `LIMIT` and simple functions (`upper`, `lower`, `trim`, `length`, `replace`, `concat`, `coalesce`, `nullif`, `CASE`, `CAST`).
+- `SELECT` without a table for constants, parameters, `version()`, `current_user`, `current_catalog` and `current_schema`.
+
+**Metadata shows only what the caller may see.** A table that does not exist, a hidden table and a table without a readable column give the same error (`TABLE_NOT_FOUND`) in `DESCRIBE`, `SHOW COLUMNS` and `SHOW CREATE TABLE`; `USE` answers a missing and a hidden schema with the same `SCHEMA_NOT_FOUND`.
+
+**Known differences from Trino.**
+
+- Write statements, DDL, `CALL`, `EXPLAIN`, `SHOW STATS`, `SHOW GRANTS`, `SHOW ROLES` and `SHOW CREATE VIEW` are refused.
+- There are no transactions and no session properties: `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `SET SESSION`, `SET ROLE` and `SET TIME ZONE` answer `NOT_SUPPORTED`. Clients must stay in autocommit mode, which is the default of all three clients. The time zone of the client has no effect.
+- A query on a missing or forbidden table answers `PERMISSION_DENIED`, never `TABLE_NOT_FOUND`, so the answer does not tell the two apart.
+- `USING` accepts no expressions, arrays, maps, rows, `infinity()` or `nan()`. `DESCRIBE INPUT` reports every parameter type as `unknown`. `DESCRIBE OUTPUT` runs the statement with `NULL` parameters and one row at most, and leaves catalog, schema, table and `Aliased` empty.
+- A column may repeat the schema of its table (`dbo.orders.id`) only while the statement reads one table with that name; otherwise use an alias.
+- Joins, subqueries, grouping and aggregates over metadata relations are refused. Metadata filters ignore upper and lower case. `information_schema.tables` does not list the metadata relations themselves, and view definitions are not published.
+- `SHOW SCHEMAS`, `SHOW TABLES` and `information_schema` without a session catalog list all visible catalogs instead of failing. `SHOW TABLES` of a missing or hidden schema returns an empty list.
+- Character types are reported as `varchar` without a length, and times with three fractional digits.
+- `version()` returns the version of the gateway. Results are sent directly; the spooled protocol is not offered. The option `validateConnection` of the `trino-jdbc` driver needs a route the gateway does not have; leave it off. Session defaults are written into the statement before it is compiled, so error positions of semantic errors can be shifted.
 
 ```bash
-# Execute query using Trino CLI or curl with synchronous wait_timeout:
+# The protocol without a client library:
 curl -X POST http://localhost:8080/v1/statement \
   -H "Authorization: Bearer <user-token>" \
+  -H "X-Trino-User: ada" \
   -H "X-Trino-Wait-Timeout: 5s" \
   -H "X-Trino-Catalog: sales" \
   -H "Content-Type: text/plain" \
@@ -131,24 +171,24 @@ curl -X POST http://localhost:8080/v1/statement \
 # }
 ```
 
-### 4.2 Asynchronous Continuation (`wait_timeout` Exceeded)
+### 4.2 Asynchronous Continuation (Wait Time Exceeded)
 
 ```bash
 # Initial request with short timeout (e.g. 50ms):
 # Response (HTTP 200 OK):
 # {
 #   "id": "20261008_080000_00002_def456",
-#   "nextUri": "/v1/statement/queued/20261008_080000_00002_def456",
+#   "nextUri": "http://localhost:8080/v1/statement/executing/20261008_080000_00002_def456/0",
 #   "stats": { "state": "RUNNING", "elapsedTimeMillis": 50 }
 # }
 
 # Poll continuation URI:
-curl -X GET http://localhost:8080/v1/statement/queued/20261008_080000_00002_def456 \
+curl -X GET http://localhost:8080/v1/statement/executing/20261008_080000_00002_def456/0 \
   -H "Authorization: Bearer <user-token>" \
   -H "X-Trino-Wait-Timeout: 5s"
 
 # Cancel running statement:
-curl -X DELETE http://localhost:8080/v1/statement/20261008_080000_00002_def456 \
+curl -X DELETE http://localhost:8080/v1/statement/executing/20261008_080000_00002_def456/0 \
   -H "Authorization: Bearer <user-token>"
 # Response: HTTP 204 No Content
 ```

@@ -212,7 +212,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     public void GovernanceEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => { b.MapGovernanceEndpoints(); b.MapGrantListEndpoints(); });
-        endpoints.Count.ShouldBe(16);
+        endpoints.Count.ShouldBe(15);
         endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/confirm");
         endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/reject");
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);

@@ -1,6 +1,8 @@
 namespace Autheris.Api.Endpoints;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -11,6 +13,7 @@ using Autheris.Api.Security;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Errors;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.Services;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
@@ -25,6 +28,9 @@ using Microsoft.Extensions.Options;
 public static partial class TrinoProtocolEndpoints
 {
     private const int MaxBodyBytes = 2 * 1024 * 1024;
+
+    /// <summary>Longest wait for the check of a session change (<c>USE</c>).</summary>
+    private static readonly TimeSpan SessionChangeTimeout = TimeSpan.FromSeconds(60);
 
     [GeneratedRegex(@"\b(INSERT|UPDATE|DELETE|MERGE)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DmlKeywordsRegex();
@@ -84,33 +90,53 @@ public static partial class TrinoProtocolEndpoints
             return;
         }
 
-        var sql = body!;
-
-        string? dataSource = httpContext.Request.Headers.TryGetValue("X-Trino-Catalog", out var catalogVal) && !string.IsNullOrWhiteSpace(catalogVal.ToString())
-            ? catalogVal.ToString().Trim()
-            : null;
-
-        var statementClass = WebSqlEndpoints.ClassifyStatement(sql, logger);
-        if (statementClass == WebSqlEndpoints.RequestStatementClass.Write ||
-            (statementClass == WebSqlEndpoints.RequestStatementClass.Unparsable && DmlKeywordsRegex().IsMatch(sql)))
+        TrinoResolvedStatement resolved;
+        List<KeyValuePair<string, string>>? sessionHeaders = null;
+        try
         {
-            await DmlRequestGuard.AuditRejectionAsync(httpContext, dataSource, Autheris.Application.Sql.DmlDenyCodes.TransportNotWired, logger);
-            var failure = new SqlFailure(SqlFailureKind.PolicyDenied, SqlFailureClassifier.GenericAccessDeniedMessage, "ACCESS_DENIED");
-            await TrinoQueryResultsWriter.WriteAsync(httpContext, new StatementExecutionStatus(GenerateStatementId(), "FAILED", null, null, 0, Failure: failure), 0, ct);
+            var prepared = TrinoSessionHeaders.ReadPreparedStatements(httpContext);
+            resolved = TrinoStatementResolver.Resolve(body!, TrinoSessionHeaders.ReadSession(httpContext), prepared);
+            if (resolved.Update is { } update)
+            {
+                sessionHeaders = TrinoSessionHeaders.Announce(update, prepared);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            await WriteFailureAsync(httpContext, GenerateStatementId(), SqlFailureClassifier.Classify(ex), 0, ex, ct);
+            return;
+        }
+
+        // a prepared statement is held to the same rule as a statement that runs
+        var sql = resolved.Sql ?? resolved.Update?.AddedPrepare?.Sql;
+        var statementClass = sql is null ? WebSqlEndpoints.RequestStatementClass.Read : WebSqlEndpoints.ClassifyStatement(sql, logger);
+        if (statementClass == WebSqlEndpoints.RequestStatementClass.Write ||
+            (statementClass == WebSqlEndpoints.RequestStatementClass.Unparsable && DmlKeywordsRegex().IsMatch(sql!)))
+        {
+            await DmlRequestGuard.AuditRejectionAsync(httpContext, resolved.DataSource, Autheris.Application.Sql.DmlDenyCodes.TransportNotWired, logger);
+            await WriteFailureAsync(httpContext, GenerateStatementId(), new SqlFailure(SqlFailureKind.PolicyDenied, SqlFailureClassifier.GenericAccessDeniedMessage, "ACCESS_DENIED"), 0, null, ct);
+            return;
+        }
+
+        if (resolved.Sql is null)
+        {
+            Announce(httpContext, sessionHeaders);
+            await TrinoQueryResultsWriter.WriteAsync(httpContext, AnswerWithoutQuery(resolved), 0, null, resolved.Update?.UpdateType, ct);
             return;
         }
 
         var webSqlOptions = gatewayOptions.Value.WebSql ?? new WebSqlOptions();
-        var rowLimit = SqlRowLimit.For(webSqlOptions, gatewayOptions.Value.RowLimits?.Trino);
         var stepUpContext = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>();
         var governedRequest = new GovernedSqlQueryRequest(
-            Sql: sql,
-            Parameters: null,
-            DataSourceName: dataSource,
+            Sql: resolved.Sql,
+            Parameters: resolved.Parameters,
+            DataSourceName: resolved.DataSource,
             Transport: SqlTransports.Trino)
         {
-            RowLimit = rowLimit,
-            StepUpTicketId = stepUpContext?.SuppliedTicketId
+            // only the columns of a described statement are returned, so one row is enough
+            RowLimit = resolved.Session.DescribeOutput ? new SqlRowLimit(1, 1) : SqlRowLimit.For(webSqlOptions, gatewayOptions.Value.RowLimits?.Trino),
+            StepUpTicketId = stepUpContext?.SuppliedTicketId,
+            TrinoSession = resolved.Session with { User = resolved.Session.User ?? owner.Value }
         };
         governedRequest.BindStepUpOperation(stepUpContext);
 
@@ -124,17 +150,54 @@ public static partial class TrinoProtocolEndpoints
                 governedRequest,
                 httpContext.User,
                 owner,
-                waitTimeout,
+                resolved.Update is null ? waitTimeout : SessionChangeTimeout,
                 DataSourceTransportFlags.Trino,
                 ct);
 
-            await TrinoQueryResultsWriter.WriteAsync(httpContext, status, token: 0, ct: ct);
+            if (resolved.Update is null || status.State is not ("QUEUED" or "RUNNING"))
+            {
+                if (status.State == "FINISHED")
+                {
+                    Announce(httpContext, sessionHeaders);
+                }
+
+                await TrinoQueryResultsWriter.WriteAsync(httpContext, status, 0, null, resolved.Update?.UpdateType, ct);
+                return;
+            }
+
+            // the session headers belong to the response that ends the statement, so a session change is never continued by polling
+            await statementManager.CancelStatementAsync(status.StatementId, httpContext.User, owner, ct);
+            await WriteFailureAsync(httpContext, status.StatementId, new SqlFailure(SqlFailureKind.Timeout, SqlFailureClassifier.GenericTimeoutMessage), 0, null, ct);
         }
         catch (Exception ex)
         {
-            var failure = SqlFailureClassifier.Classify(ex);
-            await TrinoQueryResultsWriter.WriteAsync(httpContext, new StatementExecutionStatus(GenerateStatementId(), "FAILED", null, null, 0, Failure: failure), 0, ex, ct);
+            await WriteFailureAsync(httpContext, GenerateStatementId(), SqlFailureClassifier.Classify(ex), 0, ex, ct);
         }
+    }
+
+    private static Task WriteFailureAsync(HttpContext httpContext, string statementId, SqlFailure failure, long token, Exception? exception, CancellationToken ct) =>
+        TrinoQueryResultsWriter.WriteAsync(httpContext, new StatementExecutionStatus(statementId, "FAILED", null, null, 0, Failure: failure), token, exception, ct);
+
+    private static void Announce(HttpContext httpContext, List<KeyValuePair<string, string>>? headers)
+    {
+        foreach (var (name, value) in headers ?? [])
+        {
+            httpContext.Response.Headers[name] = value;
+        }
+    }
+
+    /// <summary>The result of a statement that reads nothing: a session change, or the parameters of a prepared statement.</summary>
+    private static StatementExecutionStatus AnswerWithoutQuery(TrinoResolvedStatement resolved)
+    {
+        if (resolved.DescribedParameters is not { } count)
+        {
+            return new StatementExecutionStatus(GenerateStatementId(), "FINISHED", [], [], 0);
+        }
+
+        var rows = Enumerable.Range(0, count).Select(static i => (IReadOnlyList<object?>)[(long)i, "unknown"]).ToList();
+        return new StatementExecutionStatus(
+            GenerateStatementId(), "FINISHED", ["Position", "Type"], rows, 0,
+            ColumnTypes: [TrinoColumnTypes.Map(new SqlResultColumn("Position", typeof(long)), []), TrinoColumnType.Varchar]);
     }
 
     internal static async Task HandleTrinoPoll(
@@ -182,8 +245,7 @@ public static partial class TrinoProtocolEndpoints
         }
         catch (Exception ex)
         {
-            var failure = SqlFailureClassifier.Classify(ex);
-            await TrinoQueryResultsWriter.WriteAsync(httpContext, new StatementExecutionStatus(statementId, "FAILED", null, null, 0, Failure: failure), token, ex, ct);
+            await WriteFailureAsync(httpContext, statementId, SqlFailureClassifier.Classify(ex), token, ex, ct);
         }
     }
 

@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the JDBC driver (DBeaver)
+  run in the integration tests (#2065). New are prepared statements (`PREPARE`, `EXECUTE`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`,
+  `DESCRIBE INPUT`, `DESCRIBE OUTPUT`) with typed bind parameters, `USE`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW SESSION`,
+  constant queries such as `SELECT 1` and `SELECT version()`, and quoted names, `DISTINCT` and functions in metadata queries. The
+  documentation lists the tested versions and the known differences from Trino.
+- `X-Trino-Schema` sets the default schema, and `X-Trino-Source` is recorded as `clientSource` in the audit entry of a Trino statement (#2065).
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
   administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
@@ -36,6 +42,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- Trino protocol (#2065): with `X-Trino-Catalog`, `SHOW SCHEMAS`, `SHOW TABLES` and `information_schema` list only that catalog. A statement
+  may name another catalog than the session. Metadata reports Trino type names instead of the type names of the source and typed numbers
+  instead of text, and `information_schema.columns` has the column `column_default`. The error codes of `QUERY_QUEUE_FULL` and
+  `EXCEEDED_TIME_LIMIT` are the numbers of Trino (131074 and 131075).
 - The "GDPR Art. 15" report is called what it is in all texts: a table access report that lists who queried a table through the gateway
   (#2065). The PDF title and file name (`Table_Access_Report_...`), the text in `legalBasisNotice` and two error messages change. The
   route, the GraphQL fields and the options keep their names.

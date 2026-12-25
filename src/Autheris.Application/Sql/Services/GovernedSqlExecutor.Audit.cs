@@ -148,6 +148,11 @@ public sealed partial class GovernedSqlExecutor
             details.WithField(MaskedAggregatesOption.PropertyName, MaskedAggregatesOption.NullValue);
         }
 
+        if (request.TrinoSession?.Source is { } clientSource)
+        {
+            details.WithField(GovernedQueryAuditFields.ClientSource, clientSource);
+        }
+
         // never parsed again on the deny path: the estimate exists only when Stage 1 of this request produced an analysis
         if (dmlContext.Analysis is { } stage1)
         {
