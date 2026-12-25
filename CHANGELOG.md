@@ -38,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- Change events are delivered by the same access decision as queries, and by nothing else. A table of a delegated data source delivers no
+  change events, because the row rules of its source cannot be applied to an event. Events of a table with a mandatory row policy, or whose
+  row policy reads keys from another table, stay undelivered.
 - An access plan with a `rowFilter`, or with a grant that names no column, is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`,
   `ACCESS_PLAN_COLUMNS_REQUIRED`), when it is made and when a stored plan is applied. Earlier versions accepted the filter without applying
   it: list the grants that access plans created and review them (runbook, section 4.ak5).
@@ -144,7 +147,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   whose own call times out, no longer stops the timeout sweep.
 - `live` and `onDemand` data products recover from a failed load: a later read loads them again. The pause between two attempts starts at 10
   seconds and grows with every failure up to 5 minutes; it is 1 to 15 minutes when waiting does not repair the cause (a definition the source
-  refuses, missing rights, a load limit). A product whose base object was inactive for a while is readable again within about a minute after
+  refuses, missing rights, a load limit). A changed definition, limit or load setting ends the pause. A product whose base object was inactive for a while is readable again within about a minute after
   the base object is active.
 - The last result of a `live` or `onDemand` product stays available as the fallback of a failed reload until `maxStaleness`; without one for
   1 minute (`live`) or 15 minutes after its ttl (`onDemand`). A data product whose new result is empty no longer keeps serving the previous rows.
@@ -154,6 +157,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Joined tables with columns of the same name and different masks can be queried together; every column keeps its own mask.
 - The rows of a finished statement and of an async job are handed out only while the values of row scopes, column rules per row and masks are
   the ones the result was produced with. Job results from before this version have to be requested again.
+- A finished statement and a materialized copy are checked again after every change of a grant, a row policy or the rules of their tables,
+  and at the latest every 5 seconds, so a grant that ended by its date ends them too. When the access changed, run the statement again.
+- A row policy, caller attribute or trusted document that was saved applies to the first request after the save, also while the gateway
+  still loads the new state.
 - With `GovernanceDb:Migrations:AllowNewerSchema=true` a replica stays ready next to a newer governance schema and reports it as degraded.
   The runbook (4.ac) describes rolling upgrades; the upgrade from 3.4.0 to a release with schema steps needs a short maintenance window.
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
