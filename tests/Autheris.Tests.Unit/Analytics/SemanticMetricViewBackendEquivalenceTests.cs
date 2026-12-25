@@ -327,7 +327,8 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         RecordingSqlExecutor SqlExecutor,
         List<string> Warnings)> CreateHarnessAsync(
         TableMetadata mvTable,
-        string manifestJson = SemanticManifestJson)
+        string manifestJson = SemanticManifestJson,
+        int defaultMinGroupSize = 1)
     {
         var opts = Options.Create(new GatewayOptions
         {
@@ -360,8 +361,8 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             consentRepository: consentRepo);
         await ingestion.ParseAndIngestAsync(manifestJson);
 
-        // Without a default minimum both routes return every group; a test about the minimum declares it on the view.
-        var analyticsOpts = Options.Create(new AnalyticsOptions { Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = 1 } });
+        // Without a default minimum both routes return every group.
+        var analyticsOpts = Options.Create(new AnalyticsOptions { Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = defaultMinGroupSize } });
         var rewriter = new GovernedSqlRewriter(
             opts,
             consentResolution: resolution,
@@ -618,7 +619,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         builtMv!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.MetricView);
         builtMv.Table.SourceMeta!["semantic_model"].ShouldBe("orders");
 
-        var (service, _, _, _, _) = await CreateHarnessAsync(builtMv, noPointerManifest);
+        var (service, _, _, _, _) = await CreateHarnessAsync(builtMv, noPointerManifest, defaultMinGroupSize: 5);
         var result = await service.QueryMetricsAsync(
             MakeCaller(),
             new MetricQueryRequest(["total_revenue"], GroupBy: ["region"]));
