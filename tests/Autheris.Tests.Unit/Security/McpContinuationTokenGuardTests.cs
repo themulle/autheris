@@ -158,7 +158,7 @@ public sealed class McpContinuationTokenGuardTests
         {
             token = MintLookalike(Minter("materialization"));
             var json = JsonSerializer.Serialize(new { handle = token });
-            stored = new StoredIdempotentApiResponse("h", 200, "application/json", json, null, null, GatewayMintedValues.TokensIn(json));
+            stored = new StoredIdempotentApiResponse("h", 200, "application/json", json, null) { MintedTokens = GatewayMintedValues.TokensIn(json) };
             await ctx.Response.WriteAsJsonAsync(new { });
         });
         stored = JsonSerializer.Deserialize<StoredIdempotentApiResponse>(JsonSerializer.Serialize(stored));

@@ -347,8 +347,10 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             contentType,
             json,
             eTag.Length == 0 ? null : eTag,
-            location.Length == 0 ? null : location,
-            Autheris.Application.Security.GatewayMintedValues.TokensIn(json) is { Count: > 0 } minted ? minted : null);
+            location.Length == 0 ? null : location)
+        {
+            MintedTokens = Autheris.Application.Security.GatewayMintedValues.TokensIn(json) is { Count: > 0 } minted ? minted : null,
+        };
         return true;
     }
 

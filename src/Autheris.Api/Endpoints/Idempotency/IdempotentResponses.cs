@@ -199,5 +199,8 @@ internal sealed record StoredIdempotentApiResponse(
     string ContentType,
     string JsonBody,
     string? ETag,
-    string? Location = null,
-    IReadOnlyList<string>? MintedTokens = null);
+    string? Location = null)
+{
+    /// <summary>The tokens the gateway minted for the stored body: a replay marks them again, so the output filters leave them unchanged.</summary>
+    public IReadOnlyList<string>? MintedTokens { get; init; }
+}
