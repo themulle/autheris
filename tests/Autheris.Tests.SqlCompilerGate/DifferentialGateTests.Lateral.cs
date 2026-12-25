@@ -63,6 +63,8 @@ public static class LateralGateShapes
 
     private static IEnumerable<RowDef> Latest(IEnumerable<RowDef> rows) => rows.OrderByDescending(r => Number(r, "amount")).ThenByDescending(r => r.Id);
 
+    public const string WindowShape = "nulls-last-window-key-named-like-its-own-alias";
+
     // The gate rows hold no NULL, so the NULL placement shapes sort by the status without the value 'open'.
     private const string ScoredOrders = "(SELECT id, customer_id, NULLIF(status, 'open') AS score FROM orders)";
 
@@ -76,7 +78,7 @@ public static class LateralGateShapes
         new LateralShape("nulls-last-key-named-like-an-outer-alias",
             $"SELECT c.id AS score, l.id FROM customers c LEFT JOIN LATERAL (SELECT o.id FROM {ScoredOrders} o WHERE o.customer_id = c.id ORDER BY score ASC NULLS LAST, id LIMIT 1) l ON true",
             "customers", "orders", OrderOfCustomer, rows => ByScoreNullsLast(rows).Take(1), KeepOuterRows: true),
-        new LateralShape("nulls-last-window-key-named-like-its-own-alias",
+        new LateralShape(WindowShape,
             $"SELECT c.id, l.id FROM customers c LEFT JOIN LATERAL (SELECT x.id FROM (SELECT o.id, o.customer_id, ROW_NUMBER() OVER (PARTITION BY o.customer_id ORDER BY score ASC NULLS LAST, id) AS score FROM {ScoredOrders} o) x WHERE x.customer_id = c.id AND x.score = 1) l ON true",
             "customers", "orders", OrderOfCustomer, rows => ByScoreNullsLast(rows).Take(1), KeepOuterRows: true),
         new LateralShape("left-join-lateral-on-true",
@@ -140,7 +142,10 @@ public static class LateralGateShapes
 public sealed class DatabricksLateralGateTests
 {
     public static IEnumerable<object[]> Shapes() =>
-        LateralGateShapes.All.Select(s => new object[] { s.Name, s.Sql });
+        LateralGateShapes.All
+            // The row policy guard of Databricks refuses the window over a policy table before the LATERAL is looked at.
+            .Where(s => s.Name != LateralGateShapes.WindowShape)
+            .Select(s => new object[] { s.Name, s.Sql });
 
     [Theory]
     [MemberData(nameof(Shapes))]
