@@ -186,6 +186,18 @@ public sealed class TrinoSessionTests
         reply.Submitted.Sql.ShouldBe("SELECT id FROM sales.dbo.orders WHERE id = NULL");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task DescribeOutput_IsAnotherStepUpOperationThanTheStatement()
+    {
+        var prepared = Prepared("p", "SELECT id FROM sales.dbo.orders");
+        var execute = (await SendAsync("EXECUTE p", null, prepared)).Submitted.ShouldNotBeNull();
+        var describe = (await SendAsync("DESCRIBE OUTPUT p", null, prepared)).Submitted.ShouldNotBeNull();
+
+        describe.Sql.ShouldBe(execute.Sql);
+        describe.StepUpPayload().ShouldNotBe(execute.StepUpPayload());
+    }
+
     private sealed record Reply(JsonElement Body, IHeaderDictionary Headers, GovernedSqlQueryRequest? Submitted);
 
     private sealed class RecordingStatementManager(Func<GovernedSqlQueryRequest, StatementExecutionStatus> run) : IWebSqlStatementManager

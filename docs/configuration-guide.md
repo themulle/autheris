@@ -611,14 +611,14 @@ Configures deterministic pseudonymization (`HMAC_SHA256`) and masking caches.
 
 ---
 
-### 2.8 `Audit` (Tamper-Proof HMAC-SHA256 Audit Hash Chain)
+### 2.8 `Audit` (Tamper-Evident HMAC-SHA256 Audit Hash Chain)
 
-Logs data accesses tamper-proof in a cryptographically chained HMAC-SHA256 audit chain (`AUDIT_LOG_ENTRIES`). By using a secret HMAC key (from a mounted secret file, configuration or environment), the chain cannot be modified unnoticed even with direct write access to the relational governance DB.
+Logs data accesses in an HMAC-SHA256 hash chain (`AUDIT_LOG_ENTRIES`). Without the secret HMAC key (from a mounted secret file, configuration or environment), a change made directly in the governance database is found by the chain verification.
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `TierBAggregationWindowSeconds` | `int` | `1 .. 3600` | `60` | Aggregation interval for non-critical tier-B bulk accesses. |
-| `AuditLogRetentionDays` | `int` | `1 .. 7300` | `3650` (10 years) | Statutory retention period for audit logs. |
+| `AuditLogRetentionDays` | `int` | `1 .. 7300` | `3650` (10 years) | Retention period for audit logs. Set it to the period your organization has to keep them. |
 | `VerifyHashChainIntervalHours` | `int` | `1 .. 168` | `24` | Cyclic background integrity check of the entire audit chain using timing-safe `FixedTimeEquals`. |
 | `HmacSecretKeyVaultRef` | `string` | Secret name | `"GQL-GATEWAY-AUDIT-HMAC-SECRET"` | Secret name of the HMAC key of the audit chain. Outside Development, must resolve to at least 32 UTF-8 bytes (recommended: Base64 of >= 32 random bytes). |
 | `ElasticsearchSinkUrl` | `string` | URL | `""` | Optional secondary sink for SIEM systems (Splunk / Elasticsearch). |
@@ -997,8 +997,8 @@ Trino clients connect to the gateway as to a Trino coordinator. The tested clien
   - `X-Trino-User`: Required by the protocol. It is not an identity: the caller is always the authenticated user.
   - `X-Trino-Catalog`: Default catalog (data source) of table names without a catalog, of `SHOW` statements and of `information_schema`.
   - `X-Trino-Schema`: Default schema of table names without a schema.
-  - `X-Trino-Prepared-Statement`: The prepared statements of the client session. The gateway stores none. At most 64 statements and 24,576 encoded characters.
-  - `X-Trino-Source`: Recorded as `clientSource` in the audit entry of the statement (at most 128 characters). It is a label chosen by the client.
+  - `X-Trino-Prepared-Statement`: The prepared statements of the client session. The gateway stores none. At most 64 statements and 16,384 encoded characters; above that `PREPARE` is refused and `EXECUTE IMMEDIATE` can be used. The web server accepts 32 KB for all headers of a request and refuses a larger request without a Trino error, so a login token of more than about 14 KB leaves less room for prepared statements.
+  - `X-Trino-Source`: Recorded as `clientSource` (at most 128 characters) in the audit entry of the request, for every statement, and in the entry of a governed query on one data source. Other entries of the same statement (per table, across data sources, a refused write) do not repeat it. It is a label chosen by the client.
   - `X-Trino-Wait-Timeout`: How long a request waits for a synchronous result (e.g. `5s`, `500ms`, `1m`).
   - Every other `X-Trino-*` header (session properties, roles, transaction, time zone, client tags, spooled encodings) is accepted and has no effect.
 - **Response headers:** `X-Trino-Added-Prepare`, `X-Trino-Deallocated-Prepare`, `X-Trino-Set-Catalog` and `X-Trino-Set-Schema` announce the session changes of `PREPARE`, `DEALLOCATE PREPARE` and `USE`.

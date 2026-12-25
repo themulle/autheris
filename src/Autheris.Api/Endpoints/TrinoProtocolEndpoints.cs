@@ -92,10 +92,17 @@ public static partial class TrinoProtocolEndpoints
 
         TrinoResolvedStatement resolved;
         List<KeyValuePair<string, string>>? sessionHeaders = null;
+        var session = TrinoSessionHeaders.ReadSession(httpContext);
+        if (session.Source is not null && httpContext.Features.Get<Autheris.Domain.Audit.AuditContext>() is { } requestAudit)
+        {
+            // the entry of the request itself: metadata statements and session changes have no other one
+            requestAudit.AdditionalDetails["clientSource"] = session.Source;
+        }
+
         try
         {
             var prepared = TrinoSessionHeaders.ReadPreparedStatements(httpContext);
-            resolved = TrinoStatementResolver.Resolve(body!, TrinoSessionHeaders.ReadSession(httpContext), prepared);
+            resolved = TrinoStatementResolver.Resolve(body!, session, prepared);
             if (resolved.Update is { } update)
             {
                 sessionHeaders = TrinoSessionHeaders.Announce(update, prepared);
@@ -136,6 +143,8 @@ public static partial class TrinoProtocolEndpoints
             // only the columns of a described statement are returned, so one row is enough
             RowLimit = resolved.Session.DescribeOutput ? new SqlRowLimit(1, 1) : SqlRowLimit.For(webSqlOptions, gatewayOptions.Value.RowLimits?.Trino),
             StepUpTicketId = stepUpContext?.SuppliedTicketId,
+            // an approval of the statement is not used up by its description
+            StepUpOutputKind = resolved.Session.DescribeOutput ? "describe-output" : null,
             TrinoSession = resolved.Session with { User = resolved.Session.User ?? owner.Value }
         };
         governedRequest.BindStepUpOperation(stepUpContext);

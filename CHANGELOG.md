@@ -25,9 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the `trino-jdbc` driver (DBeaver)
   run in the integration tests (#2065). New are prepared statements (`PREPARE`, `EXECUTE`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`,
   `DESCRIBE INPUT`, `DESCRIBE OUTPUT`) with typed bind parameters, `USE`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW SESSION`,
-  constant queries such as `SELECT 1` and `SELECT version()`, and quoted names, `DISTINCT` and functions in metadata queries. The
+  constant queries such as `SELECT 1` and `SELECT version()`, and quoted names and aliases in metadata queries. The
   documentation lists the tested versions and the known differences from Trino.
-- `X-Trino-Schema` sets the default schema, and `X-Trino-Source` is recorded as `clientSource` in the audit entry of a Trino statement (#2065).
+- `X-Trino-Schema` sets the default schema, and `X-Trino-Source` is recorded as `clientSource` in the audit entries of a Trino statement (#2065).
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
   administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
@@ -144,12 +144,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Startup warnings appear in the log, also for settings without effect.
 
 ### Removed
+- Documentation: statements about compliance with SEC Rule 17a-4, HIPAA, BaFin and GDPR, and about an export to S3 Object Lock, which the
+  product does not have (#2065). The documents describe the hash chain, the signed anchors and the optional WORM directory instead.
 - **Breaking:** the EU AI Act Article 10 certificate: the route `GET /api/v1/governance/eu-ai-act/article-10-certificate`, its response
   headers and the policy `ComplianceCertificateRead` (#2065). Its seal was a plain hash without a key and did not prove anything. The audit
   chain, its signed anchors, the audit listing and the other exports are unchanged; use them as evidence.
 - Sizing and latency figures in the documentation that no measurement backs (#2065).
 
 ### Fixed
+- PostgreSQL: a timestamp value with an offset other than UTC no longer fails when it is bound (SQL parameters, GraphQL filters, row writes,
+  relations across data sources), and a UUID parameter can be compared with a `uuid` column (#2065).
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
 - Oracle results with more than 28 digits (`AVG`, `STDDEV`, divisions, wide `NUMBER` columns) arrive rounded to 28 digits instead of failing

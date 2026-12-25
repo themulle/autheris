@@ -19,8 +19,11 @@ internal static class TrinoSessionHeaders
     /// <summary>Most prepared statements a client may carry.</summary>
     internal const int MaxPreparedStatements = 64;
 
-    /// <summary>Most characters of all encoded prepared statements. It stays below the header limit of the web server (32 KB for all headers).</summary>
-    internal const int MaxPreparedStatementsLength = 24 * 1024;
+    /// <summary>
+    /// Most characters of all encoded prepared statements. The web server accepts 32 KB for all headers of a request and answers a larger
+    /// request itself, without a Trino error; the other half is left to the login token and the remaining headers.
+    /// </summary>
+    internal const int MaxPreparedStatementsLength = 16 * 1024;
 
     private const int MaxNameLength = 256;
     private const string PreparedStatementHeader = "X-Trino-Prepared-Statement";
