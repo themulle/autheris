@@ -72,7 +72,7 @@ public sealed class RefusedRequestPipelineTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(EarlyExits))]
-    public async Task RefusedRequest_IsCharged_AndAuditedAsOneDenialForAnonymousCallers(
+    public async Task RefusedRequest_IsCharged_AndNeverARequiredAuditRowForAnonymousCallers(
         string method, string path, bool tenantHeader, string? token, int status, bool anonymous)
     {
         for (var i = 0; i < Requests; i++)

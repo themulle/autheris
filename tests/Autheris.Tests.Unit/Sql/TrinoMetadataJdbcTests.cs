@@ -224,7 +224,7 @@ public sealed class TrinoMetadataJdbcTests
     [InlineData("(", ")")]
     [InlineData("NOT ", " ")]
     [Trait("Category", "Security")]
-    public async Task InformationSchema_VeryDeepStatement_IsRefused(string open, string close)
+    public async Task InformationSchema_VeryLargeStatement_IsRefusedBeforeItIsParsed(string open, string close)
     {
         var rig = new Rig([Orders], [Obj(Orders)]);
         string Statement(int levels) => "SELECT table_name FROM information_schema.tables WHERE " + Nested(levels, open, close);
