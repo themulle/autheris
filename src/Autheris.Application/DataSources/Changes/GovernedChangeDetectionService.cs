@@ -72,7 +72,8 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             : Encoding.UTF8.GetBytes(_options.SigningSecret);
     }
 
-    public async Task<ChangeCheckResult> CheckTableModifiedAsync(
+    /// <summary>Runs the token check under the caller's per-scope limits (concurrency, duration), like the delta read.</summary>
+    public Task<ChangeCheckResult> CheckTableModifiedAsync(
         TableIdentifier table,
         ClaimsPrincipal user,
         string? ifNoneMatchToken = null,
@@ -80,6 +81,18 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
+
+        return _scopeGuard.RunAsync(user, apiKey: null, clientIp, (_, scopedCt) =>
+            CheckTableModifiedScopedAsync(table, user, ifNoneMatchToken, clientIp, scopedCt), ct);
+    }
+
+    private async Task<ChangeCheckResult> CheckTableModifiedScopedAsync(
+        TableIdentifier table,
+        ClaimsPrincipal user,
+        string? ifNoneMatchToken,
+        string? clientIp,
+        CancellationToken ct)
+    {
 
         var metadata = await RequireTableMetadataAsync(table, ct).ConfigureAwait(false);
         var decision = await GovernedQueryStages.AuthorizeTableAsync(

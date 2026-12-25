@@ -139,9 +139,15 @@ public sealed class SqlEndpointLoader : IDisposable
         var definition = ParseSqlContent(content, defaultName);
         if (definition != null)
         {
+            string key = Path.GetFullPath(filePath);
+            if (_fileToEndpointName.Any(entry => !string.Equals(entry.Key, key, StringComparison.Ordinal) &&
+                                                 string.Equals(entry.Value, definition.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"The SQL endpoint name '{SanitizeHeaderValue(definition.Name)}' of file '{filePath}' is already declared by another file.");
+            }
+
             _registry.Register(definition);
 
-            string key = Path.GetFullPath(filePath);
             if (_fileToEndpointName.TryGetValue(key, out var previousName) &&
                 !string.Equals(previousName, definition.Name, StringComparison.OrdinalIgnoreCase))
             {
@@ -704,6 +710,7 @@ public sealed class SqlEndpointLoader : IDisposable
         {
             _watcher = new FileSystemWatcher(directoryPath, "*.sql")
             {
+                IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
                 EnableRaisingEvents = true
             };

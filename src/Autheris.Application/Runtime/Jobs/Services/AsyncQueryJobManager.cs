@@ -101,7 +101,14 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             _scratchDirectory = Path.GetFullPath(Path.Combine(basePath, "scratch", "jobs"));
         }
 
-        Directory.CreateDirectory(_scratchDirectory);
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(_scratchDirectory);
+        }
+        else
+        {
+            Directory.CreateDirectory(_scratchDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     public ChannelReader<AsyncJobExecutionItem> Reader => _channel.Reader;

@@ -28,6 +28,21 @@ using Xunit;
 
 public sealed class WebSqlResultJsonTests
 {
+    [Theory]
+    [InlineData(null, null, "decimal")]
+    [InlineData(10, 2, "decimal(10,2)")]
+    public void DecimalColumn_IsAnnouncedWithItsPrecisionOnlyWhenKnown(int? precision, int? scale, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var w = new Utf8JsonWriter(stream))
+        {
+            WebSqlResultJson.WriteColumn(w, "avg_amount", new SqlResultColumn("avg_amount", typeof(decimal), precision, scale), masked: false);
+        }
+
+        using var doc = JsonDocument.Parse(stream.ToArray());
+        doc.RootElement.GetProperty("type").GetString().ShouldBe(expected);
+    }
+
     private static IReadOnlyDictionary<string, object?> Row(params (string Key, object? Value)[] cells)
     {
         var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);

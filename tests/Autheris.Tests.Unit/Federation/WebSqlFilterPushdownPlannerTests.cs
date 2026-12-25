@@ -202,6 +202,26 @@ public sealed class WebSqlFilterPushdownPlannerTests
     }
 
     [Fact]
+    public void PushabilityEvaluator_DoesNotPushALikeWithAnEscapeClause()
+    {
+        var orderMeta = CreateTable("crm", "orders", DataSourceType.Sql, ["id", "code"]);
+        var decision = TableAccessDecision.Allowed(orderMeta.Identifier, new Dictionary<string, ColumnAccessLevel>
+        {
+            ["code"] = ColumnAccessLevel.Clear
+        }, hasUnconstrainedColumnAllow: true);
+        var querySpec = (QuerySpecification)((SelectStatement)Parse("SELECT * FROM orders WHERE code LIKE 'a!_%' ESCAPE '!'")).Body;
+        var conjunct = new SingleTableConjunct(
+            orderMeta.Identifier,
+            querySpec.Where!,
+            ["code"],
+            new ExtractedConjunct(querySpec.Where!, ConjunctOrigin.Where));
+
+        var eval = PushabilityEvaluator.Evaluate(conjunct, orderMeta, decision, DatabaseDialect.PostgreSql, vfPlan: null, new PredicatePushdownOptions());
+
+        eval.IsPushable.ShouldBeFalse();
+    }
+
+    [Fact]
     public void PushabilityEvaluator_EnforcesCollationRiskOnSqlServerStrings()
     {
         var orderMeta = CreateTable("crm", "orders", DataSourceType.Sql, ["id", "code"], dialect: DatabaseDialect.SqlServer);

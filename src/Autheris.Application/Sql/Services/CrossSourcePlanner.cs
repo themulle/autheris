@@ -451,7 +451,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                     }
                 }
             }
-            else if (parameters != null && t.Metadata.Table.DataSourceType == DataSourceType.Sql)
+            else if (parameters != null && vfPlan is null && t.Metadata.Table.DataSourceType == DataSourceType.Sql)
             {
                 pushdownFilter = Autheris.Application.Sql.Federation.Pushdown.PushedClauseBuilder.BuildPushdown(statement, t.Target, t.Metadata, dec, parameters, plannedTables, out paramAudit);
             }

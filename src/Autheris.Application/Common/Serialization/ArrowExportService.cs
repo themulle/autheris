@@ -185,6 +185,24 @@ public sealed class ArrowExportService : IArrowExportService
         return ColumnKind.String;
     }
 
+    private const int DecimalScale = 18;
+    private const decimal DecimalLimit = 1e20m;
+
+    /// <summary>Whether every decimal of the column fits <c>Decimal128(38, 18)</c> without losing digits; otherwise the column is exported as text.</summary>
+    private static bool AllDecimalsFit(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, string columnName)
+    {
+        foreach (var row in rows)
+        {
+            if (row.TryGetValue(columnName, out var val) && val is decimal d &&
+                (((decimal.GetBits(d)[3] >> 16) & 0xFF) > DecimalScale || decimal.Abs(d) >= DecimalLimit))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static ColumnKind InferColumnKind(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         string columnName)
@@ -193,6 +211,11 @@ public sealed class ArrowExportService : IArrowExportService
         {
             if (row.TryGetValue(columnName, out var val) && val is not null and not DBNull)
             {
+                if (val is decimal && !AllDecimalsFit(rows, columnName))
+                {
+                    return ColumnKind.String;
+                }
+
                 return val switch
                 {
                     bool => ColumnKind.Boolean,
@@ -350,7 +373,7 @@ public sealed class ArrowExportService : IArrowExportService
                 {
                     if (row.TryGetValue(columnName, out var val) && val is not null and not DBNull)
                     {
-                        builder.Append(val.ToString());
+                        builder.Append(val is IFormattable formattable ? formattable.ToString(null, CultureInfo.InvariantCulture) : val.ToString());
                     }
                     else
                     {

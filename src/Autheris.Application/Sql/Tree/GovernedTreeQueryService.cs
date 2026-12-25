@@ -623,7 +623,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             }
 
             bool allowStatementText = _options.Logging?.AllowStatementText ?? true;
-            if (_options.Logging?.LogGeneratedSql == allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            if (_options.Logging?.LogGeneratedSql == true && allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
             {
                 if (SqlTextScrubber.TryScrub(compiled.Sql, dialect, out var scrubbed, out var queryHash))
                 {

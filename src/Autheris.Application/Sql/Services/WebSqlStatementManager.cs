@@ -357,6 +357,12 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         }
 
         ValidateSessionOwnership(session, owner);
+        if (session.ExecutionTask.IsCompleted)
+        {
+            // a finished statement keeps its outcome: a write that committed is not reported as canceled
+            return true;
+        }
+
         session.IsCancelled = true;
         try { session.Cts.Cancel(); } catch (ObjectDisposedException) { }
         if (_clusterStore is not null)
@@ -479,7 +485,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
     {
         long elapsedMillis = session.Stopwatch.ElapsedMilliseconds;
 
-        if (session.IsCancelled)
+        // a statement that completed successfully reports its result even when a cancel arrived while it was finishing
+        if (session.IsCancelled && !session.ExecutionTask.IsCompletedSuccessfully)
         {
             return new StatementExecutionStatus(
                 session.StatementId, "CANCELED", null, null, elapsedMillis,
@@ -870,10 +877,17 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
     private void PurgeExpiredSessionsCore()
     {
-        var cutoff = DateTimeOffset.UtcNow - _retentionPeriod;
+        var now = DateTimeOffset.UtcNow;
+        var cutoff = now - _retentionPeriod;
         foreach (var (id, session) in _sessions)
         {
-            if (session.CreatedAt < cutoff && session.ExecutionTask.IsCompleted && _sessions.TryRemove(id, out var removed))
+            // the retention counts from the first time the finished statement is seen here, not from its submission: a long run keeps its result
+            if (session.ExecutionTask.IsCompleted)
+            {
+                session.FinishedAt ??= now;
+            }
+
+            if (session.FinishedAt is { } finishedAt && finishedAt < cutoff && _sessions.TryRemove(id, out var removed))
             {
                 ReleaseSession(removed);
             }
@@ -953,6 +967,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         public string StatementId { get; } = statementId;
         public string UserSid { get; } = userSid;
         public DateTimeOffset CreatedAt { get; } = createdAt;
+        public DateTimeOffset? FinishedAt { get; set; }
         public Stopwatch Stopwatch { get; } = stopwatch;
         public CancellationTokenSource Cts { get; } = cts;
         public Task<PreparedStatementResult> ExecutionTask { get; } = executionTask;

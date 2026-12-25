@@ -757,7 +757,7 @@ public sealed partial class GovernedTreeQueryService
             case DateTimeOffset dto: result = dto; return true;
             case DateTime dt: result = new DateTimeOffset(dt); return true;
             case DateOnly d: result = new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero); return true;
-            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result):
+            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out result):
                 return true;
             default:
                 result = default;
