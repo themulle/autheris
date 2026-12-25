@@ -39,7 +39,7 @@ public sealed partial class DiscoveryService
 
         if (IsSearchIndexUsable)
         {
-            var (directCandidates, sourceOnlyCandidates) = await SplitIndexHitsAsync(candidates, searchText, domainFilter, mode, language, orderByRelevance, ct)
+            var (directCandidates, allCandidates) = await SplitIndexHitsAsync(candidates, searchText, domainFilter, mode, language, orderByRelevance, ct)
                 .ConfigureAwait(false);
 
             if (directCandidates.Count > 0)
@@ -64,7 +64,9 @@ public sealed partial class DiscoveryService
                 }
             }
 
-            if (sourceOnlyCandidates.Count == 0 || !allowSourceOnly)
+            // No direct match is left for this caller: a table that matched on text the caller may not see is tried on its source text as well,
+            // at the place the index gives it.
+            if (allCandidates.Count == 0 || !allowSourceOnly)
             {
                 return [];
             }
@@ -74,7 +76,7 @@ public sealed partial class DiscoveryService
                 caller,
                 sid,
                 scopeKey,
-                sourceOnlyCandidates,
+                allCandidates,
                 language,
                 (table, projected) => DiscoveryVisibleTextMatcher.MatchesVisibleSearch(table, projected, searchText),
                 ct,
@@ -87,16 +89,17 @@ public sealed partial class DiscoveryService
         }
 
         var directFallback = new List<TableMetadata>(candidates.Count);
-        var sourceOnlyFallback = new List<TableMetadata>();
+        var sourceFallback = new List<TableMetadata>();
         foreach (var table in candidates)
         {
             if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, searchText))
             {
                 directFallback.Add(table);
             }
-            else if (DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, searchText))
+
+            if (DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, searchText))
             {
-                sourceOnlyFallback.Add(table);
+                sourceFallback.Add(table);
             }
         }
 
@@ -122,7 +125,7 @@ public sealed partial class DiscoveryService
             }
         }
 
-        if (sourceOnlyFallback.Count == 0 || !allowSourceOnly)
+        if (sourceFallback.Count == 0 || !allowSourceOnly)
         {
             return [];
         }
@@ -132,7 +135,7 @@ public sealed partial class DiscoveryService
             caller,
             sid,
             scopeKey,
-            sourceOnlyFallback,
+            sourceFallback,
             language,
             (table, projected) => DiscoveryVisibleTextMatcher.MatchesVisibleSearch(table, projected, searchText),
             ct,
@@ -147,11 +150,11 @@ public sealed partial class DiscoveryService
     private bool IsSearchIndexUsable => _searchEngine?.IsIndexReady == true && _searchEngine.IndexedTableCount > 0;
 
     /// <summary>
-    /// The index hits among <paramref name="candidates"/> in index order, split into direct matches (table or non-hidden column text) and
-    /// matches through source text only; a candidate the index does not hold yet is matched on its non-hidden text and follows the hits.
+    /// The index hits among <paramref name="candidates"/> in index order, and those of them that match directly (table or non-hidden column
+    /// text); a candidate the index does not hold yet is matched on its non-hidden text and follows the hits.
     /// <paramref name="restrictedLast"/> says that the caller moves the column-restricted tables behind the others.
     /// </summary>
-    private async Task<(List<TableMetadata> Direct, List<TableMetadata> SourceOnly)> SplitIndexHitsAsync(
+    private async Task<(List<TableMetadata> Direct, List<TableMetadata> All)> SplitIndexHitsAsync(
         List<TableMetadata> candidates,
         string searchText,
         string? domainFilter,
@@ -178,7 +181,7 @@ public sealed partial class DiscoveryService
             ct).ConfigureAwait(false);
 
         var directCandidates = new List<TableMetadata>(hits.Count);
-        var sourceOnlyCandidates = new List<TableMetadata>();
+        var allCandidates = new List<TableMetadata>(hits.Count);
         foreach (var hit in hits)
         {
             if (!candidateById.TryGetValue(hit.TableIdentifier, out var meta) || MatchedFormerTermsOnly(hit, meta, searchText))
@@ -190,10 +193,8 @@ public sealed partial class DiscoveryService
             {
                 directCandidates.Add(meta);
             }
-            else
-            {
-                sourceOnlyCandidates.Add(meta);
-            }
+
+            allCandidates.Add(meta);
         }
 
         foreach (var table in candidates)
@@ -206,14 +207,15 @@ public sealed partial class DiscoveryService
             if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, searchText))
             {
                 directCandidates.Add(table);
+                allCandidates.Add(table);
             }
             else if (DiscoveryTextSanitizer.MatchesSourceText(table.Table.SourceDescription, table.Table.SourceMeta, searchText))
             {
-                sourceOnlyCandidates.Add(table);
+                allCandidates.Add(table);
             }
         }
 
-        return (directCandidates, sourceOnlyCandidates);
+        return (directCandidates, allCandidates);
     }
 
     private static List<TableMetadata> SortRestrictedLastIfOrdered(
