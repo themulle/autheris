@@ -67,6 +67,7 @@ internal static class ConsentBypassDecision
                 allowed = allowed.WithMandatoryPredicate(mandatory.PredicateSql, mandatory.AppliedFilters, mandatory.AppliedBindings);
             }
         }
+        allowed = ColumnTypedRowPolicies.Apply(allowed, metadata);
         if (isProduct)
         {
             allowed = await applyProductColumnClasses(allowed, ct).ConfigureAwait(false);

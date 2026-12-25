@@ -371,6 +371,24 @@ public static partial class StreamingRowFilterAstEvaluator
                 return isNot;
             }
 
+            if (ColumnTypeOf(val) is not null)
+            {
+                bool unknown = listContainsNull;
+                foreach (var text in strSet)
+                {
+                    switch (CompareTyped(val, text))
+                    {
+                        case 0:
+                            return !isNot;
+                        case null:
+                            unknown = true;
+                            break;
+                    }
+                }
+
+                return unknown ? null : isNot;
+            }
+
             return null;
         };
     }
@@ -467,18 +485,31 @@ public static partial class StreamingRowFilterAstEvaluator
         var low = InspectValueExpression(betweenCtx.lower);
         var up = InspectValueExpression(betweenCtx.upper);
         if (low == null || up == null ||
-            low.Value.Kind != OperandKind.Constant || up.Value.Kind != OperandKind.Constant ||
-            !TryConvertToDecimal(low.Value.Value, out decimal lowNum) ||
-            !TryConvertToDecimal(up.Value.Value, out decimal upNum))
+            low.Value.Kind != OperandKind.Constant || up.Value.Kind != OperandKind.Constant)
         {
             return null;
         }
+
+        var (lower, upper) = (low.Value.Value, up.Value.Value);
+        bool texts = lower is string && upper is string;
+        decimal upNum = 0;
+        if (!texts && !(TryConvertToDecimal(lower, out _) && TryConvertToDecimal(upper, out upNum)))
+        {
+            return null;
+        }
+
+        _ = TryConvertToDecimal(lower, out decimal lowNum);
 
         return payload =>
         {
             if (!TryGetPayloadValue(payload, leftCol, out var val) || val == null || val is DBNull)
             {
                 return null;
+            }
+
+            if (texts)
+            {
+                return CompareTyped(val, lower) is { } fromLower && CompareTyped(val, upper) is { } fromUpper ? (fromLower >= 0 && fromUpper <= 0) != isNot : null;
             }
 
             if (TryConvertToDecimal(NormalizeValue(val), out decimal actual))
@@ -649,6 +680,10 @@ public static partial class StreamingRowFilterAstEvaluator
         {
             cmp = leftNum.CompareTo(rightNum);
         }
+        else if (CompareTyped(left, right) is { } typed)
+        {
+            cmp = typed;
+        }
         else
         {
             return null;
@@ -656,6 +691,38 @@ public static partial class StreamingRowFilterAstEvaluator
 
         return EvaluateCmp(opText, cmp);
     }
+
+    /// <summary>
+    /// A date, a timestamp or a uuid of the row against a text of the filter, by the rule of the typed policies
+    /// (<see cref="TrinoSqlEngine.Governance.PolicyValueTypes"/>); null when the text is not of that type.
+    /// </summary>
+    private static int? CompareTyped(object? left, object? right)
+    {
+        if ((ColumnTypeOf(left) ?? ColumnTypeOf(right)) is not { } type ||
+            !TrinoSqlEngine.Governance.PolicyValueTypes.TryReadRowValue(left, type, out var l) ||
+            !TrinoSqlEngine.Governance.PolicyValueTypes.TryReadRowValue(right, type, out var r))
+        {
+            return null;
+        }
+
+        return (l, r) switch
+        {
+            (Guid a, Guid b) => a.CompareTo(b),
+            (DateOnly a, DateOnly b) => a.CompareTo(b),
+            (DateTime a, DateTime b) => a.CompareTo(b),
+            (DateTimeOffset a, DateTimeOffset b) => a.CompareTo(b),
+            _ => null
+        };
+    }
+
+    private static string? ColumnTypeOf(object? value) => value switch
+    {
+        Guid => "uuid",
+        DateOnly => "date",
+        DateTime => "timestamp",
+        DateTimeOffset => "timestamptz",
+        _ => null
+    };
 
     private static bool? EvaluateCmp(string opText, int cmp)
     {

@@ -56,5 +56,12 @@ public sealed class PolicyPredicateRowPolicy : IRowPolicy
     internal PolicyPredicateRowPolicy WithPredicate(PolicyPredicate predicate) =>
         new(predicate, Dialect, _renderer);
 
+    /// <summary>This policy over <paramref name="map"/> of its predicate; the same instance when the predicate does not change.</summary>
+    internal PolicyPredicateRowPolicy Map(Func<PolicyPredicate, PolicyPredicate> map)
+    {
+        var mapped = map(Predicate);
+        return ReferenceEquals(mapped, Predicate) ? this : new PolicyPredicateRowPolicy(mapped, Dialect, _renderer);
+    }
+
     public RowPolicyText Project() => _text.Value;
 }

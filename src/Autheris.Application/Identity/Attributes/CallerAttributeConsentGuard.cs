@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -43,10 +44,20 @@ TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToke
             throw new ConsentOnAttributeSourceException();
         }
 
+        if (!hasAttribute && !filters.Any(ColumnTypedRowPolicies.IsLiteral))
+        {
+            return;
+        }
+
+        var metadata = await _tables().GetTableMetadataAsync(table, ct).ConfigureAwait(false);
         if (hasAttribute)
         {
-            var metadata = await _tables().GetTableMetadataAsync(table, ct).ConfigureAwait(false);
             ConsentRowFilterAttributeValidator.ValidateAgainstRegistry(filters, snapshot, _options, metadata);
+        }
+
+        if (metadata is not null)
+        {
+            ColumnTypedRowPolicies.EnsureFits(filters, metadata);
         }
     }
 }

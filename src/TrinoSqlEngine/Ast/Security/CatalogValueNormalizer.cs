@@ -112,7 +112,7 @@ internal static class CatalogValueNormalizer
     private static bool HasNonZeroOffset(string text) =>
         text.Length >= 6 && text[^3] == ':' && text[^6] is '+' or '-' && !text.EndsWith("+00:00", StringComparison.Ordinal) && !text.EndsWith("-00:00", StringComparison.Ordinal);
 
-    private static bool IsZoneAware(string catalogType)
+    internal static bool IsZoneAware(string catalogType)
     {
         var lower = catalogType.Trim().ToLowerInvariant();
         return lower.Contains("datetimeoffset", StringComparison.Ordinal) || lower.Contains("timestamptz", StringComparison.Ordinal)

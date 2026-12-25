@@ -292,6 +292,43 @@ public sealed record TableAccessDecision(
     /// <summary>Reason of a decision that the compiler path rejects because its row filter is not (consistently) typed.</summary>
     public const string TypedRowPolicyRequiredReason = "The row-level policy is not available as a typed policy (fail-closed).";
 
+    /// <summary>
+    /// The same decision with every typed row policy replaced by <paramref name="map"/> and the text and parameters projected again. The parts
+    /// of a combined policy are mapped one by one, so the decision can still be split into the policies it was built from.
+    /// </summary>
+    internal TableAccessDecision MapRowPolicies(Func<IRowPolicy, IRowPolicy> map, Func<IPerCellColumnPolicy, IPerCellColumnPolicy> mapCells)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(mapCells);
+        var cells = PerCellColumns is null ? null : mapCells(PerCellColumns);
+        if (RowPolicy is not { } current)
+        {
+            // One grant without a row scope: every row is visible, and the scopes of the other grants decide only about the cells.
+            return ReferenceEquals(cells, PerCellColumns) ? this : this with { PerCellColumns = cells, ColumnSignatures = cells?.Signatures ?? ColumnSignatures };
+        }
+
+        var next = map(current);
+        if (ReferenceEquals(next, current) && ReferenceEquals(cells, PerCellColumns))
+        {
+            return this;
+        }
+
+        var before = RowPolicyBeforeVirtualFilters is null ? null : map(RowPolicyBeforeVirtualFilters);
+        var mandatory = MandatoryRowPolicy is null ? null : map(MandatoryRowPolicy);
+        var after = RowPoliciesAfterVirtualFilters?.Select(map).ToList();
+        return WithPolicy(next) with
+        {
+            PerCellColumns = cells,
+            ColumnSignatures = ColumnSignatures is null ? null : cells?.Signatures ?? ColumnSignatures,
+            RowPolicyBeforeVirtualFilters = before,
+            RowFilterSqlBeforeVirtualFilters = before?.Project().Sql ?? RowFilterSqlBeforeVirtualFilters,
+            MandatoryRowPolicy = mandatory,
+            MandatoryRowPredicateSql = mandatory?.Project().Sql ?? MandatoryRowPredicateSql,
+            RowPoliciesAfterVirtualFilters = after,
+            RowFiltersAfterVirtualFilters = after?.Select(static p => p.Project().Sql).ToList() ?? RowFiltersAfterVirtualFilters,
+        };
+    }
+
     private TableAccessDecision WithPolicy(IRowPolicy next)
     {
         var projection = next.Project();
