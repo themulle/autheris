@@ -11,7 +11,7 @@ This guide helps engineers run the gateway locally with a single PostgreSQL depe
 5. [Insecure Modes (Security Relaxations)](#5-insecure-modes-security-relaxations)
 6. [Architecture Guidelines & Quality Gates](#6-architecture-guidelines--quality-gates)
 7. [Adding New Queries and Dynamic Tables](#7-adding-new-queries-and-dynamic-tables)
-8. [Testing Lineage & GDPR Disclosure Queries](#8-testing-lineage--gdpr-disclosure-queries)
+8. [Testing Lineage & Table Access Report Queries](#8-testing-lineage--table-access-report-queries)
 9. [Authorization model](#9-authorization-model)
 10. [Testing In-Memory OLAP & Arrow Export](#10-testing-in-memory-olap--arrow-export-f-data-03--f-data-04)
 
@@ -223,7 +223,7 @@ Output:
 ```text
 Autheris Password Hash Generator
 --------------------------------
-Algorithm: PBKDF2-HMAC-SHA256 (NIST compliant)
+Algorithm: PBKDF2-HMAC-SHA256
 Hash:      $pbkdf2$600000$W5/aW44Aq8D4BkSIvYCymA==$CVQyS8iYh0rWXBseQxp84+If0jattqHT6LHedNCDNsg=
 ```
 
@@ -299,9 +299,9 @@ Autheris provides its own decoupled semantic schema grounding for AI agents via 
 
 ---
 
-## 8. Testing Lineage & GDPR Disclosure Queries
+## 8. Testing Lineage & Table Access Report Queries
 
-To analyze downstream dependencies before schema changes or produce GDPR Art. 15 reports:
+To analyze downstream dependencies before schema changes or list who queried a table:
 
 ```graphql
 # 1. Downstream Lineage Impact
@@ -319,8 +319,8 @@ query CheckConsumers {
   }
 }
 
-# 2. GDPR Art. 15 Disclosure Report
-query GetGdprDisclosure {
+# 2. Table access report (who queried the table)
+query GetTableAccessReport {
   gdprDataDisclosureReport(
     domain: "healthcare"
     schema: "dbo"

@@ -34,7 +34,6 @@ src/Autheris.Application/Governance/Services/AccessPlanningService.cs|6
 src/Autheris.Application/Governance/Services/ClassificationEngine.cs|1
 src/Autheris.Application/Governance/Services/DeclarativeConsentApplyService.cs|1
 src/Autheris.Application/Governance/Services/EffectiveAccessExplanationService.cs|1
-src/Autheris.Application/Governance/Services/EuAiActAuditExporter.cs|1
 src/Autheris.Application/Governance/Services/SchemaSunsettingService.cs|1
 src/Autheris.Application/Governance/Services/WormConfigurationAuditService.cs|1
 src/Autheris.Application/Identity/Providers/GraphRoleProvider.cs|4

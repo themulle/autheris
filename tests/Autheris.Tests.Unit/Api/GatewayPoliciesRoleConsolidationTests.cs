@@ -182,7 +182,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
             GatewayPolicies.ProductSync,
             GatewayPolicies.SunsettingRead,
             GatewayPolicies.SunsettingEvaluate,
-            GatewayPolicies.ComplianceCertificateRead,
         ];
 
         foreach (var policy in policiesToDeny)
@@ -294,7 +293,6 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         {
             GatewayPolicies.GovernanceAdmin,
             GatewayPolicies.AuditRead,
-            GatewayPolicies.ComplianceCertificateRead,
             GatewayPolicies.SunsettingRead,
             GatewayPolicies.SunsettingEvaluate,
             GatewayPolicies.ProfileRead,

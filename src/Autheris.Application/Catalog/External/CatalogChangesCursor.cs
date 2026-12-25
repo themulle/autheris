@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Common.Paging;
+using Autheris.Application.Security;
 
 /// <summary>
 /// Sealed scan position of the catalog change feed. The position can be a sequence the caller may not see, so it is
@@ -46,7 +47,7 @@ internal static class CatalogChangesCursor
         nonce.CopyTo(blob, 0);
         tag.CopyTo(blob, NonceLength);
         cipher.CopyTo(blob, NonceLength + TagLength);
-        return Prefix + Convert.ToBase64String(blob).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return GatewayMintedValues.Mark(Prefix + Convert.ToBase64String(blob).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
     }
 
     public static bool TryUnseal(

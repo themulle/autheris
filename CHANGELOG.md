@@ -42,6 +42,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `autheris_schema_migrations`). A replica stays ready next to a newer schema when every newer step allows it.
 - Helm chart: every option of an identity realm has a key below `gateway.authentication.realms`, and settings for all realms are in
   `gateway.authentication.realmSettings`.
+- Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the `trino-jdbc` driver (DBeaver)
+  run in the integration tests (#2065). New are prepared statements (`PREPARE`, `EXECUTE`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`,
+  `DESCRIBE INPUT`, `DESCRIBE OUTPUT`) with typed bind parameters, `USE`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW SESSION`,
+  constant queries such as `SELECT 1` and `SELECT version()`, and quoted names and aliases in metadata queries. The
+  documentation lists the tested versions and the known differences from Trino.
+- `X-Trino-Schema` sets the default schema, and `X-Trino-Source` is recorded as `clientSource` in the audit entries of a Trino statement (#2065).
 - Data contract import (#1971): the id of a quality rule comes from its column and its id or name, never from its position. Every change of a
   critical rule is a proposal that carries both definitions. `autheris_nonPersonal` requires a reason. The proposals of the last import
   replace pending ones of the same field. A contract that somebody else creates during an import is a conflict and is not replaced.
@@ -62,6 +68,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- Trino protocol (#2065): with `X-Trino-Catalog`, `SHOW SCHEMAS`, `SHOW TABLES` and `information_schema` list only that catalog. A statement
+  may name another catalog than the session. Metadata reports Trino type names instead of the type names of the source and typed numbers
+  instead of text, and `information_schema.columns` has the column `column_default`. The error codes of `QUERY_QUEUE_FULL` and
+  `EXCEEDED_TIME_LIMIT` are the numbers of Trino (131074 and 131075).
+- The "GDPR Art. 15" report is called what it is in all texts: a table access report that lists who queried a table through the gateway
+  (#2065). The PDF title and file name (`Table_Access_Report_...`), the text in `legalBasisNotice` and two error messages change. The
+  route, the GraphQL fields and the options keep their names.
 - A mask override or classification that is added after a grant was approved also masks columns that the grant only recorded as clear
   because they were unprotected (#2042). Filters, sorting, grouping and aggregates on such a column are then refused as on any masked
   column. A column released on purpose stays in clear. Existing grants count as recorded unless the stored data proves a release: run the
@@ -101,6 +114,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
   subqueries; stored metric filters follow the same rule.
 - Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
+- Metadata statements on `information_schema` over the Trino protocol are limited to 4,096 characters, 32 nested levels of parentheses and
+  `NOT`, and as many sort keys as the view has columns.
 - SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
   invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
@@ -164,6 +179,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 - The signature policy for Podman in the `deploy` directory. The policy format of Podman cannot name a workflow as signer; `SECURITY.md` shows
   the check with `cosign verify`.
+- Documentation: statements about compliance with SEC Rule 17a-4, HIPAA, BaFin and GDPR, and about an export to S3 Object Lock, which the
+  product does not have (#2065). The documents describe the hash chain, the signed anchors and the optional WORM directory instead.
+- **Breaking:** the EU AI Act Article 10 certificate: the route `GET /api/v1/governance/eu-ai-act/article-10-certificate`, its response
+  headers and the policy `ComplianceCertificateRead` (#2065). Its seal was a plain hash without a key and did not prove anything. The audit
+  chain, its signed anchors, the audit listing and the other exports are unchanged; use them as evidence.
+- Sizing and latency figures in the documentation that no measurement backs (#2065).
 
 ### Fixed
 - The Kyverno policy in `deploy/policy/kubernetes` accepts the published images: it reads Sigstore bundles and matches the workflow as a
@@ -180,6 +201,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SQL Server and PostgreSQL: `substr` with a negative or zero start returns NULL for NULL. SQL Server and Oracle: a predicate in
   `GROUP BY` compiles.
 - A consent change and a catalog change at the same time no longer lock each other out in the governance store.
+- Continuation tokens, cursors, materialization handles, change tokens and step-up tickets arrive unchanged in MCP answers and in answers to
+  agent tokens. Rarely, the output filter took a part of such a token for an IBAN and replaced it, and the next page failed with
+  `SQL_PAGING_TOKEN_INVALID`. A cursor behind a result above the inspection budget is kept as well. Values from data are filtered as before.
+- WebSQL paging tokens and materialization handles use the audit key that was read first, like every other digest: they stay valid while the
+  key source is unavailable. A rotated audit key applies to them after a restart.
+- PostgreSQL: a timestamp value with an offset other than UTC no longer fails when it is bound (SQL parameters, GraphQL filters, row writes,
+  relations across data sources), and a UUID parameter can be compared with a `uuid` column (#2065).
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
 - Oracle results with more than 28 digits (`AVG`, `STDDEV`, divisions, wide `NUMBER` columns) arrive rounded to 28 digits instead of failing

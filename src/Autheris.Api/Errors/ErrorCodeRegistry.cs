@@ -29,7 +29,19 @@ public sealed class ErrorCodeRegistry : IErrorCodeRegistry
         "EXCEEDED_TIME_LIMIT",
         "QUERY_QUEUE_FULL",
         "GENERIC_INTERNAL_ERROR",
-        "AUTHERIS_ROW_LIMIT"
+        "AUTHERIS_ROW_LIMIT",
+        "NOT_FOUND",
+        "SCHEMA_NOT_FOUND",
+        "TABLE_NOT_FOUND",
+        "MISSING_CATALOG_NAME",
+        "MISSING_SCHEMA_NAME",
+        "TYPE_MISMATCH",
+        "INVALID_LITERAL",
+        "AMBIGUOUS_NAME",
+        "INVALID_ARGUMENTS",
+        "TOO_MANY_ARGUMENTS",
+        "INVALID_PARAMETER_USAGE",
+        "STACK_OVERFLOW"
     ];
 
     private static readonly Dictionary<string, string> TrinoEquivalents = new(StringComparer.Ordinal)

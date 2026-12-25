@@ -360,7 +360,9 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 ConfigureAnsiString(parameter, adapted);
             }
 
-            if (adapted.ServerInferredType)
+            // A UUID is bound as text; PostgreSQL has no comparison of a uuid column with a text value, so the server infers the type.
+            bool inferUuid = value is Guid && bound.Origin == ParameterOrigin.ClientNamed && ColumnStyle == ColumnBindStyle.PostgreSql;
+            if (adapted.ServerInferredType || inferUuid)
             {
                 ConfigureServerInferredType(parameter);
             }
@@ -503,7 +505,8 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
                 break;
             case SqlParameterType.TimestampTz:
                 parameter.DbType = DbType.DateTimeOffset;
-                parameter.Value = value is DateTimeOffset dto ? dto : new DateTimeOffset(Convert.ToDateTime(value, CultureInfo.InvariantCulture));
+                parameter.Value = ProviderInstant.ForBinding(
+                    value is DateTimeOffset dto ? dto : new DateTimeOffset(Convert.ToDateTime(value, CultureInfo.InvariantCulture)), Dialect);
                 break;
             case SqlParameterType.Time:
                 parameter.DbType = DbType.Time;

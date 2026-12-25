@@ -1,3 +1,3 @@
 # WP-SIMPL-07: Endpoint count ratchet. Format: total|<n>. May only fall; raising requires freeze-exception.
 # #1935: +1 PUT /api/v1/catalog/secrets, the one generic write route for server-managed secrets (owner decision 2026-12-18, freeze-exception on PR #1939).
-total|286
+total|285

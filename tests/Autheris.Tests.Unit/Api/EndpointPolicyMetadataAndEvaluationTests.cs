@@ -212,7 +212,7 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     public void GovernanceEndpoints_AttachExpectedNamedPolicies_AndNoBareRequireAuthorization()
     {
         var endpoints = MapAndGetEndpoints(b => { b.MapGovernanceEndpoints(); b.MapGrantListEndpoints(); });
-        endpoints.Count.ShouldBe(16);
+        endpoints.Count.ShouldBe(15);
         endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/confirm");
         endpoints.Select(e => e.RoutePattern.RawText).ShouldNotContain("/api/v1/governance/consent-manifests/proposals/{id:guid}/reject");
         AssertAllProtectedRoutesHaveNamedPolicy(endpoints);
@@ -234,7 +234,6 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/sunsetting/rules", GatewayPolicies.SunsettingRead);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/rules", GatewayPolicies.ItAdmin);
         AssertProtectedRoutePolicy(endpoints, "POST", "/api/v1/governance/sunsetting/evaluate", GatewayPolicies.SunsettingEvaluate);
-        AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/eu-ai-act/article-10-certificate", GatewayPolicies.ComplianceCertificateRead);
         AssertProtectedRoutePolicy(endpoints, "GET", "/api/v1/governance/gdpr/export-pdf", GatewayPolicies.AuthenticatedCaller);
     }
 
@@ -301,7 +300,6 @@ public sealed class EndpointPolicyMetadataAndEvaluationTests
     [InlineData(GatewayPolicies.AuditRead, new[] { "GovernanceAdmin", "SecurityAuditor" }, "Consumer")]
     [InlineData(GatewayPolicies.SunsettingRead, new[] { "GovernanceAdmin", "SchemaPublisher", "GatewayAdmin" }, "SecurityAuditor")]
     [InlineData(GatewayPolicies.SunsettingEvaluate, new[] { "GovernanceAdmin", "SchemaPublisher", "Consumer", "GatewayAdmin" }, "FilterSync")]
-    [InlineData(GatewayPolicies.ComplianceCertificateRead, new[] { "GovernanceAdmin", "GatewayAdmin", "SecurityAuditor" }, "Consumer")]
     public async Task RoleBasedPolicies_EvaluateAllowedAndDeniedRoles_WithAndWithoutHttpContext(
         string policyName,
         string[] allowedRoles,

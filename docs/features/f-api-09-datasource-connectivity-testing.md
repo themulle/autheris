@@ -19,7 +19,7 @@ When onboarding new upstream databases (PostgreSQL, SQL Server, Oracle, Snowflak
 - **Zero-Data Probing**: Executes strictly isolated ping/handshake queries (e.g. `SELECT 1` or HTTP `HEAD`) without touching customer tables.
 - **SSRF Protection by Default**: Validates hostnames and IP addresses against `EgressUrlPolicy`. Disallows loopback (`127.0.0.0/8`), link-local (`169.254.0.0/16`), RFC 1918 private subnets, and IPv6 loopback (`::1`) unless explicitly permitted in dev environments.
 - **Automated Secret Scrubbing**: All connection errors, exception messages, and socket timeouts pass through `SecretScrubber`, redacting database passwords, API keys, and connection strings before returning them to the client.
-- **WORM Audit Trail**: Every connection test is recorded to the immutable audit log with user SID, target host, and result status.
+- **Audit Trail**: Every connection test is recorded to the append-only audit log with user SID, target host, and result status.
 
 ---
 

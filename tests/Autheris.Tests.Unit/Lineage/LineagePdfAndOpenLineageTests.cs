@@ -57,7 +57,7 @@ public class LineagePdfAndOpenLineageTests
                 "GDPR_ARTICLE_9 (Special Category: Health/Biometric/Financial Data)",
                 "PII (Personally Identifiable Information)"
             ],
-            LegalBasisNotice: "Art. 15(1)(c) GDPR (DSGVO)"
+            LegalBasisNotice: "Scope"
         );
 
         // Act
@@ -66,7 +66,7 @@ public class LineagePdfAndOpenLineageTests
         // Assert
         result.ShouldNotBeNull();
         result.ContentType.ShouldBe("application/pdf");
-        result.FileName.ShouldStartWith("GDPR_Art15_Disclosure_");
+        result.FileName.ShouldStartWith("Table_Access_Report_");
         result.FileName.ShouldEndWith(".pdf");
         result.AuditSeal.ShouldBe("hmac-sha256:abc123sig");
         result.DocumentBytes.Length.ShouldBeGreaterThan(100);

@@ -247,6 +247,6 @@ public class TableDownstreamConsumersAndGdprTests
         docRecipient.MaskingRuleApplied.ShouldBe("diagnosis_code: REDACT");
 
         // Legal basis notice
-        report.LegalBasisNotice.ShouldContain("Art. 15(1)(c) GDPR (DSGVO)");
+        report.LegalBasisNotice.ShouldContain("is not a complete answer to a GDPR Art. 15 request");
     }
 }
