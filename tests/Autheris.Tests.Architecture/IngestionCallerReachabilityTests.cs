@@ -32,7 +32,8 @@ public sealed class IngestionCallerReachabilityTests
         typeof(Autheris.Modules.Dbt.DbtMetadataIngestionService).Assembly,
         typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
         typeof(Autheris.Modules.Events.EventsModule).Assembly,
-        typeof(Autheris.Modules.Lineage.LineageModule).Assembly
+        typeof(Autheris.Modules.Lineage.LineageModule).Assembly,
+        typeof(Autheris.Modules.DataProducts.DataProductsModule).Assembly
     ];
 
     [Fact]

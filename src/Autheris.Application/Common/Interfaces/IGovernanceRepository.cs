@@ -645,6 +645,9 @@ public interface ITableRelationRepository
     /// </summary>
     Task<RelationWriteResult> CreateRelationAsync(TableRelation relation, CancellationToken ct = default);
 
+    /// <summary>Like <see cref="CreateRelationAsync"/>, but writes nothing when the natural key exists (<c>Created</c> false; <c>KeysChanged</c>: its key pairs differ).</summary>
+    Task<RelationWriteResult> CreateRelationIfAbsentAsync(TableRelation relation, CancellationToken ct = default) => RelationWrites.CreateIfAbsentAsync(this, relation, ct);
+
     /// <summary>
     /// Issue #223: Admin/owner approval path to opt-in or revoke cross-data-source navigation for a relation.
     /// </summary>

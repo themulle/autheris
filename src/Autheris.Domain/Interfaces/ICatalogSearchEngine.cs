@@ -86,6 +86,9 @@ public interface ICatalogSearchEngine
     /// <summary>Returns whether the current search snapshot contains the specified table.</summary>
     bool ContainsTable(TableIdentifier id) => true;
 
+    /// <summary>The glossary terms the table was indexed with, or null. They can be older than the glossary while the index catches up.</summary>
+    TableGlossary? GlossaryOf(TableIdentifier id) => null;
+
     /// <summary>Timestamp of the last successful index build.</summary>
     DateTimeOffset? LastIndexedAt { get; }
 

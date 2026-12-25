@@ -40,7 +40,7 @@ public sealed class GovernanceTableRelationRepository(IGovernanceDbSession sessi
         return await CatalogRowHydrator.GetAllRelationsAsync(conn, sql, _session.CatalogLogger, ct).ConfigureAwait(false);
     }
 
-    public async Task<RelationWriteResult> CreateRelationAsync(TableRelation relation, CancellationToken ct = default)
+    private async Task<RelationWriteResult> CreateRelationAsync(TableRelation relation, bool onlyIfAbsent, CancellationToken ct)
     {
         // Rule check before any connection is opened.
         RelationWriteSupport.ValidateKeysOrThrow(relation);
@@ -101,10 +101,10 @@ public sealed class GovernanceTableRelationRepository(IGovernanceDbSession sessi
 
         ct.ThrowIfCancellationRequested();
         var cardinalityUnchanged = !created && string.Equals(existingCardinality, PersistedVocabularies.RelationCardinality.ToStored(relation.Cardinality), StringComparison.Ordinal);
-        if (cardinalityUnchanged && !keysChanged)
+        if ((cardinalityUnchanged && !keysChanged) || (onlyIfAbsent && !created))
         {
             await tx.RollbackAsync(ct).ConfigureAwait(false);
-            return new RelationWriteResult(Guid.Parse(storedId), false, false);
+            return new RelationWriteResult(Guid.Parse(storedId), false, keysChanged);
         }
 
         var relationScope = _session.TryGetActiveCatalogWriteScope();
@@ -134,6 +134,10 @@ public sealed class GovernanceTableRelationRepository(IGovernanceDbSession sessi
         await InvalidateRelationEpochsAsync(relation.ParentTableIdentifier, relation.ChildTableIdentifier, ct).ConfigureAwait(false);
         return new RelationWriteResult(Guid.Parse(storedId), created, keysChanged);
     }
+
+    public Task<RelationWriteResult> CreateRelationAsync(TableRelation relation, CancellationToken ct = default) => CreateRelationAsync(relation, onlyIfAbsent: false, ct);
+
+    public Task<RelationWriteResult> CreateRelationIfAbsentAsync(TableRelation relation, CancellationToken ct = default) => CreateRelationAsync(relation, onlyIfAbsent: true, ct);
 
     public async Task<bool> SetRelationCrossDataSourceOptInAsync(Guid relationId, bool allowCrossDataSource, CancellationToken ct = default)
     {

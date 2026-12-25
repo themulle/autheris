@@ -49,7 +49,7 @@ public static class CatalogSearchTerms
     }
 
     /// <summary>
-    /// The normalized search terms declared in a dbt meta dictionary: <c>autheris.search_terms</c> (nested object or flat key) wins over
+    /// The normalized search terms declared in a dbt meta dictionary: <c>autheris.search_terms</c> (flat key, then nested object) wins over
     /// <c>search_terms</c>. A JSON array of strings or a single string; anything else declares no terms.
     /// </summary>
     public static IReadOnlyList<string> FromMeta(IReadOnlyDictionary<string, string>? meta)
@@ -59,14 +59,15 @@ public static class CatalogSearchTerms
             return [];
         }
 
-        if (TryReadNested(meta, MetaKey, out var nested))
-        {
-            return nested;
-        }
-
+        // The flat key is also where an approved proposal keeps the terms of a column, so it is read before the nested object of the manifest.
         if (meta.TryGetValue(NestedMetaKey + "." + MetaKey, out var flatNested))
         {
             return Parse(flatNested);
+        }
+
+        if (TryReadNested(meta, MetaKey, out var nested))
+        {
+            return nested;
         }
 
         return meta.TryGetValue(MetaKey, out var raw) ? Parse(raw) : [];

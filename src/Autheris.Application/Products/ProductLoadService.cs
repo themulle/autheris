@@ -120,7 +120,13 @@ public sealed class ProductLoadService(
     /// Loads the product now (schedule trigger, manual load, on-demand miss, live query). Runs only the current definition: a caller
     /// that holds an older revision, or a stored definition that does not match its hash, is refused.
     /// </summary>
-    public async Task<ProductResult> LoadAsync(DataProduct requested, CancellationToken ct = default)
+    public Task<ProductResult> LoadAsync(DataProduct requested, CancellationToken ct = default) => LoadAsync(requested, ProductLoadTrigger.Manual, ct);
+
+    /// <summary>The load history of products (KPI views); null writes none.</summary>
+    public ProductLoadHistory? History { get; init; }
+
+    /// <summary>As <see cref="LoadAsync(DataProduct, CancellationToken)"/>, naming what started the load for the load history.</summary>
+    public async Task<ProductResult> LoadAsync(DataProduct requested, ProductLoadTrigger trigger, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(requested);
         var current = await products.GetProductAsync(requested.Schema, requested.Name, ct).ConfigureAwait(false);
@@ -162,6 +168,11 @@ public sealed class ProductLoadService(
             var rowsLoaded = catalog.TryGet(key, out var m) ? m?.RowCount : null;
             await audit.RecordRequiredAsync(Entry(AuditEventTypes.ProductLoaded, current, new { rows = rowsLoaded }, started), ct).ConfigureAwait(false);
             usage?.RecordLoad(current.Id, true, rowsLoaded ?? 0, (long)(_time.GetUtcNow() - started).TotalMilliseconds);
+            if (History is { } history)
+            {
+                await history.RecordAsync(current.Id, trigger, started, rowsLoaded, catalog.TryGet(key, out var loadedMeta) ? loadedMeta?.SizeInBytes : null, null, CancellationToken.None).ConfigureAwait(false);
+            }
+
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -177,6 +188,11 @@ public sealed class ProductLoadService(
             await SetStatusAsync(
                 current, code != ProductErrorCodes.BaseObjectInactive && LoadedAt(current) is not null ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
             usage?.RecordLoad(current.Id, false, 0, 0);
+            if (History is { } failedHistory)
+            {
+                await failedHistory.RecordAsync(current.Id, trigger, started, null, null, code, CancellationToken.None).ConfigureAwait(false);
+            }
+
             await audit.RecordBestEffortAsync(Entry(AuditEventTypes.ProductLoadFailed, current, new { code }, started), ct).ConfigureAwait(false);
             throw ex as ProductLoadException ?? new ProductLoadException(code);
         }
@@ -353,7 +369,7 @@ public sealed class ProductLoadService(
 
                 try
                 {
-                    return await LoadAsync(product, ShutdownToken).ConfigureAwait(false);
+                    return await LoadAsync(product, ProductLoadTrigger.Demand, ShutdownToken).ConfigureAwait(false);
                 }
                 catch (ProductLoadException ex) when (ex.Code == ProductErrorCodes.LoadInProgress)
                 {

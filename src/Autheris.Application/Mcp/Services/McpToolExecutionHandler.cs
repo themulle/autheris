@@ -410,31 +410,7 @@ tool.Name, TransportNotAllowedException.Code,
                 effectiveMode,
                 results.Count);
 
-            var payloadItems = results.Select(h => new
-            {
-                table = McpDatasetCatalog.DatasetIdOf(h),
-                sqlName = string.Equals(h.Kind, CatalogEntryKey.KindProcedure, StringComparison.Ordinal)
-                    ? null
-                    : McpDatasetCatalog.SqlNameOf(h.TableIdentifier, _gatewayOptions),
-                domain = h.Domain,
-                display_name = DiscoveryTextSanitizer.SanitizeText(h.DisplayName, DiscoveryTextSanitizer.MaxDisplayNameRunes),
-                description = DiscoveryTextSanitizer.Summarize(h.Description),
-                language = h.Language,
-                relevance_score = Math.Round(h.CombinedScore, 4),
-                accessStatus = h.AccessStatus,
-                matched_terms = h.MatchedTerms.Select(t => DiscoveryTextSanitizer.SanitizeRequiredText(t, string.Empty, DiscoveryTextSanitizer.MaxDisplayNameRunes)).ToList(),
-                matched_columns = h.RelevantColumns,
-                matched_metrics = h.MatchedMetrics,
-                columns = h.RelevantColumns.Select(c => new { name = c, sqlName = c }).ToList(),
-                join_relations = includeJoins
-                    ? h.RelatedJoinPaths.Select(r => new
-                    {
-                        target_table = McpDatasetCatalog.DatasetId(r.ToTable),
-                        direction = r.Incoming ? "INCOMING" : "OUTGOING",
-                        join_condition = $"{h.TableIdentifier.TableName}.{r.FromColumn} = {r.ToTable.TableName}.{r.ToColumn}"
-                    }).ToList()
-                    : null
-            }).ToList();
+            var payloadItems = results.Select(h => McpSearchHitPayload.Of(h, _gatewayOptions, includeJoins)).ToList();
 
             // With includeJoins the answer also names the next step, built from the caller's own accessStatus values only.
             var nextStep = includeJoins

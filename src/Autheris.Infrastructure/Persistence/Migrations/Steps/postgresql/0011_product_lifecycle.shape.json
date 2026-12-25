@@ -1,0 +1,292 @@
+{
+ "ops": [
+  {
+   "op": "addColumn",
+   "table": "data_products",
+   "column": {
+    "name": "lifecycle",
+    "type": "CHARACTER VARYING(16)",
+    "family": "string",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addColumn",
+   "table": "data_products",
+   "column": {
+    "name": "sunset_at",
+    "type": "TIMESTAMP WITH TIME ZONE",
+    "family": "datetime",
+    "nullable": true
+   }
+  },
+  {
+   "op": "addColumn",
+   "table": "data_products",
+   "column": {
+    "name": "replacement_schema",
+    "type": "CHARACTER VARYING(64)",
+    "family": "string",
+    "nullable": true
+   }
+  },
+  {
+   "op": "addColumn",
+   "table": "data_products",
+   "column": {
+    "name": "replacement_name",
+    "type": "CHARACTER VARYING(64)",
+    "family": "string",
+    "nullable": true
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "data_products",
+   "check": {
+    "name": "ck_data_products_lifecycle",
+    "definition": "CHECK (((lifecycle)::text = ANY ((ARRAY['PROPOSED'::character varying, 'IN_REVIEW'::character varying, 'DEFERRED'::character varying, 'REJECTED'::character varying, 'PUBLISHED'::character varying, 'DEPRECATED'::character varying])::text[])))"
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_product_intake_decisions",
+   "newTable": {
+    "name": "data_product_intake_decisions",
+    "columns": [
+     {
+      "name": "id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "product_id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "decision",
+      "type": "CHARACTER VARYING(8)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "reason",
+      "type": "CHARACTER VARYING(1024)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "decided_by",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "decided_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ix_data_product_intake_decisions_product",
+      "unique": false,
+      "columns": [
+       "product_id",
+       "decided_at"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "product_id"
+      ],
+      "referencedTable": "data_products",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": [
+     {
+      "name": "ck_data_product_intake_decisions_decision",
+      "definition": "CHECK (((decision)::text = ANY ((ARRAY['BUILD'::character varying, 'EXTEND'::character varying, 'DEFER'::character varying, 'REJECT'::character varying])::text[])))"
+     }
+    ]
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_product_load_runs",
+   "newTable": {
+    "name": "data_product_load_runs",
+    "columns": [
+     {
+      "name": "id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "product_id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "node_id",
+      "type": "CHARACTER VARYING(64)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "trigger_kind",
+      "type": "CHARACTER VARYING(16)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "started_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "duration_ms",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "row_count",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     },
+     {
+      "name": "byte_count",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     },
+     {
+      "name": "succeeded",
+      "type": "BOOLEAN",
+      "family": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "error_code",
+      "type": "CHARACTER VARYING(64)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "cost_micros",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ix_data_product_load_runs_product",
+      "unique": false,
+      "columns": [
+       "product_id",
+       "started_at"
+      ]
+     },
+     {
+      "name": "ix_data_product_load_runs_started",
+      "unique": false,
+      "columns": [
+       "started_at"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "product_id"
+      ],
+      "referencedTable": "data_products",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "data_product_refresh_requests",
+   "newTable": {
+    "name": "data_product_refresh_requests",
+    "columns": [
+     {
+      "name": "product_id",
+      "type": "CHARACTER VARYING(36)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "reason",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "requested_by",
+      "type": "CHARACTER VARYING(256)",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "requested_at",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "not_before",
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "family": "datetime",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "product_id"
+    ],
+    "indexes": [],
+    "foreignKeys": [
+     {
+      "columns": [
+       "product_id"
+      ],
+      "referencedTable": "data_products",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "CASCADE"
+     }
+    ],
+    "checks": []
+   }
+  }
+ ]
+}

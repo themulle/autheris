@@ -35,6 +35,7 @@ internal static class ModuleRoutePrefixes
             ["dbt"] = ApiRoutes.DbtIntegration,
             ["lineage"] = ApiRoutes.Lineage,
             ["events"] = ApiRoutes.Cdc,
+            ["dataproducts"] = ApiRoutes.DataProducts,
         };
 
         if (entries.Values.Distinct(StringComparer.Ordinal).Count() != entries.Count)

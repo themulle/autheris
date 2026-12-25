@@ -15,8 +15,6 @@ using Autheris.Infrastructure.Persistence.Catalog;
 
 public partial class GovernanceRepository
 {
-    private const int MaxBatchChunkSize = 500;
-
     /// <summary>
     /// Validates and upserts a batch of table metadata entries using parameter-budget chunking, deterministic lock ordering,
     /// per-chunk transactions, persisted-state change classification, and transient conflict retries.
@@ -74,11 +72,7 @@ public partial class GovernanceRepository
             .ThenBy(s => distinct[s].Identifier.TableName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var dbDialect = IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
-        var chunkSize = Math.Clamp(
-            _dialect.ParameterBudget.CalculateEffectiveChunkSize(MaxBatchChunkSize, 3, 0, dbDialect, 50),
-            1,
-            MaxBatchChunkSize);
+        var chunkSize = CatalogBatchUpsertHelper.TablesPerChunk(_dialect);
 
         var writeScope = CatalogWriteScopeContext.TryGetActive(this);
         var distinctResults = new CatalogTableUpsertResult[distinct.Count];
@@ -113,8 +107,5 @@ public partial class GovernanceRepository
         return results;
     }
 
-    // A unique violation is retried as well: a concurrent writer committed the same case-insensitive natural key, and the retry resolves that
-    // row instead of inserting a twin (the unique key on the lower-cased identifier is the enforced one on both engines).
-    private bool IsTransientChunkConflict(Exception ex) =>
-        ex is DbException dbEx && (_dialect.IsTransient(dbEx) || _dialect.IsUniqueViolation(dbEx) || dbEx.IsTransient || dbEx.SqlState is "40001" or "40P01");
+    private bool IsTransientChunkConflict(Exception ex) => CatalogBatchUpsertHelper.IsTransientConflict(_dialect, ex);
 }

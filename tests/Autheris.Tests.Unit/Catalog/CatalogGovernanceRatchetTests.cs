@@ -371,6 +371,7 @@ public sealed class CatalogGovernanceRatchetTests
         nameof(TableMetadata.CatalogTags),
         // In-memory search text of a semantic model (#1753), read from the semantic catalog; never persisted, so never merged.
         nameof(TableMetadata.SemanticMetrics),
+        nameof(TableMetadata.Glossary),
         // Transient result of the visibility filter for one caller: a merge drops it (Merge_DropsTheWithheldColumnsOfAFilteredTable).
         nameof(TableMetadata.WithheldColumns),
         nameof(TableMetadata.EstimatedRowCount),

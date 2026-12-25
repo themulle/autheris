@@ -67,7 +67,8 @@ internal static class CatalogSearchDocumentBuilder
             Append(entry.Description);
             Append(entry.LongDescription);
         }
-        foreach (var term in CatalogSearchTerms.OfTable(t.Table)) Append(term);
+        // Labels of terms bound to columns stay out: a vector cannot be separated by what a caller may see.
+        foreach (var term in Glossary.GlossaryTexts.TableSearchTexts(t)) Append(term);
         foreach (var c in t.Columns)
         {
             if (c.DiscoveryHidden) continue;
@@ -147,7 +148,7 @@ internal static class CatalogSearchDocumentBuilder
         }
 
         // Issue #1901: search terms the table declares weigh like its display name.
-        foreach (var term in CatalogSearchTerms.OfTable(t.Table))
+        foreach (var term in Glossary.GlossaryTexts.TableSearchTexts(t))
         {
             Add(Bm25Field.SearchTerms, term);
         }
@@ -188,6 +189,11 @@ internal static class CatalogSearchDocumentBuilder
             {
                 Add(Bm25Field.ColumnNames, term);
             }
+
+            foreach (var label in Glossary.GlossaryTexts.OfColumn(t, c.ColumnName))
+            {
+                Add(Bm25Field.ColumnTerms, label);
+            }
         }
 
         // Issue #1753: the metrics of a semantic model weigh like column display names; their descriptions like column descriptions.
@@ -218,7 +224,8 @@ internal static class CatalogSearchDocumentBuilder
             LongDescription: fields[(int)Bm25Field.LongDescription].ToString(),
             ColumnNames: fields[(int)Bm25Field.ColumnNames].ToString(),
             ColumnDescriptions: fields[(int)Bm25Field.ColumnDescriptions].ToString(),
-            SearchTerms: fields[(int)Bm25Field.SearchTerms].ToString());
+            SearchTerms: fields[(int)Bm25Field.SearchTerms].ToString(),
+            ColumnTerms: fields[(int)Bm25Field.ColumnTerms].ToString());
 
         return (doc, combined.ToString());
     }

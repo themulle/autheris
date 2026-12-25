@@ -25,6 +25,7 @@ public sealed class HostedServiceCoordinationRatchetTests
         typeof(Autheris.Modules.Events.EventsModule).Assembly,
         typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
         typeof(Autheris.Modules.Lineage.LineageModule).Assembly,
+        typeof(Autheris.Modules.DataProducts.DataProductsModule).Assembly,
         typeof(TrinoSqlEngine.ISqlEngine).Assembly,
     ];
 

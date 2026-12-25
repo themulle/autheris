@@ -49,6 +49,12 @@ public sealed record CatalogWriteIntent
     /// </summary>
     public bool IncomingDecidesNonPersonal { get; init; }
 
+    /// <summary>
+    /// A person writes the table definition through the catalog API. A text the definition states replaces a text approved in a review; every other
+    /// writer leaves approved texts alone.
+    /// </summary>
+    public bool IsDirectEdit { get; init; }
+
     /// <summary>The caller owns the discovery visibility of a table it has just onboarded and may make it visible.</summary>
     public bool IncomingOwnsDiscoveryVisibility { get; init; }
 }

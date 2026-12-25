@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constant queries such as `SELECT 1` and `SELECT version()`, and quoted names and aliases in metadata queries. The
   documentation lists the tested versions and the known differences from Trino.
 - `X-Trino-Schema` sets the default schema, and `X-Trino-Source` is recorded as `clientSource` in the audit entries of a Trino statement (#2065).
+- Data contract import (#1971): the id of a quality rule comes from its column and its id or name, never from its position. Every change of a
+  critical rule is a proposal that carries both definitions. `autheris_nonPersonal` requires a reason. The proposals of the last import
+  replace pending ones of the same field. A contract that somebody else creates during an import is a conflict and is not replaced.
+- Review of metadata proposals (#1971): one bulk approval covers any number of tables and takes the latest proposal of a text. A record of
+  approvals counts only when the review wrote it. In a rolling upgrade, approve proposals only after every replica runs this version.
+- Data contract export (#1971): the texts and rules of a column whose catalog text is withheld from the caller are left out.
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
   administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
