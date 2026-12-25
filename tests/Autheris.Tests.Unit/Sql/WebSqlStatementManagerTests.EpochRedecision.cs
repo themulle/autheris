@@ -14,6 +14,7 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Autheris.Tests.Common.Fakes;
+using Autheris.Tests.Unit.Catalog;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -91,6 +92,43 @@ public sealed partial class WebSqlStatementManagerTests
         (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
 
         pdp.Calls.ShouldBe(1);
+    }
+
+    private void ShowTables(params string[] names)
+    {
+        var tables = names.Select(n => Wp0.Table("sales", n, columns: ["id"])).ToArray();
+        var visibility = TrinoMetadataVisibilityFakes.AllowAll(tables);
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(Wp0.Tables(tables));
+        _serviceProvider.GetService(typeof(Autheris.Application.Catalog.Discovery.IDiscoveryService)).Returns(visibility.Discovery);
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(visibility.DecisionPoint);
+    }
+
+    /// <summary>
+    /// A metadata answer reads no table under a policy. After an epoch change the statement is asked again: the stored rows are served while the
+    /// caller may still see each of them, whether or not others were added.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("t1,t2", true)]
+    [InlineData("t1,t2,t3", true)]
+    [InlineData("t1", false)]
+    [InlineData("", false)]
+    public async Task Metadata_answer_is_served_after_an_epoch_change_while_its_rows_are_still_visible(string visibleNow, bool served)
+    {
+        var store = new StubEpochStore();
+        using var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
+        _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
+        ShowTables("t1", "t2");
+        var request = new GovernedSqlQueryRequest("SELECT TABLE_NAME FROM system.jdbc.tables", Transport: SqlTransports.Trino);
+        var id = (await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(10))).StatementId;
+
+        ShowTables(visibleNow.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(10));
+
+        status.State.ShouldBe(served ? "FINISHED" : "FAILED");
+        (status.Data?.Count ?? 0).ShouldBe(served ? 2 : 0);
     }
 
     [Fact]

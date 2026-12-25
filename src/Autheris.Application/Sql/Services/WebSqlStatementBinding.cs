@@ -31,6 +31,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     private readonly object _snapshotLock = new();
     private Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>? _snapshots;
     private bool _incomplete;
+    private Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>>? _repeat;
     private HashSet<TableIdentifier>? _composed;
     private IReadOnlyList<TableAccessTarget>? _referenced;
 
@@ -75,6 +76,12 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         }
     }
 
+    /// <summary>
+    /// For an answer that no table policy describes (the metadata emulation reads what the caller may discover): asks the statement again after
+    /// an epoch change and tells whether the stored rows are still part of the answer.
+    /// </summary>
+    public void SetRepeat(Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>> repeat) => Volatile.Write(ref _repeat, repeat);
+
     /// <summary>True when the caller's privileges are the same and the policy of every read table still holds.</summary>
     public async Task<bool> HoldsAsync(IServiceProvider services, ClaimsPrincipal user, CancellationToken ct)
     {
@@ -90,6 +97,13 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         }
 
         var current = await provider.GetEpochAsync(ct).ConfigureAwait(false);
+        if (current != captured && Volatile.Read(ref _repeat) is { } repeat)
+        {
+            var holds = await repeat(services, user, ct).ConfigureAwait(false);
+            Volatile.Write(ref _epoch, holds ? current : captured);
+            return holds;
+        }
+
         return current == captured || await DecideAgainAsync(services, user, current, ct).ConfigureAwait(false);
     }
 

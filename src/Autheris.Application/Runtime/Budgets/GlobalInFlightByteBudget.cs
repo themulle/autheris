@@ -185,23 +185,16 @@ public sealed class GlobalInFlightByteBudget
         }
 
         /// <summary>Charges one result value: two bytes per char of text, the length of binary values, a fixed estimate otherwise.</summary>
-        public void ChargeValue(object? value)
+        public void ChargeValue(object? value) => Charge(EstimateBytes(value));
+
+        /// <summary>The bytes <see cref="ChargeValue"/> counts for a value.</summary>
+        internal static long EstimateBytes(object? value) => value switch
         {
-            switch (value)
-            {
-                case null or DBNull:
-                    return;
-                case string s:
-                    Charge(s.Length * 2L);
-                    return;
-                case byte[] b:
-                    Charge(b.Length);
-                    return;
-                default:
-                    Charge(ScalarEstimateBytes);
-                    return;
-            }
-        }
+            null or DBNull => 0,
+            string s => s.Length * 2L,
+            byte[] b => b.Length,
+            _ => ScalarEstimateBytes
+        };
 
         /// <summary>Returns every reserved byte to the budget; later charges reserve again.</summary>
         public void ReleaseAll()
