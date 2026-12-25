@@ -196,6 +196,32 @@ principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm
         decision.Allowed.ShouldBeFalse();
     }
 
+    /// <summary>A group of the decider stays a group of the decider under every grantee type; a person or an application of the same form does not match.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(GranteeType.ServicePrincipal, "S-1-5-21-7-7-7-100", false)]
+    [InlineData(GranteeType.User, "S-1-5-21-7-7-7-100", false)]
+    [InlineData(GranteeType.ServicePrincipal, "S-1-5-21-7-7-7-200", false)]
+    [InlineData(GranteeType.ServicePrincipal, "S-1-5-21-7-7-7-300", true)]
+    [InlineData(GranteeType.User, "S-1-5-21-7-7-7-300", true)]
+    public async Task A_group_of_the_decider_under_a_personal_grantee_type_is_denied(GranteeType type, string reference, bool allowed)
+    {
+        var realm = new IdentityRealm("default", IdentityRealmKind.GenericOidc);
+        var groupStore = NullFake.Create<IIdentityStoreRepository>((method, _) => method.Name switch
+        {
+            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) => Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(["S-1-5-21-7-7-7-200"]), MaxDepthExceeded: false)),
+            nameof(IScimGroupStore.GetGroupMembershipsForUserAsync) => Task.FromResult<IReadOnlyList<string>>([]),
+            _ => NullFake.UseDefault
+        });
+        var sut = new SeparationOfDutiesService(groupStore, new FakeIdentityRealmRegistry([realm], realm));
+        var decider = MakeContext("user:approver", groups: [new Sid("S-1-5-21-7-7-7-100")]);
+
+        var decision = await sut.CheckPermissionDecisionAsync(decider, CreateRequest(new Sid("user:requester"), type, reference));
+
+        decision.Allowed.ShouldBe(allowed, decision.Reason);
+        decision.Outcome.ShouldBe(allowed ? SodDecisionOutcome.Allow : SodDecisionOutcome.Deny);
+    }
+
     [Fact]
     public async Task Transitive_membership_detected()
     {
