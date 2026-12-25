@@ -234,15 +234,51 @@ public sealed partial class RowScopeCompiler
     private async ValueTask<(VirtualFilterSnapshot? Snapshot, RowScopeCompileOutcome? Denial, TableAccessDecision Decision, IReadOnlyList<Consent> Allows)> SelectCoveringAsync(
         TableAccessDecision decision, IReadOnlyList<Consent> allows, TableAccessQuery query, CancellationToken ct)
     {
+        var (snapshot, denial, covering) = await SplitCoveringAsync(allows, query, ct).ConfigureAwait(false);
+        if (denial is not null || covering.Count == allows.Count)
+        {
+            return (snapshot, denial, decision, allows);
+        }
+
+        var uncovered = allows.Except(covering).Select(static c => c.Id.ToString("D")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        decision = decision with
+        {
+            HasUnconstrainedColumnAllow = decision.HasUnconstrainedColumnAllow && covering.Any(static c => c.ColumnRules.Count == 0),
+            Grants = [.. decision.Grants.Where(g => !uncovered.Contains(g.GrantId))],
+            Reasons = [.. decision.Reasons.Where(r => r.SourceId is null || !uncovered.Contains(r.SourceId))]
+        };
+        return (snapshot, covering.Count == 0 ? NoContributingGrant(query.Metadata) : null, decision, covering);
+    }
+
+    /// <summary>
+    /// The consents without the allow grants that do not cover the table (<see cref="SelectCoveringAsync"/>); every DENY stays. The column
+    /// stages of reads and writes use it, so a grant that gives no rows gives no columns either. A scope that cannot be evaluated leaves
+    /// the list unchanged: the row scope stage denies it. A caller that builds rows from the result must treat an emptied list as a denial.
+    /// </summary>
+    internal async ValueTask<IReadOnlyList<Consent>> WithoutUncoveredAsync(IReadOnlyList<Consent> consents, TableAccessQuery query, CancellationToken ct)
+    {
+        List<Consent> allows = [.. consents.Where(static c => c.Effect == ConsentEffect.Allow)];
+        var (_, denial, covering) = await SplitCoveringAsync(allows, query, ct).ConfigureAwait(false);
+        if (denial is not null || covering.Count == allows.Count)
+        {
+            return consents;
+        }
+
+        return [.. consents.Where(c => c.Effect != ConsentEffect.Allow || covering.Contains(c))];
+    }
+
+    private async ValueTask<(VirtualFilterSnapshot? Snapshot, RowScopeCompileOutcome? Denial, IReadOnlyList<Consent> Covering)> SplitCoveringAsync(
+        IReadOnlyList<Consent> allows, TableAccessQuery query, CancellationToken ct)
+    {
         if (allows.All(static c => c.RowScope.Count == 0))
         {
-            return (null, null, decision, allows);
+            return (null, null, allows);
         }
 
         var (snapshot, unavailable) = await LoadSnapshotAsync(ct).ConfigureAwait(false);
         if (unavailable is not null)
         {
-            return (null, unavailable, decision, allows);
+            return (null, unavailable, allows);
         }
 
         var request = new RowScopeCompileRequest(query.UserSid, query.GroupSids, query.Metadata, [], ObjectKind: query.ObjectKind);
@@ -253,7 +289,7 @@ public sealed partial class RowScopeCompiler
             var (denial, entries) = ResolveGrantEntries(RowScopeCompileRequest.FromConsent(allow), filters, request);
             if (denial is not null)
             {
-                return (snapshot, denial, decision, allows);
+                return (snapshot, denial, allows);
             }
 
             if (entries is not null)
@@ -262,18 +298,7 @@ public sealed partial class RowScopeCompiler
             }
         }
 
-        if (covering.Count == allows.Count)
-        {
-            return (snapshot, null, decision, allows);
-        }
-
-        var ids = covering.Select(static c => c.Id.ToString("D")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        decision = decision with
-        {
-            HasUnconstrainedColumnAllow = decision.HasUnconstrainedColumnAllow && covering.Any(static c => c.ColumnRules.Count == 0),
-            Grants = [.. decision.Grants.Where(g => ids.Contains(g.GrantId))]
-        };
-        return (snapshot, covering.Count == 0 ? NoContributingGrant(query.Metadata) : null, decision, covering);
+        return (snapshot, null, covering);
     }
 
     private static PerCellCompileResult DeniedPerCell(TableIdentifier table, RowScopeCompileOutcome outcome, ExplicitRestrictions restrictions) =>

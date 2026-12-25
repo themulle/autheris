@@ -17,6 +17,9 @@ public sealed record WriteGrantQuery(
 {
     /// <summary>Issue #1047: the caller's consents read once for a batch of decisions; null reads them per decision.</summary>
     public Autheris.Application.Policy.ConsentBatchPrefetch? ConsentPrefetch { get; init; }
+
+    /// <summary>Grants whose row scope does not cover the table; their write rules are not used.</summary>
+    public IReadOnlySet<Guid> UncoveredGrants { get; init; } = ImmutableHashSet<Guid>.Empty;
 }
 
 public sealed record WriteGrantDecision(

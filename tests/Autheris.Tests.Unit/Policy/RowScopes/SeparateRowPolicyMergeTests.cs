@@ -134,8 +134,51 @@ public sealed class SeparateRowPolicyMergeTests
 
         both.HasUnconstrainedColumnAllow.ShouldBe(alone.HasUnconstrainedColumnAllow);
         both.Grants.ShouldBe(alone.Grants);
+        both.Reasons.ShouldBe(alone.Reasons);
         both.CombinedRowFilterSql.ShouldBe(alone.CombinedRowFilterSql);
         both.PerCellColumns.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Write_with_a_second_grant_that_does_not_cover_the_table_changes_nothing()
+    {
+        var covering = Updating(Grant(Orders, ["id", "region", "amount"], Scope("client_scope", "EU")), "amount");
+        var alone = await Pdp([covering], []).DecideAsync(Request(Table(Orders), "amount"));
+
+        // The added grant lists fewer columns and also brings a write rule for another column.
+        var uncovered = Updating(Grant(Orders, ["id"], Scope("department_scope", "HR")), "region");
+        var both = await Pdp([covering, uncovered], []).DecideAsync(Request(Table(Orders), "amount"));
+
+        both.IsAllowed.ShouldBeTrue(string.Join(';', both.DeniedReasons));
+        alone.WriteGrant!.WritableColumns.ShouldBe(["amount"]);
+        both.WriteGrant!.WritableColumns.ShouldBe(["amount"]);
+        both.WriteGrant.GrantIds.ShouldBe(alone.WriteGrant.GrantIds);
+        both.ColumnAccess.OrderBy(static c => c.Key).ShouldBe(alone.ColumnAccess.OrderBy(static c => c.Key));
+        both.CombinedRowFilterSql.ShouldBe(alone.CombinedRowFilterSql);
+    }
+
+    [Theory]
+    [InlineData(WriteRowScope.OwnRows)]
+    [InlineData(WriteRowScope.AllRows)]
+    public async Task Write_rule_of_a_grant_that_does_not_cover_the_table_permits_no_write(WriteRowScope rows)
+    {
+        var uncovered = Updating(Grant(Orders, scope: Scope("department_scope", "HR")), "amount", rows);
+
+        var decision = await Pdp([Grant(Orders, scope: Scope("client_scope", "EU")), uncovered], []).DecideAsync(Request(Table(Orders), "amount"));
+
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Reasons.ShouldContain(static r => r.Code == "no_write_grant");
+    }
+
+    [Fact]
+    public async Task Write_with_an_unfiltered_write_grant_next_to_an_uncovered_read_grant_never_reaches_all_rows_as_own_rows()
+    {
+        var writeOnly = Updating(Grant(Orders), "amount");
+
+        var decision = await Pdp([writeOnly, Grant(Orders, ["id"], Scope("department_scope", "HR"))], []).DecideAsync(Request(Table(Orders), "amount"));
+
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Reasons.ShouldContain(static r => r.Code == RowScopeCompiler.NoContributingGrantCode);
     }
 
     [Fact]
@@ -218,6 +261,12 @@ public sealed class SeparateRowPolicyMergeTests
         ColumnRules = [.. (columns ?? []).Select(static c => new ConsentColumnRule { ColumnName = c, AccessLevel = ColumnAccessLevel.Clear })],
         RowScope = scope is null ? [] : [scope]
     };
+
+    private static Consent Updating(Consent grant, string column, WriteRowScope rows = WriteRowScope.OwnRows)
+    {
+        grant.WriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.Update, [column], rows)];
+        return grant;
+    }
 
     private static AccessProfile Profile(GrantRowScopeEntry scope) => new() { ProfileId = "p1", Name = "p1", TargetTables = ["*.*"], RowScope = [scope] };
 
