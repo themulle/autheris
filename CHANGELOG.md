@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
+  administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
   kind and repairs them.
 - Databricks data sources with `ResultDisposition = ExternalLinks` download result chunks ahead in parallel while rows are still
@@ -34,6 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- A mask override or classification that is added after a grant was approved also masks columns that the grant only recorded as clear
+  because they were unprotected (#2042). Filters, sorting, grouping and aggregates on such a column are then refused as on any masked
+  column. A column released on purpose stays in clear. Existing grants count as recorded unless the stored data proves a release: run the
+  query in section 4.ak4 of the runbook before the upgrade and confirm intended releases with an unmask grant.
 - `convert_timezone(from, to, CAST(<value with zone> AS timestamp))` is refused with a hint where the result depends on the zone of the
   server or session (SQL Server, PostgreSQL). Write `convert_timezone(to, <value with zone>)` instead (#2054).
 - Queries across data sources, cached tables and OLAP run in UTC, independent of the time zone of the host. On hosts with another zone,
