@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the JDBC driver (DBeaver)
+- Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the `trino-jdbc` driver (DBeaver)
   run in the integration tests (#2065). New are prepared statements (`PREPARE`, `EXECUTE`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`,
   `DESCRIBE INPUT`, `DESCRIBE OUTPUT`) with typed bind parameters, `USE`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW SESSION`,
   constant queries such as `SELECT 1` and `SELECT version()`, and quoted names, `DISTINCT` and functions in metadata queries. The

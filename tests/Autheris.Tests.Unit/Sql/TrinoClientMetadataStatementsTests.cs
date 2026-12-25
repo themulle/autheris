@@ -220,6 +220,15 @@ public sealed class TrinoClientMetadataStatementsTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Evaluation_StopsWhenItIsCancelled()
+    {
+        var query = TrinoMetadataSelect.All(TrinoJdbcMetadataShapes.Tables);
+
+        Should.Throw<OperationCanceledException>(() => query.Apply(Enumerable.Repeat(new object?[5], 10), null, new System.Threading.CancellationToken(canceled: true)));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task LongFlatFilter_IsAnswered_AndATooLongStatementIsRefused()
     {
         string Filter(int terms) => "SELECT table_name FROM information_schema.tables WHERE " + string.Join(" OR ", Enumerable.Range(0, terms).Select(i => $"table_name = 't{i}'")) + " OR table_name = 'orders'";

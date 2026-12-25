@@ -24,15 +24,16 @@ public sealed record TrinoSessionUpdate(
 
 /// <summary>What a Trino request asks for after prepared statements and session defaults are applied.</summary>
 /// <param name="Sql">The statement to run, or null when nothing is run (<c>PREPARE</c>, <c>DEALLOCATE PREPARE</c>, <c>DESCRIBE INPUT</c>).</param>
-/// <param name="Parameters">The values of <c>USING</c> as typed bind parameters of <paramref name="Sql"/>.</param>
 /// <param name="DataSource">The data source of the request, or null when every table names its catalog.</param>
 public sealed record TrinoResolvedStatement(
     string? Sql,
-    IReadOnlyDictionary<string, object?>? Parameters,
     string? DataSource,
     TrinoSession Session,
     TrinoSessionUpdate? Update = null)
 {
+    /// <summary>The values of <c>USING</c> as typed bind parameters of <see cref="Sql"/>; null without values.</summary>
+    public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
+
     /// <summary>For <c>DESCRIBE INPUT</c>: the number of parameters of the prepared statement. Their types are not derived.</summary>
     public int? DescribedParameters { get; init; }
 }
@@ -63,21 +64,31 @@ public static class TrinoStatementResolver
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(prepared);
-        if (TryParse(sql) is not { } tree)
+        try
         {
-            return new TrinoResolvedStatement(sql, null, session.Catalog, session);
+            return TryParse(sql) is { } tree
+                ? Resolve(sql, tree, session, prepared)
+                : new TrinoResolvedStatement(sql, session.Catalog, session);
         }
+        catch (InsufficientExecutionStackException)
+        {
+            throw new TrinoStatementException("STACK_OVERFLOW", "The statement is nested too deeply.");
+        }
+    }
 
+    private static TrinoResolvedStatement Resolve(
+        string sql, SqlBaseParser.SingleStatementContext tree, TrinoSession session, IReadOnlyDictionary<string, string> prepared)
+    {
         switch (tree.statement())
         {
             case SqlBaseParser.PrepareContext prepare:
                 EnsurePreparable(prepare.statement());
                 var update = new TrinoSessionUpdate("PREPARE", AddedPrepare: (Name(prepare.identifier()), Slice(sql, prepare.statement())));
-                return new TrinoResolvedStatement(null, null, null, session, update);
+                return new TrinoResolvedStatement(null, null, session, update);
 
             case SqlBaseParser.DeallocateContext deallocate:
                 Prepared(prepared, Name(deallocate.identifier()));
-                return new TrinoResolvedStatement(null, null, null, session, new TrinoSessionUpdate("DEALLOCATE", DeallocatedPrepare: Name(deallocate.identifier())));
+                return new TrinoResolvedStatement(null, null, session, new TrinoSessionUpdate("DEALLOCATE", DeallocatedPrepare: Name(deallocate.identifier())));
 
             case SqlBaseParser.ExecuteContext execute:
                 return Inner(Prepared(prepared, Name(execute.identifier())), Values(execute.expression()), session);
@@ -87,7 +98,7 @@ public static class TrinoStatementResolver
 
             case SqlBaseParser.DescribeInputContext input:
                 var count = CountParameters(Parse(Prepared(prepared, Name(input.identifier()))));
-                return new TrinoResolvedStatement(null, null, null, session) { DescribedParameters = count };
+                return new TrinoResolvedStatement(null, null, session) { DescribedParameters = count };
 
             case SqlBaseParser.DescribeOutputContext output:
                 return DescribeOutput(Prepared(prepared, Name(output.identifier())), session);
@@ -102,7 +113,7 @@ public static class TrinoStatementResolver
                     throw new TrinoStatementException("MISSING_CATALOG_NAME", "Catalog must be specified when session catalog is not set.");
                 }
 
-                return new TrinoResolvedStatement(sql, null, null, session, new TrinoSessionUpdate("USE", catalog, Name(use.schema)));
+                return new TrinoResolvedStatement(sql, null, session, new TrinoSessionUpdate("USE", catalog, Name(use.schema)));
 
             case SqlBaseParser.SetSessionContext or SqlBaseParser.ResetSessionContext or SqlBaseParser.SetSessionAuthorizationContext or
                 SqlBaseParser.ResetSessionAuthorizationContext or SqlBaseParser.SetRoleContext or SqlBaseParser.SetPathContext or
@@ -166,7 +177,7 @@ public static class TrinoStatementResolver
 
         var dataSource = walk.Qualify(edits);
         walk.ShortenQualifiers(edits);
-        return new TrinoResolvedStatement(Apply(sql, edits), parameters, dataSource, session);
+        return new TrinoResolvedStatement(Apply(sql, edits), dataSource, session) { Parameters = parameters };
     }
 
     private static long RowCount(object? value, bool describe) => value switch
@@ -445,13 +456,20 @@ public static class TrinoStatementResolver
         /// </summary>
         public void ShortenQualifiers(List<(int Index, int Length, string Text)> edits)
         {
+            if (_qualifiers.Count == 0)
+            {
+                return;
+            }
+
+            // the tables a name can mean; an alias hides the name of its table, so it counts as a table no qualifier fits
+            var tables = _tables.GroupBy(static t => t.Alias ?? t.Parts[^1].Value, StringComparer.OrdinalIgnoreCase).ToDictionary(
+                static g => g.Key,
+                g => g.Select(t => t.Alias is null ? FullName(t) : string.Empty).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                StringComparer.OrdinalIgnoreCase);
             foreach (var (names, tableParts) in _qualifiers)
             {
                 var qualifier = names.Take(tableParts).Select(Name).ToList();
-                var last = qualifier[^1];
-                var candidates = _tables.Where(t => Same(t.Alias ?? t.Parts[^1].Value, last)).Select(FullName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                var matches = _tables.Exists(t => t.Alias is null && EndsWith(FullName(t), qualifier));
-                if (tableParts >= 2 && matches && candidates.Count == 1)
+                if (tableParts >= 2 && tables.TryGetValue(qualifier[^1], out var known) && known.Count == 1 && EndsWith(known[0], qualifier))
                 {
                     var start = names[0].Start.StartIndex;
                     edits.Add((start, names[tableParts - 1].Start.StartIndex - start, string.Empty));
@@ -464,8 +482,6 @@ public static class TrinoStatementResolver
 
         private static bool EndsWith(string fullName, List<string> qualifier) =>
             ('\u0001' + fullName).EndsWith('\u0001' + string.Join('\u0001', qualifier), StringComparison.OrdinalIgnoreCase);
-
-        private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
         private static string Quote(string name) => "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     }

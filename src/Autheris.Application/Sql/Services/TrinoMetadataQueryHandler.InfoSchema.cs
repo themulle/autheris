@@ -47,12 +47,15 @@ public static partial class TrinoMetadataQueryHandler
     private sealed record ReadContext(
         ClaimsPrincipal User,
         ITableMetadataRepository MetadataRepository,
-        IConsentRepository? ConsentRepository,
         GatewayOptions? GatewayOptions,
-        IConsentResolutionService? ConsentResolver,
         TrinoMetadataVisibility Visibility,
         Func<CatalogTableQuery, Task<IReadOnlyList<TableMetadata>>> ReadCatalog,
-        CancellationToken Ct);
+        CancellationToken Ct)
+    {
+        public required IConsentRepository? ConsentRepository { get; init; }
+
+        public required IConsentResolutionService? ConsentResolver { get; init; }
+    }
 
     /// <summary>The plan of a metadata statement, or null when the statement is none. A malformed or too long statement is none either.</summary>
     private static MetadataPlan? Plan(string rawSql, TrinoSession session, IReadOnlyDictionary<string, object?>? parameters)

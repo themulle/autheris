@@ -225,9 +225,29 @@ public sealed class TrinoStatementResolverTests
     {
         var nested = "SELECT * FROM orders WHERE " + new string('(', 20_000) + "1 = 1" + new string(')', 20_000);
 
+        foreach (var depth in new[] { 50, 200, 1_000 })
+        {
+            var text = "SELECT * FROM orders WHERE " + new string('(', depth) + "1 = 1" + new string(')', depth);
+            var refusal = Record.Exception(() => Resolve(text));
+            (refusal is null or TrinoStatementException).ShouldBeTrue(refusal?.ToString());
+        }
+
         // the engine refuses the text; it goes to the pipeline unchanged and gets the pipeline's error
         Resolve(nested).Sql.ShouldBe(nested);
         Should.Throw<Exception>(() => Resolve("EXECUTE p", null, ("p", nested))).ShouldNotBeOfType<InsufficientExecutionStackException>();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void ManyTablesAndQualifiedColumns_AreResolvedInLinearTime()
+    {
+        var columns = string.Join(",", Enumerable.Range(0, 2_500).Select(static i => "d.t.c"));
+        var tables = string.Join(",", Enumerable.Range(0, 2_500).Select(static i => "d.t" + i)) + ",d.t";
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        Resolve($"SELECT {columns} FROM {tables}").Sql!.ShouldStartWith("SELECT t.c,t.c,");
+
+        started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
     }
 
     [Fact]

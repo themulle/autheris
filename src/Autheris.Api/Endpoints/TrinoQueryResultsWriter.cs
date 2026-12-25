@@ -272,6 +272,7 @@ public static class TrinoQueryResultsWriter
         "INVALID_ARGUMENTS" => 76,
         "TOO_MANY_ARGUMENTS" => 77,
         "INVALID_PARAMETER_USAGE" => 80,
+        "STACK_OVERFLOW" => 108,
         _ => null
     };
 

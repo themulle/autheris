@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using TrinoSqlEngine.Ast.Nodes;
 
 /// <summary>
@@ -121,8 +122,14 @@ internal sealed class TrinoMetadataSelect
     public IReadOnlySet<string>? KeysOf(int column) => _keys.GetValueOrDefault(column);
 
     /// <summary>The result rows, at most one more than <paramref name="rowLimit"/>, so the caller can tell a cut result.</summary>
-    public List<object?[]> Apply(IEnumerable<object?[]> rows, int? rowLimit)
+    /// <param name="ct">Checked for every row, because the filter is the client's.</param>
+    public List<object?[]> Apply(IEnumerable<object?[]> rows, int? rowLimit, CancellationToken ct = default)
     {
+        rows = rows.Select(row =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return row;
+        });
         if (_where is { } where)
         {
             rows = rows.Where(row => where(row) is true);
@@ -433,6 +440,12 @@ internal sealed class TrinoMetadataSelect
         foreach (var item in items)
         {
             RequireComparable(operand, item);
+        }
+
+        if (operand.Type == Text && Array.TrueForAll(items, static i => i is { Constant: true, Type: Text }))
+        {
+            var names = items.Select(static i => (string)i.Get([])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return Negate(new Compiled(Flag, row => operand.Get(row) is string text ? names.Contains(text) : null), list.IsNotIn);
         }
 
         return Negate(new Compiled(Flag, row =>

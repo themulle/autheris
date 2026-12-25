@@ -80,9 +80,15 @@ public static partial class TrinoMetadataQueryHandler
         }
 
         var sw = Stopwatch.StartNew();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, (gatewayOptions?.WebSql ?? new WebSqlOptions()).ExecutionTimeoutSeconds)));
         var context = new ReadContext(
-            user, metadataRepository, consentRepository, gatewayOptions, consentResolver, visibility,
-            query => CatalogTablePageReader.ReadAllAsync(metadataRepository, query, static t => t.Table.IsActive, ct: ct), ct);
+            user, metadataRepository, gatewayOptions, visibility,
+            query => CatalogTablePageReader.ReadAllAsync(metadataRepository, query, static t => t.Table.IsActive, ct: ct), ct)
+        {
+            ConsentRepository = consentRepository,
+            ConsentResolver = consentResolver
+        };
         switch (plan)
         {
             case TablePlan { AsStatement: true } create:
@@ -106,16 +112,24 @@ public static partial class TrinoMetadataQueryHandler
                 return BuildResult(rawSql, [], [], sw.ElapsedMilliseconds, rowLimit);
             default:
                 var select = (SelectPlan)plan;
-                return ToResult(rawSql, select.Query, await RowsAsync(select, context).ConfigureAwait(false), sw, rowLimit);
+                var source = await RowsAsync(select, context).ConfigureAwait(false);
+                try
+                {
+                    return ToResult(rawSql, select.Query, source, sw, rowLimit, budget.Token);
+                }
+                catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException("The metadata statement exceeded the execution time limit.", ex);
+                }
         }
     }
 
     private static SqlResultColumn[] TextColumns(params string[] names) => [.. names.Select(static n => new SqlResultColumn(n, null, DataTypeName: "varchar"))];
 
-    private static GovernedSqlResult ToResult(string rawSql, TrinoMetadataSelect query, IEnumerable<object?[]> rows, Stopwatch sw, int? rowLimit)
+    private static GovernedSqlResult ToResult(string rawSql, TrinoMetadataSelect query, IEnumerable<object?[]> rows, Stopwatch sw, int? rowLimit, CancellationToken ct)
     {
         var columns = query.Columns;
-        var result = query.Apply(rows, rowLimit);
+        var result = query.Apply(rows, rowLimit, ct);
         var named = new List<IReadOnlyDictionary<string, object?>>(result.Count);
         foreach (var row in result)
         {

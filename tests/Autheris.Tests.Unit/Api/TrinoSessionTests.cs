@@ -29,8 +29,6 @@ using Xunit;
 /// <summary>The session of a Trino client: what the request headers mean and what the response headers announce.</summary>
 public sealed class TrinoSessionTests
 {
-    private sealed record Reply(JsonElement Body, IHeaderDictionary Headers, GovernedSqlQueryRequest? Submitted);
-
     private static async Task<Reply> SendAsync(string sql, Func<GovernedSqlQueryRequest, StatementExecutionStatus>? run = null, params (string Name, string Value)[] headers)
     {
         var manager = new RecordingStatementManager(run ?? (static _ => new StatementExecutionStatus("s", "FINISHED", ["c"], [[1]], 1)));
@@ -187,6 +185,8 @@ public sealed class TrinoSessionTests
         reply.Submitted.RowLimit.ShouldBe(new SqlRowLimit(1, 1));
         reply.Submitted.Sql.ShouldBe("SELECT id FROM sales.dbo.orders WHERE id = NULL");
     }
+
+    private sealed record Reply(JsonElement Body, IHeaderDictionary Headers, GovernedSqlQueryRequest? Submitted);
 
     private sealed class RecordingStatementManager(Func<GovernedSqlQueryRequest, StatementExecutionStatus> run) : IWebSqlStatementManager
     {
