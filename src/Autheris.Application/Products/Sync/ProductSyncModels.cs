@@ -63,6 +63,9 @@ public static class ProductSyncReasons
 
     /// <summary>A <c>mode: write</c> procedure names a PostgreSQL data source; write procedure products need SQL Server.</summary>
     public const string ProcedureWriteDialectUnsupported = "PROCEDURE_WRITE_DIALECT_UNSUPPORTED";
+
+    /// <summary>The name of the procedure belongs to another product or to a file of the procedure directory; a name exists once.</summary>
+    public const string ProcedureNameTaken = "PROCEDURE_NAME_TAKEN";
     public const string ProcedureContractIncomplete = "PROCEDURE_CONTRACT_INCOMPLETE";
     public const string ProcedureTableNotRegistered = "PROCEDURE_TABLE_NOT_REGISTERED";
     public const string CommitInvalid = "COMMIT_INVALID";
