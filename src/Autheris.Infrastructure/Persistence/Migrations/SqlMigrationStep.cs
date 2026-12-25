@@ -146,7 +146,7 @@ internal sealed partial class SqlMigrationStep
             }).Select(b => b.ToString().Trim()).Where(b => b.Length > 0).ToArray();
     }
 
-    public static SqlMigrationStep Parse(string engine, int version, string name, string rawSql, string shapeDeltaJson)
+    public static SqlMigrationStep Parse(string engine, int version, string name, string rawSql, string shapeDeltaJson, bool requireCompatibility = true)
     {
         ArgumentException.ThrowIfNullOrEmpty(engine);
         ArgumentNullException.ThrowIfNull(rawSql);
@@ -197,7 +197,7 @@ internal sealed partial class SqlMigrationStep
         IReadOnlyList<string> violations =
         [
             .. StepSqlLint.Validate(sql, guard, marker, onlineIndex, engine),
-            .. StepSqlLint.ValidateCompatibility(version, compatibility, required: version > LastStepWithoutCompatibilityHeader, ref minCompatible)
+            .. StepSqlLint.ValidateCompatibility(version, compatibility, required: requireCompatibility && version > LastStepWithoutCompatibilityHeader, ref minCompatible)
         ];
         if (violations.Count > 0)
         {
@@ -252,7 +252,7 @@ internal sealed partial class SqlMigrationStep
     }
 
     /// <summary>Builds steps from file names and a reader; used by the embedded loader and by tests.</summary>
-    internal static IReadOnlyList<SqlMigrationStep> Load(string engine, IReadOnlyCollection<string> files, Func<string, string> read)
+    internal static IReadOnlyList<SqlMigrationStep> Load(string engine, IReadOnlyCollection<string> files, Func<string, string> read, bool requireCompatibility = true)
     {
         var sqlFiles = files.Where(f => f.EndsWith(".sql", StringComparison.Ordinal)).ToArray();
         var deltaFiles = files.Where(f => f.EndsWith(".shape.json", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
@@ -276,7 +276,7 @@ internal sealed partial class SqlMigrationStep
                 throw new InvalidOperationException($"The governance migration '{file}' has no shape delta '{deltaFile}' (fail closed).");
             }
 
-            steps.Add(Parse(engine, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), match.Groups[2].Value, read(file), read(deltaFile)));
+            steps.Add(Parse(engine, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), match.Groups[2].Value, read(file), read(deltaFile), requireCompatibility));
         }
 
         if (deltaFiles.Count > 0)

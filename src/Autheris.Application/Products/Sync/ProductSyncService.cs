@@ -417,8 +417,7 @@ public sealed partial class ProductSyncService(
         await RequireFreeProcedureNamesAsync(work, retirements, ct).ConfigureAwait(false);
         work.AddRange(retirements);
         var planHash = ComputePlanHash(request.Commit, normalizedRepo, request.AllowEmpty, request.RemoveAll, retireTokens, work);
-        var hasExplicitRemovals = retireTokens.Count > 0 || request.RemoveAll;
-        return new BuildOutcome(work, warnings, planHash, retirements.Count, hasExplicitRemovals, commitScope, persistedByScope);
+        return new BuildOutcome(work, warnings, planHash, retirements.Count, retireTokens.Count > 0 || request.RemoveAll, commitScope, persistedByScope);
     }
 
     private async Task<Work> PlanEntryAsync(

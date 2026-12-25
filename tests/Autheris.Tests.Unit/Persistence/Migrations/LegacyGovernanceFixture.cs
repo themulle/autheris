@@ -34,7 +34,7 @@ internal static class LegacyGovernanceFixture
     internal static IReadOnlyList<SqlMigrationStep> LoadSteps(string engine)
     {
         var resources = StepResources(engine);
-        return SqlMigrationStep.Load(engine, resources.Keys.ToArray(), file => ReadResource(resources[file]));
+        return SqlMigrationStep.Load(engine, resources.Keys.ToArray(), file => ReadResource(resources[file]), requireCompatibility: false);
     }
 
     /// <summary>The legacy v0001 shape (the shape of the retired base before any step).</summary>

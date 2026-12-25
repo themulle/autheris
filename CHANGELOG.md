@@ -169,7 +169,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Kyverno policy in `deploy/policy/kubernetes` accepts the published images: it reads Sigstore bundles and matches the workflow as a
   regular expression. Before, it refused every image.
 - The compose test stack in `deploy/` starts as shipped: it builds from this checkout, opts in to the Development environment and loads its
-  own settings. An existing `.env` needs the new key `ACCESS_PLAN_SIGNING_KEY`, which `scripts/generate-env.sh` adds.
+  own settings. An existing `.env` needs the new key `ACCESS_PLAN_SIGNING_KEY`, which `deploy/scripts/generate-env.sh` adds.
 - Usage quotas no longer read and add up every stored usage row per request; usage retention deletes in small batches on one replica.
 - Audit entries that could not be stored are appended to the audit chain as soon as the governance store answers, without a restart.
 - Taking back a failed declarative commit grants the consents again that the commit had replaced.

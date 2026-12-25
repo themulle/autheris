@@ -409,7 +409,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IA
         ThrowIfNotReady();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBatches);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await AuditDeadLetterReplay.ReplayAsync(conn, _dialect, maxBatches, AppendDeadLetterAsync, _logger, ct).ConfigureAwait(false);
+        return await AuditSqlCore.ReplayDeadLettersAsync(conn, _dialect, maxBatches, AppendDeadLetterAsync, _logger, ct).ConfigureAwait(false);
     }
 
     public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction? existingTx, CancellationToken ct = default)

@@ -53,7 +53,8 @@ internal static class LegacyGovernanceSchemaBuilder
                     ?? throw new InvalidOperationException("Missing legacy fixture resource " + file);
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
                 return reader.ReadToEnd();
-            });
+            },
+            requireCompatibility: false);
     }
 
     /// <summary>The legacy identity checksum of history row 1 (the retired base).</summary>
