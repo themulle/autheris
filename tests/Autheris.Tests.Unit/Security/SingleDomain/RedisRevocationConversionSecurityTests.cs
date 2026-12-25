@@ -109,6 +109,74 @@ public sealed class RedisRevocationConversionSecurityTests
         await Should.ThrowAsync<InvalidOperationException>(() => service.ConvertLegacyTenantScopedKeysAsync());
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RedisRevocation_StartDuringAnOutage_ConvertsWithTheFirstCheckAfterIt()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var redis = new FakeRedis { Down = true };
+        var service = new RedisTokenRevocationService(
+            redis.Multiplexer,
+            Microsoft.Extensions.Options.Options.Create(new CachingOptions()),
+            NullLogger<RedisTokenRevocationService>.Instance,
+            clock);
+        var revokedAt = clock.GetUtcNow().AddMinutes(-5);
+        redis.Set(LegacyKey(service, "CONTOSO", FreshSubject), revokedAt, TimeSpan.FromMinutes(30));
+
+        await new TokenRevocationKeyConversionHostedService(service, NullLogger<TokenRevocationKeyConversionHostedService>.Instance).StartAsync(default);
+
+        await Should.ThrowAsync<TokenRevocationUnavailableException>(async () => await service.IsRevokedAsync(Token(OlderSubject, revokedAt)));
+
+        // Redis answers again, but one primary is still missing: the check knows that it does not know.
+        redis.Down = false;
+        redis.Server.IsConnected.Returns(false);
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await Should.ThrowAsync<TokenRevocationUnavailableException>(async () => await service.IsRevokedAsync(Token(OlderSubject, revokedAt)));
+
+        redis.Server.IsConnected.Returns(true);
+        clock.Advance(TimeSpan.FromSeconds(6));
+        (await service.IsRevokedAsync(Token(OlderSubject, revokedAt))).ShouldBeFalse();
+        redis.ApplyRecordedWrites();
+        (await service.IsRevokedAsync(Token(FreshSubject, revokedAt.AddMinutes(-1)))).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RedisRevocation_LegacyConversion_EndsAfterAScanWithoutLegacyKeys()
+    {
+        var redis = new FakeRedis();
+        var service = new RedisTokenRevocationService(
+            redis.Multiplexer,
+            Microsoft.Extensions.Options.Options.Create(new CachingOptions()),
+            NullLogger<RedisTokenRevocationService>.Instance);
+        redis.Set(LegacyKey(service, "CONTOSO", FreshSubject), DateTimeOffset.UtcNow.AddMinutes(-1), TimeSpan.FromMinutes(30));
+
+        (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(1);
+        redis.ApplyRecordedWrites();
+        redis.Contains(service.LegacyConversionDoneKey).ShouldBeFalse("a replica of the old version may still write such keys");
+
+        (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(0);
+        redis.ApplyRecordedWrites();
+        redis.Contains(service.LegacyConversionDoneKey).ShouldBeTrue();
+
+        redis.Server.IsConnected.Returns(false);
+        (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(0, "a finished conversion needs no scan");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task RedisRevocation_LegacyConversion_OfAClusterNeedsTheOwnersOfAllSlots()
+    {
+        var redis = new FakeRedis();
+        redis.Server.ServerType.Returns(ServerType.Cluster); // a connected member that does not report the slot owners
+        var service = new RedisTokenRevocationService(
+            redis.Multiplexer,
+            Microsoft.Extensions.Options.Options.Create(new CachingOptions()),
+            NullLogger<RedisTokenRevocationService>.Instance);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => service.ConvertLegacyTenantScopedKeysAsync());
+    }
+
     private static string LegacyKey(RedisTokenRevocationService service, string tenant, string subject) =>
         service.BuildKey(RedisTokenRevocationService.LegacyTenantScopedPrefix + tenant + "|" + TokenRevocationKeys.Normalize(subject));
 
@@ -132,7 +200,9 @@ public sealed class RedisRevocationConversionSecurityTests
         public FakeRedis()
         {
             _db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-                .Returns(ci => Task.FromResult(_store.TryGetValue(ci.ArgAt<RedisKey>(0).ToString(), out var entry) ? entry.Value : RedisValue.Null));
+                .Returns(ci => Down
+                    ? Task.FromException<RedisValue>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"))
+                    : Task.FromResult(_store.TryGetValue(ci.ArgAt<RedisKey>(0).ToString(), out var entry) ? entry.Value : RedisValue.Null));
             _db.KeyTimeToLiveAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
                 .Returns(ci => Task.FromResult<TimeSpan?>(_store.TryGetValue(ci.ArgAt<RedisKey>(0).ToString(), out var entry) ? entry.Ttl : null));
 
@@ -149,6 +219,8 @@ public sealed class RedisRevocationConversionSecurityTests
         }
 
         public IServer Server { get; }
+
+        public bool Down { get; set; }
 
         public IConnectionMultiplexer Multiplexer { get; }
 
