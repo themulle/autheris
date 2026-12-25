@@ -98,7 +98,8 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var tables = names.Select(n => Wp0.Table("sales", n, columns: ["id"])).ToArray();
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(tables);
-        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(Wp0.Tables(tables));
+        var repository = Wp0.Tables(tables);
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(repository);
         _serviceProvider.GetService(typeof(Autheris.Application.Catalog.Discovery.IDiscoveryService)).Returns(visibility.Discovery);
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(visibility.DecisionPoint);
     }
