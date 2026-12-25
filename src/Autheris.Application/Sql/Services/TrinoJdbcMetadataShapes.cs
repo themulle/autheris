@@ -64,7 +64,9 @@ internal static class TrinoJdbcMetadataShapes
 
     private const int MaxConjuncts = 8;
     private const int MaxInValues = 64;
-    private const int MaxClauseLength = 4096;
+
+    /// <summary>Longest clause text the hand-written metadata parsers read (<c>system.jdbc</c> clause, <c>information_schema</c> statement).</summary>
+    internal const int MaxClauseLength = 4096;
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
 

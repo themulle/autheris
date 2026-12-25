@@ -22,11 +22,15 @@ public static partial class TrinoMetadataQueryHandler
     /// </summary>
     private sealed class InfoSchemaShape
     {
+        /// <summary>Levels of parentheses and NOT in a WHERE clause. The parser and the evaluation use one stack frame group per level.</summary>
+        private const int MaxNestingDepth = 32;
+
         private readonly string[] _outputs;
         private readonly List<(string Source, string Alias)>? _items;
         private readonly Func<IReadOnlyDictionary<string, object?>, bool?>? _where;
         private readonly List<(string Source, bool Descending)> _order = [];
         private readonly int? _limit;
+        private int _depth;
 
         private InfoSchemaShape(string[] outputs, string selectList, string trailing, Dictionary<string, string> filters)
         {
@@ -76,9 +80,8 @@ public static partial class TrinoMetadataQueryHandler
                     string source;
                     if (p < rest.Count && rest[p].Kind == 'n')
                     {
-                        var ordinal = int.Parse(rest[p++].Text, CultureInfo.InvariantCulture);
                         var names = _items is null ? _outputs : _items.Select(static x => x.Alias).ToArray();
-                        if (ordinal < 1 || ordinal > names.Length) throw TrinoJdbcMetadataShapes.NotSupported();
+                        if (!int.TryParse(rest[p++].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal) || ordinal < 1 || ordinal > names.Length) throw TrinoJdbcMetadataShapes.NotSupported();
                         source = names[ordinal - 1];
                     }
                     else
@@ -90,6 +93,7 @@ public static partial class TrinoMetadataQueryHandler
                     if (p < rest.Count && IsWord(rest[p], "DESC")) { desc = true; p++; }
                     else if (p < rest.Count && IsWord(rest[p], "ASC")) { p++; }
                     _order.Add((source, desc));
+                    if (_order.Count > outputs.Length) throw TrinoJdbcMetadataShapes.NotSupported();
                     if (p < rest.Count && rest[p].Text == ",") { p++; continue; }
                     break;
                 }
@@ -111,6 +115,7 @@ public static partial class TrinoMetadataQueryHandler
 
         public static InfoSchemaShape Parse(Match match, string normalizedSql)
         {
+            if (normalizedSql.Length > TrinoJdbcMetadataShapes.MaxClauseLength) throw TrinoJdbcMetadataShapes.NotSupported();
             TrinoJdbcMetadataShapes.EnsureNotMixed(normalizedSql[6..]);
             var view = match.Groups[2].Value.ToLowerInvariant();
             var selectList = match.Groups[1].Value;
@@ -265,19 +270,28 @@ public static partial class TrinoMetadataQueryHandler
             if (i < t.Count && IsWord(t[i], "NOT"))
             {
                 i++;
+                EnterLevel();
                 var inner = ParseNot(t, ref i);
+                _depth--;
                 return row => !inner(row);
             }
 
             if (i < t.Count && t[i].Text == "(" && t[i].Kind == 'o')
             {
                 i++;
+                EnterLevel();
                 var inner = ParseOr(t, ref i);
+                _depth--;
                 Expect(t, ref i, ")");
                 return inner;
             }
 
             return ParsePredicate(t, ref i);
+        }
+
+        private void EnterLevel()
+        {
+            if (++_depth > MaxNestingDepth) throw TrinoJdbcMetadataShapes.NotSupported();
         }
 
         private Func<IReadOnlyDictionary<string, object?>, bool?> ParsePredicate(List<InfoToken> t, ref int i)
