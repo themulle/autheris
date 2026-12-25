@@ -220,8 +220,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
         }
 
-        var tableMetadata = resolvedTables[targetModel.Name];
-        var tableId = tableMetadata.Identifier;
+        var tableMetadata = resolvedTables[targetModel.Name]; var tableId = tableMetadata.Identifier;
 
         // Evaluate table consent OR metric/semantic-object consent for every involved model.
         var tableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase);
@@ -263,7 +262,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         }
 
         ReportPolicySnapshots(allInvolvedModels, resolvedTables, tableDecisions);
-
         if (_hitlStepUpEnforcer is not null && !request.PlanOnly && allInvolvedModels.Count > 0)
         {
             var targets = allInvolvedModels

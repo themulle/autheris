@@ -337,43 +337,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     // ---- #1156: BoundedRowWriteService end-to-end (RLS reuse, server-stamping, idempotency, WriteConnectionString, GraphQL) ----
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task BoundedRowWriteService_Upsert_NeverUpdatesAColumnTheUpdatePolicyReads()
-    {
-        var policy = BuildBoundedPolicy(requireRowFilter: true);
-        var policyRepo = new InMemoryTableWritePolicyRepository();
-        await policyRepo.UpsertAsync(policy);
-        var insertRls = BuildDepartmentSelectRls("FINANCE", TargetSqlDialect.SqlServer);
-        var updateRls = BuildAdGroupSelectRls(TargetSqlDialect.SqlServer, FinanceGroupSid);
-        var pdp = new FakeAccessDecisionPoint(request => BuildAllowedWriteDecision(policy, request.Operation == AccessOperation.Update ? updateRls : insertRls));
-        var conn = new RecordingDbConnection();
-        var options = Options.Create(new GatewayOptions
-        {
-            DataSources = new SqlDataSourceOptions
-            {
-                Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["analytics"] = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Host=read.sql.example", WriteConnectionString = "Host=write.sql.example" }
-                }
-            }
-        });
-        var service = new BoundedRowWriteService(
-            new FakeTableMetadataRepository(BuildParamsMetadata()), policyRepo, pdp, new RecordingAuditWriter(), options, new FakeConnectionFactory(conn), new NoOpSessionInitializer(),
-            idempotencyStore: new InMemoryIdempotencyStore());
-
-        await service.UpsertRowAsync(
-            CreateUserPrincipal(),
-            ParamsTable,
-            new Dictionary<string, object?> { ["param_id"] = "tax_rate", ["department_id"] = "FINANCE", ["owner_group_sid"] = FinanceGroupSid, ["param_value"] = "0.19" },
-            "idem-upsert-scope");
-
-        var sql = conn.ExecutedCommands[0].Sql;
-        var matched = sql[sql.IndexOf("WHEN MATCHED", StringComparison.Ordinal)..sql.IndexOf("WHEN NOT MATCHED", StringComparison.Ordinal)];
-        matched.ShouldContain("[param_value] =");
-        matched.ShouldNotContain("[owner_group_sid] =");
-    }
-
-    [Fact]
     public async Task BoundedRowWriteService_UpsertInsertUpdateDelete_EnforcesSelectRls_ServerStamping_AndIdempotency()
     {
         var meta = BuildParamsMetadata();

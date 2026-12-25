@@ -59,5 +59,8 @@ public static class GatewaySecurityServiceExtensions
                 http?.HttpContext?.Request?.Headers[Autheris.Application.Security.HitLStepUpTicketContext.TicketHeaderName].ToString());
         });
         services.TryAddScoped<Autheris.Application.Security.IHitLStepUpEnforcer, Autheris.Application.Security.HitLStepUpEnforcer>();
+        services.TryAddScoped<Autheris.Application.Security.IHitLStepUpApplicability>(static sp =>
+            sp.GetRequiredService<Autheris.Application.Security.IHitLStepUpEnforcer>() as Autheris.Application.Security.IHitLStepUpApplicability
+            ?? throw new InvalidOperationException("The registered step-up enforcer cannot report whether step-up applies."));
     }
 }

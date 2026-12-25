@@ -856,22 +856,13 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
             throw new WebSqlPolicyException(SqlDialectMapper.UnsupportedDialectMessage);
         }
 
-        // A table alias the source metadata guard would read as a system schema is refused here with a clear reason, instead of failing at the connection.
-        foreach (var aliased in metadata.ReferencedTables.Where(static t => !string.IsNullOrEmpty(t.Alias)))
-        {
-            if (SourceMetadataGuard.TryFindViolation(aliased.Alias + ".c", targetDatabaseDialect.Value, out _))
-            {
-                throw new WebSqlPolicyException("A table alias uses a name that is reserved for source metadata; choose another alias.");
-            }
-        }
-
         var clientSql = rawSql;
         (rawSql, var mvGuard) = await EnforceMetricViewGuardAsync(
             rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, ct,
             plannedTableRead ? plannedMinGroupSize : null,
             plannedTableRead && plannedMetricViewRowReadEquivalent).ConfigureAwait(false);
 
-        TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(targetDatabaseDialect.Value);
+        TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(SourceMetadataGuard.EnsureAliasesAllowed(metadata.ReferencedTables, targetDatabaseDialect.Value));
 
         var keyset = page != null && pagingUnavailable == null ? KeysetCandidateFor(decidedTableMetadata, targetSqlDialect) : null;
         if (keysetSeek != null && keyset == null)

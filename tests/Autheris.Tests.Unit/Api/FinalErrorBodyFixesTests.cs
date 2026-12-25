@@ -100,7 +100,7 @@ public sealed class FinalErrorBodyFixesTests
     {
         // NL-SC-38: the denied reasons (policy internals) stay in the log; the body is the fixed message.
         var policy = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
-        var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+        var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
         policy.DecideAsync(Arg.Any<Autheris.Application.Policy.Pdp.AccessRequest>(), Arg.Any<CancellationToken>())
             .Returns(new TableAccessDecision(
                 Table: new TableIdentifier("default", "public", "customers"),

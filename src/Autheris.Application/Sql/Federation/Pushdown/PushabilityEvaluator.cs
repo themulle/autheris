@@ -250,12 +250,8 @@ public static class PushabilityEvaluator
                 if (!opRes.IsPushable) return opRes;
                 var patRes = ValidateExpression(like.Pattern, metadata, dialect, options, clientParameters, negated);
                 if (!patRes.IsPushable) return patRes;
-                if (like.Escape != null)
-                {
-                    // the pushed clause binds every literal as a parameter and the governed compiler takes a literal escape character only:
-                    // the engine evaluates this LIKE after staging
-                    return PushdownEvaluationResult.Rejected(RejectionReason.UnsupportedExpression);
-                }
+                // the pushed clause binds every literal as a parameter, the compiler takes a literal escape only: the engine evaluates it
+                if (like.Escape != null) return PushdownEvaluationResult.Rejected(RejectionReason.UnsupportedExpression);
 
                 return PushdownEvaluationResult.Allowed();
             }

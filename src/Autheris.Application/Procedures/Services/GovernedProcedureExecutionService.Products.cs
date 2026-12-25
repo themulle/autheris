@@ -177,25 +177,8 @@ public sealed partial class GovernedProcedureExecutionService
 
     private const int MaxWriteStringLength = 4096;
 
-    private static readonly TimeSpan OutcomeAuditTimeout = TimeSpan.FromSeconds(10);
-
-    /// <summary>
-    /// Records the outcome of a write that already ran. The call has left the database, so the record is written under its own short bound,
-    /// not under the caller's token (which may be cancelled), and a failing audit store is logged instead of turning a completed write into an
-    /// error the caller would retry.
-    /// </summary>
-    private async Task AuditOutcomeAfterCallAsync(string decision, ProcedureDefinition definition, Sid userSid, object details, string traceId)
-    {
-        using var bound = new CancellationTokenSource(OutcomeAuditTimeout);
-        try
-        {
-            await AuditAsync("PROCEDURE_WRITE_OUTCOME", decision, definition, userSid, details, traceId, bound.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogError("The outcome audit of write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
-        }
-    }
+    private Task AuditOutcomeAfterCallAsync(string decision, ProcedureDefinition definition, Sid userSid, object details, string traceId) =>
+        ProcedureOutcomeAudit.RecordAsync(bound => AuditAsync("PROCEDURE_WRITE_OUTCOME", decision, definition, userSid, details, traceId, bound), _logger, definition.ProcedureName, traceId);
 
     /// <summary>
     /// Runs the write procedure of a product after the execute-write decision. The intent is on record before the call and the outcome after
@@ -271,19 +254,18 @@ public sealed partial class GovernedProcedureExecutionService
                 new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "rejected", mappedCode = mapped?.Code }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureBusinessException(bex.ErrorNumber, bex.SqlState, traceId, mapped?.Code, mapped?.Message);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex)
         {
-            // the call may have committed before the token fired: the outcome is on record as unknown, written under its own bound
+            // a cancellation may arrive after the call committed: the outcome is then recorded as unknown, under its own bound
+            bool cancelled = ex is OperationCanceledException;
+            if (!cancelled)
+            {
+                _logger?.LogError("Write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
+                RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
+            }
+
             await AuditOutcomeAfterCallAsync("DENY", definition, userSid,
-                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "unknown", parameterCount = names.Length }, traceId).ConfigureAwait(false);
-            throw;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger?.LogError("Write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
-            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
-            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, userSid,
-                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "failed", reason = ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
+                new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = cancelled ? "unknown" : "failed", reason = cancelled ? null : ex.GetType().Name }, traceId).ConfigureAwait(false);
             throw;
         }
 

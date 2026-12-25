@@ -83,7 +83,7 @@ public class RequiredFilterScopeMutationTests
         "SELECT o.id FROM orders o JOIN items i ON o.id = i.order_id AND o.region = 'EU'",
         "SELECT o.id FROM orders o JOIN items i ON i.order_id = o.id AND (o.region = 'EU' OR o.region = 'US')",
         "SELECT i.id FROM items i LEFT JOIN orders o ON i.order_id = o.id AND o.region = 'EU'",
-        "SELECT o.id FROM items i RIGHT JOIN orders o ON o.region = 'EU' OR i.id = 0".replace("RIGHT JOIN orders o ON o.region = 'EU' OR i.id = 0", "LEFT JOIN orders o ON o.region = 'EU' AND i.id = o.id"),
+        "SELECT o.id FROM items i LEFT JOIN orders o ON o.region = 'EU' AND i.id = o.id",
         "SELECT o.id FROM items i JOIN orders o ON o.id = i.order_id WHERE i.region = 'EU' AND o.region = 'EU'",
         "SELECT t.id FROM (SELECT id, region FROM orders WHERE region = 'EU') t",
         "SELECT o.id FROM orders o JOIN (SELECT id AS rid FROM refs) r ON o.id = r.rid WHERE region = 'EU'",

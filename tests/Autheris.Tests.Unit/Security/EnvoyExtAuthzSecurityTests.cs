@@ -31,7 +31,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         _service = new EnvoyExtAuthzService(
             _policyService,
             tables,
-            NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+            NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
     }
 
     private static TableMetadata MetadataOf(TableIdentifier id) => new()
@@ -202,9 +202,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         _policyService
             .DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())
             .Returns(ci => TableAccessDecision.Allowed(ci.Arg<AccessRequest>().Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
-        var stepUp = new Autheris.Tests.Unit.Streaming.CdcWebhookDeliveryServiceTests.FakeStepUpEnforcer();
-        stepUp.StepUpTables.Add(new TableIdentifier("default", "public", "customers"));
-        var service = new EnvoyExtAuthzService(_policyService, _tableRepository, NullLogger<EnvoyExtAuthzService>.Instance, stepUp, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+        var service = new EnvoyExtAuthzService(_policyService, _tableRepository, NullLogger<EnvoyExtAuthzService>.Instance, new StepUpApplicability());
 
         var response = await service.CheckHttpAsync("GET", "/api/v1/customers", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
 
@@ -452,7 +450,7 @@ public sealed class EnvoyExtAuthzSecurityTests
     {
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns((TableMetadata?)null);
-        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
 
         var response = await service.CheckHttpAsync("GET", "/api/v1/orders", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
 
@@ -483,7 +481,7 @@ public sealed class EnvoyExtAuthzSecurityTests
         var tables = Substitute.For<ITableMetadataRepository>();
         tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns<Task<TableMetadata?>>(_ => throw new InvalidOperationException("db down"));
-        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()));
+        var service = new EnvoyExtAuthzService(_policyService, tables, NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer());
 
         var response = await service.CheckHttpAsync("GET", "/api/v1/orders", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
 
@@ -673,12 +671,18 @@ public sealed class EnvoyExtAuthzSecurityTests
             Scope = "default.*.*"        };
         var snapshot = new Autheris.Tests.Unit.VirtualFilters.MandatoryRowFilterResolverTests.FixedSnapshot(
             new Autheris.Application.VirtualFilters.VirtualFilterSnapshot(1, [], [profile]));
-        var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()), snapshot);
+        var service = new EnvoyExtAuthzService(policy, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable(), NullLogger<EnvoyExtAuthzService>.Instance, new Autheris.Application.Security.HitLStepUpEnforcer(), snapshot);
 
         var response = await CheckAsync(service, CompleteSubject());
 
         // The unsupported type is never skipped: the check throws and the request is refused (never allowed).
         Assert.Null(response.HttpResponse.OkResponse);
         Assert.NotNull(response.HttpResponse.DeniedResponse);
+    }
+
+    private sealed class StepUpApplicability : Autheris.Application.Security.IHitLStepUpApplicability
+    {
+        public ValueTask<bool> AppliesAsync(Autheris.Application.Security.HitLStepUpTableTarget target, System.Security.Claims.ClaimsPrincipal? principal, CancellationToken ct = default) =>
+            ValueTask.FromResult(true);
     }
 }
