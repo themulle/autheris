@@ -187,15 +187,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         // Pre-Flight Query Simulator Tool (F-AI-04)
         if (tool.Name.Equals("simulate_query", StringComparison.OrdinalIgnoreCase))
         {
-            string queryString = variables.TryGetValue("query", out var qObj) ? qObj?.ToString() ?? "" : "";
-            if (_querySimulator != null)
-            {
-                var simResult = await _querySimulator.SimulateQueryAsync(queryString, tool.TargetTable, cancellationToken).ConfigureAwait(false);
-                return JsonSerializer.Serialize(simResult, CamelCaseJsonOptions);
-            }
-
-            // M-17: Never return a fabricated approval ("isAllowed":true) when the simulator is absent.
-            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Query simulator is not available.");
+            return await SimulateQueryAsync(tool, variables, cancellationToken).ConfigureAwait(false);
         }
 
         // Hybrid tools: SQL, dataset REST, catalog discovery, permissions, datasources, lineage, dynamic API
@@ -320,6 +312,19 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         // SEC M-17: Kein Mock-/Beispieldaten-Fallback im Produktionspfad.
         _logger.LogWarning("MCP tool '{ToolName}' has no executable target operation.", tool.Name);
         return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Tool has no executable target operation.");
+    }
+
+    private async Task<string> SimulateQueryAsync(McpToolDefinition tool, Dictionary<string, object?> variables, CancellationToken cancellationToken)
+    {
+        if (_querySimulator is null)
+        {
+            // M-17: Never return a fabricated approval ("isAllowed":true) when the simulator is absent.
+            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Query simulator is not available.");
+        }
+
+        var query = variables.GetValueOrDefault("query")?.ToString() ?? string.Empty;
+        var result = await _querySimulator.SimulateQueryAsync(query, tool.TargetTable, cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.Serialize(result, CamelCaseJsonOptions);
     }
 
     private async Task<string> ExecuteDatasetToolAsync(
