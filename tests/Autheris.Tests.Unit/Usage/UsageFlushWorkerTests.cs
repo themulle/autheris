@@ -6,6 +6,7 @@ using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Usage;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -29,7 +30,7 @@ public sealed class UsageFlushWorkerTests
         var opts = Options.Create(new UsageAccountingOptions { MaxFlushRetries = 3 });
         var agg = new UsageAggregator(opts, timeProvider: time);
         var repo = new FakeUsageRepository { ThrowOnAccumulate = new InvalidOperationException("transient") };
-        using var worker = new UsageFlushWorker(agg, repo, opts, new CapturingLogger<UsageFlushWorker>(), time);
+        using var worker = new UsageFlushWorker(agg, repo, opts, new StubClusterStateProvider(), new CapturingLogger<UsageFlushWorker>(), time);
 
         agg.Record(
             new UsageIdentity(UserSid, new HashSet<Sid>()),
@@ -59,7 +60,7 @@ public sealed class UsageFlushWorkerTests
         var opts = Options.Create(new UsageAccountingOptions { MaxFlushRetries = 2 });
         var agg = new UsageAggregator(opts, timeProvider: time);
         var repo = new FakeUsageRepository { ThrowOnAccumulate = new InvalidOperationException("down") };
-        using var worker = new UsageFlushWorker(agg, repo, opts, new CapturingLogger<UsageFlushWorker>(), time);
+        using var worker = new UsageFlushWorker(agg, repo, opts, new StubClusterStateProvider(), new CapturingLogger<UsageFlushWorker>(), time);
 
         long dropped = 0;
         using var listener = new MeterListener();
@@ -97,7 +98,7 @@ public sealed class UsageFlushWorkerTests
         var opts = Options.Create(new UsageAccountingOptions { FlushIntervalSeconds = 60 });
         var agg = new UsageAggregator(opts, timeProvider: time);
         var repo = new FakeUsageRepository();
-        using var worker = new UsageFlushWorker(agg, repo, opts, new CapturingLogger<UsageFlushWorker>(), time);
+        using var worker = new UsageFlushWorker(agg, repo, opts, new StubClusterStateProvider(), new CapturingLogger<UsageFlushWorker>(), time);
 
         await worker.StartAsync(CancellationToken.None);
         agg.Record(
@@ -120,7 +121,7 @@ public sealed class UsageFlushWorkerTests
         var opts = Options.Create(new UsageAccountingOptions { RetentionDays = 90 });
         var agg = new UsageAggregator(opts, timeProvider: time);
         var repo = new FakeUsageRepository();
-        using var worker = new UsageFlushWorker(agg, repo, opts, new CapturingLogger<UsageFlushWorker>(), time);
+        using var worker = new UsageFlushWorker(agg, repo, opts, new StubClusterStateProvider(), new CapturingLogger<UsageFlushWorker>(), time);
 
         await worker.PurgeIfDueAsync(CancellationToken.None);
         await worker.PurgeIfDueAsync(CancellationToken.None);
@@ -134,6 +135,26 @@ public sealed class UsageFlushWorkerTests
     }
 
     [Fact]
+    public async Task Purge_waits_while_another_replica_purges()
+    {
+        var time = new TestTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
+        var opts = Options.Create(new UsageAccountingOptions { RetentionDays = 90 });
+        var repo = new FakeUsageRepository();
+        var cluster = new StubClusterStateProvider();
+        using var worker = new UsageFlushWorker(new UsageAggregator(opts, timeProvider: time), repo, opts, cluster, new CapturingLogger<UsageFlushWorker>(), time);
+
+        await using (await cluster.TryAcquireLeaseAsync(UsageFlushWorker.PurgeLeaseKey, TimeSpan.FromMinutes(1), CancellationToken.None))
+        {
+            await worker.PurgeIfDueAsync(CancellationToken.None);
+        }
+
+        repo.PurgeCutoffs.ShouldBeEmpty();
+
+        await worker.PurgeIfDueAsync(CancellationToken.None);
+        repo.PurgeCutoffs.Count.ShouldBe(1);
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public async Task Logs_never_contain_user_sids()
     {
@@ -142,7 +163,7 @@ public sealed class UsageFlushWorkerTests
         var agg = new UsageAggregator(opts, timeProvider: time);
         var logger = new CapturingLogger<UsageFlushWorker>();
         var repo = new FakeUsageRepository { ThrowOnAccumulate = new InvalidOperationException("bad actor " + UserSid.Value) };
-        using var worker = new UsageFlushWorker(agg, repo, opts, logger, time);
+        using var worker = new UsageFlushWorker(agg, repo, opts, new StubClusterStateProvider(), logger, time);
 
         agg.Record(
             new UsageIdentity(UserSid, new HashSet<Sid>()),

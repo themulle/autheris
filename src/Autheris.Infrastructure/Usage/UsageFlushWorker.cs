@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Runtime.Hosting;
+using Autheris.Application.State;
 using Autheris.Application.Usage;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
@@ -16,11 +17,14 @@ public sealed class UsageFlushWorker : BackgroundService
 {
     internal static readonly TimeSpan ErrorReEmitInterval = TimeSpan.FromMinutes(15);
     internal const int ErrorReEmitEveryFailures = 100;
+    internal const string PurgeLeaseKey = "usage:retention-purge";
+    private static readonly TimeSpan PurgeLeaseTtl = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan StopFlushTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IUsageAggregator _aggregator;
     private readonly IUsageRepository _repository;
     private readonly IOptions<UsageAccountingOptions> _options;
+    private readonly IDistributedClusterStateProvider _clusterState;
     private readonly ILogger<UsageFlushWorker> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly IUsageQuotaService? _quotaService;
@@ -33,6 +37,7 @@ public sealed class UsageFlushWorker : BackgroundService
         IUsageAggregator aggregator,
         IUsageRepository repository,
         IOptions<UsageAccountingOptions> options,
+        IDistributedClusterStateProvider clusterState,
         ILogger<UsageFlushWorker> logger,
         TimeProvider? timeProvider = null,
         IUsageQuotaService? quotaService = null)
@@ -40,6 +45,7 @@ public sealed class UsageFlushWorker : BackgroundService
         _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _clusterState = clusterState ?? throw new ArgumentNullException(nameof(clusterState));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _quotaService = quotaService;
@@ -127,6 +133,7 @@ public sealed class UsageFlushWorker : BackgroundService
         }
     }
 
+    /// <summary>One replica at a time. The others find the lease taken, try again with the next flush and then find nothing left to delete.</summary>
     internal async Task PurgeIfDueAsync(CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
@@ -138,8 +145,12 @@ public sealed class UsageFlushWorker : BackgroundService
         try
         {
             int retention = Math.Max(1, _options.Value.RetentionDays);
-            await _repository.PurgeAsync(today.AddDays(-retention), ct: ct).ConfigureAwait(false);
-            _lastPurgeDate = today;
+            var outcome = await ClusterLeaseRunner.TryRunAsync(
+                _clusterState, PurgeLeaseKey, PurgeLeaseTtl, (_, token) => _repository.PurgeAsync(today.AddDays(-retention), ct: token), ct).ConfigureAwait(false);
+            if (outcome == ClusterLeaseOutcome.Ran)
+            {
+                _lastPurgeDate = today;
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

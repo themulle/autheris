@@ -24,7 +24,9 @@ using Autheris.Infrastructure.Persistence.Dialects;
 internal static class UsageStore
 {
     private const int MaxPageSize = 500;
-    private const int MaxPurgeBatch = 10_000;
+
+    /// <summary>Below the 5000 locks per statement at which SQL Server replaces row locks by a table lock, which would block the flushes.</summary>
+    private const int MaxPurgeBatch = 4_000;
 
     /// <summary>
     /// Parameter budget used to chunk usage upserts. The governance store runs on SQL Server or PostgreSQL; the SQL Server
@@ -304,36 +306,25 @@ internal static class UsageStore
         int effectiveBatch = Math.Min(batchSize, MaxPurgeBatch);
         int deleted = 0;
 
+        // Every statement commits on its own, so locks and log space are bounded by one batch and an interrupted purge keeps what it did.
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        try
+        deleted += await PurgeTableAsync(repo, conn, "USAGE_DAILY", "usage_daily", cutoffExclusive, effectiveBatch, ct).ConfigureAwait(false);
+        deleted += await PurgeTableAsync(repo, conn, "USAGE_GRANT_DAILY", "usage_grant_daily", cutoffExclusive, effectiveBatch, ct).ConfigureAwait(false);
+
+        using (var gsCmd = conn.CreateCommand())
         {
-            deleted += await PurgeTableAsync(repo, conn, tx, "USAGE_DAILY", "usage_daily", cutoffExclusive, effectiveBatch, ct).ConfigureAwait(false);
-            deleted += await PurgeTableAsync(repo, conn, tx, "USAGE_GRANT_DAILY", "usage_grant_daily", cutoffExclusive, effectiveBatch, ct).ConfigureAwait(false);
-
-            using (var gsCmd = conn.CreateCommand())
-            {
-                gsCmd.Transaction = tx;
-                gsCmd.CommandText = "DELETE FROM USAGE_GROUP_SET WHERE NOT EXISTS (SELECT 1 FROM USAGE_DAILY d WHERE d.group_set_id = USAGE_GROUP_SET.group_set_id)";
-                await repo.ExecuteNonQueryAsync(gsCmd, "Usage.PurgeGroupSets", ct).ConfigureAwait(false);
-            }
-
-            using (var grCmd = conn.CreateCommand())
-            {
-                grCmd.Transaction = tx;
-                grCmd.CommandText = "DELETE FROM USAGE_GRANT_REF WHERE last_seen < @cutoff AND NOT EXISTS (SELECT 1 FROM USAGE_GRANT_DAILY gd WHERE gd.grant_id = USAGE_GRANT_REF.grant_id)";
-                AddDate(grCmd, "@cutoff", cutoffExclusive);
-                await repo.ExecuteNonQueryAsync(grCmd, "Usage.PurgeGrantRefs", ct).ConfigureAwait(false);
-            }
-
-            await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
-            return deleted;
+            gsCmd.CommandText = "DELETE FROM USAGE_GROUP_SET WHERE NOT EXISTS (SELECT 1 FROM USAGE_DAILY d WHERE d.group_set_id = USAGE_GROUP_SET.group_set_id)";
+            await repo.ExecuteNonQueryAsync(gsCmd, "Usage.PurgeGroupSets", ct).ConfigureAwait(false);
         }
-        catch
+
+        using (var grCmd = conn.CreateCommand())
         {
-            await repo.RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
-            throw;
+            grCmd.CommandText = "DELETE FROM USAGE_GRANT_REF WHERE last_seen < @cutoff AND NOT EXISTS (SELECT 1 FROM USAGE_GRANT_DAILY gd WHERE gd.grant_id = USAGE_GRANT_REF.grant_id)";
+            AddDate(grCmd, "@cutoff", cutoffExclusive);
+            await repo.ExecuteNonQueryAsync(grCmd, "Usage.PurgeGrantRefs", ct).ConfigureAwait(false);
         }
+
+        return deleted;
     }
 
     public static async Task<int> EraseUserAsync(IGovernanceDbSession repo, string userKey, CancellationToken ct)
@@ -588,10 +579,11 @@ internal static class UsageStore
             if (!earliest.TryGetValue(k.GroupSetId, out var c) || k.DayUtc < c) earliest[k.GroupSetId] = k.DayUtc;
 
         var rows = new List<(string GsId, string Sid, DateOnly Day)>();
-        foreach (var e in snapshot.GroupSets)
+        // All replicas write shared rows in the same order; otherwise two flushes can wait for each other.
+        foreach (var e in snapshot.GroupSets.OrderBy(static e => e.Key, StringComparer.Ordinal))
         {
             var d = earliest.TryGetValue(e.Key, out var first) ? first : utcToday;
-            foreach (var s in e.Value) rows.Add((e.Key, s.Value, d));
+            foreach (var s in e.Value.OrderBy(static g => g.Value, StringComparer.Ordinal)) rows.Add((e.Key, s.Value, d));
         }
         if (rows.Count == 0) return;
 
@@ -622,7 +614,7 @@ internal static class UsageStore
                 ? (k.DayUtc < c.First ? k.DayUtc : c.First, k.DayUtc > c.Last ? k.DayUtc : c.Last) : (k.DayUtc, k.DayUtc);
 
         string insSql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGrantRef, GrantRefKeys, GrantRefCols, ReadOnlySpan<string>.Empty);
-        foreach (var entry in snapshot.GrantRefs)
+        foreach (var entry in snapshot.GrantRefs.OrderBy(static e => e.Key, StringComparer.Ordinal))
         {
             var (first, last) = ranges.TryGetValue(entry.Key, out var r) ? r : (utcToday, utcToday);
             DateTimeOffset? inFrom = entry.Value.ValidFrom?.ToUniversalTime(), inUntil = entry.Value.ValidUntil?.ToUniversalTime();
@@ -662,9 +654,13 @@ internal static class UsageStore
         }
     }
 
-    private static async Task UpsertSeriesEntriesAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, IReadOnlyList<(UsageSeriesKey Key, UsageSeriesCounters Counters)> entries, CancellationToken ct)
+    private static async Task UpsertSeriesEntriesAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, IReadOnlyList<(UsageSeriesKey Key, UsageSeriesCounters Counters)> series, CancellationToken ct)
     {
-        if (entries.Count == 0) return;
+        if (series.Count == 0) return;
+        var entries = series
+            .Select(static e => (e.Key, e.Counters, Hash: ComputeSeriesHash(e.Key)))
+            .OrderBy(static e => e.Key.DayUtc).ThenBy(static e => Convert.ToHexString(e.Hash), StringComparer.Ordinal)
+            .ToList();
         int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 28, 0, UsageChunkDialect);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageDaily, SeriesKeys, SeriesCols, SeriesCounters);
         for (int i = 0; i < entries.Count; i += chunk)
@@ -674,10 +670,10 @@ internal static class UsageStore
             cmd.CommandText = sql;
             for (int j = i; j < Math.Min(i + chunk, entries.Count); j++)
             {
-                var (k, c) = entries[j];
+                var (k, c, hash) = entries[j];
                 cmd.Parameters.Clear();
                 AddDate(cmd, "@day", k.DayUtc);
-                cmd.AddBound("@series_hash", ComputeSeriesHash(k), DbType.Binary);
+                cmd.AddBound("@series_hash", hash, DbType.Binary);
                 cmd.AddBound("@user_key", k.UserKey);
                 cmd.AddBound("@group_set_id", k.GroupSetId);
                 cmd.AddBound("@billing_group", k.BillingGroup);
@@ -703,8 +699,10 @@ internal static class UsageStore
     private static async Task UpsertGrantSeriesAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, IReadOnlyDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> grantSeries, CancellationToken ct)
     {
         if (grantSeries.Count == 0) return;
-        var entries = new List<(UsageGrantSeriesKey Key, UsageGrantSeriesCounters Counters)>(grantSeries.Count);
-        foreach (var kv in grantSeries) entries.Add((kv.Key, kv.Value));
+        var entries = grantSeries
+            .OrderBy(static e => e.Key.DayUtc).ThenBy(static e => e.Key.GrantId, StringComparer.Ordinal)
+            .ThenBy(static e => e.Key.DataSource, StringComparer.Ordinal).ThenBy(static e => e.Key.TableId, StringComparer.Ordinal)
+            .ToList();
         int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 11, 0, UsageChunkDialect);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGrantDaily, GrantKeys, ReadOnlySpan<string>.Empty, GrantCounters);
         for (int i = 0; i < entries.Count; i += chunk)
@@ -729,13 +727,12 @@ internal static class UsageStore
         }
     }
 
-    private static async Task<int> PurgeTableAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, string ssTable, string pgTable, DateOnly cutoff, int batchSize, CancellationToken ct)
+    private static async Task<int> PurgeTableAsync(IGovernanceDbSession repo, DbConnection conn, string ssTable, string pgTable, DateOnly cutoff, int batchSize, CancellationToken ct)
     {
         int total = 0;
         while (true)
         {
             using var cmd = conn.CreateCommand();
-            cmd.Transaction = tx;
             cmd.CommandText = repo.Dialect is PostgreSqlGovernanceDialect
                 ? $"DELETE FROM {pgTable} WHERE ctid IN (SELECT ctid FROM {pgTable} WHERE day < @cutoff LIMIT @limit)"
                 : $"DELETE TOP (@limit) FROM dbo.{ssTable} WHERE day < @cutoff";
@@ -869,10 +866,17 @@ internal static class UsageStore
         var series = new List<UsageQuotaSeriesEntry>();
         using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = @"SELECT day, user_key, group_set_id, billing_group, data_source,
-                requests, queries, rows_returned, bytes, duration_ms, analysis_cost,
-                source_compute_ms, source_compute_measured, source_cost_micros, allow_count
-                FROM USAGE_DAILY WHERE day >= @from_utc AND day <= @to_utc";
+            // Aggregated over everything a quota does not distinguish. A tariff prices a row by whether it holds an allowed access and whether every
+            // query of it was measured at the source, so rows that differ in one of the two are not summed together.
+            const string measured = "CASE WHEN queries > 0 AND source_compute_measured = queries THEN 1 ELSE 0 END";
+            const string allowed = "CASE WHEN allow_count > 0 THEN 1 ELSE 0 END";
+            cmd.CommandText = $@"SELECT day, user_key, group_set_id, billing_group, data_source,
+                CAST(SUM(requests) AS BIGINT), CAST(SUM(queries) AS BIGINT), CAST(SUM(rows_returned) AS BIGINT), CAST(SUM(bytes) AS BIGINT),
+                CAST(SUM(duration_ms) AS BIGINT), CAST(SUM(analysis_cost) AS BIGINT), CAST(SUM(source_compute_ms) AS BIGINT),
+                CAST(SUM(CASE WHEN queries > 0 AND source_compute_measured = queries THEN source_compute_measured ELSE 0 END) AS BIGINT),
+                CAST(SUM(source_cost_micros) AS BIGINT), CAST(SUM(allow_count) AS BIGINT)
+                FROM USAGE_DAILY WHERE day >= @from_utc AND day <= @to_utc
+                GROUP BY day, user_key, group_set_id, billing_group, data_source, {measured}, {allowed}";
             AddDate(cmd, "@from_utc", fromUtc);
             AddDate(cmd, "@to_utc", toUtc);
             await using var r = await repo.ExecuteReaderAsync(cmd, "Usage.QuotaSeries", ct).ConfigureAwait(false);

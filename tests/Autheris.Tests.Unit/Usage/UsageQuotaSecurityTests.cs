@@ -524,6 +524,119 @@ public sealed class UsageQuotaSecurityTests
         doc.RootElement.GetProperty("scope").GetString().ShouldBe(UsageQuotaScope.Group.ToString());
     }
 
+    private static UsageQuotaSeriesEntry Row(DateOnly day, Sid user, long requests, string groupSet = "none") =>
+        new(day, user.Value, groupSet, string.Empty, "pg", requests, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    private static UsageQuota Quota(UsageQuotaScope scope, string subject, UsageQuotaPeriod period, decimal limit) =>
+        new() { Scope = scope, Subject = subject, Period = period, Metric = UsageQuotaMetric.Requests, Limit = limit };
+
+    private static UsageQuotaDecisionKind Evaluate(UsageQuotaService service, params Sid[] groups) =>
+        service.Evaluate(new UsageIdentity(UserAlice, groups.ToHashSet())).Kind;
+
+    [Fact]
+    public async Task Refresh_reads_the_earlier_days_of_the_month_only_from_time_to_time()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        var options = Options.Create(new UsageAccountingOptions { Quotas = [Quota(UsageQuotaScope.User, "*", UsageQuotaPeriod.Month, 10m)] });
+        var today = new DateOnly(2026, 6, 15);
+        var repo = new InMemoryQuotaUsageRepo
+        {
+            Snapshot = UsageQuotaTenantSnapshot.Empty with { Series = [Row(new DateOnly(2026, 6, 2), UserAlice, 6), Row(today.AddDays(-1), UserAlice, 2), Row(today, UserAlice, 1)] }
+        };
+        var service = new UsageQuotaService(repo, new UsageAggregator(options, timeProvider: clock), options, timeProvider: clock);
+
+        for (int i = 0; i < 4; i++)
+        {
+            await service.RefreshAsync();
+            clock.Advance(TimeSpan.FromSeconds(15));
+        }
+
+        var earlier = (new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 13));
+        repo.Reads.Count(r => r == earlier).ShouldBe(1);
+        repo.Reads.Where(r => r != earlier).ShouldAllBe(r => r == (today.AddDays(-1), today));
+        Evaluate(service).ShouldBe(UsageQuotaDecisionKind.AllowWithWarning, "6 + 2 + 1 of 10");
+
+        // a correction of an earlier day counts after the interval, new usage of today with the next refresh
+        repo.Snapshot = repo.Snapshot with { Series = [.. repo.Snapshot.Series, Row(today, UserAlice, 1)] };
+        await service.RefreshAsync();
+        Evaluate(service).ShouldBe(UsageQuotaDecisionKind.Exceeded);
+
+        repo.Snapshot = repo.Snapshot with { Series = [Row(today, UserAlice, 1)] };
+        clock.Advance(UsageQuotaService.EarlierDaysInterval);
+        await service.RefreshAsync();
+        Evaluate(service).ShouldBe(UsageQuotaDecisionKind.Allow);
+        repo.Reads.Count(r => r == earlier).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Changed_tariff_prices_the_earlier_days_again_with_the_next_refresh()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        var quota = Quota(UsageQuotaScope.Global, "*", UsageQuotaPeriod.Month, 10m);
+        (quota.Metric, quota.UnitLabel) = (UsageQuotaMetric.CostUnits, "Credits");
+        var options = Options.Create(new UsageAccountingOptions { Quotas = [quota] });
+        UsageTariffVersion Tariff(int version, decimal perQuery) => new(
+            "*", version, new DateOnly(2026, 6, 1), null, perQuery, 0m, 0m, 0m, 0m, 0m, null, "credits", 0, "admin", DateTimeOffset.UnixEpoch, "test");
+        var repo = new InMemoryQuotaUsageRepo
+        {
+            Snapshot = UsageQuotaTenantSnapshot.Empty with { Series = [Row(new DateOnly(2026, 6, 2), UserAlice, 5) with { Queries = 5, AllowCount = 5 }], Tariffs = [Tariff(1, 1m)] }
+        };
+        var service = new UsageQuotaService(repo, new UsageAggregator(options, timeProvider: clock), options, timeProvider: clock);
+        await service.RefreshAsync();
+        Evaluate(service).ShouldBe(UsageQuotaDecisionKind.Allow);
+
+        repo.Snapshot = repo.Snapshot with { Tariffs = [Tariff(2, 2m)] };
+        await service.RefreshAsync();
+
+        Evaluate(service).ShouldBe(UsageQuotaDecisionKind.Exceeded);
+    }
+
+    [Fact]
+    public async Task Day_quota_starts_over_at_midnight_before_the_next_refresh_and_the_month_goes_on()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 23, 59, 50, TimeSpan.Zero));
+        var repo = new InMemoryQuotaUsageRepo { Snapshot = UsageQuotaTenantSnapshot.Empty with { Series = [Row(new DateOnly(2026, 6, 15), UserAlice, 5)] } };
+        UsageQuotaService Create(UsageQuotaPeriod period)
+        {
+            var options = Options.Create(new UsageAccountingOptions { Quotas = [Quota(UsageQuotaScope.User, UserAlice.Value, period, 5m)] });
+            return new UsageQuotaService(repo, new UsageAggregator(options, timeProvider: clock), options, timeProvider: clock);
+        }
+
+        var (day, month) = (Create(UsageQuotaPeriod.Day), Create(UsageQuotaPeriod.Month));
+        await day.RefreshAsync();
+        await month.RefreshAsync();
+        (Evaluate(day), Evaluate(month)).ShouldBe((UsageQuotaDecisionKind.Exceeded, UsageQuotaDecisionKind.Exceeded));
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+
+        (Evaluate(day), Evaluate(month)).ShouldBe((UsageQuotaDecisionKind.Allow, UsageQuotaDecisionKind.Exceeded));
+    }
+
+    [Fact]
+    public async Task Quota_for_every_group_counts_each_group_on_its_own_across_all_members()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        var today = new DateOnly(2026, 6, 15);
+        var options = Options.Create(new UsageAccountingOptions { Quotas = [Quota(UsageQuotaScope.Group, "*", UsageQuotaPeriod.Day, 5m)] });
+        var repo = new InMemoryQuotaUsageRepo
+        {
+            Snapshot = UsageQuotaTenantSnapshot.Empty with
+            {
+                Series = [Row(today, new Sid("S-1-5-21-1000-2"), 3, "both"), Row(today, new Sid("S-1-5-21-1000-3"), 1, "low")],
+                GroupSets = new Dictionary<string, IReadOnlyList<Sid>> { ["both"] = [GroupLow, GroupHigh], ["low"] = [GroupLow] }
+            }
+        };
+        var aggregator = new UsageAggregator(options, timeProvider: clock);
+        var service = new UsageQuotaService(repo, aggregator, options, timeProvider: clock);
+        await service.RefreshAsync();
+        Evaluate(service, GroupHigh, GroupLow).ShouldBe(UsageQuotaDecisionKind.AllowWithWarning, "4 of 5 for the group with the highest usage");
+
+        aggregator.Record(new UsageIdentity(new Sid("S-1-5-21-1000-3"), new HashSet<Sid> { GroupLow }), DataSourceTransportFlags.Rest, null, 1, 10, 200, []);
+
+        Evaluate(service, GroupHigh, GroupLow).ShouldBe(UsageQuotaDecisionKind.Exceeded);
+        Evaluate(service, GroupHigh).ShouldBe(UsageQuotaDecisionKind.Allow);
+    }
+
     private static DefaultHttpContext CreateHttpContext(
         string path,
         Sid userSid,
@@ -546,14 +659,16 @@ public sealed class UsageQuotaSecurityTests
 
     private sealed class InMemoryQuotaUsageRepo : IUsageRepository
     {
-        public UsageQuotaTenantSnapshot Snapshot { get; init; } = UsageQuotaTenantSnapshot.Empty;
+        public UsageQuotaTenantSnapshot Snapshot { get; set; } = UsageQuotaTenantSnapshot.Empty;
         public Exception? ThrowOnQuery { get; set; }
+        public List<(DateOnly From, DateOnly To)> Reads { get; } = [];
 
         public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
             DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default)
         {
             if (ThrowOnQuery is not null) throw ThrowOnQuery;
-            return Task.FromResult(Snapshot);
+            Reads.Add((fromUtc, toUtc));
+            return Task.FromResult(Snapshot with { Series = [.. Snapshot.Series.Where(e => e.DayUtc >= fromUtc && e.DayUtc <= toUtc)] });
         }
 
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) => Task.CompletedTask;

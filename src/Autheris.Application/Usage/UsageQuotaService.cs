@@ -2,6 +2,7 @@ namespace Autheris.Application.Usage;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
@@ -16,13 +17,20 @@ public sealed class UsageQuotaService : IUsageQuotaService
 {
     private const int UnavailableRetryAfterSeconds = 30;
 
+    /// <summary>
+    /// Yesterday and today are read with every refresh: usage is flushed late only around midnight. The earlier days of the month change rarely (an
+    /// erased user, a cost that arrives late), so they are read again only at this interval.
+    /// </summary>
+    internal static readonly TimeSpan EarlierDaysInterval = TimeSpan.FromMinutes(15);
+
     private readonly IUsageRepository _repository;
     private readonly IUsageAggregator _aggregator;
     private readonly UsageAccountingOptions _options;
     private readonly byte[]? _hmacKey;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<UsageQuotaService> _logger;
-    private CachedSnapshot? _snapshot;
+    private Totals? _totals;
+    private EarlierDays? _earlier;
 
     public UsageQuotaService(
         IUsageRepository repository,
@@ -71,7 +79,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var staleness = TimeSpan.FromSeconds(
             _options.QuotaStalenessSeconds > 0 ? _options.QuotaStalenessSeconds : UsageAccountingOptions.DefaultQuotaStalenessSeconds);
 
-        if (!TryGetFreshSnapshot(now, staleness, out var dbSnapshot))
+        if (Volatile.Read(ref _totals) is not { } stored || now - stored.RefreshedAtUtc > staleness)
         {
             return new UsageQuotaDecision(UsageQuotaDecisionKind.Unavailable, RetryAfterSeconds: UnavailableRetryAfterSeconds);
         }
@@ -79,22 +87,22 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var todayUtc = DateOnly.FromDateTime(now.UtcDateTime);
         var monthStartUtc = new DateOnly(todayUtc.Year, todayUtc.Month, 1);
 
-        var mergedEntries = new List<UsageQuotaSeriesEntry>(dbSnapshot.Series.Count + 16);
-        mergedEntries.AddRange(dbSnapshot.Series);
-        var mergedGroupSets = new Dictionary<string, IReadOnlyList<Sid>>(dbSnapshot.GroupSets, StringComparer.Ordinal);
-        _aggregator.CollectQuotaUsage(monthStartUtc, todayUtc, mergedEntries, mergedGroupSets);
-
-        return EvaluateApplicableQuotas(
-            userKey,
-            normalizedGroups,
-            billingGroup,
-            applicable,
-            mergedEntries,
-            mergedGroupSets,
-            dbSnapshot.Tariffs,
-            now,
+        var unflushedRows = new List<UsageQuotaSeriesEntry>();
+        var unflushedGroupSets = new Dictionary<string, IReadOnlyList<Sid>>(StringComparer.Ordinal);
+        _aggregator.CollectQuotaUsage(monthStartUtc, todayUtc, unflushedRows, unflushedGroupSets);
+        var callerTargets = new HashSet<Sid>(normalizedGroups) { new(userKey), new(billingGroup), UsageQuotaTotals.GlobalTarget };
+        var unflushed = new UsageQuotaTotals(applicable.Select(UsageQuotaMeasure.Of), callerTargets);
+        unflushed.Add(
+            unflushedRows,
+            id => unflushedGroupSets.TryGetValue(id, out var groups) || stored.GroupSets.TryGetValue(id, out groups) ? groups : null,
+            stored.Tariffs,
+            monthStartUtc,
             todayUtc,
-            monthStartUtc);
+            todayUtc);
+
+        decimal Used(UsageQuotaMeasure measure, Sid target) => stored.Get(measure, target, todayUtc) + unflushed.Get(measure, target);
+
+        return EvaluateApplicableQuotas(userKey, normalizedGroups, billingGroup, applicable, Used, now, todayUtc, monthStartUtc);
     }
 
     public async Task RefreshAsync(CancellationToken ct = default)
@@ -110,8 +118,18 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var monthStartUtc = new DateOnly(todayUtc.Year, todayUtc.Month, 1);
         try
         {
-            var snap = await _repository.GetQuotaSnapshotAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
-            Volatile.Write(ref _snapshot, new CachedSnapshot(snap, _timeProvider.GetUtcNow()));
+            var measures = quotas.Where(static q => q is not null).Select(UsageQuotaMeasure.Of).Distinct().ToArray();
+            var windowStart = Array.Exists(measures, static m => m.Period == UsageQuotaPeriod.Month) ? monthStartUtc : todayUtc;
+            var yesterday = todayUtc.AddDays(-1);
+            var recentStart = yesterday > windowStart ? yesterday : windowStart;
+            var recent = await _repository.GetQuotaSnapshotAsync(recentStart, todayUtc, ct).ConfigureAwait(false);
+            _earlier = recentStart > windowStart
+                ? await GetEarlierDaysAsync(measures, windowStart, recentStart.AddDays(-1), recent.Tariffs, now, ct).ConfigureAwait(false)
+                : null;
+
+            var sums = new UsageQuotaTotals(measures);
+            sums.Add(recent.Series, id => recent.GroupSets.GetValueOrDefault(id), recent.Tariffs, recentStart, todayUtc, todayUtc);
+            Volatile.Write(ref _totals, new Totals(sums, _earlier, recent.GroupSets, recent.Tariffs, todayUtc, _timeProvider.GetUtcNow()));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -123,19 +141,20 @@ public sealed class UsageQuotaService : IUsageQuotaService
         }
     }
 
-    private bool TryGetFreshSnapshot(
-        DateTimeOffset now,
-        TimeSpan staleness,
-        out UsageQuotaTenantSnapshot snapshot)
+    /// <summary>The sums of the days before yesterday: the kept ones while they cover the same days, are not too old and no tariff changed.</summary>
+    private async Task<EarlierDays> GetEarlierDaysAsync(
+        UsageQuotaMeasure[] measures, DateOnly fromUtc, DateOnly toUtc, IReadOnlyList<UsageTariffVersion> currentTariffs, DateTimeOffset now, CancellationToken ct)
     {
-        if (Volatile.Read(ref _snapshot) is { } cached && now - cached.RefreshedAtUtc <= staleness)
+        if (_earlier is { } kept && kept.FromUtc == fromUtc && kept.ToUtc == toUtc && now - kept.ReadAtUtc < EarlierDaysInterval
+            && kept.CurrentTariffs.SequenceEqual(currentTariffs))
         {
-            snapshot = cached.Snapshot;
-            return true;
+            return kept;
         }
 
-        snapshot = UsageQuotaTenantSnapshot.Empty;
-        return false;
+        var rows = await _repository.GetQuotaSnapshotAsync(fromUtc, toUtc, ct).ConfigureAwait(false);
+        var sums = new UsageQuotaTotals(measures.Where(static m => m.Period == UsageQuotaPeriod.Month));
+        sums.Add(rows.Series, id => rows.GroupSets.GetValueOrDefault(id), rows.Tariffs, fromUtc, toUtc, toUtc);
+        return new EarlierDays(sums, fromUtc, toUtc, rows.Tariffs, currentTariffs, now);
     }
 
     private static List<UsageQuota> CollectApplicableQuotas(
@@ -184,14 +203,12 @@ public sealed class UsageQuotaService : IUsageQuotaService
             _ => false
         };
 
-    private UsageQuotaDecision EvaluateApplicableQuotas(
+    private static UsageQuotaDecision EvaluateApplicableQuotas(
         string callerUserKey,
         IReadOnlyList<Sid> callerGroups,
         string callerBillingGroup,
         List<UsageQuota> applicable,
-        List<UsageQuotaSeriesEntry> entries,
-        Dictionary<string, IReadOnlyList<Sid>> groupSets,
-        IReadOnlyList<UsageTariffVersion> tariffs,
+        Func<UsageQuotaMeasure, Sid, decimal> usedOf,
         DateTimeOffset now,
         DateOnly todayUtc,
         DateOnly monthStartUtc)
@@ -202,16 +219,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
 
         foreach (var quota in applicable)
         {
-            decimal used = ComputeUsageForQuota(
-                quota,
-                callerUserKey,
-                callerGroups,
-                callerBillingGroup,
-                entries,
-                groupSets,
-                tariffs,
-                todayUtc,
-                monthStartUtc);
+            decimal used = ComputeUsageForQuota(quota, callerUserKey, callerGroups, callerBillingGroup, usedOf);
 
             if (used >= quota.Limit)
             {
@@ -255,154 +263,20 @@ public sealed class UsageQuotaService : IUsageQuotaService
         return UsageQuotaDecision.AllowDecision;
     }
 
-    private decimal ComputeUsageForQuota(
-        UsageQuota quota,
-        string callerUserKey,
-        IReadOnlyList<Sid> callerGroups,
-        string callerBillingGroup,
-        List<UsageQuotaSeriesEntry> entries,
-        Dictionary<string, IReadOnlyList<Sid>> groupSets,
-        IReadOnlyList<UsageTariffVersion> tariffs,
-        DateOnly todayUtc,
-        DateOnly monthStartUtc)
+    /// <summary>The usage of the caller's target; a quota for every group (<c>*</c>) counts the group of the caller with the highest usage.</summary>
+    private static decimal ComputeUsageForQuota(
+        UsageQuota quota, string callerUserKey, IReadOnlyList<Sid> callerGroups, string callerBillingGroup, Func<UsageQuotaMeasure, Sid, decimal> usedOf)
     {
-        var windowStart = quota.Period == UsageQuotaPeriod.Day ? todayUtc : monthStartUtc;
-
-        if (quota.Scope == UsageQuotaScope.Group && string.Equals(quota.Subject, "*", StringComparison.Ordinal))
+        var measure = UsageQuotaMeasure.Of(quota);
+        var total = quota.Scope switch
         {
-            decimal maxAcrossGroups = 0m;
-            foreach (var groupSid in callerGroups)
-            {
-                decimal groupUsed = SumMatchingEntries(
-                    quota,
-                    windowStart,
-                    todayUtc,
-                    targetUserKey: callerUserKey,
-                    targetGroupSid: groupSid.Value,
-                    targetBillingGroup: callerBillingGroup,
-                    entries,
-                    groupSets,
-                    tariffs);
-                if (groupUsed > maxAcrossGroups)
-                {
-                    maxAcrossGroups = groupUsed;
-                }
-            }
-
-            return maxAcrossGroups;
-        }
-
-        string targetUserKey = quota.Scope == UsageQuotaScope.User && !string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-            ? UsageAttribution.ComputeUserKey(new Sid(quota.Subject), _options.PseudonymizeUsers, _hmacKey)
-            : callerUserKey;
-        string targetBillingGroup = quota.Scope == UsageQuotaScope.BillingGroup && !string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-            ? quota.Subject
-            : callerBillingGroup;
-
-        return SumMatchingEntries(
-            quota,
-            windowStart,
-            todayUtc,
-            targetUserKey,
-            targetGroupSid: quota.Subject,
-            targetBillingGroup,
-            entries,
-            groupSets,
-            tariffs);
-    }
-
-    private static decimal SumMatchingEntries(
-        UsageQuota quota,
-        DateOnly windowStart,
-        DateOnly todayUtc,
-        string targetUserKey,
-        string targetGroupSid,
-        string targetBillingGroup,
-        List<UsageQuotaSeriesEntry> entries,
-        Dictionary<string, IReadOnlyList<Sid>> groupSets,
-        IReadOnlyList<UsageTariffVersion> tariffs)
-    {
-        decimal total = 0m;
-        foreach (var entry in entries)
-        {
-            if (entry.DayUtc < windowStart || entry.DayUtc > todayUtc)
-            {
-                continue;
-            }
-
-            if (!EntryMatchesQuota(quota, entry, targetUserKey, targetGroupSid, targetBillingGroup, groupSets))
-            {
-                continue;
-            }
-
-            total += ExtractMetricValue(quota, entry, tariffs);
-        }
-
-        return quota.Metric == UsageQuotaMetric.CostUnits
-            ? UsageTariffCalculator.RoundCost(total)
-            : total;
-    }
-
-    private static bool EntryMatchesQuota(
-        UsageQuota quota,
-        UsageQuotaSeriesEntry entry,
-        string targetUserKey,
-        string targetGroupSid,
-        string targetBillingGroup,
-        Dictionary<string, IReadOnlyList<Sid>> groupSets) =>
-        quota.Scope switch
-        {
-            UsageQuotaScope.Global => true,
-            UsageQuotaScope.User => string.Equals(entry.UserKey, targetUserKey, StringComparison.Ordinal),
-            UsageQuotaScope.BillingGroup =>
-                !string.IsNullOrEmpty(entry.BillingGroup)
-                && !string.IsNullOrEmpty(targetBillingGroup)
-                && new Sid(entry.BillingGroup).Equals(new Sid(targetBillingGroup)),
-            UsageQuotaScope.Group =>
-                groupSets.TryGetValue(entry.GroupSetId, out var sids) && ContainsSid(sids, targetGroupSid),
-            _ => false
+            UsageQuotaScope.User => usedOf(measure, new Sid(callerUserKey)),
+            UsageQuotaScope.BillingGroup => usedOf(measure, new Sid(callerBillingGroup)),
+            UsageQuotaScope.Group when string.Equals(quota.Subject, "*", StringComparison.Ordinal) => callerGroups.Max(g => usedOf(measure, g)),
+            UsageQuotaScope.Group => usedOf(measure, new Sid(quota.Subject)),
+            _ => usedOf(measure, UsageQuotaTotals.GlobalTarget)
         };
-
-    private static decimal ExtractMetricValue(
-        UsageQuota quota,
-        UsageQuotaSeriesEntry entry,
-        IReadOnlyList<UsageTariffVersion> tariffs)
-    {
-        switch (quota.Metric)
-        {
-            case UsageQuotaMetric.Requests:
-                return entry.Requests;
-            case UsageQuotaMetric.Queries:
-                return entry.Queries;
-            case UsageQuotaMetric.Rows:
-                return entry.RowsReturned;
-            case UsageQuotaMetric.Bytes:
-                return entry.Bytes;
-            case UsageQuotaMetric.CostUnits:
-                var cost = UsageTariffCalculator.CalculateRow(
-                    new UsageTariffRowInput(
-                        entry.DayUtc,
-                        entry.DataSource,
-                        entry.AllowCount > 0,
-                        entry.Queries,
-                        entry.RowsReturned,
-                        entry.Bytes,
-                        entry.DurationMs,
-                        entry.AnalysisCost,
-                        entry.SourceComputeMs,
-                        entry.SourceComputeMeasured,
-                        entry.SourceCostMicros),
-                    tariffs);
-                if (cost.UnitLabel is not null
-                    && string.Equals(cost.UnitLabel, quota.UnitLabel, StringComparison.OrdinalIgnoreCase))
-                {
-                    return cost.RawCostUnits;
-                }
-
-                return 0m;
-            default:
-                return 0m;
-        }
+        return quota.Metric == UsageQuotaMetric.CostUnits ? UsageTariffCalculator.RoundCost(total) : total;
     }
 
     private static int ComputeRetryAfterSeconds(
@@ -438,5 +312,24 @@ public sealed class UsageQuotaService : IUsageQuotaService
         return false;
     }
 
-    private sealed record CachedSnapshot(UsageQuotaTenantSnapshot Snapshot, DateTimeOffset RefreshedAtUtc);
+    private sealed record EarlierDays(
+        UsageQuotaTotals Sums, DateOnly FromUtc, DateOnly ToUtc, IReadOnlyList<UsageTariffVersion> Tariffs, IReadOnlyList<UsageTariffVersion> CurrentTariffs, DateTimeOffset ReadAtUtc);
+
+    /// <summary>The stored usage as of one refresh. After midnight the day sums, and after the end of the month all sums, no longer count.</summary>
+    private sealed record Totals(
+        UsageQuotaTotals Recent,
+        EarlierDays? Earlier,
+        IReadOnlyDictionary<string, IReadOnlyList<Sid>> GroupSets,
+        IReadOnlyList<UsageTariffVersion> RecentTariffs,
+        DateOnly TodayUtc,
+        DateTimeOffset RefreshedAtUtc)
+    {
+        public IReadOnlyList<UsageTariffVersion> Tariffs { get; } = Earlier is null ? RecentTariffs : [.. Earlier.Tariffs.Union(RecentTariffs)];
+
+        public decimal Get(UsageQuotaMeasure measure, Sid target, DateOnly todayUtc)
+        {
+            var current = measure.Period == UsageQuotaPeriod.Day ? TodayUtc == todayUtc : (TodayUtc.Year, TodayUtc.Month) == (todayUtc.Year, todayUtc.Month);
+            return current ? Recent.Get(measure, target) + (Earlier?.Sums.Get(measure, target) ?? 0m) : 0m;
+        }
+    }
 }
