@@ -275,11 +275,12 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
         };
         var threshold = rule.Operators.Count == 0 ? null : string.Join(';', rule.Operators.Select(o => o.Name + "=" + string.Join(',', o.Values)));
 
-        // Everything that decides the check is part of the definition. A name that is the id of the rule is not repeated.
+        // Everything that decides the check is part of the definition, and the name when the id does not show it as it is written.
         var definition = JsonSerializer.Serialize(
             new
             {
-                description = rule.Description ?? (rule.Id is null ? null : rule.Name),
+                name = string.IsNullOrWhiteSpace(rule.Name) || (string.IsNullOrWhiteSpace(rule.Id) && IdOf(rule.Name, column) == Qualified(rule.Name, column)) ? null : rule.Name,
+                description = rule.Description,
                 expression = rule.Query ?? rule.Rule,
                 threshold,
                 metric = rule.Metric,
@@ -299,8 +300,14 @@ public sealed partial class ContractPlanBuilder(IContractPlanState state)
     /// </summary>
     private static string AssertionId(OdcsQualityRule rule, string? column, string digest)
     {
-        var name = !string.IsNullOrWhiteSpace(rule.Id) ? rule.Id : !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "rule-" + digest[..DigestLength];
-        var raw = column is null ? name : $"{column}.{name}";
+        return IdOf(!string.IsNullOrWhiteSpace(rule.Id) ? rule.Id : !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "rule-" + digest[..DigestLength], column);
+    }
+
+    private static string Qualified(string name, string? column) => column is null ? name : $"{column}.{name}";
+
+    private static string IdOf(string name, string? column)
+    {
+        var raw = Qualified(name, column);
         var clean = new string([.. raw.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_')]);
         return clean.Length <= MaxIdLength && raw.All(char.IsAscii) ? clean : WithDigest(clean, MetadataStateHash.Compute(raw.ToUpperInvariant()));
     }
