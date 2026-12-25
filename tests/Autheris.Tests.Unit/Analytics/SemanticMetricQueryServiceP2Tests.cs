@@ -95,10 +95,65 @@ public sealed class SemanticMetricQueryServiceP2Tests
                 var aggs = q.Aggregates!.ToDictionary(a => a.EffectiveAlias, _ => (object?)1m, StringComparer.OrdinalIgnoreCase);
                 var keys = (q.GroupBy ?? []).ToDictionary(g => g, _ => (object?)"x", StringComparer.OrdinalIgnoreCase);
                 return new AggregationResult(
-                    q.Table, [new AggregationGroupRow(keys, 5, aggs)], null,
+                    q.Table, [WithColumnMaps(new AggregationGroupRow(keys, 5, aggs))], WithColumnMaps(new AggregationGroupRow(new Dictionary<string, object?>(), 5, aggs)),
                     new AggregationMetadata(5, SmallGroupStrategy.Suppress, false, 0, 0, false, false));
             });
         return rig;
+    }
+
+    /// <summary>The table aggregation also fills a value per physical column.</summary>
+    private static AggregationGroupRow WithColumnMaps(AggregationGroupRow row)
+    {
+        var byColumn = new Dictionary<string, object?> { ["amount"] = 1m };
+        return row with { Sum = byColumn, Avg = byColumn, Min = byColumn, Max = byColumn };
+    }
+
+    /// <summary>The answer of every channel is the result of the service, so the service returns the requested metrics and nothing they are computed from.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_result_holds_only_the_requested_metrics(bool ordered)
+    {
+        var ratio = new DbtMetric("avg_value", "ratio", null, null, null, null, ["status"], ["order_total", "order_count"], new Dictionary<string, string> { ["model"] = "orders" });
+        var rig = await NewRigAsync([Metric("order_total"), ratio]);
+
+        var result = await rig.Service.QueryMetricsAsync(
+            Principal(), new MetricQueryRequest(["avg_value"], GroupBy: ["status"], OrderBy: ordered ? [new TableOrderBy("avg_value")] : null));
+
+        rig.Captured!.Aggregates!.Select(a => a.EffectiveAlias).ShouldBe(["order_total", "order_count"], ignoreOrder: true);
+        foreach (var row in result.Groups.Append(result.Totals!))
+        {
+            row.Aggregates.Keys.ShouldBe(["avg_value"]);
+            new[] { row.Sum, row.Avg, row.Min, row.Max }.ShouldAllBe(map => map.Count == 0);
+        }
+
+        result.Groups.Single().Group.Keys.ShouldBe(["status"]);
+        result.Groups.Single().Count.ShouldBe(5);
+        System.Text.Json.JsonSerializer.Serialize(result).ShouldNotContain("order_total");
+    }
+
+    /// <summary>What does not fit in a request about a metric is told only to a caller who may read it; for others the metric does not exist.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task The_shape_of_a_request_is_judged_only_for_a_caller_who_may_read_the_metric()
+    {
+        MetricQueryRequest[] misshapen =
+        [
+            new(["revenue"], GroupBy: ["zzz"]),
+            new(["revenue"], GroupBy: ["status__fortnight"]),
+            new(["revenue"], GroupBy: ["metric_time__month"], TimeGranularity: "fortnight")
+        ];
+        foreach (var request in misshapen)
+        {
+            var granted = await NewRigAsync();
+            var denied = await NewRigAsync(allow: false);
+
+            var refused = await Should.ThrowAsync<Exception>(() => granted.Service.QueryMetricsAsync(Principal(), request));
+            refused.ShouldNotBeOfType<GatewayForbiddenException>();
+            (await Should.ThrowAsync<GatewayForbiddenException>(() => denied.Service.QueryMetricsAsync(Principal(), request))).Message.ShouldBe("Access denied.");
+            (await Should.ThrowAsync<GatewayForbiddenException>(() => denied.Service.EvaluateAccessAsync(Principal(), request))).Message.ShouldBe("Access denied.");
+        }
     }
 
     [Fact]

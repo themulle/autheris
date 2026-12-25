@@ -387,32 +387,23 @@ public sealed partial class SemanticMetricQueryService
         }
     }
 
-    private static IReadOnlyList<AggregationGroupRow> StripInternalSlots(IReadOnlyList<AggregationGroupRow> rows) =>
-        rows.Select(StripInternalSlotsFromRow).ToList();
-
-    private static AggregationGroupRow StripInternalSlotsFromRow(AggregationGroupRow row)
+    /// <summary>
+    /// The public form of a result row for every channel: the values of <paramref name="metrics"/>. The measures behind a metric, internal
+    /// slots and the per-column aggregate maps of the table aggregation stay inside the service.
+    /// </summary>
+    private static AggregationGroupRow WithRequestedMetricsOnly(AggregationGroupRow row, IEnumerable<string> metrics)
     {
-        bool anyInternal = row.Aggregates.Keys.Any(IsInternalSlotKey);
-        if (!anyInternal)
+        var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var metric in metrics)
         {
-            return row;
-        }
-
-        var cleaned = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (k, v) in row.Aggregates)
-        {
-            if (!IsInternalSlotKey(k))
+            if (row.Aggregates.TryGetValue(metric, out var value))
             {
-                cleaned[k] = v;
+                values[metric] = value;
             }
         }
 
-        return row with { Aggregates = cleaned };
+        return new AggregationGroupRow(row.GroupKey, row.Count, values, row.IsMergedOther);
     }
-
-    private static bool IsInternalSlotKey(string key) =>
-        key.StartsWith("__slot_", StringComparison.Ordinal) ||
-        key.StartsWith("__eval_", StringComparison.Ordinal);
 
     private static (IReadOnlyList<AggregationGroupRow> Rows, bool LimitTruncated) ApplyPostMergeOrderAndLimit(
         IReadOnlyList<AggregationGroupRow> rows,

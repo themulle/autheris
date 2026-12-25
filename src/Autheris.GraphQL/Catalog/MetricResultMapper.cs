@@ -66,7 +66,7 @@ internal static class MetricResultMapper
             result.Metrics,
             result.ManifestVersion,
             groups,
-            result.Totals?.Count ?? 0L,
+            result.Groups.Sum(static g => g.Count),
             result.Suppressed,
             result.SuppressedGroupsCount,
             result.MinimumGroupSize,

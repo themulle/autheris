@@ -429,9 +429,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             enrichedTotals = null;
         }
 
-        enrichedGroups = StripInternalSlots(enrichedGroups);
-        enrichedTotals = enrichedTotals is not null ? StripInternalSlotsFromRow(enrichedTotals) : null;
-
         var resultMetadata = backendResult.Metadata;
         if (filterGroupPlans.Count > 1 || deferLimitToPostEval || request.OrderBy is { Count: > 0 } || request.Limit is > 0)
         {
@@ -443,6 +440,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 resultMetadata = resultMetadata with { Truncated = true };
             }
         }
+
+        // Last step, after the ordering: the answer carries the requested metrics only, never the measures they are computed from.
+        enrichedGroups = enrichedGroups.Select(row => WithRequestedMetricsOnly(row, resolvedMetrics.Keys)).ToList();
+        enrichedTotals = enrichedTotals is not null ? WithRequestedMetricsOnly(enrichedTotals, resolvedMetrics.Keys) : null;
 
         string manifestVersion = resolvedMetrics.Values
             .Select(m => m.Version)
