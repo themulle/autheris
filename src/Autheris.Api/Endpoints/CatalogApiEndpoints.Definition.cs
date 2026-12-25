@@ -185,7 +185,7 @@ public static partial class CatalogApiEndpoints
                 Indexes = indexDefs,
                 ReplaceKeyDefinition = true,
                 ReplaceColumns = true,
-                WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true }
+                WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true, IsDirectEdit = true }
             };
         }
         else

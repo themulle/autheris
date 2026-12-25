@@ -241,7 +241,7 @@ internal static class DiscoveryVisibleTextMatcher
             yield return tag;
         }
 
-        foreach (var term in CatalogSearchTerms.OfTable(table.Table))
+        foreach (var term in Glossary.GlossaryTexts.TableSearchTexts(table))
         {
             yield return term;
         }
@@ -260,7 +260,7 @@ internal static class DiscoveryVisibleTextMatcher
             if (!string.IsNullOrWhiteSpace(col.ColumnName)) yield return col.ColumnName;
             if (!string.IsNullOrWhiteSpace(col.DisplayName)) yield return col.DisplayName;
             if (!string.IsNullOrWhiteSpace(col.Description)) yield return col.Description;
-            foreach (var term in CatalogSearchTerms.OfColumn(col)) yield return term;
+            foreach (var term in Glossary.GlossaryTexts.ColumnSearchTexts(table, col)) yield return term;
             if (col.Texts.Entries.Count > 0)
             {
                 foreach (var entry in col.Texts.Entries.Values)
@@ -324,6 +324,9 @@ internal static class DiscoveryVisibleTextMatcher
     private static string[] QueryTerms(string query) =>
         QueryTermsByText.GetValue(query, static q => SmartSchemaTokenizer.Tokenize(q, expandAbbreviations: false));
 
+    /// <summary>The number of query terms that match a word of <paramref name="label"/>, by the rule of the visible-text verification.</summary>
+    internal static int LabelMatchCount(string label, string query) => TermMatchCount([label], query);
+
     private static int TermMatchCount(IEnumerable<string> fields, string query)
     {
         var terms = QueryTerms(query);
@@ -371,7 +374,7 @@ internal static class DiscoveryVisibleTextMatcher
             yield return tag;
         }
 
-        foreach (var term in CatalogSearchTerms.OfTable(table.Table))
+        foreach (var term in Glossary.GlossaryTexts.TableSearchTexts(table))
         {
             yield return term;
         }
@@ -433,7 +436,7 @@ internal static class DiscoveryVisibleTextMatcher
                 }
             }
 
-            foreach (var term in CatalogSearchTerms.OfColumn(column))
+            foreach (var term in Glossary.GlossaryTexts.ColumnSearchTexts(table, column))
             {
                 yield return term;
             }
@@ -469,7 +472,7 @@ internal static class DiscoveryVisibleTextMatcher
             yield return tag;
         }
 
-        foreach (var term in CatalogSearchTerms.OfTable(table.Table))
+        foreach (var term in Glossary.GlossaryTexts.TableSearchTexts(table))
         {
             yield return term;
         }
@@ -534,7 +537,7 @@ internal static class DiscoveryVisibleTextMatcher
 
             if (source is not null)
             {
-                foreach (var term in CatalogSearchTerms.OfColumn(source))
+                foreach (var term in Glossary.GlossaryTexts.ColumnSearchTexts(table, source))
                 {
                     yield return term;
                 }

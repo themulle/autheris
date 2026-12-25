@@ -70,7 +70,8 @@ public sealed class ColumnClassificationWritePathTests
             typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly,
             typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
             typeof(Autheris.Modules.Events.EventsModule).Assembly,
-            typeof(Autheris.Modules.Lineage.LineageModule).Assembly
+            typeof(Autheris.Modules.Lineage.LineageModule).Assembly,
+            typeof(Autheris.Modules.DataProducts.DataProductsModule).Assembly
         };
 
         var violations = new List<string>();

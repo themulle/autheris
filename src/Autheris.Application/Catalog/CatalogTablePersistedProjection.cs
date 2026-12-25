@@ -471,6 +471,7 @@ public sealed class CatalogTablePersistedProjection
             ["TableMetadata.Identifier"] = "persisted as Table.SourceName, SchemaName and TableName, which are projected",
             ["TableMetadata.EnforcementMode"] = derived, ["TableMetadata.IsDelegatedSource"] = derived,
             ["TableMetadata.CatalogView"] = "set by the consent filter at read time", ["TableMetadata.CatalogTags"] = overlay,
+            ["TableMetadata.Glossary"] = "glossary bindings resolved in memory, never persisted (the bindings themselves are source meta and column meta)",
             ["TableMetadata.WithheldColumns"] = "set by the consent filter at read time",
             ["TableMetadata.SemanticMetrics"] = "search text read from the semantic catalog in memory, never persisted",
             ["TableMetadata.ReplaceKeyDefinition"] = "write intent, not persisted", ["TableMetadata.ReplaceColumns"] = "write intent, not persisted", ["TableMetadata.WriteIntent"] = "write intent, not persisted",

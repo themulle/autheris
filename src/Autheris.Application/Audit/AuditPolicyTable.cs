@@ -212,6 +212,15 @@ public static class AuditPolicyTable
         [AuditEventTypes.ManifestProposalStale] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DbtUniqueIdRebound] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.DbtOrphanDeactivated] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.DataContractChanged] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.MetadataProposalDecided] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.MetadataProposalsBulkDecided] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.ContractResultsRecorded] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.ContractExported] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.ContractImportApplied] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.ContractImportRejected] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.GlossaryImportApplied] = AuditFailurePolicy.FailClosed,
+        [AuditEventTypes.GlossaryImportRejected] = AuditFailurePolicy.FailClosed,
     };
 
     public static IReadOnlyDictionary<string, AuditFailurePolicy> All => Table;

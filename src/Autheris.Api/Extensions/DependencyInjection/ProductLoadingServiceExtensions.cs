@@ -36,6 +36,7 @@ public static class ProductLoadingServiceExtensions
             sp.GetService<ProductUsageTracker>(),
             sp.GetService<IProductCatalogColumns>() is { } catalogColumns ? new ProductColumnClassEscalator(catalogColumns) : null)
         {
+            History = sp.GetService<ProductLoadHistory>(),
             // a load holds a source connection: host shutdown ends it instead of waiting for its runtime limit
             ShutdownToken = sp.GetService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()?.ApplicationStopping ?? default
         });
@@ -43,7 +44,20 @@ public static class ProductLoadingServiceExtensions
             sp.GetRequiredService<IDataProductRepository>(),
             sp.GetRequiredService<ProductLoadService>(),
             sp.GetRequiredService<Autheris.Domain.Caching.TableCache.ITableCacheCatalog>()));
-        services.TryAddScoped<ProductScheduleJob>();
+        services.TryAddSingleton(sp => sp.GetService<Autheris.Application.Governance.ProductLifecycle.IProductLoadRunStore>() is { } runs
+            ? new ProductLoadHistory(runs, Environment.MachineName, sp.GetRequiredService<ILogger<ProductLoadHistory>>(), sp.GetService<TimeProvider>())
+            : null!);
+        services.TryAddSingleton(sp => sp.GetService<Autheris.Application.Governance.ProductLifecycle.IProductRefreshQueue>() is { } queue
+            ? new ProductRefreshConsumer(queue, sp.GetRequiredService<ILogger<ProductRefreshConsumer>>(), sp.GetService<TimeProvider>())
+            : null!);
+        services.TryAddScoped(sp => new ProductScheduleJob(
+            sp.GetRequiredService<IDataProductRepository>(),
+            sp.GetRequiredService<ProductLoadService>(),
+            sp.GetRequiredService<ILogger<ProductScheduleJob>>(),
+            sp.GetService<TimeProvider>())
+        {
+            Refresh = sp.GetService<ProductRefreshConsumer>(),
+        });
         services.AddHostedService<ProductScheduleService>();
         services.TryAddScoped<ProductIdleDropJob>();
         services.AddHostedService<ProductIdleDropService>();

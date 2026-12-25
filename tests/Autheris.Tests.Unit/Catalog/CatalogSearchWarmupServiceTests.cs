@@ -71,6 +71,8 @@ public sealed class CatalogSearchWarmupServiceTests
         var snapshotProvider = Substitute.For<ICatalogSnapshotProvider>();
         snapshotProvider.GetSnapshotAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<CatalogSnapshot>(CatalogSnapshot.Empty(new CatalogVersion(1, 1))));
+        snapshotProvider.GetGlossaryAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Autheris.Application.Catalog.Glossary.CatalogGlossary>(Autheris.Application.Catalog.Glossary.CatalogGlossary.Empty));
         _versionProvider.GetCatalogVersionAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<CatalogVersion>(new CatalogVersion(2, 2)));
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 11, 14, 12, 0, 0, TimeSpan.Zero));

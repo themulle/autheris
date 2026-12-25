@@ -13,6 +13,8 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common;
+using Autheris.Tests.Unit.Catalog.Glossary;
+using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -228,6 +230,34 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         repo.GetAllCalls.ShouldBe(2);
         engine.Search(new CatalogSearchQuery("zebrawordz", Mode: CatalogSearchMode.KeywordBm25), _ => true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_glossary_rebuilds_the_index_while_the_catalog_version_stays()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+        TableMetadata[] tables = [GlossaryHarness.Table("t1", [GlossaryHarness.Column("c1", "order")]), MakeTable("t2", "Plain", ["id"])];
+        var store = new FakeGlossaryStore();
+        await store.ReplaceAsync(new GlossaryDocument("g", "1", [GlossaryHarness.Term("order", "Zebra")]), 0, "S-1", time.GetUtcNow());
+        using var glossary = new Autheris.Application.Catalog.Glossary.GlossaryProvider(
+            store, NullLogger<Autheris.Application.Catalog.Glossary.GlossaryProvider>.Instance, time);
+        var bus = new InMemoryEventBus();
+        var engine = CreateEngine(new CountingEmbeddingGenerator());
+        int Found(string word) => engine.IsIndexReady ? engine.Search(new CatalogSearchQuery(word, Mode: CatalogSearchMode.KeywordBm25), _ => true).Count : 0;
+        using var service = new CatalogSearchWarmupService(
+            new InMemoryDeltaMetadataRepository(tables), engine, Options.Create(new CatalogSearchOptions { WarmupOnStartup = true, RefreshSeconds = 0 }), NullLogger<CatalogSearchWarmupService>.Instance,
+            bus, new MutableCatalogVersionProvider(new CatalogVersion(1, 1)), time, new GlossaryHarness.Snapshots(glossary, tables));
+        await service.StartAsync(CancellationToken.None);
+        await WaitHelper.WaitUntil(() => Found("zebra") == 1, TimeSpan.FromSeconds(5));
+
+        (await glossary.ReplaceAsync(new GlossaryDocument("g", "2", [GlossaryHarness.Term("order", "Giraffe")]), 1, "S-1")).ShouldBeTrue();
+        time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
+        await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
+
+        await WaitHelper.WaitUntil(() => Found("giraffe") == 1, TimeSpan.FromSeconds(5));
+        Found("zebra").ShouldBe(0);
+        engine.LastIndexedVersion.ShouldBe((1L, 1L));
+        await service.StopAsync(CancellationToken.None);
     }
 
     private static CatalogSearchWarmupService CreateService(

@@ -136,4 +136,60 @@ public static class PersistedVocabularies
         "GRANT_RECORDS.decision_json",
         (Domain.Model.ConsentEffect.Allow, "Allow"),
         (Domain.Model.ConsentEffect.Deny, "Deny"));
+
+    public static readonly StoredVocabulary<DataContractStatus> DataContractStatus = new(
+        "data_contracts.status",
+        (Domain.Model.DataContractStatus.Draft, "DRAFT"),
+        (Domain.Model.DataContractStatus.Active, "ACTIVE"),
+        (Domain.Model.DataContractStatus.Broken, "BROKEN"),
+        (Domain.Model.DataContractStatus.Deprecated, "DEPRECATED"));
+
+    public static readonly StoredVocabulary<Application.Governance.Contracts.ContractEnforcement> ContractEnforcement = new(
+        "data_contracts.enforcement",
+        (Application.Governance.Contracts.ContractEnforcement.Off, "OFF"),
+        (Application.Governance.Contracts.ContractEnforcement.Warn, "WARN"),
+        (Application.Governance.Contracts.ContractEnforcement.Block, "BLOCK"));
+
+    public static readonly StoredVocabulary<AssertionType> DataContractAssertionType = new(
+        "data_contract_assertions.assertion_type",
+        (Domain.Model.AssertionType.Freshness, "FRESHNESS"),
+        (Domain.Model.AssertionType.RowCount, "ROW_COUNT"),
+        (Domain.Model.AssertionType.SqlExpression, "SQL_EXPRESSION"),
+        (Domain.Model.AssertionType.Completeness, "COMPLETENESS"),
+        (Domain.Model.AssertionType.SchemaCompliance, "SCHEMA_COMPLIANCE"));
+
+    public static readonly StoredVocabulary<Application.Governance.Contracts.AssertionSeverity> AssertionSeverity = new(
+        "data_contract_assertions.severity",
+        (Application.Governance.Contracts.AssertionSeverity.Info, "INFO"),
+        (Application.Governance.Contracts.AssertionSeverity.Warning, "WARNING"),
+        (Application.Governance.Contracts.AssertionSeverity.Critical, "CRITICAL"));
+
+    public static readonly StoredVocabulary<Application.Governance.Contracts.AssertionState> AssertionState = new(
+        "data_contract_assertions.state",
+        (Application.Governance.Contracts.AssertionState.Unknown, "UNKNOWN"),
+        (Application.Governance.Contracts.AssertionState.Pass, "PASS"),
+        (Application.Governance.Contracts.AssertionState.Fail, "FAIL"));
+
+    public static readonly StoredVocabulary<Application.Governance.Metadata.MetadataProposalStatus> MetadataProposalStatus = new(
+        "metadata_proposals.status",
+        (Application.Governance.Metadata.MetadataProposalStatus.Pending, "PENDING"),
+        (Application.Governance.Metadata.MetadataProposalStatus.Approved, "APPROVED"),
+        (Application.Governance.Metadata.MetadataProposalStatus.Rejected, "REJECTED"),
+        (Application.Governance.Metadata.MetadataProposalStatus.Expired, "EXPIRED"));
+
+    public static readonly StoredVocabulary<DataProductLifecycle> DataProductLifecycle = new(
+        "data_products.lifecycle",
+        (Domain.Model.DataProductLifecycle.Proposed, "PROPOSED"),
+        (Domain.Model.DataProductLifecycle.InReview, "IN_REVIEW"),
+        (Domain.Model.DataProductLifecycle.Deferred, "DEFERRED"),
+        (Domain.Model.DataProductLifecycle.Rejected, "REJECTED"),
+        (Domain.Model.DataProductLifecycle.Published, "PUBLISHED"),
+        (Domain.Model.DataProductLifecycle.Deprecated, "DEPRECATED"));
+
+    public static readonly StoredVocabulary<ProductIntakeDecisionKind> ProductIntakeDecision = new(
+        "data_product_intake_decisions.decision",
+        (ProductIntakeDecisionKind.Build, "BUILD"),
+        (ProductIntakeDecisionKind.Extend, "EXTEND"),
+        (ProductIntakeDecisionKind.Defer, "DEFER"),
+        (ProductIntakeDecisionKind.Reject, "REJECT"));
 }

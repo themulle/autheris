@@ -1,0 +1,224 @@
+{
+ "ops": [
+  {
+   "op": "addTable",
+   "table": "metadata_import_runs",
+   "newTable": {
+    "name": "metadata_import_runs",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "kind",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "commit_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "repository",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "plan_hash",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "document_count",
+      "type": "INT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "submitted_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "applied_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": true
+     },
+     {
+      "name": "counts_json",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "metadata_proposals",
+   "newTable": {
+    "name": "metadata_proposals",
+    "columns": [
+     {
+      "name": "id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "run_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "qualified_name",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "column_name",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "change_kind",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "current_value",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "proposed_value",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "state_hash",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "status",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "submitted_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "submitted_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "decided_by",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "decided_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": true
+     },
+     {
+      "name": "reason",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "justification",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": true
+     },
+     {
+      "name": "expires_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [
+     {
+      "name": "ix_metadata_proposals_status_expires",
+      "unique": false,
+      "columns": [
+       "status",
+       "expires_at"
+      ]
+     },
+     {
+      "name": "ix_metadata_proposals_name_status",
+      "unique": false,
+      "columns": [
+       "qualified_name",
+       "status"
+      ]
+     },
+     {
+      "name": "ix_metadata_proposals_run",
+      "unique": false,
+      "columns": [
+       "run_id"
+      ]
+     }
+    ],
+    "foreignKeys": [
+     {
+      "columns": [
+       "run_id"
+      ],
+      "referencedTable": "metadata_import_runs",
+      "referencedColumns": [
+       "id"
+      ],
+      "onDelete": "NO_ACTION"
+     }
+    ],
+    "checks": [
+     {
+      "name": "ck_metadata_proposals_status",
+      "definition": "([status]=N'EXPIRED' OR [status]=N'REJECTED' OR [status]=N'APPROVED' OR [status]=N'PENDING')"
+     }
+    ]
+   }
+  }
+ ]
+}

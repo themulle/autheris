@@ -45,13 +45,14 @@ internal static partial class CatalogBatchUpsertHelper
         IReadOnlyList<TableMetadata> chunk,
         CatalogWriteScope? writeScope,
         Func<Exception, bool> isTransient,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReviewedTextDecision? review = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await ExecuteChunkAsync(repo, chunk, writeScope, ct).ConfigureAwait(false);
+                return await ExecuteChunkAsync(repo, chunk, writeScope, review, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (attempt < MaxBatchChunkAttempts && isTransient(ex))
             {
@@ -113,6 +114,7 @@ internal static partial class CatalogBatchUpsertHelper
                 return new ChunkItemOutcome(found.Id, false, CatalogWriteClassification.Unchanged);
             }
 
+            item = MergeWithStoredState([item], existingTables, default)[0];
             var docs = new CatalogRowHydrator.TableDocumentation(
                 item.Table.Description,
                 item.Table.LongDescription,
@@ -182,11 +184,11 @@ internal static partial class CatalogBatchUpsertHelper
         IGovernanceDbSession repo,
         IReadOnlyList<TableMetadata> requested,
         CatalogWriteScope? writeScope,
+        IReviewedTextDecision? review,
         CancellationToken ct)
     {
         // From the locked read on, the chunk holds the requested writes merged with the stored state (see MergeWithStoredState).
-        var chunk = requested;
-        var count = chunk.Count;
+        var (chunk, count) = (requested, requested.Count);
         var outcomes = new ChunkItemOutcome[count];
         var tableIds = new Guid[count];
         var wasCreated = new bool[count];
@@ -222,7 +224,7 @@ internal static partial class CatalogBatchUpsertHelper
             }
 
             var before = await LoadChunkDetailsAsync(repo, conn, tx, existingTableIds, ct).ConfigureAwait(false);
-            chunk = MergeWithStoredState(requested, existingTables, before);
+            chunk = await DecideReviewAsync(conn, tx, MergeWithStoredState(requested, existingTables, before), existingTables, review, ct).ConfigureAwait(false);
             var storedMasks = await LoadGlobalMaskOverridesAsync(repo, conn, tx, existingTableIds, ct).ConfigureAwait(false);
             var precedence = repo.OptionsSnapshot?.Catalog?.GetEffectiveDocumentationSourcePrecedence();
             var anyStoredBefore = false;
@@ -544,7 +546,7 @@ internal static partial class CatalogBatchUpsertHelper
 
             if (!anyChanged)
             {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
+                await (review is null ? tx.RollbackAsync(ct) : CommitAsync(repo, tx, review, ct)).ConfigureAwait(false);
             }
             else
             {
@@ -570,7 +572,7 @@ internal static partial class CatalogBatchUpsertHelper
 
                 await CatalogBatchSqlBuilder.IncrementTableEpochsBatchAsync(repo, conn, tx, epochRows, changeVersion, ct).ConfigureAwait(false);
 
-                await tx.CommitAsync(ct).ConfigureAwait(false);
+                await CommitAsync(repo, tx, review, ct).ConfigureAwait(false);
 
                 if (deferredTables is { Count: > 0 })
                 {

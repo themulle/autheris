@@ -375,7 +375,7 @@ sid, query, pageItems, searchText, ct).ConfigureAwait(false);
     /// <paramref name="first"/> tables past that index, or is the whole order. An unknown key starts past the end, as before.
     /// </summary>
     private static async Task<(List<TableMetadata> Prefix, int StartIndex)> ResolveRelevanceStartAsync(
-        RelevanceRanking ranking,
+        DiscoveryRelevanceRanking ranking,
         string? afterKey,
         int first,
         CancellationToken ct)
@@ -422,7 +422,7 @@ sid, query, pageItems, searchText, ct).ConfigureAwait(false);
         Sid sid,
         ScopeMemoKey scopeKey,
         string? searchText,
-        RelevanceRanking ranking,
+        DiscoveryRelevanceRanking ranking,
         List<TableMetadata> prefix,
         int startIndex,
         int first,

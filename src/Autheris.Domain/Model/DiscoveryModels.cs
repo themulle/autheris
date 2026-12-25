@@ -131,6 +131,10 @@ public sealed record DiscoveryObject(
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlySet<string> HiddenTextColumns { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Glossary terms, granularity and copies for this caller; read by search and describe_dataset only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DiscoveryGlossary? Glossary { get; init; }
+
     /// <summary>Documents linked to this object that the caller may see (at most 10, newest first).</summary>
     public IReadOnlyList<DiscoveryDocumentRef> Documents { get; init; } = [];
 
