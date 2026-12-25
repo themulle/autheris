@@ -97,10 +97,15 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
 
         // Read before the decisions: a write during them is seen by the next check.
         var stamp = await GovernanceStamp.TryReadAsync(services, ct).ConfigureAwait(false);
-        if (CompleteSnapshots() is not { } snapshots)
+        var (snapshots, complete) = Snapshots();
+        if (!complete && !(Volatile.Read(ref _start) is { } start && stamp is not null && start.IsUnchanged(stamp, services, tables: null)))
         {
-            // Without a policy per table there is nothing to decide again (metadata statements, procedure calls).
-            return Volatile.Read(ref _start) is { } start && stamp is not null && start.IsUnchanged(stamp, services, tables: null);
+            return false; // a table whose policy is not known cannot be decided again
+        }
+
+        if (!complete && snapshots.Length == 0)
+        {
+            return true; // metadata statements, procedure calls: there is no table to decide
         }
 
         var time = TimeOf(services);
@@ -123,12 +128,12 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
 
     private static TimeProvider TimeOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
 
-    /// <summary>The snapshots of all tables of the statement, or null when one is missing.</summary>
-    private KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[]? CompleteSnapshots()
+    /// <summary>The recorded policies, and whether every table of the statement has one.</summary>
+    private (KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[] Known, bool Complete) Snapshots()
     {
         lock (_snapshotLock)
         {
-            return _snapshots is null || _incomplete || _referenced is null || !_referenced.All(IsCovered) ? null : [.. _snapshots];
+            return _snapshots is null ? ([], false) : ([.. _snapshots], !_incomplete && _referenced is not null && _referenced.All(IsCovered));
         }
     }
 

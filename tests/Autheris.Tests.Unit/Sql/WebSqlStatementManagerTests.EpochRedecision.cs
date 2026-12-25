@@ -157,6 +157,26 @@ public sealed partial class WebSqlStatementManagerTests
         await AssertNoRowsAsync(id);
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task TableWithoutARecordedPolicy_DoesNotKeepTheOthersFromBeingCheckedByTime()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        _serviceProvider.GetService(typeof(TimeProvider)).Returns(time);
+        var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, JoinSql);
+        var current = Decision();
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint(() => current));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
+
+        time.Advance(WebSqlStatementBinding.RecheckInterval);
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+
+        current = TableAccessDecision.Denied(BigTable, "NO_GRANT"); // the grant ended by its date
+        time.Advance(WebSqlStatementBinding.RecheckInterval);
+        await AssertNoRowsAsync(id);
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData(false, true)]
