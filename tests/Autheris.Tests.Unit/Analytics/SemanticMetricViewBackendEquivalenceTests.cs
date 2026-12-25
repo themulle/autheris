@@ -440,6 +440,34 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         mvSql.ShouldNotContain(" JOIN ");
     }
 
+    /// <summary>
+    /// A group below the minimum takes one more group with it, or the ungrouped total minus the returned groups would be the small one. This
+    /// holds with a limit as well: it applies after the suppression.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(1, null)]
+    [InlineData(1, 1)]
+    [InlineData(4, null)]
+    public async Task A_small_group_of_a_metric_view_is_withheld_together_with_a_complementary_group(int swissOrders, int? limit)
+    {
+        var view = MakeOrdersMetricView();
+        view = view with { MinGroupSize = 3, Table = view.Table with { MinGroupSize = 3 } };
+        var (service, _, _, sqlExec, _) = await CreateHarnessAsync(view);
+        sqlExec.Customers = [new(10, "EU", "gold"), new(20, "US", "gold"), new(30, "CH", "gold")];
+        sqlExec.Orders = new (int Customer, int Count)[] { (10, 6), (20, 5), (30, swissOrders) }
+            .SelectMany(c => Enumerable.Range(0, c.Count).Select(i => new OrderRow((c.Customer * 100) + i, c.Customer, "completed", new DateOnly(2026, 1, 5), 10m, 1m)))
+            .ToList();
+
+        var result = await service.QueryMetricsAsync(MakeCaller(), new MetricQueryRequest(
+            Metrics: ["total_revenue"], GroupBy: ["customer__region"], OrderBy: [new TableOrderBy("total_revenue", Descending: true)], Limit: limit)
+        { PreferredBackend = SemanticBackendKind.DatabricksMetricView });
+
+        result.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
+        result.Groups.Select(g => g.GroupKey["customer__region"]).ShouldBe(swissOrders < 3 ? ["EU"] : ["EU", "US", "CH"]);
+        result.Suppressed.ShouldBe(swissOrders < 3);
+    }
+
     [Fact]
     public async Task FlattenedMetricView_WithJoinedDimensionFilter_ProducesIdenticalResultsToTableRoute()
     {
@@ -623,6 +651,8 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
     private sealed class RecordingSqlExecutor(GovernedSqlRewriter rewriter) : IGovernedSqlExecutionService
     {
         public List<string> CompiledSqls { get; } = [];
+        public List<OrderRow> Orders { get; set; } = OrdersData;
+        public List<CustomerRow> Customers { get; set; } = CustomersData;
 
         public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
@@ -639,10 +669,42 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
                 transport: request.Transport,
                 plannedTableDecisions: request.PlannedTableDecisions,
                 plannedMinGroupSize: request.PlannedMinGroupSize,
-                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
+                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent,
+                plannedSmallGroupsReturned: request.PlannedSmallGroupsReturned).ConfigureAwait(false);
             var compiled = rewrite.Compiled.Sql;
             CompiledSqls.Add(compiled);
-            return EvaluateInMemory(compiled, request.Parameters, rewrite.Compiled.Parameters);
+            return ThroughGroupSizeReader(EvaluateInMemory(compiled, request.Parameters, rewrite.Compiled.Parameters), rewrite);
+        }
+
+        /// <summary>What production does to the source rows: a statement with the hidden count measure passes the group size reader.</summary>
+        private static GovernedSqlResult ThroughGroupSizeReader(GovernedSqlResult source, Autheris.Application.Sql.Internal.GovernedRewrite rewrite)
+        {
+            if (rewrite.MetricViewHiddenCountAlias is not { } alias || source.Rows.Count == 0)
+            {
+                return source;
+            }
+
+            var columns = source.Columns.ToList();
+            using var table = new System.Data.DataTable();
+            foreach (var column in columns)
+            {
+                table.Columns.Add(column, typeof(object));
+            }
+
+            var hidden = table.Columns.Add(alias, typeof(long)).Ordinal;
+            foreach (var row in source.Rows)
+            {
+                table.Rows.Add([.. columns.Select(c => row[c] ?? DBNull.Value), row["__autheris_group_count"]]);
+            }
+
+            using var reader = new MetricViewGroupSizeDataReader(table.CreateDataReader(), hidden, rewrite.MetricViewMinGroupSize);
+            var kept = new List<IReadOnlyDictionary<string, object?>>();
+            while (reader.Read())
+            {
+                kept.Add(columns.Select((c, i) => (c, Value: reader.GetValue(i))).ToDictionary(x => x.c, x => (object?)x.Value, StringComparer.OrdinalIgnoreCase));
+            }
+
+            return new GovernedSqlResult(source.OriginalSql, columns, kept, kept.Count, 1);
         }
 
         public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
@@ -655,13 +717,13 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             (reqParams is not null && reqParams.Values.Any(v => string.Equals(v?.ToString(), expected, StringComparison.OrdinalIgnoreCase))) ||
             (compiledParams is not null && compiledParams.Any(p => string.Equals(p.Value?.ToString(), expected, StringComparison.OrdinalIgnoreCase)));
 
-        private static GovernedSqlResult EvaluateInMemory(
+        private GovernedSqlResult EvaluateInMemory(
             string sql,
             IReadOnlyDictionary<string, object?>? reqParams,
             IReadOnlyList<TrinoSqlEngine.Ast.Emit.BoundParameter>? compiledParams)
         {
-            var joined = from o in OrdersData
-                         join c in CustomersData on o.CustomerId equals c.CustomerId
+            var joined = from o in Orders
+                         join c in Customers on o.CustomerId equals c.CustomerId
                          select (Order: o, Customer: c);
 
             if (sql.Contains("= 'completed'", StringComparison.OrdinalIgnoreCase) ||

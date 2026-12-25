@@ -50,6 +50,7 @@ public sealed partial class GovernedSqlExecutor
             transport: request.Transport,
             plannedTableDecisions: request.PlannedTableDecisions,
             plannedMinGroupSize: request.PlannedMinGroupSize,
+            plannedSmallGroupsReturned: request.PlannedSmallGroupsReturned,
             plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent,
             enforceStepUp: false,
             maskedAggregates: request.MaskedAggregates).ConfigureAwait(false);

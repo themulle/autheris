@@ -117,6 +117,8 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             GatewayParameters = gatewayParams,
             PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan, table, mapping.Decision),
             PlannedMinGroupSize = effectiveMinGroupSize,
+            // The small groups are split off below, together with a complementary group: a read that drops them would hide that there are any.
+            PlannedSmallGroupsReturned = !string.IsNullOrWhiteSpace(countMeasureCol),
             PlannedMetricViewRowReadEquivalent = mapping.CallerHasRowReadEquivalent && effectiveMinGroupSize == 1
         };
 

@@ -306,7 +306,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         bool hasNextToken = false,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? plannedTableDecisions = null,
         int? plannedMinGroupSize = null,
-        bool plannedMetricViewRowReadEquivalent = false,
+        bool plannedMetricViewRowReadEquivalent = false, bool plannedSmallGroupsReturned = false,
         bool enforceStepUp = true,
         Func<string>? stepUpPayload = null, MaskedAggregateMode maskedAggregates = MaskedAggregateMode.Refuse)
     {
@@ -860,7 +860,8 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         (rawSql, var mvGuard) = await EnforceMetricViewGuardAsync(
             rawSql, decidedTableMetadata, decisions, targetDatabaseDialect.Value, ct,
             plannedTableRead ? plannedMinGroupSize : null,
-            plannedTableRead && plannedMetricViewRowReadEquivalent).ConfigureAwait(false);
+            plannedTableRead && plannedMetricViewRowReadEquivalent,
+            plannedTableRead && plannedSmallGroupsReturned).ConfigureAwait(false);
 
         TargetSqlDialect targetSqlDialect = SqlDialectMapper.ToTargetDialect(SourceMetadataGuard.EnsureAliasesAllowed(metadata.ReferencedTables, targetDatabaseDialect.Value));
 
