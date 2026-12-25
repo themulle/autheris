@@ -315,9 +315,12 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         DetailsJson = "{\"rows\":1}"
     };
 
-    private sealed class FakeSqlDbException(string message, string? sqlState) : DbException(message)
+    private sealed class FakeSqlDbException(string message, string? sqlState, int? number = null) : DbException(message)
     {
         public override string? SqlState { get; } = sqlState;
+
+        /// <summary>Read by name like the number of a SqlException.</summary>
+        public int Number { get; } = number ?? 0;
     }
 
     private sealed class RecordingLogger : ILogger
@@ -412,18 +415,14 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         public IReadOnlyList<PersistedAuditRow> GetVerifyRows() { lock (_gate) return _auditRows.ToArray(); }
 
-        public IReadOnlyList<DeadLetterRow> GetDeadLetters(int limit)
-        {
-            lock (_gate) return _deadLetters.Take(limit).ToArray();
-        }
-
-        public int DeleteDeadLetter(string id, FakeAuditDbTransaction? tx)
+        public string? DeleteDeadLetter(string id, FakeAuditDbTransaction? tx)
         {
             lock (_gate)
             {
-                var rows = _deadLetters.Where(r => r.Id == id).ToList();
-                tx?.DeletedDeadLetters.AddRange(rows);
-                return _deadLetters.RemoveAll(r => r.Id == id);
+                var row = _deadLetters.Find(r => r.Id == id);
+                _deadLetters.Remove(row!);
+                if (row is not null) tx?.DeletedDeadLetters.Add(row);
+                return row?.BatchJson;
             }
         }
 
@@ -578,12 +577,6 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
                 return 1;
             }
 
-            if (CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.OrdinalIgnoreCase) &&
-                CommandText.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
-            {
-                return store.DeleteDeadLetter(GetString("@id"), DbTransaction as FakeAuditDbTransaction);
-            }
-
             _ = isSqlServer;
             return 0;
         }
@@ -607,6 +600,10 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             if (CommandText.Contains("SELECT key_id FROM AUDIT_LOG_ENTRIES WHERE rowid", StringComparison.OrdinalIgnoreCase))
             {
                 return store.GetTailKeyId();
+            }
+            if (CommandText.StartsWith("DELETE FROM", StringComparison.Ordinal) && CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.Ordinal))
+            {
+                return store.DeleteDeadLetter(GetString("@id"), DbTransaction as FakeAuditDbTransaction);
             }
             return null;
         }
@@ -646,11 +643,8 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             if (CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.OrdinalIgnoreCase) &&
                 CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
             {
-                int limit = _parameters.Cast<FakeParam>().FirstOrDefault(p => p.ParameterName == "@lim")?.Value is int l ? l : 100;
-                var rows = store.GetDeadLetters(limit)
-                    .Select(d => new object?[] { d.Id, d.BatchJson })
-                    .ToArray();
-                return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(["id", "batch_json"], rows));
+                var rows = store.DeadLetters.Select(d => new object?[] { d.Id }).ToArray();
+                return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(["id"], rows));
             }
 
             if (CommandText.Contains("FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC", StringComparison.OrdinalIgnoreCase))

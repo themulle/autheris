@@ -87,34 +87,59 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
     }
 
-    [Fact]
+    [Theory]
     [Trait("Category", "Security")]
-    public async Task Dead_letter_that_the_store_refuses_stays_stored_and_blocks_neither_the_others_nor_the_pipeline()
+    [InlineData("PostgreSql", "22001", null)]
+    [InlineData("SqlServer", null, 2628)]
+    [InlineData("SqlServer", null, 8152)]
+    [InlineData("SqlServer", null, 515)]
+    [InlineData("SqlServer", null, 547)]
+    public async Task Dead_letter_that_the_store_refuses_stays_stored_and_blocks_neither_the_others_nor_the_pipeline(string provider, string? sqlState, int? number)
     {
         var db = new FakeAuditStore();
         var down = true;
         db.FailAuditInsert = rows => Volatile.Read(ref down)
             ? new FakeSqlDbException("temporary outage", "08001")
-            : rows.Any(r => r.TraceId == "bad") ? new FakeSqlDbException("value too long", "22001") : null;
-        await using (var first = CreateRepository("PostgreSql", db))
+            : rows.Any(r => r.TraceId == "bad") ? new FakeSqlDbException("value too long", sqlState, number) : null;
+        await using (var first = CreateRepository(provider, db))
         {
             await first.RecordAuditEventAsync(CreateTierBEntry("bad"));
             await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(5));
         }
 
-        await using (var second = CreateRepository("PostgreSql", db))
+        await using (var second = CreateRepository(provider, db))
         {
             await second.RecordAuditEventAsync(CreateTierBEntry("good"));
             await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 2, TimeSpan.FromSeconds(5));
         }
 
         Volatile.Write(ref down, false);
-        await using var repo = CreateRepository("PostgreSql", db);
+        await using var repo = CreateRepository(provider, db);
 
         (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(1);
 
         db.PersistedTraces.ShouldBe(["good"]);
         db.DeadLetters.ShouldHaveSingleItem().BatchJson.ShouldContain("bad");
         (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(0);
+    }
+
+    /// <summary>One refused batch in front does not end a run after its first hundred, so nothing waits for the next fault.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Replay_CountsOnlyWhatItAppended()
+    {
+        var db = new FakeAuditStore { FailAuditInsert = rows => rows.Any(r => r.TraceId == "bad") ? new FakeSqlDbException("value too long", "22001") : null };
+        foreach (var trace in new[] { "bad", "one", "two", "three" })
+        {
+            db.AddDeadLetter(new DeadLetterRow(trace, AuditDeadLetterSerializer.SerializeBatch([CreateTierBEntry(trace)]), "outage", "2026-01-01"));
+        }
+
+        await using var repo = CreateRepository("PostgreSql", db);
+
+        (await repo.ReplayAuditDeadLettersAsync(maxBatches: 2)).ShouldBe(2);
+        (await repo.ReplayAuditDeadLettersAsync(maxBatches: 2)).ShouldBe(1);
+
+        db.PersistedTraces.ShouldBe(["one", "two", "three"]);
+        db.DeadLetters.ShouldHaveSingleItem().Id.ShouldBe("bad");
     }
 }
