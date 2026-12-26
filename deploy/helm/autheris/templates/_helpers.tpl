@@ -136,7 +136,7 @@ Input: prefix, map, keys.
 
 {{/*
 Authentication:Realms (DT-A-11 / DT-SC-14). Input: realms (id -> realm), settings (gateway.authentication.realmSettings).
-Every option of a realm is passed on or refused, never dropped. The SCIM bearer secrets come from a Secret (autheris.realmSecretEnv).
+Every option of a realm is passed on or refused, never dropped; an empty or null value counts as not set. The SCIM bearer secrets come from a Secret (autheris.realmSecretEnv).
 */}}
 {{- define "autheris.realmConfigEntries" -}}
 {{- $settings := .settings }}
@@ -166,25 +166,24 @@ Authentication__Realms__Scim__AllowedIpRanges__{{ $i }}: {{ $v | quote }}
 {{- include "autheris.scalarEntries" (dict "prefix" $prefix "map" $r "keys" $scalars) }}
 {{- range $list := $lists }}
 {{- $values := index $r $list }}
-{{- if and (hasKey $r $list) (not (kindIs "slice" $values)) }}
+{{- if and $values (not (kindIs "slice" $values)) }}
 {{- fail (printf "%s.%s must be a list" $path $list) }}
-{{- end }}
-{{- if and (hasKey $r $list) (has $list (list "allowedClientIds" "readOnlyScopes")) (not $values) }}
-{{- fail (printf "%s.%s is empty: an empty list cannot be passed on. Remove the key to apply the default of the gateway, or list the values" $path $list) }}
 {{- end }}
 {{- range $i, $v := $values }}
 {{ $prefix }}__{{ $list | title }}__{{ $i }}: {{ $v | toString | quote }}
 {{- end }}
 {{- end }}
-{{- if hasKey $r "admission" }}
-{{- $admission := $r.admission | default dict }}
+{{- with $r.admission }}
+{{- $admission := . }}
 {{- include "autheris.onlyKnownKeys" (dict "path" (printf "%s.admission" $path) "map" $admission "known" (list "claimName" "allowedValues")) }}
+{{- if or $admission.claimName $admission.allowedValues }}
 {{- if not (and $admission.claimName $admission.allowedValues) }}
 {{- fail (printf "%s.admission needs claimName and allowedValues; remove the key to admit every principal of the realm" $path) }}
 {{- end }}
 {{ $prefix }}__Admission__ClaimName: {{ $admission.claimName | quote }}
 {{- range $i, $v := $admission.allowedValues }}
 {{ $prefix }}__Admission__AllowedValues__{{ $i }}: {{ $v | toString | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- range $i, $entry := $r.subjectRoles }}

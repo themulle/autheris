@@ -215,7 +215,8 @@ gateway:
     #     kind: EntraWorkforce
     #     allowedGatewayRoles: [Consumer, DataSteward]
     #     admission: { claimName: "tid", allowedValues: ["<directory id>"] }
-    # Every option of Authentication:Realms:Realms:<id> has a key of the same name; an unknown key fails the render.
+    # Every option of Authentication:Realms:Realms:<id> has a key of the same name; an unknown key fails the render, an empty or null
+    # value (also an empty list) counts as not set.
     #     # optional: provisioning (default None), userKeyClaim, upnClaim, groupSource, metadataAddress, delegable, allowPrivilegedSubjectRoles,
     #     #   issuers[], audiences[], resolverChain[], allowedClientIds[], readOnlyScopes[]
     #     # optional: jwks: { file, reloadIntervalMinutes }, subjectRoles: [{ subject, roles[] }]

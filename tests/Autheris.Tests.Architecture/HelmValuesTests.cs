@@ -355,6 +355,27 @@ public sealed class HelmValuesTests
         rendered.Output.ShouldContain("Authentication__Realms__Realms__workforce__Scim__RequireCorrelation: \"false\"");
         rendered.Output.ShouldContain("name: Authentication__Realms__Realms__workforce__Scim__PrimarySecret");
 
+        // Empty and null values count as not set.
+        foreach (var setting in new[] { "admission=null", "admission.claimName=", "issuers=null", "allowedGatewayRoles=null", "allowedClientIds=null", "allowedClientIds={}", "scim=null", "jwks=null" })
+        {
+            var accepted = RunHelm(helm, ["template", "t", chartRoot, "--set", $"{realm}.kind=EntraWorkforce", "--set", $"{realm}.{setting}"]);
+            accepted.ExitCode.ShouldBe(0, setting + ": " + accepted.Output);
+            accepted.Output.ShouldNotContain("Realms__workforce__Admission");
+        }
+
+        // --set removes a null key, a values file keeps it.
+        var values = Path.Combine(Path.GetTempPath(), $"autheris-realms-{Guid.NewGuid():N}.yaml");
+        try
+        {
+            File.WriteAllText(values, "gateway: {authentication: {realms: {workforce: {kind: EntraWorkforce, admission: null, issuers: null, allowedGatewayRoles: null, scim: null}}}}");
+            var accepted = RunHelm(helm, ["template", "t", chartRoot, "-f", values]);
+            accepted.ExitCode.ShouldBe(0, accepted.Output);
+        }
+        finally
+        {
+            File.Delete(values);
+        }
+
         foreach (var (setting, message) in new[]
         {
             ("admission.claim=tid", "admission.claim is not a known setting"),
