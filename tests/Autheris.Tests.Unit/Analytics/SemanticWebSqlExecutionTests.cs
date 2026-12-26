@@ -141,6 +141,13 @@ public sealed class SemanticWebSqlExecutionTests
     // an output with the name of a metric: the plain name is the output, MEASURE is the metric
     [InlineData("SELECT region, total_revenue * -1 AS order_count, order_count AS n FROM semantic.metrics GROUP BY region ORDER BY order_count", null, "APAC,EU,US")]
     [InlineData("SELECT region, total_revenue * -1 AS order_count, order_count AS n FROM semantic.metrics GROUP BY region ORDER BY MEASURE(order_count) DESC", "order_count", "APAC,EU,US")]
+    // NULLS FIRST and NULLS LAST place a NULL whatever the direction is; the order and the limit then stay out of the metric query
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY nullif(region, 'EU') NULLS LAST", null, "APAC,US,EU")]
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY nullif(region, 'EU') DESC NULLS FIRST", null, "EU,US,APAC")]
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY total_revenue DESC NULLS LAST", null, "APAC,EU,US")]
+    // the entity prefix of a grouped dimension names the dimension
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY customer__region DESC", null, "US,EU,APAC")]
+    [InlineData("SELECT region AS r, total_revenue FROM semantic.metrics GROUP BY region ORDER BY customer__region DESC", null, "US,EU,APAC")]
     public async Task OrderBy_SortsByTheValueOfTheMetric_WhateverItIsCalledInTheResult(string sql, string? pushed, string expected)
     {
         var (_, metrics, webSql) = await CreateHarnessAsync();
@@ -159,6 +166,8 @@ public sealed class SemanticWebSqlExecutionTests
     [InlineData("SELECT region FROM semantic.metrics GROUP BY region ORDER BY MEASURE(total_revenue)", true)]
     [InlineData("SELECT total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY region, rev", false)]
     [InlineData("SELECT total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY coalesce(region, 'x')", true)]
+    [InlineData("SELECT total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY region NULLS LAST", true)]
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY customer__country", true)]
     [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY RANK() OVER (ORDER BY total_revenue)", true)]
     [InlineData("SELECT * FROM (SELECT region, total_revenue FROM semantic.metrics GROUP BY region) v ORDER BY 1", true)]
     public async Task OrderBy_OfAKeyThatIsNotSelected_IsPushedOrRefused(string sql, bool refused)
@@ -176,6 +185,17 @@ public sealed class SemanticWebSqlExecutionTests
         var result = await run();
         metrics.LastRequest!.OrderBy!.Select(o => o.Column).ShouldBe(["region", "total_revenue"]);
         result.Rows.Select(r => r["rev"]).ShouldBe([300m, 200m, 500m], "the order of the metric query stays");
+    }
+
+    [Fact]
+    public async Task WindowOrder_PlacesNullAsStated()
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+
+        var result = await webSql.ExecuteQueryBufferedAsync(
+            new GovernedSqlQueryRequest("SELECT region, total_revenue, ROW_NUMBER() OVER (ORDER BY nullif(region, 'EU') NULLS LAST) AS n FROM semantic.metrics GROUP BY region ORDER BY n"), MakeUser());
+
+        result.Rows.Select(r => r["region"]).ShouldBe(["APAC", "US", "EU"]);
     }
 
     [Fact]
