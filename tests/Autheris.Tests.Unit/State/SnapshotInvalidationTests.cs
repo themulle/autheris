@@ -6,6 +6,7 @@ using Autheris.Application.Identity.Attributes;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Security;
 using Shouldly;
@@ -138,6 +139,8 @@ public sealed class SnapshotInvalidationTests
         var (read, invalidate) = Provider("data contracts");
         _store.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = read();
+        // The reload may run on another thread: the write comes after it has read the first generation.
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref _store.Loads) == 1, TimeSpan.FromSeconds(30));
         _store.Generation = 2;
         invalidate();
         var second = read();
@@ -154,7 +157,7 @@ public sealed class SnapshotInvalidationTests
 
         public long? LoadedBeforeTheGate { get; set; }
 
-        public int Loads { get; set; }
+        public int Loads;
 
         public int GenerationReads { get; private set; }
 
@@ -173,8 +176,9 @@ public sealed class SnapshotInvalidationTests
                 return NullFake.UseDefault;
             }
 
-            Loads++;
-            return LoadAsync(Generation);
+            var loading = Generation;
+            Interlocked.Increment(ref Loads);
+            return LoadAsync(loading);
 
             async Task<T> LoadAsync(long generation)
             {
