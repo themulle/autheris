@@ -6,6 +6,7 @@ using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Usage;
+using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -155,6 +156,33 @@ public sealed class UsageFlushWorkerTests
     }
 
     [Fact]
+    public async Task Purge_that_takes_long_does_not_delay_the_flushes()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
+        var opts = Options.Create(new UsageAccountingOptions { RetentionDays = 90, FlushIntervalSeconds = 5 });
+        var repo = new FakeUsageRepository { PurgeGate = new TaskCompletionSource<int>() };
+        var agg = new UsageAggregator(opts, timeProvider: time);
+        using var worker = new UsageFlushWorker(agg, repo, opts, new StubClusterStateProvider(), new CapturingLogger<UsageFlushWorker>(), time);
+        void Record() => agg.Record(new UsageIdentity(UserSid, new HashSet<Sid>()), DataSourceTransportFlags.Rest, null, 10, 64, 200,
+            [new UsageFact(TableId, "pg-main", UsageOutcome.Allow, 1, true, 0, Array.Empty<GrantRef>(), default)]);
+
+        bool Tick(Func<bool> reached)
+        {
+            time.Advance(TimeSpan.FromSeconds(5));
+            return reached();
+        }
+
+        await worker.StartAsync(CancellationToken.None);
+        await WaitHelper.WaitUntil(() => Tick(() => repo.PurgeCutoffs.Count == 1), TimeSpan.FromSeconds(30));
+        Record();
+        await WaitHelper.WaitUntil(() => Tick(() => repo.Accumulated.Count > 0), TimeSpan.FromSeconds(30));
+
+        repo.PurgeCutoffs.Count.ShouldBe(1, "one purge at a time");
+        repo.PurgeGate.SetResult(0);
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Category", "Security")]
     public async Task Logs_never_contain_user_sids()
     {
@@ -189,6 +217,9 @@ public sealed class UsageFlushWorkerTests
         public List<DateOnly> PurgeCutoffs { get; } = new();
         public Exception? ThrowOnAccumulate { get; set; }
 
+        /// <summary>Holds a purge until it is completed.</summary>
+        public TaskCompletionSource<int>? PurgeGate { get; init; }
+
         public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default)
         {
             if (ThrowOnAccumulate != null) throw ThrowOnAccumulate;
@@ -202,7 +233,7 @@ public sealed class UsageFlushWorkerTests
         public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default)
         {
             PurgeCutoffs.Add(cutoffExclusive);
-            return Task.FromResult(0);
+            return PurgeGate?.Task ?? Task.FromResult(0);
         }
 
         public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default) => Task.FromResult(0);

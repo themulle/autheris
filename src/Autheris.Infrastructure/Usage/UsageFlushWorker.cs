@@ -32,6 +32,7 @@ public sealed class UsageFlushWorker : BackgroundService
     private int _consecutiveFailures;
     private DateTimeOffset _lastErrorLoggedAt = DateTimeOffset.MinValue;
     private DateOnly _lastPurgeDate = DateOnly.MinValue;
+    private DateOnly _purgeSkipLoggedOn = DateOnly.MinValue;
 
     public UsageFlushWorker(
         IUsageAggregator aggregator,
@@ -56,11 +57,20 @@ public sealed class UsageFlushWorker : BackgroundService
         await RefreshQuotasAsync(stoppingToken).ConfigureAwait(false);
         int seconds = Math.Max(5, _options.Value.FlushIntervalSeconds);
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds), _timeProvider);
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+        // The purge runs beside the loop: a long one must not delay the quota refresh until the quotas count as unavailable.
+        var purge = Task.CompletedTask;
+        try
         {
-            await FlushOnceAsync(stoppingToken).ConfigureAwait(false);
-            await PurgeIfDueAsync(stoppingToken).ConfigureAwait(false);
-            await RefreshQuotasAsync(stoppingToken).ConfigureAwait(false);
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await FlushOnceAsync(stoppingToken).ConfigureAwait(false);
+                await RefreshQuotasAsync(stoppingToken).ConfigureAwait(false);
+                purge = purge.IsCompleted ? PurgeIfDueAsync(stoppingToken) : purge;
+            }
+        }
+        finally
+        {
+            await purge.ConfigureAwait(false);
         }
     }
 
@@ -150,6 +160,11 @@ public sealed class UsageFlushWorker : BackgroundService
             if (outcome == ClusterLeaseOutcome.Ran)
             {
                 _lastPurgeDate = today;
+            }
+            else if (outcome == ClusterLeaseOutcome.StateUnavailable && today > _purgeSkipLoggedOn)
+            {
+                _purgeSkipLoggedOn = today;
+                _logger.LogWarning("Usage retention purge skipped: the cluster state is not reachable. The next flush tries again.");
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
