@@ -450,7 +450,6 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         }
         else if (error.Code != null && FixedClientMessages.TryGetValue(error.Code, out var fixedMessage))
         {
-            // The page limit text is built from the table and its paging settings only.
             error = error.WithMessage(error.Exception is Autheris.Domain.Exceptions.HttpPageLimitExceededException pageLimit ? pageLimit.Message : fixedMessage);
         }
 
