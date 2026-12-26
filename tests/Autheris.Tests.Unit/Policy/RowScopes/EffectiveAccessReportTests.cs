@@ -306,6 +306,22 @@ public sealed class EffectiveAccessReportTests
         entry.HardPolicies.Count.ShouldBe(2);
     }
 
+    /// <summary>A profile that covers the object with no filter denies it; the report still names the policies that the other profiles bind.</summary>
+    [Fact]
+    public void Hard_policies_are_named_next_to_a_profile_that_does_not_cover_the_object()
+    {
+        VirtualFilterAccessProfile Profile(string name, string target) => new()
+        {
+            Name = name, GranteeType = GranteeType.User, GranteeSid = AliceSid, Scope = "pg.*.*", Uncovered = UncoveredPolicy.Deny, Status = FilterApprovalStatus.Active,
+            Bindings = [new FilterBinding { FilterName = "hard_eu", TargetPattern = target }],
+        };
+        var snapshot = new VirtualFilterSnapshot(1, [BuildRegionPolicy("hard_eu", "region", "EU", withParam: false)], [Profile("a_uncovered", "pg.other.*"), Profile("b_covered", "pg.sales.*")]);
+
+        var (policies, _) = EffectiveAccessAnalyzer.AnalyzeHardPoliciesForObject(snapshot, BuildContext(AliceSid), BuildTable(Orders, col("id"), col("region")));
+
+        policies.ShouldHaveSingleItem().Policy.ShouldBe("hard_eu");
+    }
+
     [Fact]
     public async Task Report_never_returns_predicate_or_parameter_values_of_other_subjects()
     {

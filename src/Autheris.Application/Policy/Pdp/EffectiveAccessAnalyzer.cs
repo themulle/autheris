@@ -234,9 +234,9 @@ internal static class EffectiveAccessAnalyzer
             return (Array.Empty<EffectiveHardPolicyRef>(), false);
         }
 
-        // Advisory report: the bindings that apply, whatever the uncovered policy says.
+        // Advisory report: the bindings that apply, whatever the uncovered policy says (only a selection with a trace goes on after a denial).
         var effective = HardPolicySelector.Select(
-            snapshot, subject.UserSid, subject.GroupSids, null, table, FilterObjectKinds.Relation, allowCrossSourceKeySet: true).Effective
+            snapshot, subject.UserSid, subject.GroupSids, subject.Principal?.GetAllUserSids(), table, FilterObjectKinds.Relation, allowCrossSourceKeySet: true, withTrace: true).Effective
             .Select(static a => (a.Filter, a.Binding, a.Profile))
             .ToList();
         if (effective.Count == 0)
