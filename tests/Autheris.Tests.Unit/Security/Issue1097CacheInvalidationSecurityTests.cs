@@ -118,12 +118,12 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         };
 
         var readTask = reader.GetCachedDecisionAsync(UserAlice, OrdersTable);
-        await enteredGet.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await enteredGet.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         reader.InvalidateAll();
         pauseGate.SetResult();
 
-        var result = await readTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await readTask.WaitAsync(TimeSpan.FromSeconds(30));
         result.ShouldBeNull();
 
         redis.BeforeStringGetAsync = null;

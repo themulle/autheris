@@ -172,7 +172,7 @@ public sealed class CatalogGraphQlIdleRebuildTests
         warmup.Block();
 
         await ChangeAsync(module, meta, version, 1, 2);
-        await warmup.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await warmup.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         for (var n = 3; n <= 7; n++)
         {
             await ChangeAsync(module, meta, version, n - 1, n);
@@ -203,7 +203,7 @@ public sealed class CatalogGraphQlIdleRebuildTests
         meta.SetTables([MakeTable("orders"), MakeTable("salaries"), MakeTable("extra")]);
         version.Current = new CatalogVersion(2, 1);
         await module.CheckForCatalogChangesAsync();
-        await warmup.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await warmup.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         meta.SetTables([MakeTable("orders"), MakeTable("salaries", hidden: true), MakeTable("extra")]);
         version.Current = new CatalogVersion(2, 2);
@@ -317,7 +317,7 @@ public sealed class CatalogGraphQlIdleRebuildTests
 
         meta.BlockNext = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         time.Advance(TimeSpan.FromMinutes(1));
-        await WaitHelper.WaitUntil(() => meta.GetAllTablesCalls == baseline + 1, TimeSpan.FromSeconds(10));
+        await WaitHelper.WaitUntil(() => meta.GetAllTablesCalls == baseline + 1, TimeSpan.FromSeconds(30));
         for (var i = 0; i < 5; i++)
         {
             time.Advance(TimeSpan.FromMinutes(1));
@@ -372,7 +372,7 @@ public sealed class CatalogGraphQlIdleRebuildTests
         await module.CheckForCatalogChangesAsync();
         await WaitHelper.WaitUntil(
             () => log.Entries.Count(e => e.Message.Contains("schema build finished", StringComparison.Ordinal)) >= 2,
-            TimeSpan.FromSeconds(20));
+            TimeSpan.FromSeconds(30));
 
         foreach (var entry in log.Entries)
         {

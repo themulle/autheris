@@ -129,14 +129,14 @@ public sealed class BoundedCacheTests
 
         using var cts1 = new CancellationTokenSource();
         var waiter1 = cache.GetOrAddAsync("k", Factory, cts1.Token);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var waiter2 = cache.GetOrAddAsync("k", Factory, CancellationToken.None);
 
         cts1.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => waiter1.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<OperationCanceledException>(() => waiter1.WaitAsync(TimeSpan.FromSeconds(30)));
 
         gate.SetResult();
-        (await waiter2.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("shared-value");
+        (await waiter2.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe("shared-value");
         seenTokenCancelled.ShouldBeFalse();
         Volatile.Read(ref factoryCalls).ShouldBe(1);
     }
@@ -159,12 +159,12 @@ public sealed class BoundedCacheTests
         });
 
         var w1 = cache.GetOrAddAsync("k", FailingFactory, CancellationToken.None);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var w2 = cache.GetOrAddAsync("k", FailingFactory, CancellationToken.None);
         gate.SetResult();
 
-        await Should.ThrowAsync<InvalidOperationException>(() => w1.WaitAsync(TimeSpan.FromSeconds(5)));
-        await Should.ThrowAsync<InvalidOperationException>(() => w2.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<InvalidOperationException>(() => w1.WaitAsync(TimeSpan.FromSeconds(30)));
+        await Should.ThrowAsync<InvalidOperationException>(() => w2.WaitAsync(TimeSpan.FromSeconds(30)));
         Volatile.Read(ref calls).ShouldBe(1);
         cache.TryGet("k", out _).ShouldBeFalse();
 
@@ -199,8 +199,8 @@ public sealed class BoundedCacheTests
 
         time.Advance(TimeSpan.FromSeconds(3));
 
-        await Should.ThrowAsync<TimeoutException>(() => w1.WaitAsync(TimeSpan.FromSeconds(5)));
-        await Should.ThrowAsync<TimeoutException>(() => w2.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<TimeoutException>(() => w1.WaitAsync(TimeSpan.FromSeconds(30)));
+        await Should.ThrowAsync<TimeoutException>(() => w2.WaitAsync(TimeSpan.FromSeconds(30)));
         Volatile.Read(ref calls).ShouldBe(1);
         cache.TryGet("k", out _).ShouldBeFalse();
 

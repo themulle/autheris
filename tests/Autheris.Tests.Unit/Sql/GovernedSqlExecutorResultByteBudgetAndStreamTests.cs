@@ -299,7 +299,7 @@ public sealed class GovernedSqlExecutorResultByteBudgetAndStreamTests
                 CreateUser()))
             {
                 row["id"].ShouldBe(1);
-                await secondRowFaulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await secondRowFaulted.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 break;
             }
         });

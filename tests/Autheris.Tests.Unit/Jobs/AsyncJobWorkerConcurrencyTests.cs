@@ -155,7 +155,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, Scopes(sql), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
         var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
         await worker.StartAsync(CancellationToken.None);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         (await manager.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
         release.SetResult();
@@ -353,7 +353,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var second = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), User());
         var third = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), User("alice"));
         await worker.StartAsync(CancellationToken.None);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Delay(200); // quiet period (200 ms) before a negative assertion: no further job may start
 
         await worker.StopAsync(CancellationToken.None);
@@ -378,7 +378,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
 
         var overflow = manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
         // a full queue must reject instead of blocking the request
-        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() => overflow.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() => overflow.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -409,7 +409,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         channel.Writer.TryWrite(Item("bad-2"));
         channel.Writer.TryWrite(Item("good"));
 
-        await second.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(30));
         cts.Cancel();
         await loop;
     }

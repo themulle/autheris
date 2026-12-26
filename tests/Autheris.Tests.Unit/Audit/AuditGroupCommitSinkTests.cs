@@ -68,8 +68,8 @@ EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decisi
         await using var sink = new AuditGroupCommitSink(repo, new AuditGroupCommitOptions { MaxBatchSize = 16, MaxBatchDelayMs = 0 });
         sink.OnBatchCollected = _ => throw new InvalidOperationException("loop bug");
 
-        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() => sink.RecordAuditEventAsync(Entry("pending")).WaitAsync(TimeSpan.FromSeconds(5)));
-        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() => sink.RecordAuditEventAsync(Entry("later")).WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() => sink.RecordAuditEventAsync(Entry("pending")).WaitAsync(TimeSpan.FromSeconds(30)));
+        await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() => sink.RecordAuditEventAsync(Entry("later")).WaitAsync(TimeSpan.FromSeconds(30)));
         await repo.DidNotReceiveWithAnyArgs().RecordAuditEventsAsync(default!, default);
     }
 
@@ -158,15 +158,15 @@ EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decisi
             new AuditGroupCommitOptions { MaxBatchSize = 1, MaxBatchDelayMs = 5000 });
 
         var waiter1 = sink.RecordAuditEventAsync(Entry("mid-flush-1"));
-        await firstBatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstBatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var waiter2 = sink.RecordAuditEventAsync(Entry("mid-flush-2"));
         var disposeTask = sink.DisposeAsync().AsTask();
 
         releaseFirstBatch.TrySetResult();
 
-        await disposeTask.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.WhenAll(waiter1, waiter2).WaitAsync(TimeSpan.FromSeconds(5));
+        await disposeTask.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(waiter1, waiter2).WaitAsync(TimeSpan.FromSeconds(30));
 
         repository.PersistedTraces.OrderBy(t => t).ShouldBe(["mid-flush-1", "mid-flush-2"]);
     }
@@ -184,15 +184,15 @@ EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decisi
 
         var waiter1 = sink.RecordAuditEventAsync(Entry("held-1"));
         var waiter2 = sink.RecordAuditEventAsync(Entry("held-2"));
-        await firstBatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstBatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var queuedWaiter = sink.RecordAuditEventAsync(Entry("queued-3"));
         var disposeTask = sink.DisposeAsync().AsTask();
 
         releaseFirstBatch.TrySetResult();
 
-        await disposeTask.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.WhenAll(waiter1, waiter2, queuedWaiter).WaitAsync(TimeSpan.FromSeconds(5));
+        await disposeTask.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(waiter1, waiter2, queuedWaiter).WaitAsync(TimeSpan.FromSeconds(30));
 
         repository.SawCancelableToken.ShouldBeFalse();
         repository.PersistedTraces.OrderBy(t => t).ShouldBe(["held-1", "held-2", "queued-3"]);

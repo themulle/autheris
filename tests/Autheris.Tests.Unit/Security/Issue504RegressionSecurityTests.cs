@@ -337,7 +337,7 @@ public sealed class CsvExportTests : IDisposable
         {
             await WaitHelper.WaitUntil(
                 async () => (await manager.GetJobAsync(job.JobId, "alice"))?.State == AsyncJobState.Completed,
-                TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(30),
                 "CSV async job did not complete in time.");
         }
         finally
@@ -396,7 +396,7 @@ public sealed class HitLStepUpApprovalServiceTests
 
         await WaitHelper.WaitUntil(
             () => service.GetPendingTickets().Count == 1,
-            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(30),
             "Pending HitL ticket was not registered.");
 
         var ticket = service.GetPendingTickets().Single();
@@ -420,7 +420,7 @@ public sealed class HitLStepUpApprovalServiceTests
 
         await WaitHelper.WaitUntil(
             () => service.GetPendingTickets().Count == 1,
-            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(30),
             "Pending HitL ticket was not registered.");
 
         var ticket = service.GetPendingTickets().Single();

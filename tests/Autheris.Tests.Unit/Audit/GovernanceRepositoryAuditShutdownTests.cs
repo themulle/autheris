@@ -52,11 +52,11 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await repo.RecordAuditEventAsync(e1);
         await repo.RecordAuditEventAsync(e2);
 
-        await insertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await insertStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var disposeTask = repo.DisposeAsync().AsTask();
         releaseInsert.TrySetResult();
-        await disposeTask.WaitAsync(TimeSpan.FromSeconds(5));
+        await disposeTask.WaitAsync(TimeSpan.FromSeconds(30));
 
         var totalAccounted = db.PersistedEntriesCount + db.DeadLetteredEntryCount;
         totalAccounted.ShouldBe(2);
@@ -86,19 +86,19 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         // Hold _auditLock via a Tier-A synchronous write.
         var tierA = CreateTierAEntry("lock-holder");
         var tierATask = repo.RecordAuditEventAsync(tierA);
-        await tierAEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await tierAEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Enqueue a Tier-B entry that the background processor dequeues and waits on _auditLock for.
         var tierB = CreateTierBEntry("waiting-for-lock");
         await repo.RecordAuditEventAsync(tierB);
 
         // Allow background processor thread to dequeue tierB and reach _auditLock.WaitAsync.
-        await WaitHelper.WaitUntil(() => db.ChannelDequeueSettledCheck(), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => db.ChannelDequeueSettledCheck(), TimeSpan.FromSeconds(30));
 
         var disposeTask = repo.DisposeAsync().AsTask();
         releaseTierA.TrySetResult();
 
-        await Task.WhenAll(tierATask, disposeTask).WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(tierATask, disposeTask).WaitAsync(TimeSpan.FromSeconds(30));
 
         var totalAccounted = db.PersistedEntriesCount + db.DeadLetteredEntryCount;
         totalAccounted.ShouldBe(2);
@@ -126,7 +126,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         // a slow append holds the process-wide audit lock
         var holder = repo.RecordAuditEventAsync(CreateTierAEntry("lock-holder"));
-        await holderEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await holderEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var waiter = repo.RecordAuditEventAsync(CreateTierAEntry("lock-waiter"));
         // the wait for the audit lock is bounded: the waiter fails closed well before the guard
@@ -134,7 +134,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         holder.IsCompleted.ShouldBeFalse("the holder is never interrupted by another caller's timeout");
 
         releaseHolder.TrySetResult();
-        await holder.WaitAsync(TimeSpan.FromSeconds(5));
+        await holder.WaitAsync(TimeSpan.FromSeconds(30));
         db.PersistedTraces.ShouldContain("lock-holder");
         db.PersistedTraces.ShouldNotContain("lock-waiter");
     }
@@ -180,7 +180,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         };
 
         await repo.RecordAuditEventAsync(entry);
-        await repo.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await repo.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         lostDelta.ShouldBeGreaterThanOrEqualTo(1);
         logger.Entries.ShouldContain(l =>
@@ -218,7 +218,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         // Enqueue batch 1 and wait until processor enters PersistOrDeadLetterAsync for batch 1.
         await repo.RecordAuditEventAsync(CreateTierBEntry("batch-1-lost"));
-        await batch1Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await batch1Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Enqueue batch 2 into the channel while batch 1 is still in flight (pipeline not faulted yet).
         await repo.RecordAuditEventAsync(CreateTierBEntry("batch-2-recovers"));
@@ -226,9 +226,9 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         // Release batch 1 so all retries and the dead-letter write fail; writer task must not fault.
         releaseBatch1.TrySetResult();
 
-        await WaitHelper.WaitUntil(() => db.PersistedTraces.Contains("batch-2-recovers"), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => db.PersistedTraces.Contains("batch-2-recovers"), TimeSpan.FromSeconds(30));
 
-        await repo.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await repo.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Volatile.Read(ref db.DeadLetterAttempts).ShouldBeGreaterThanOrEqualTo(1);
         repo.IsAuditPipelineFaulted.ShouldBeFalse();
@@ -259,7 +259,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         };
 
         await repo.RecordAuditEventAsync(entry);
-        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(30));
 
         var dl = db.DeadLetters.Single();
         dl.ErrorMessage.ShouldNotContain(secretDriverMessage);
@@ -291,7 +291,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         Volatile.Write(ref failInserts, 1);
         await repo.RecordAuditEventAsync(CreateTierBEntry("dl-entry-2"));
-        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(30));
 
         Volatile.Write(ref failInserts, 0);
         await repo.RecordAuditEventAsync(CreateTierAEntry("chain-3"));

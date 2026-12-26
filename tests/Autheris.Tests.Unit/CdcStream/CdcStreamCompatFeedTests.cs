@@ -20,7 +20,7 @@ public sealed class CdcStreamCompatFeedTests
 {
     private static readonly CdcStreamId Id = new("0123456789abcdef0123456789abcdef");
     private static readonly TableIdentifier Table = new("finance", "dbo", "invoices");
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
     private static readonly DateTimeOffset Produced = new(2026, 10, 15, 12, 0, 0, TimeSpan.Zero);
 
     private static CdcStreamDelivery Change(

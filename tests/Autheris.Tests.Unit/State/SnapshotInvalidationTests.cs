@@ -146,7 +146,7 @@ public sealed class SnapshotInvalidationTests
         var second = read();
         _store.Gate.SetResult();
 
-        (await first).ShouldBe(1);
+        (await first).ShouldBeOneOf(1, 2); // the first reader may resume after the second reload and then gets the newer state
         (await second).ShouldBe(2);
     }
 

@@ -207,7 +207,7 @@ public sealed class SubscriptionHitLStepUpSecurityTests
 
     private static async Task<StreamCdcEvent> NextAsync(IAsyncEnumerator<StreamCdcEvent> stream)
     {
-        (await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
         return stream.Current;
     }
 

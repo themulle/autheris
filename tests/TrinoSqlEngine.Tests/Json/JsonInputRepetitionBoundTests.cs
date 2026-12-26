@@ -38,14 +38,11 @@ public sealed class JsonInputRepetitionBoundTests
         string sql = Nested(40);
         Compile(dialect, Nested(2)); // warm up
         long before = GC.GetAllocatedBytesForCurrentThread();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
         Assert.ThrowsAny<SecurityException>(() => Compile(dialect, sql));
-
-        watch.Stop();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
+
         Assert.True(allocated < 64L * 1024 * 1024, $"allocated {allocated} bytes");
+        Autheris.Tests.Common.WallClockLimit.ShouldHoldFor(TimeSpan.FromSeconds(2), () => Assert.ThrowsAny<SecurityException>(() => Compile(dialect, sql)));
     }
 
     [Theory]

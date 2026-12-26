@@ -131,6 +131,53 @@ public sealed class SemanticWebSqlExecutionTests
         }
     }
 
+    /// <summary>The metric query returns EU 300, US 200, APAC 500 in this order, so a sort by a value that is not there shows at once.</summary>
+    [Theory]
+    [InlineData("SELECT region, MEASURE(total_revenue) AS rev FROM semantic.metrics GROUP BY region ORDER BY MEASURE(total_revenue) DESC", "total_revenue", "APAC,EU,US")]
+    [InlineData("SELECT region, total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY total_revenue DESC", "total_revenue", "APAC,EU,US")]
+    [InlineData("SELECT region, total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY total_revenue * -1", null, "APAC,EU,US")]
+    [InlineData("SELECT region, total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY MEASURE(total_revenue) + rev", null, "US,EU,APAC")]
+    [InlineData("SELECT region AS r, total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY region DESC", "region", "US,EU,APAC")]
+    // an output with the name of a metric: the plain name is the output, MEASURE is the metric
+    [InlineData("SELECT region, total_revenue * -1 AS order_count, order_count AS n FROM semantic.metrics GROUP BY region ORDER BY order_count", null, "APAC,EU,US")]
+    [InlineData("SELECT region, total_revenue * -1 AS order_count, order_count AS n FROM semantic.metrics GROUP BY region ORDER BY MEASURE(order_count) DESC", "order_count", "APAC,EU,US")]
+    public async Task OrderBy_SortsByTheValueOfTheMetric_WhateverItIsCalledInTheResult(string sql, string? pushed, string expected)
+    {
+        var (_, metrics, webSql) = await CreateHarnessAsync();
+
+        var result = await webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeUser());
+        var first = await webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql + " LIMIT 1"), MakeUser());
+
+        string.Join(',', result.Rows.Select(r => r.GetValueOrDefault("region") ?? r["r"])).ShouldBe(expected);
+        metrics.LastRequest!.OrderBy?.Select(o => o.Column).ShouldBe(pushed is null ? null : [pushed]);
+        metrics.LastRequest.Limit.ShouldBe(pushed is null ? null : 1);
+        first.Rows.ShouldHaveSingleItem().Values.First().ShouldBe(expected.Split(',')[0]);
+    }
+
+    /// <summary>A key that is not selected is sorted by the metric query; the rows keep that order. Around an expression it has no value anywhere.</summary>
+    [Theory]
+    [InlineData("SELECT region FROM semantic.metrics GROUP BY region ORDER BY MEASURE(total_revenue)", true)]
+    [InlineData("SELECT total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY region, rev", false)]
+    [InlineData("SELECT total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY coalesce(region, 'x')", true)]
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY RANK() OVER (ORDER BY total_revenue)", true)]
+    [InlineData("SELECT * FROM (SELECT region, total_revenue FROM semantic.metrics GROUP BY region) v ORDER BY 1", true)]
+    public async Task OrderBy_OfAKeyThatIsNotSelected_IsPushedOrRefused(string sql, bool refused)
+    {
+        var (_, metrics, webSql) = await CreateHarnessAsync();
+        var run = () => webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeUser());
+
+        if (refused)
+        {
+            await Should.ThrowAsync<Exception>(run);
+            metrics.CallCount.ShouldBe(0);
+            return;
+        }
+
+        var result = await run();
+        metrics.LastRequest!.OrderBy!.Select(o => o.Column).ShouldBe(["region", "total_revenue"]);
+        result.Rows.Select(r => r["rev"]).ShouldBe([300m, 200m, 500m], "the order of the metric query stays");
+    }
+
     [Fact]
     public async Task CertifiedSemanticQuery_ReturnsExactMetricsAndCertifiedTrue()
     {

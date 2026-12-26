@@ -76,6 +76,7 @@ internal static class SmallGroupRule
         {
             null or DBNull => "\0",
             DateTime t => t.ToString("O", CultureInfo.InvariantCulture),
+            DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),
             DateTimeOffset t => t.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
             var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty
         })).ToList();

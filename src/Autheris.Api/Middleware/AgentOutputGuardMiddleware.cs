@@ -95,6 +95,12 @@ public sealed class AgentOutputGuardMiddleware
 
         // Tokens the inner pipeline mints for this response survive the output filters below.
         using var mintedValues = Autheris.Application.Security.GatewayMintedValues.Begin();
+        if (context.Items[CorrelationIdMiddleware.ItemKey] is string correlationId && Guid.TryParse(correlationId, out _))
+        {
+            // Also the one the client sent, when it is an id by its form: it is the reference to this request and holds no text.
+            Autheris.Application.Security.GatewayMintedValues.Mark(correlationId);
+        }
+
         var original = context.Response.Body;
         var buffer = new CappedBufferStream(MaxGuardedBytes);
         context.Response.Body = buffer;

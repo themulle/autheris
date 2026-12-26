@@ -305,7 +305,7 @@ public static partial class SemanticWebSqlParser
             Projections: projections,
             InnerWhere: whereClause,
             Having: reducedHaving,
-            InnerOrderBy: innerOrderBy,
+            InnerOrderBy: SemanticPostProcessorSupport.ResolveOrderBy(innerOrderBy, projections, pushed: pushableOrderBy is not null),
             InnerLimit: innerLimit,
             InnerOffset: innerOffset,
             IsOuterViewWrapper: isOuterView,
@@ -888,12 +888,9 @@ public static partial class SemanticWebSqlParser
             {
                 aliasToUnderlying[proj.OutputName] = cr.Name.SimpleName;
             }
-            else if (proj.Expression is FunctionCallExpression fn &&
-                     string.Equals(fn.Name.SimpleName, "measure", StringComparison.OrdinalIgnoreCase) &&
-                     fn.Arguments.Count == 1 &&
-                     fn.Arguments[0] is ColumnReference mcr)
+            else if (SemanticPostProcessorSupport.MeasureName(proj.Expression) is { } measure)
             {
-                aliasToUnderlying[proj.OutputName] = mcr.Name.SimpleName;
+                aliasToUnderlying[proj.OutputName] = measure;
             }
         }
 
@@ -903,18 +900,22 @@ public static partial class SemanticWebSqlParser
         var result = new List<TableOrderBy>(orderBy.Elements.Count);
         foreach (var item in orderBy.Elements)
         {
-            if (item.Expression is not ColumnReference cr)
+            // MEASURE(x) names the metric itself, never an output of the same name; a plain name means the output first.
+            var name = SemanticPostProcessorSupport.MeasureName(item.Expression);
+            if (name is null && item.Expression is ColumnReference cr)
             {
-                return null;
+                name = cr.Name.SimpleName;
+                if (aliasToUnderlying.TryGetValue(name, out var underlying))
+                {
+                    name = underlying;
+                }
+                else if (projections.Any(p => string.Equals(p.OutputName, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return null;
+                }
             }
 
-            var name = cr.Name.SimpleName;
-            if (aliasToUnderlying.TryGetValue(name, out var underlying))
-            {
-                name = underlying;
-            }
-
-            if (!allowedTargets.Contains(name))
+            if (name is null || !allowedTargets.Contains(name))
             {
                 return null;
             }

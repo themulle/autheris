@@ -133,6 +133,21 @@ public sealed class IdempotencyKeyEndpointFilterTests
 
     private static IIdempotencyStore NewStore(int max = InMemoryIdempotencyStore.DefaultMaxEntries) => new InMemoryIdempotencyStore(max);
 
+    /// <summary>The first request came without an output filter; its replay may go to an agent token, so the tokens are stored all the same.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Tokens_of_an_answer_are_stored_for_a_replay_also_without_an_output_filter()
+    {
+        const string Token = "0123456789abcdef-token";
+        var store = NewStore();
+        var handler = new Handler { Respond = _ => Results.Ok(new { next = Autheris.Application.Security.GatewayMintedValues.Mark(Token) }) };
+
+        await RunAsync(Ctx(store), handler);
+
+        var key = IdempotencyKeyEndpointFilter.BuildStoreKey("POST", "/api/v1/things", "sid:S-1-5-21-1", "key-1");
+        (await store.GetAsync<StoredIdempotentApiResponse>(key))!.MintedTokens.ShouldBe([Token]);
+    }
+
     [Fact]
     public async Task No_header_passes_through_and_stores_nothing()
     {

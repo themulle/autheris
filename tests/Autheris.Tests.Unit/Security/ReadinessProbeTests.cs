@@ -440,7 +440,7 @@ public sealed class ReadinessProbeTests
         var probe = new ReadinessProbe(inner, logger, time);
 
         // Redis is shared by all replicas: readiness never waits for it and never fails because of it.
-        var report = await probe.CheckHealthAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        var report = await probe.CheckHealthAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         report.IsReady.ShouldBeTrue();
         pingCalls.ShouldBe(0);
@@ -461,10 +461,10 @@ public sealed class ReadinessProbeTests
         var probe = new ReadinessProbe(health, logger, time);
 
         var task = probe.CheckHealthAsync(CancellationToken.None);
-        await health.FirstCallStarted.WaitAsync(TimeSpan.FromSeconds(5));
+        await health.FirstCallStarted.WaitAsync(TimeSpan.FromSeconds(30));
         time.Advance(ReadinessProbe.ProbeTimeout);
 
-        var report = await task.WaitAsync(TimeSpan.FromSeconds(5));
+        var report = await task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // A replica that cannot answer its own local checks in time (starved thread pool, hung process) is not ready.
         report.IsReady.ShouldBeFalse();

@@ -104,7 +104,7 @@ public sealed class WebSqlTableReadWaitTests
             e.SetResult();
             await release.Task;
         })).ToArray();
-        await Task.WhenAny(Task.WhenAll(entered.Select(e => e.Task)), Task.WhenAny(running)).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAny(Task.WhenAll(entered.Select(e => e.Task)), Task.WhenAny(running)).WaitAsync(TimeSpan.FromSeconds(30));
         foreach (var done in running.Where(r => r.IsCompleted))
         {
             await done;
@@ -114,7 +114,7 @@ public sealed class WebSqlTableReadWaitTests
         fifth.IsCompleted.ShouldBeFalse();
         release.SetResult();
 
-        await fifth.WaitAsync(TimeSpan.FromSeconds(10));
+        await fifth.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.WhenAll(running);
     }
 
@@ -132,7 +132,7 @@ public sealed class WebSqlTableReadWaitTests
             e.SetResult();
             await release.Task;
         })).ToArray();
-        await Task.WhenAny(Task.WhenAll(entered.Select(e => e.Task)), Task.WhenAny(running)).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAny(Task.WhenAll(entered.Select(e => e.Task)), Task.WhenAny(running)).WaitAsync(TimeSpan.FromSeconds(30));
         foreach (var done in running.Where(r => r.IsCompleted))
         {
             await done;

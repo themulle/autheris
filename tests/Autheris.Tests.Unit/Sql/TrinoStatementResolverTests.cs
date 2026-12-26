@@ -240,6 +240,10 @@ public sealed class TrinoStatementResolverTests
     [InlineData("SELECT dbo.o.id FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.p WHERE hr.p.id = dbo.o.id)", "SELECT o.id FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.p WHERE p.id = o.id)")]
     [InlineData("SELECT dbo.o.id FROM dbo.o WHERE dbo.o.id IN (SELECT dbo.o.id FROM dbo.o)", "SELECT o.id FROM dbo.o WHERE o.id IN (SELECT o.id FROM dbo.o)")]
     [InlineData("SELECT dbo.o.* FROM dbo.o JOIN (SELECT hr.p.id FROM hr.p) x ON x.id = dbo.o.id ORDER BY dbo.o.id", "SELECT o.* FROM dbo.o JOIN (SELECT p.id FROM hr.p) x ON x.id = o.id ORDER BY o.id")]
+    // the name of the table inside of a common table expression with the same name, and next to another query
+    [InlineData("WITH o AS (SELECT dbo.o.id FROM dbo.o WHERE dbo.o.id > 1 ORDER BY dbo.o.id) SELECT o.id FROM o", "WITH o AS (SELECT o.id FROM dbo.o WHERE o.id > 1 ORDER BY o.id) SELECT o.id FROM o")]
+    [InlineData("SELECT dbo.o.id FROM dbo.o UNION ALL SELECT hr.o.id FROM hr.o", "SELECT o.id FROM dbo.o UNION ALL SELECT o.id FROM hr.o")]
+    [InlineData("SELECT dbo.o.id FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.o WHERE hr.o.id = 7)", "SELECT o.id FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.o WHERE o.id = 7)")]
     // no table fits: the text stays and the compiler answers
     [InlineData("SELECT dbo.o.id FROM dbo.o AS a", "SELECT dbo.o.id FROM dbo.o AS a")]
     [InlineData("SELECT dbo.o.id FROM hr.o", "SELECT dbo.o.id FROM hr.o")]
@@ -254,6 +258,9 @@ public sealed class TrinoStatementResolverTests
     [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM (hr.p JOIN hr.q ON 1 = 1) o WHERE dbo.o.id = 7)")]
     [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.o WHERE dbo.o.id = 7)")]
     [InlineData("SELECT dbo.o.id FROM dbo.o, hr.o")]
+    [InlineData("SELECT * FROM dbo.o JOIN hr.o ON dbo.o.id = hr.o.id")]
+    [InlineData("WITH o AS (SELECT 5 AS id) SELECT dbo.o.id FROM dbo.o, o")]
+    [InlineData("SELECT * FROM dbo.o WHERE EXISTS (SELECT 1 FROM hr.o WHERE EXISTS (SELECT 1 FROM hr.p WHERE dbo.o.id = 7))")]
     [Trait("Category", "Security")]
     public void QualifiedColumn_WhoseShortNameCouldMeanAnotherRelation_IsRefused(string sql)
     {

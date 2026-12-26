@@ -83,11 +83,8 @@ public sealed class SafeTokenEmissionSql3Tests
     public void EnsureTypeName_RejectsAdversarialLongInputWithoutBacktracking()
     {
         var adversarial = string.Join(' ', System.Linq.Enumerable.Repeat("A", 80)) + "!";
-        var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        Assert.Throws<SecurityException>(() => TrinoSqlEngine.Ast.SqlSafeTokens.EnsureTypeName(adversarial));
-
-        sw.Stop();
-        Assert.True(sw.ElapsedMilliseconds < 50, $"Expected < 50ms, took {sw.ElapsedMilliseconds}ms");
+        Autheris.Tests.Common.WallClockLimit.ShouldHoldFor(
+            TimeSpan.FromMilliseconds(50), () => Assert.Throws<SecurityException>(() => TrinoSqlEngine.Ast.SqlSafeTokens.EnsureTypeName(adversarial)));
     }
 }

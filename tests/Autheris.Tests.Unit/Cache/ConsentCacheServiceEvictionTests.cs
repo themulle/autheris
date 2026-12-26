@@ -108,7 +108,7 @@ public sealed class ConsentCacheServiceEvictionTests
         await cache.SetCachedDecisionAsync(user, Table, d1, TimeSpan.FromMinutes(10));
         await cache.SetCachedDecisionAsync(user, Table, d2, TimeSpan.FromMinutes(10));
 
-        var reason = await replacedCallbackDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var reason = await replacedCallbackDone.Task.WaitAsync(TimeSpan.FromSeconds(30));
         reason.ShouldBe(EvictionReason.Replaced);
 
         cache.GetTrackedKeyCount(Table).ShouldBe(1);

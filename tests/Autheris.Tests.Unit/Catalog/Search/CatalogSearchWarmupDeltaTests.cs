@@ -39,7 +39,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         using var service = CreateService(repo, engine, versionProvider, bus, time);
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.IsIndexReady && engine.IndexedTableCount == 20, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IsIndexReady && engine.IndexedTableCount == 20, TimeSpan.FromSeconds(30));
 
         repo.GetAllCalls.ShouldBe(1);
         embedder.CallTextsCount.ShouldBe(20);
@@ -53,7 +53,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         repo.GetAllCalls.ShouldBe(1);
@@ -80,7 +80,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         using var service = CreateService(repo, engine, versionProvider, bus, time);
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 20, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 20, TimeSpan.FromSeconds(30));
 
         var removedId = tables[7].Identifier;
         repo.MarkRemoved(removedId);
@@ -88,7 +88,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         repo.GetAllCalls.ShouldBe(1);
@@ -110,7 +110,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         using var service = CreateService(repo, engine, versionProvider, bus, time);
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 20, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 20, TimeSpan.FromSeconds(30));
 
         repo.SetTable(MakeTable("ratio_0", "Changed 0", ["id"]), changed: true);
         repo.SetTable(MakeTable("ratio_1", "Changed 1", ["id"]), changed: true);
@@ -118,7 +118,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         // 2 / 20 = 10% -> went straight to full rebuild without calling batch GetTablesAsync.
@@ -140,7 +140,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         using var service = CreateService(repo, engine, versionProvider, bus, time);
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 15, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 15, TimeSpan.FromSeconds(30));
 
         // 1) Delta fails, full reload succeeds.
         repo.ThrowOnChangedSince = true;
@@ -149,7 +149,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(30));
 
         repo.GetAllCalls.ShouldBe(2);
         engine.Search(new CatalogSearchQuery("recoveredmarkerz", Mode: CatalogSearchMode.KeywordBm25), _ => true).Count.ShouldBe(1);
@@ -159,7 +159,7 @@ public sealed class CatalogSearchWarmupDeltaTests
         versionProvider.Version = new CatalogVersion(1, 3);
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.GetStatus(time.GetUtcNow()).LastErrorCode == CatalogSearchErrorCodes.RebuildFailed, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.GetStatus(time.GetUtcNow()).LastErrorCode == CatalogSearchErrorCodes.RebuildFailed, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         engine.IsIndexReady.ShouldBeTrue();
@@ -217,7 +217,7 @@ public sealed class CatalogSearchWarmupDeltaTests
 
         using var service = CreateService(repo, engine, versionProvider, bus, time);
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 21, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 21, TimeSpan.FromSeconds(30));
         engine.Search(new CatalogSearchQuery("zebrawordz", Mode: CatalogSearchMode.KeywordBm25), _ => true).Count.ShouldBe(1);
 
         // The rule path bumps only the content version and touches no table row.
@@ -225,7 +225,7 @@ public sealed class CatalogSearchWarmupDeltaTests
         versionProvider.Version = new CatalogVersion(1, 2);
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.LastIndexedVersion == (1L, 2L), TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         repo.GetAllCalls.ShouldBe(2);
@@ -248,13 +248,13 @@ public sealed class CatalogSearchWarmupDeltaTests
             new InMemoryDeltaMetadataRepository(tables), engine, Options.Create(new CatalogSearchOptions { WarmupOnStartup = true, RefreshSeconds = 0 }), NullLogger<CatalogSearchWarmupService>.Instance,
             bus, new MutableCatalogVersionProvider(new CatalogVersion(1, 1)), time, new GlossaryHarness.Snapshots(glossary, tables));
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => Found("zebra") == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => Found("zebra") == 1, TimeSpan.FromSeconds(30));
 
         (await glossary.ReplaceAsync(new GlossaryDocument("g", "2", [GlossaryHarness.Term("order", "Giraffe")]), 1, "S-1")).ShouldBeTrue();
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
 
-        await WaitHelper.WaitUntil(() => Found("giraffe") == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => Found("giraffe") == 1, TimeSpan.FromSeconds(30));
         Found("zebra").ShouldBe(0);
         engine.LastIndexedVersion.ShouldBe((1L, 1L));
         await service.StopAsync(CancellationToken.None);

@@ -155,11 +155,7 @@ public sealed class CatalogSearchEngineTests
         await smallEngine.ApplyDeltaAsync([smallUpdate], []);
 
         var largeUpdate = largeTables[5_000] with { Table = largeTables[5_000].Table with { Description = "updated large delta" } };
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        await largeEngine.ApplyDeltaAsync([largeUpdate], []);
-        sw.Stop();
-
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        await Autheris.Tests.Common.WallClockLimit.ShouldHoldForAsync(TimeSpan.FromMilliseconds(100), async () => await largeEngine.ApplyDeltaAsync([largeUpdate], []));
         largeEngine.IndexedTableCount.ShouldBe(10_000);
 
         var hits = largeEngine.Search(new CatalogSearchQuery("updated large delta"), _ => true);

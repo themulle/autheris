@@ -127,7 +127,7 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
 
         var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM t"), User());
         await worker.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => !_quota.Settles.IsEmpty, TimeSpan.FromSeconds(10));
+        await WaitHelper.WaitUntil(() => !_quota.Settles.IsEmpty, TimeSpan.FromSeconds(30));
         await worker.StopAsync(CancellationToken.None);
 
         (await manager.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Completed);

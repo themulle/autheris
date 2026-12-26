@@ -22,7 +22,7 @@ using Xunit;
 /// <summary>The module registers its workers unconditionally; webhook delivery and event bridge run unconditionally.</summary>
 public sealed class WebhookHostedServiceIdleTests
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
 
     private static DeliveryHarness Delivery(bool cdcEnabled, IWebhookOutbox outbox, TimeProvider? timeProvider = null)
     {

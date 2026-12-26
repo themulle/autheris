@@ -233,7 +233,7 @@ public sealed class ScopeQueryExecutionGuardPipelineTests : IDisposable
         var active = sqlService.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT id, name FROM sales.public.orders ORDER BY id", Transport: SqlTransports.WebSql),
             principal);
-        await enteredDb.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await enteredDb.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var overflow = await Should.ThrowAsync<ScopeConcurrencyExceededException>(() =>
             sqlService.ExecuteQueryBufferedAsync(

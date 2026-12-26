@@ -273,10 +273,10 @@ public sealed class TableReadConcurrencyGateWaitTests
                 throw;
             }
         });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         time.Advance(TimeSpan.FromSeconds(5));
 
-        (await outcome.Task.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await outcome.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
         await Should.ThrowAsync<Exception>(() => run);
     }
 

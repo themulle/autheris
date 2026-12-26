@@ -240,7 +240,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             .ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
         SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, effectiveMinGroupSize, _analyticsOptions.Privacy.RestrictNegatedFilters);
-        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, effectiveMinGroupSize, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan), ResolveMeasureColumn, ParseAggregateFunction);
+        EnforceExtremeAggregateRule(plan, effectiveMinGroupSize, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan));
 
         int maxGroups = GovernedAggregationService.ResolveMaxGroupsCap(_analyticsOptions);
         var sql = BuildJoinedAggregationSql(plan, maxGroups);
@@ -933,6 +933,10 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         Add(secondary);
         return (client, gateway);
     }
+
+    /// <summary>The rule for MIN, MAX and COUNT DISTINCT with the measure columns of this backend.</summary>
+    internal static void EnforceExtremeAggregateRule(SemanticQueryPlan plan, int minGroupSize, SmallGroupStrategy strategy) =>
+        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, minGroupSize, strategy, ResolveMeasureColumn, ParseAggregateFunction);
 
     /// <summary>The column access and masking checks of this backend's plan, without reading (the plan-only path of the dry run).</summary>
     internal static void ValidatePlanColumnsWithoutReading(SemanticQueryPlan plan) =>

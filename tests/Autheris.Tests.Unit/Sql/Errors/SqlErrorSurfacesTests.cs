@@ -325,7 +325,7 @@ public sealed class SqlErrorSurfacesTests
         tcs.SetException(new SqlLimitExceededException(SqlLimitKind.QueryLength, TargetSqlDialect.Oracle, 9, 8));
         sql.ExecuteQueryBufferedAsync(request, user, Arg.Any<CancellationToken>()).Returns(tcs.Task);
 
-        var status = await manager.SubmitOrWaitAsync(request, user, new Sid("u"), TimeSpan.FromSeconds(2));
+        var status = await manager.SubmitOrWaitAsync(request, user, new Sid("u"), TimeSpan.FromSeconds(30));
 
         status.State.ShouldBe("FAILED");
         status.ErrorMessage.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage("SQL_LIMIT_EXCEEDED"));

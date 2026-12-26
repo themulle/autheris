@@ -350,11 +350,21 @@ public static class TrinoStatementResolver
     /// <summary>Collects the parameters and the table names of a statement; names of common table expressions are left alone.</summary>
     private sealed class Walk(TrinoSession session)
     {
-        private readonly List<(IToken Start, IReadOnlyList<SqlIdentifier> Parts, string? Alias)> _tables = [];
-        private readonly List<(SqlBaseParser.IdentifierContext[] Names, int TableParts)> _qualifiers = [];
+        private readonly List<(IToken Start, IReadOnlyList<SqlIdentifier> Parts)> _tables = [];
+        private readonly List<(SqlBaseParser.IdentifierContext[] Names, int TableParts, QueryBlock Block)> _qualifiers = [];
+        private QueryBlock _block = new(null);
+        private SqlBaseParser.QuerySpecificationContext? _specificationOfBlock;
 
-        /// <summary>The names of derived tables, common table expressions and other relations that are no tables.</summary>
-        private readonly HashSet<string> _otherRelations = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>
+        /// One SELECT with its ORDER BY: the relations its FROM names (<c>Table</c> is the full name of a table without an alias, else null) and
+        /// the block around it, whose relations a subquery can name as well.
+        /// </summary>
+        private sealed class QueryBlock(QueryBlock? around)
+        {
+            public QueryBlock? Around { get; } = around;
+
+            public List<(string Name, string? Table)> Relations { get; } = [];
+        }
 
         public List<(IToken Token, bool IsRowCount)> Placeholders { get; } = [];
 
@@ -371,7 +381,7 @@ public static class TrinoStatementResolver
 
                     return;
                 case SqlBaseParser.AliasedRelationContext { } derived when derived.identifier() is { } alias && derived.relationPrimary() is not SqlBaseParser.TableNameContext:
-                    _otherRelations.Add(Name(alias));
+                    _block.Relations.Add((Name(alias), null));
                     break;
                 case SqlBaseParser.TableNameContext table:
                     Add(table.qualifiedName(), (table.Parent as SqlBaseParser.AliasedRelationContext)?.identifier(), ctes);
@@ -380,28 +390,59 @@ public static class TrinoStatementResolver
                     Add(table.qualifiedName(), null, ctes);
                     break;
                 case SqlBaseParser.DereferenceContext dereference when NamesOf(dereference) is { Length: >= 3 } names:
-                    _qualifiers.Add((names, names.Length - 1));
+                    _qualifiers.Add((names, names.Length - 1, _block));
                     return;
                 case SqlBaseParser.SelectAllContext all when all.primaryExpression() is SqlBaseParser.DereferenceContext owner && NamesOf(owner) is { } names:
-                    _qualifiers.Add((names, names.Length));
+                    _qualifiers.Add((names, names.Length, _block));
                     return;
                 case SqlBaseParser.QueryContext query when query.with() is { } with:
                     foreach (var named in with.namedQuery())
                     {
                         var key = SqlIdentifierHelper.FoldIdentifierForScope(named.name.GetText());
-                        _otherRelations.Add(Name(named.name));
                         Visit(named.query(), with.RECURSIVE() is null ? ctes : ctes.Add(key));
                         ctes = ctes.Add(key);
                     }
 
                     Visit(query.queryNoWith(), ctes);
                     return;
+                case SqlBaseParser.QueryNoWithContext query:
+                    // the ORDER BY stands outside of the SELECT it belongs to
+                    _specificationOfBlock = SpecificationOf(query.queryTerm());
+                    VisitBlock(node, ctes);
+                    return;
+                case SqlBaseParser.QuerySpecificationContext specification when !ReferenceEquals(specification, _specificationOfBlock):
+                    VisitBlock(node, ctes);
+                    return;
             }
 
+            VisitChildren(node, ctes);
+        }
+
+        private void VisitChildren(IParseTree node, ImmutableHashSet<string> ctes)
+        {
             for (var i = 0; i < node.ChildCount; i++)
             {
                 Visit(node.GetChild(i), ctes);
             }
+        }
+
+        private void VisitBlock(IParseTree node, ImmutableHashSet<string> ctes)
+        {
+            var around = _block;
+            _block = new QueryBlock(around);
+            VisitChildren(node, ctes);
+            _block = around;
+        }
+
+        /// <summary>The SELECT of a query that is one, or null for a set operation and a query in parentheses.</summary>
+        private static SqlBaseParser.QuerySpecificationContext? SpecificationOf(IParseTree node)
+        {
+            while (node is not SqlBaseParser.QuerySpecificationContext && node.ChildCount == 1)
+            {
+                node = node.GetChild(0);
+            }
+
+            return node as SqlBaseParser.QuerySpecificationContext;
         }
 
         /// <summary>The identifiers of a dotted name, or null when the expression holds anything else.</summary>
@@ -428,10 +469,13 @@ public static class TrinoStatementResolver
         private void Add(SqlBaseParser.QualifiedNameContext name, SqlBaseParser.IdentifierContext? alias, ImmutableHashSet<string> ctes)
         {
             var parts = SqlIdentifierHelper.ToQualifiedName(name).Parts;
-            if (parts.Count > 1 || !ctes.Contains(SqlIdentifierHelper.FoldIdentifierForScope(parts[0])))
+            var isTable = parts.Count > 1 || !ctes.Contains(SqlIdentifierHelper.FoldIdentifierForScope(parts[0]));
+            if (isTable)
             {
-                _tables.Add((name.Start, parts, alias is null ? null : Name(alias)));
+                _tables.Add((name.Start, parts));
             }
+
+            _block.Relations.Add((alias is null ? parts[^1].Value : Name(alias), isTable && alias is null ? FullName(parts) : null));
         }
 
         /// <summary>
@@ -442,7 +486,7 @@ public static class TrinoStatementResolver
         {
             var named = _tables.Where(static t => t.Parts.Count == 3).Select(static t => t.Parts[0].Value).ToList();
             var writeCatalog = named.Exists(c => !string.Equals(c, session.Catalog, StringComparison.OrdinalIgnoreCase)) && named.Count < _tables.Count;
-            foreach (var (start, parts, _) in _tables)
+            foreach (var (start, parts) in _tables)
             {
                 if (parts.Count == 1 && session.Schema is { } schema)
                 {
@@ -463,27 +507,31 @@ public static class TrinoStatementResolver
 
         /// <summary>
         /// Shortens a column that repeats the schema or catalog of its table (<c>dbo.orders.id</c>, the way SQLAlchemy writes it) to
-        /// <c>orders.id</c>: a governed table may be a derived table under its last name. The short name must mean the same table everywhere in
-        /// the statement; when another relation has it too, the statement is refused.
+        /// <c>orders.id</c>: a governed table may be a derived table under its last name. The short name must mean the same table where it
+        /// stands: when another relation of its query, or of a query between it and the table, has the name too, the statement is refused.
         /// </summary>
         public void ShortenQualifiers(List<(int Index, int Length, string Text)> edits)
         {
-            if (_qualifiers.Count == 0)
-            {
-                return;
-            }
-
-            // the tables a name can mean; an alias hides the name of its table, so it counts as a table no qualifier fits
-            var tables = _tables.GroupBy(static t => t.Alias ?? t.Parts[^1].Value, StringComparer.OrdinalIgnoreCase).ToDictionary(
-                static g => g.Key,
-                g => g.Select(t => t.Alias is null ? FullName(t) : string.Empty).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                StringComparer.OrdinalIgnoreCase);
-            foreach (var (names, tableParts) in _qualifiers)
+            foreach (var (names, tableParts, block) in _qualifiers)
             {
                 var qualifier = names.Take(tableParts).Select(Name).ToList();
-                if (tableParts >= 2 && tables.TryGetValue(qualifier[^1], out var known) && known.Exists(t => EndsWith(t, qualifier)))
+                if (tableParts < 2)
                 {
-                    if (known.Count > 1 || _otherRelations.Contains(qualifier[^1]))
+                    continue;
+                }
+
+                var hidden = false;
+                for (var current = block; current is not null; current = current.Around)
+                {
+                    var known = current.Relations.Where(r => string.Equals(r.Name, qualifier[^1], StringComparison.OrdinalIgnoreCase))
+                        .Select(static r => r.Table).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (!known.Exists(t => t is not null && EndsWith(t, qualifier)))
+                    {
+                        hidden |= known.Count > 0;
+                        continue;
+                    }
+
+                    if (hidden || known.Count > 1)
                     {
                         throw new TrinoStatementException(
                             "AMBIGUOUS_NAME", $"The statement has more than one relation called '{qualifier[^1]}'. Use an alias instead of '{string.Join('.', qualifier)}'.");
@@ -491,12 +539,13 @@ public static class TrinoStatementResolver
 
                     var start = names[0].Start.StartIndex;
                     edits.Add((start, names[tableParts - 1].Start.StartIndex - start, string.Empty));
+                    break;
                 }
             }
         }
 
-        private string FullName((IToken Start, IReadOnlyList<SqlIdentifier> Parts, string? Alias) table) =>
-            string.Join('\u0001', new[] { table.Parts.Count == 3 ? table.Parts[0].Value : session.Catalog, table.Parts.Count >= 2 ? table.Parts[^2].Value : session.Schema, table.Parts[^1].Value });
+        private string FullName(IReadOnlyList<SqlIdentifier> parts) =>
+            string.Join('\u0001', new[] { parts.Count == 3 ? parts[0].Value : session.Catalog, parts.Count >= 2 ? parts[^2].Value : session.Schema, parts[^1].Value });
 
         private static bool EndsWith(string fullName, List<string> qualifier) =>
             ('\u0001' + fullName).EndsWith('\u0001' + string.Join('\u0001', qualifier), StringComparison.OrdinalIgnoreCase);

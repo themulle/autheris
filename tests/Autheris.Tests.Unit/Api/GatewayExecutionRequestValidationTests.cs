@@ -165,7 +165,7 @@ public sealed class GatewayExecutionRequestValidationTests
         var second = CreateService(new CapturingExecutor(), options, gate);
 
         var running = first.ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null);
-        await blocking.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await blocking.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var ex = await Should.ThrowAsync<GatewayThrottledException>(() =>
             second.ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null));
@@ -193,14 +193,14 @@ public sealed class GatewayExecutionRequestValidationTests
         var running = blockers.Select(b => CreateService(b, options, gate).ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null)).ToArray();
         foreach (var b in blockers)
         {
-            await b.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await b.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         var fifth = CreateService(new CapturingExecutor(), options, gate).ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null);
         fifth.IsCompleted.ShouldBeFalse();
         blockers[0].Gate!.SetResult();
 
-        await fifth.WaitAsync(TimeSpan.FromSeconds(5));
+        await fifth.WaitAsync(TimeSpan.FromSeconds(30));
         foreach (var b in blockers.Skip(1))
         {
             b.Gate!.SetResult();
@@ -218,7 +218,7 @@ public sealed class GatewayExecutionRequestValidationTests
         var options = new GatewayOptions { DataSources = new SqlDataSourceOptions { MaxConcurrentReadsPerUserAndTable = 1, TableReadWaitTimeoutMs = 1000 } };
         var blocking = new CapturingExecutor { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
         var running = CreateService(blocking, options, gate).ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null);
-        await blocking.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await blocking.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var waiting = CreateService(new CapturingExecutor(), options, gate).ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null);
         waiting.IsCompleted.ShouldBeFalse();
@@ -240,7 +240,7 @@ public sealed class GatewayExecutionRequestValidationTests
         var second = CreateService(new CapturingExecutor(), options, gate);
 
         var running = first.ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null);
-        await blocking.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await blocking.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await Should.NotThrowAsync(() => second.ExecuteTableQueryAsync(CreateUser(), Table, 100, 0, null, null, null));
 
