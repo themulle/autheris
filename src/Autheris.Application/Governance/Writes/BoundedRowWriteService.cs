@@ -151,9 +151,10 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             throw new BoundedRowWriteException("UNAUTHORIZED", "Authentication is required.");
         }
 
-        if (principal.IsReadOnly())
+        // The same rule as for DML in client SQL: the read-only marking wins, and without the explicit scope every token is read-only.
+        if (principal.IsReadOnly() || !principal.HasWriteScope())
         {
-            throw new BoundedRowWriteException("READ_ONLY_TOKEN", "Read-only tokens cannot execute writes.");
+            throw new BoundedRowWriteException("READ_ONLY_TOKEN", $"This token only permits read access; writes need the scope '{TokenAccessScope.WriteScope}'.");
         }
 
         var secContext = SecurityPrincipalContext.FromPrincipal(principal);

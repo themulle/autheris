@@ -29,6 +29,7 @@ public static class EnforcementWrites
     public static async Task<(IReadOnlyList<int> Changed, string? Failure)> ChangedAsync(EnforcementCaller caller, string channel)
     {
         using var client = caller.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Scope", "Sql.Write");
         var changed = new List<int>();
         foreach (var row in caller.Host.Sources.Single(s => s.Key == "pg").Rows)
         {
