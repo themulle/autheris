@@ -189,7 +189,7 @@ public sealed partial class DiscoveryService
                 continue;
             }
 
-            if (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(meta, searchText))
+            if (IsDirectHit(hit, meta, searchText))
             {
                 directCandidates.Add(meta);
             }

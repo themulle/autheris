@@ -208,6 +208,34 @@ public sealed class CatalogSearchColumnDenyOracleTests
         (await SearchAsync(discovery, DeniedColumn, "keyword")).ShouldBeEmpty("the source text does not carry the term");
     }
 
+    /// <summary>
+    /// With an embedding model a table found by its meaning is returned beside one that carries the word. A table that hides a column from the
+    /// caller is not: its similarity may come from the hidden text.
+    /// </summary>
+    [Fact]
+    public async Task Search_ByMeaning_KeepsTheSimilarTablesNextToATableWithTheWord()
+    {
+        TableMetadata[] tables = [BuildTable("patients"), BuildTable("turnover", "other_column", hiddenMarker: false), BuildTable("customer_revenue", "another_column", hiddenMarker: false)];
+        var repo = new FakeDiscoveryTableRepository();
+        repo.Tables.AddRange(tables);
+        var engine = new CatalogSearchEngine(
+            new ConstantVectorGenerator(),
+            Options.Create(new CatalogSearchOptions { EmbeddingProvider = CatalogEmbeddingProvider.LocalOnnx, EmbeddingDimensions = 4 }),
+            NullLogger<CatalogSearchEngine>.Instance,
+            new AdjustableClassificationTimeProvider(FixedNow));
+        await engine.RebuildIndexAsync(tables);
+        var discovery = new DiscoveryService(
+            repo, Pdp(Caller.DenyOneColumn, "patients"), new FakeDiscoveryConsentRepository(), new FakeDiscoveryApprovalRepository(), new FakeDiscoveryOwnershipRepository(),
+            new FakeDiscoveryArtifactStore(), new FakeAuditWriter(), Options.Create(new GatewayOptions()), Options.Create(new CatalogDiscoveryOptions()), searchEngine: engine);
+
+        foreach (var mode in new[] { "semantic", "hybrid" })
+        {
+            (await SearchAsync(discovery, "revenue", mode)).Select(h => h.Name).ShouldBe(["customer_revenue", "turnover"], ignoreOrder: true, mode);
+        }
+
+        (await SearchAsync(discovery, "revenue", "keyword")).Select(h => h.Name).ShouldBe(["customer_revenue"]);
+    }
+
     [Fact]
     public async Task Search_HitOnlyInDeniedColumnStatistics_ReturnsNoHit()
     {
