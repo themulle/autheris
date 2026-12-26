@@ -122,9 +122,13 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
     /// <summary>The key prefix of the revocations written before the single-domain conversion (<c>TENANT:&lt;id&gt;|&lt;subject&gt;</c>).</summary>
     internal const string LegacyTenantScopedPrefix = "TENANT:";
 
-    /// <summary>Set after a complete scan that found no legacy key; later starts skip the scan.</summary>
+    /// <summary>
+    /// Set for a day after a complete scan that found no legacy key; starts within that time skip the scan. A replica of the old version that still
+    /// runs can write such a key after the scan, so the marker does not stay for good.
+    /// </summary>
     internal string LegacyConversionDoneKey => _prefix[..^"revoked:".Length] + "revocation-keys:converted";
 
+    internal static readonly TimeSpan ConversionMarkerLifetime = TimeSpan.FromDays(1);
     private static readonly TimeSpan ConversionRetryInterval = TimeSpan.FromSeconds(5);
     private int _converting;
     private volatile Exception? _conversionFailure;
@@ -237,10 +241,10 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
             }
         }
 
-        // A replica of the old version may still write such keys, so only a scan that found none ends the conversion.
+        // A replica of the old version may still write such keys, so only a scan that found none sets the marker.
         if (converted == 0)
         {
-            await db.StringSetAsync(LegacyConversionDoneKey, "1").ConfigureAwait(false);
+            await db.StringSetAsync(LegacyConversionDoneKey, "1", ConversionMarkerLifetime).ConfigureAwait(false);
         }
 
         return converted;

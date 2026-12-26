@@ -158,6 +158,7 @@ public sealed class RedisRevocationConversionSecurityTests
         (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(0);
         redis.ApplyRecordedWrites();
         redis.Contains(service.LegacyConversionDoneKey).ShouldBeTrue();
+        redis.RecordedExpiries.ShouldContain(RedisTokenRevocationService.ConversionMarkerLifetime, "a replica of the old version can write a key after the scan");
 
         redis.Server.IsConnected.Returns(false);
         (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(0, "a finished conversion needs no scan");
