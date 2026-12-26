@@ -169,7 +169,7 @@ Authentication__Realms__Scim__AllowedIpRanges__{{ $i }}: {{ $v | quote }}
 {{- if and $values (not (kindIs "slice" $values)) }}
 {{- fail (printf "%s.%s must be a list" $path $list) }}
 {{- end }}
-{{- range $i, $v := $values }}
+{{- range $i, $v := ($values | default list) }}
 {{ $prefix }}__{{ $list | title }}__{{ $i }}: {{ $v | toString | quote }}
 {{- end }}
 {{- end }}

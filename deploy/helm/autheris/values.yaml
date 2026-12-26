@@ -217,6 +217,8 @@ gateway:
     #     admission: { claimName: "tid", allowedValues: ["<directory id>"] }
     # Every option of Authentication:Realms:Realms:<id> has a key of the same name; an unknown key fails the render, an empty or null
     # value (also an empty list) counts as not set.
+    # Attention: an empty allowedClientIds admits every client, and an empty admission admits every principal of the realm. A list filled from
+    # an empty variable therefore opens the realm; the install notes warn about it.
     #     # optional: provisioning (default None), userKeyClaim, upnClaim, groupSource, metadataAddress, delegable, allowPrivilegedSubjectRoles,
     #     #   issuers[], audiences[], resolverChain[], allowedClientIds[], readOnlyScopes[]
     #     # optional: jwks: { file, reloadIntervalMinutes }, subjectRoles: [{ subject, roles[] }]

@@ -356,12 +356,16 @@ public sealed class HelmValuesTests
         rendered.Output.ShouldContain("name: Authentication__Realms__Realms__workforce__Scim__PrimarySecret");
 
         // Empty and null values count as not set.
-        foreach (var setting in new[] { "admission=null", "admission.claimName=", "issuers=null", "allowedGatewayRoles=null", "allowedClientIds=null", "allowedClientIds={}", "scim=null", "jwks=null" })
+        foreach (var setting in new[] { "admission=null", "admission.claimName=", "issuers=null", "allowedGatewayRoles=null", "allowedClientIds=null", "allowedClientIds={}", "allowedClientIds=", "scim=null", "jwks=null" })
         {
             var accepted = RunHelm(helm, ["template", "t", chartRoot, "--set", $"{realm}.kind=EntraWorkforce", "--set", $"{realm}.{setting}"]);
             accepted.ExitCode.ShouldBe(0, setting + ": " + accepted.Output);
             accepted.Output.ShouldNotContain("Realms__workforce__Admission");
         }
+
+        var notes = ChartText("templates/NOTES.txt");
+        notes.ShouldContain("allowedClientIds is empty. The realm accepts the tokens of every client");
+        notes.ShouldContain("admission is empty. The realm admits every principal");
 
         // --set removes a null key, a values file keeps it.
         var values = Path.Combine(Path.GetTempPath(), $"autheris-realms-{Guid.NewGuid():N}.yaml");
