@@ -29,8 +29,11 @@ public partial class CachedConsentEnvelope
     /// <summary>WP-X0l: the consent row filter inputs (JSON), so that a typed row policy can be rebuilt from an L2 hit. Appended last (MemoryPack layout).</summary>
     public string? RowFilterRecipeJson { get; set; }
 
-    /// <summary>Current layout of the restricted-scope fields; an entry with another value (a legacy entry has 0) is a cache miss. Appended (MemoryPack layout).</summary>
-    public const int CurrentRestrictionLayout = 4;
+    /// <summary>
+    /// Current layout of the restricted-scope fields; an entry with another value (a legacy entry has 0) is a cache miss. Also raised when the
+    /// rules for writing an entry change (5: only the table access policy writes one), so a replica of an earlier version shares none.
+    /// </summary>
+    public const int CurrentRestrictionLayout = 5;
 
     /// <summary>layout marker of the restriction fields (<see cref="CurrentRestrictionLayout"/>). Appended last (MemoryPack layout).</summary>
     public int RestrictionLayout { get; set; }

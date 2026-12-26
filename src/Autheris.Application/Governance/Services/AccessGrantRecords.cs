@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security;
+using Autheris.Application.Governance.Grants;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -49,6 +50,28 @@ internal static class AccessGrantRecords
 
         id = rest;
         return true;
+    }
+
+    /// <summary>
+    /// A plan grant is stored as one record with explicit column rules. A free-text row filter has no place in that record, and a record
+    /// without column rules covers every column, so both are refused when a plan is made and again when a stored plan is applied.
+    /// </summary>
+    internal static void EnsureRepresentable(IReadOnlyList<PrincipalAccessGrant> grants)
+    {
+        foreach (var grant in grants)
+        {
+            if (!string.IsNullOrWhiteSpace(grant.RowFilter))
+            {
+                throw new GrantPolicyViolationException(GrantDecision.Deny(
+                    GrantErrorCodes.PlanRowFilterUnsupported, "An access plan cannot carry a row filter; use a row scope of a consent or an access profile."));
+            }
+
+            if (grant.Columns is not { Count: > 0 })
+            {
+                throw new GrantPolicyViolationException(GrantDecision.Deny(
+                    GrantErrorCodes.PlanColumnsRequired, "An access plan grant must name at least one column."));
+            }
+        }
     }
 
     internal static List<Consent> Build(

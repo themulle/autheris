@@ -20,80 +20,50 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Enforces the gateway access model on CDC streaming events.
-/// SEC H-09: Uses the same decision chain as <see cref="GatewayExecutionService"/>:
-/// consent (via <see cref="IConsentResolutionService"/> and the consent cache) -> the access decision point as additional gate
-/// -> catalog masking (sensitive columns / ColumnMaskingRules are masked unless explicitly released as Clear).
+/// Enforces the gateway access model on CDC streaming events. The access decision point is the only source of the decision: the enforcer
+/// resolves no consents, evaluates no virtual filters and neither reads nor writes the shared decision cache. It applies the one decision to
+/// the event payload: row policy, column levels per row, masks.
 /// </summary>
 public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
 {
     private static readonly MaskingRule DefaultRedactRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
 
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _decisionPoint;
-    private readonly IIndividualGrantLimits _grantLimits;
     private readonly ITableMetadataRepository _metadataRepository;
     private readonly IColumnMaskingProvider _maskingProvider;
-    private readonly IEpochValidationService _epochValidationService;
     private readonly ILogger<StreamRlsPolicyEnforcer> _logger;
-    private readonly IConsentRepository _consentRepository;
-    private readonly IConsentResolutionService _resolutionService;
-    private readonly IConsentCacheService _cacheService;
     private readonly IClientIpResolver _clientIpResolver;
     private readonly GatewayOptions _options;
-    private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
-
-    private readonly Autheris.Application.VirtualFilters.IMandatoryRowFilterResolver _mandatoryFilters;
-    private readonly Autheris.Application.Identity.Attributes.ICallerAttributeResolver _callerAttributes;
     private readonly TimeProvider _time;
+    private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
 
     [ActivatorUtilitiesConstructor]
     public StreamRlsPolicyEnforcer(
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository metadataRepository,
         IColumnMaskingProvider maskingProvider,
-        IEpochValidationService epochValidationService,
         ILogger<StreamRlsPolicyEnforcer> logger,
-        IConsentRepository consentRepository,
-        IConsentResolutionService resolutionService,
-        IConsentCacheService cacheService,
         IClientIpResolver clientIpResolver,
         IOptions<GatewayOptions> options,
-        Autheris.Application.VirtualFilters.IMandatoryRowFilterResolver mandatoryFilters,
-        Autheris.Application.Identity.Attributes.ICallerAttributeResolver callerAttributes,
         TimeProvider time,
-        Autheris.Application.DataSources.IDataSourceTransportGate transportGate,
-        IIndividualGrantLimits individualGrantLimits)
+        Autheris.Application.DataSources.IDataSourceTransportGate transportGate)
     {
-        ArgumentNullException.ThrowIfNull(individualGrantLimits);
-        _grantLimits = individualGrantLimits;
         ArgumentNullException.ThrowIfNull(decisionPoint);
         ArgumentNullException.ThrowIfNull(metadataRepository);
         ArgumentNullException.ThrowIfNull(maskingProvider);
-        ArgumentNullException.ThrowIfNull(epochValidationService);
         ArgumentNullException.ThrowIfNull(logger);
-        ArgumentNullException.ThrowIfNull(consentRepository);
-        ArgumentNullException.ThrowIfNull(resolutionService);
-        ArgumentNullException.ThrowIfNull(cacheService);
         ArgumentNullException.ThrowIfNull(clientIpResolver);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Value, nameof(options));
-        ArgumentNullException.ThrowIfNull(mandatoryFilters);
-        ArgumentNullException.ThrowIfNull(callerAttributes);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(transportGate);
 
         _decisionPoint = decisionPoint;
         _metadataRepository = metadataRepository;
         _maskingProvider = maskingProvider;
-        _epochValidationService = epochValidationService;
         _logger = logger;
-        _consentRepository = consentRepository;
-        _resolutionService = resolutionService;
-        _cacheService = cacheService;
         _clientIpResolver = clientIpResolver;
         _options = options.Value;
-        _mandatoryFilters = mandatoryFilters;
-        _callerAttributes = callerAttributes;
         _time = time;
         _transportGate = transportGate;
     }
@@ -124,8 +94,6 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         }
 
         var userSid = userSidNullable.Value;
-        var groupSids = subscriber.GetGroupSids();
-        var roles = subscriber.GetUserRoles();
 
         // 143 (-13): the subscriber's token scopes (claims overload) decide whether a restricted scope is held. The scope
         // set belongs to the token captured at subscribe time and must not outlive it: once the token has expired, nothing is delivered
@@ -139,7 +107,6 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
 
         // 3. Catalog metadata is mandatory (dialect, column list, masking rules) -> fail-closed
         TableMetadata? metadata;
-        TableAccessDecision decision;
         try
         {
             metadata = await _metadataRepository.GetTableMetadataAsync(cdcEvent.Table, ct).ConfigureAwait(false);
@@ -159,58 +126,34 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 _logger.LogDebug("Streaming event '{EventId}' dropped: transport not allowed for source '{Source}'", cdcEvent.EventId, logicalSource);
                 return StreamSecurityDecision.TransportDenied();
             }
-
-            // 4. Consent decision (same chain as GatewayExecutionService)
-            decision = await ResolveConsentDecisionAsync(userSid, groupSids, roles, scopes, cdcEvent.Table, metadata, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to evaluate streaming consent decision for event '{EventId}' - failing closed", cdcEvent.EventId);
+            _logger.LogError(ex, "Failed to resolve the table of streaming event '{EventId}' - failing closed", cdcEvent.EventId);
             return StreamSecurityDecision.Denied("Policy evaluation error");
         }
 
-        if (metadata == null)
+        // The source itself decides rows and columns of a delegated table for its caller; an event does not pass there, so it is not delivered.
+        if (metadata.IsDelegatedSource)
         {
-            return StreamSecurityDecision.Denied("Table not found in catalog");
+            _logger.LogDebug("Streaming event '{EventId}' dropped: table '{Table}' leaves its row rules to the source", cdcEvent.EventId, cdcEvent.Table.ToQualifiedName());
+            return StreamSecurityDecision.NotEnforceable("Row rules of a delegated source cannot be enforced on change events");
         }
 
-        if (decision.DenialKind == TableAccessDenialKind.ConsentDeny)
-        {
-            _logger.LogDebug(
-                "Streaming event '{EventId}' on table '{Table}' denied for subscriber '{UserSid}' by explicit deny consent policy",
-                cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
-            return StreamSecurityDecision.Denied("Access denied by consent policy");
-        }
-
-        if (decision.IsAllowed)
-        {
-            // Virtual filters: a change event cannot evaluate the filter's subquery, so an applying filter drops the event
-            // (fail closed), like an uncovered object.
-            var mandatory = await _mandatoryFilters.ResolveAsync(
-                new Autheris.Application.VirtualFilters.MandatoryFilterQuery(userSid, groupSids, roles, metadata), ct).ConfigureAwait(false);
-            if (mandatory.IsDenied || mandatory.PredicateSql != null)
-            {
-                _logger.LogDebug(
-                    "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': virtual filters apply.",
-                    cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
-                return StreamSecurityDecision.Denied("Virtual filters cannot be enforced on change events");
-            }
-        }
-
-        // 5. The decision point: one Streaming read decision per event table as an additional gate and baseline evaluator. Its consent
-        // cache is keyed by subject context and policy epoch and never outlives a grant. A deny, expired groups, a failure or a mandatory predicate
-        // (an event cannot evaluate a subquery) drops the event (fail closed).
-        var subject = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(subscriber, clientIp: ResolveClientIp(subscriber));
+        // 4. The decision point: one Streaming read decision per event and table. Its caches are keyed by subject context and policy epoch and
+        // never outlive a grant. The subscription holds one principal for its whole life: a copy per event keeps values that the decision
+        // memorizes per request (caller attributes) from living as long as the subscription.
+        var subject = SecurityPrincipalContext.FromPrincipal(new ClaimsPrincipal(subscriber.Identities), clientIp: ResolveClientIp(subscriber));
         if (subject.GroupsExpireAt is { } groupsExpireAt && groupsExpireAt <= _time.GetUtcNow())
         {
             _logger.LogDebug("Streaming event '{EventId}' dropped: subscriber group resolution expired", cdcEvent.EventId);
             return StreamSecurityDecision.IdentityDenied("Principal group claims expired");
         }
 
-        TableAccessDecision pdpDecision;
+        TableAccessDecision decision;
         try
         {
-            pdpDecision = await _decisionPoint.DecideAsync(
+            decision = await _decisionPoint.DecideAsync(
                 new Autheris.Application.Policy.Pdp.AccessRequest(
                     subject, metadata, Autheris.Application.Policy.Pdp.AccessOperation.Read, Autheris.Application.Policy.Pdp.AccessTransport.Streaming,
                     Columns: [.. rawPayload.Keys]),
@@ -222,115 +165,48 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return StreamSecurityDecision.Denied("Policy evaluation error");
         }
 
-        if (!pdpDecision.IsAllowed)
+        if (decision is not { IsAllowed: true })
         {
             _logger.LogDebug(
                 "Streaming event '{EventId}' on table '{Table}' denied for subscriber '{UserSid}' by the decision point",
                 cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
-            return StreamSecurityDecision.Denied("Access denied by access policy");
+            return StreamSecurityDecision.Denied(
+                decision?.DenialKind is TableAccessDenialKind.ConsentMissing or TableAccessDenialKind.ConsentDeny ? "Access denied by consent policy" : "Access denied by access policy");
         }
 
-        if (!decision.IsAllowed)
+        // A change event cannot evaluate the key source of a virtual filter, so an applying filter drops the event (fail closed).
+        if (decision.MandatoryRowPolicy is not null || !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) || decision.AppliedVirtualFilters is { Count: > 0 })
         {
-            if (!pdpDecision.EvaluatedByPdp)
-            {
-                _logger.LogDebug(
-                    "Streaming event '{EventId}' on table '{Table}' denied for subscriber '{UserSid}' by consent policy",
-                    cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
-                return StreamSecurityDecision.Denied("Access denied by consent policy");
-            }
-
-            decision = pdpDecision;
+            _logger.LogDebug(
+                "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': virtual filters apply.",
+                cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
+            return StreamSecurityDecision.NotEnforceable("Virtual filters cannot be enforced on change events");
         }
 
-        if (pdpDecision.EvaluatedByPdp)
+        // A row rule on attributes of the caller holds for the token they came from.
+        if (decision.CallerAttributes is { Count: > 0 } && IsTokenExpired(subscriber))
         {
-            // The decision point settled which recorded clear columns are masked or released; its level is applied to every column below.
-            decision = decision with { UnreleasedClearColumns = pdpDecision.UnreleasedClearColumns };
+            return StreamSecurityDecision.IdentityDenied("Token expired");
         }
 
-        if (!string.IsNullOrWhiteSpace(pdpDecision.MandatoryRowPredicateSql))
+        // 5. Row policy (fail closed, SQL three-valued logic)
+        if (!IsRowPolicyEnforceable(decision, metadata))
         {
-            return StreamSecurityDecision.Denied("Virtual filters cannot be enforced on change events");
+            _logger.LogDebug(
+                "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': the row policy cannot be evaluated on a change event.",
+                cdcEvent.EventId, cdcEvent.Table.ToQualifiedName(), userSid.Value);
+            return StreamSecurityDecision.NotEnforceable("The row policy cannot be enforced on change events");
         }
 
-        if (pdpDecision.PerCellColumns is not null)
+        if (!MatchesRowPolicy(decision, rawPayload, metadata, out var matchedPerCellSignatures))
         {
-            decision = decision with
-            {
-                ColumnAccess = pdpDecision.ColumnAccess,
-                RowDependentColumns = pdpDecision.RowDependentColumns,
-                ColumnSignatures = pdpDecision.ColumnSignatures,
-                PerCellColumns = pdpDecision.PerCellColumns,
-                RowPolicy = pdpDecision.RowPolicy,
-                CombinedRowFilterSql = pdpDecision.CombinedRowFilterSql,
-                RowFilterParameters = pdpDecision.RowFilterParameters
-            };
-        }
-        else if (pdpDecision.RowPolicy is not Autheris.Application.Policy.PolicyPredicateRowPolicy &&
-                 !string.IsNullOrWhiteSpace(pdpDecision.CombinedRowFilterSql) &&
-                 !string.Equals(pdpDecision.CombinedRowFilterSql, decision.CombinedRowFilterSql, StringComparison.Ordinal))
-        {
-            decision = decision.WithAdditionalRowFilter(pdpDecision.CombinedRowFilterSql);
+            _logger.LogDebug("Streaming event '{EventId}' filtered out by the row policy for subscriber '{UserSid}'", cdcEvent.EventId, userSid.Value);
+            return StreamSecurityDecision.Denied("Filtered by row-level security");
         }
 
-        // 6. In-Stream Row-Level Security Filtering (Fail-Closed, SQL three-valued logic)
-        List<int>? matchedPerCellSignatures = null;
-        if (decision.PerCellColumns is Autheris.Application.Policy.RowScopes.PerCellColumnPolicy perCellPolicy)
-        {
-            if (!perCellPolicy.TryEvaluateNarrowing(rawPayload, metadata))
-            {
-                return StreamSecurityDecision.Denied("Filtered by row-level security");
-            }
-
-            matchedPerCellSignatures = new List<int>(perCellPolicy.Signatures.Count);
-            for (int i = 0; i < perCellPolicy.Signatures.Count; i++)
-            {
-                if (perCellPolicy.TryEvaluateRowForSignature(i, rawPayload, metadata))
-                {
-                    matchedPerCellSignatures.Add(i);
-                }
-            }
-
-            if (matchedPerCellSignatures.Count == 0)
-            {
-                _logger.LogDebug(
-                    "Streaming event '{EventId}' filtered out by per-cell signature filter for subscriber '{UserSid}'",
-                    cdcEvent.EventId, userSid.Value);
-                return StreamSecurityDecision.Denied("Filtered by row-level security");
-            }
-        }
-        else
-        {
-            if (pdpDecision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy pdpTypedPolicy)
-            {
-                if (!Autheris.Application.Services.PolicyPredicateRowEvaluator.Matches(rawPayload, pdpTypedPolicy.Predicate, metadata))
-                {
-                    _logger.LogDebug(
-                        "Streaming event '{EventId}' filtered out by typed PDP row filter for subscriber '{UserSid}'",
-                        cdcEvent.EventId, userSid.Value);
-                    return StreamSecurityDecision.Denied("Filtered by row-level security");
-                }
-            }
-
-            if (!string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
-            {
-                // 129 (A-8, BC-129-14): a consent filter with caller attributes is evaluated typed, per event, from the recipe; the text of such a
-                // decision is only a constant. Null: no attribute leaves (or the feature is off), the text evaluator decides as before.
-                bool? attributeVerdict = await EvaluateAttributeFilterAsync(decision, subscriber, metadata, rawPayload, ct).ConfigureAwait(false);
-                if (!(attributeVerdict ?? MatchesStreamingRowFilter(rawPayload, decision.CombinedRowFilterSql, metadata.Dialect)))
-                {
-                    _logger.LogDebug(
-                        "Streaming event '{EventId}' filtered out by in-stream row filter for subscriber '{UserSid}'",
-                        cdcEvent.EventId, userSid.Value);
-                    return StreamSecurityDecision.Denied("Filtered by row-level security");
-                }
-            }
-        }
-
-        // 7. In-Stream Column Masking and Redaction (Consent level + catalog sensitivity)
+        // 6. Column masking and redaction (level of the decision + catalog sensitivity)
         var maskedResult = new Dictionary<string, object?>(rawPayload.Count, StringComparer.OrdinalIgnoreCase);
-        bool maskingDisabled = pdpDecision.MaskingDisabled;
+        bool maskingDisabled = decision.MaskingDisabled;
 
         foreach (var (columnName, rawValue) in rawPayload)
         {
@@ -346,38 +222,22 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 ? activePerCell.ResolveColumnForSignatures(catalogColumn.ColumnName, matchedPerCellSignatures)
                 : decision.GetEffectiveColumnAccess(catalogColumn.ColumnName, metadata);
 
-            // The decision point also applies the access profiles; it can only tighten the consent level of a column (Clear < Mask < Deny).
-            if (matchedPerCellSignatures is null && accessLevel != ColumnAccessLevel.Deny)
-            {
-                var pdpLevel = pdpDecision.GetEffectiveColumnAccess(catalogColumn.ColumnName, metadata);
-                if (pdpLevel == ColumnAccessLevel.Deny || (pdpLevel == ColumnAccessLevel.Mask && accessLevel == ColumnAccessLevel.Clear))
-                {
-                    accessLevel = pdpLevel;
-                }
-            }
-
             switch (accessLevel)
             {
                 case ColumnAccessLevel.Deny:
                     // Completely strip column from streaming payload (zero leakage)
                     continue;
 
-                case ColumnAccessLevel.Mask:
-                    if (rawValue != null && !maskingDisabled)
-                    {
-                        // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
-                        maskedResult[columnName] = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(
-                            pdpDecision, metadata, catalogColumn.ColumnName, rawValue, _maskingProvider, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
-                    }
-                    else
-                    {
-                        maskedResult[columnName] = rawValue;
-                    }
+                case ColumnAccessLevel.Clear:
+                    maskedResult[columnName] = rawValue;
                     break;
 
-                case ColumnAccessLevel.Clear:
                 default:
-                    maskedResult[columnName] = rawValue;
+                    // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
+                    maskedResult[columnName] = rawValue is null || maskingDisabled
+                        ? rawValue
+                        : Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(
+                            decision, metadata, catalogColumn.ColumnName, rawValue, _maskingProvider, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
                     break;
             }
         }
@@ -385,41 +245,51 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         return StreamSecurityDecision.Allowed(maskedResult);
     }
 
-    private async Task<TableAccessDecision> ResolveConsentDecisionAsync(
-        Sid userSid,
-        HashSet<Sid> groupSids,
-        HashSet<string> roles,
-        IReadOnlySet<string> scopes,
-        TableIdentifier table,
-        TableMetadata metadata,
-        CancellationToken ct)
+    /// <summary>
+    /// True when the whole row policy of the decision can be evaluated on one row. Like the SQL path, a decision on a SQL source (and every
+    /// decision with a typed policy or a policy per cell) must be typed as a whole: a filter that exists as text only would be missed.
+    /// </summary>
+    private static bool IsRowPolicyEnforceable(TableAccessDecision decision, TableMetadata metadata)
     {
-        if (!new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_decisionPoint, _options).RequiresConsentServices)
+        var mustBeTyped = metadata.DataSourceType == DataSourceType.Sql || decision.RowPolicy is not null || decision.PerCellColumns is not null;
+        if (mustBeTyped && !decision.RequireTypedRowPolicy().IsAllowed)
         {
-            return TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true);
+            return false;
         }
 
-        // The scope set is part of the key: a restricted and an unrestricted subscriber never share a cached decision.
-        var resolverScopes = scopes.Count > 0 ? scopes : null;
-        var contextHash = IConsentCacheService.ComputeSubjectContextHash(groupSids, roles, resolverScopes);
-        var cached = await _cacheService.GetCachedDecisionAsync(userSid, table, contextHash, ct).ConfigureAwait(false);
-        if (cached != null)
+        return decision.RowPolicy is null
+            || (decision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy typed
+                && PolicyPredicateRowEvaluator.TryFilter([], typed.Predicate, metadata, out _) == RowPredicateOutcome.Enforceable);
+    }
+
+    /// <summary>
+    /// True when the decision gives the caller the row of the event. For a decision per cell, <paramref name="signatures"/> are the grant
+    /// signatures whose scope covers the row. Every part applies: the policy of the table and the scopes per cell.
+    /// </summary>
+    private static bool MatchesRowPolicy(
+        TableAccessDecision decision, IReadOnlyDictionary<string, object?> payload, TableMetadata metadata, out List<int>? signatures)
+    {
+        signatures = null;
+        if (decision.RowPolicy is not null &&
+            (decision.RowPolicy is not Autheris.Application.Policy.PolicyPredicateRowPolicy typed || !PolicyPredicateRowEvaluator.Matches(payload, typed.Predicate, metadata)))
         {
-            return cached;
+            return false;
         }
 
-        var now = _time.GetUtcNow();
-        var allSubjects = groupSids.Append(userSid).ToList();
-        // RR-L4-06: epoch snapshot BEFORE loading consents (compare-and-set on cache write)
-        var loadSnapshot = await _cacheService.GetLoadSnapshotAsync(table, ct).ConfigureAwait(false);
-        var activeConsents = await _consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, table, now, ct).ConfigureAwait(false);
+        if (decision.PerCellColumns is not null)
+        {
+            if (decision.PerCellColumns is not Autheris.Application.Policy.RowScopes.PerCellColumnPolicy cells || !cells.TryEvaluateNarrowing(payload, metadata))
+            {
+                return false;
+            }
 
-        var decision = _resolutionService.ResolveAccess(userSid, groupSids, roles, table, activeConsents, metadata.Dialect, allUserSids: null, callerScopes: resolverScopes);
+            signatures = [.. Enumerable.Range(0, cells.Signatures.Count).Where(i => cells.TryEvaluateRowForSignature(i, payload, metadata))];
+            return signatures.Count > 0;
+        }
 
-        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(ClassificationMetadata.IsTableSensitive(metadata), activeConsents, now, _grantLimits);
-        await _cacheService.SetCachedDecisionAsync(userSid, table, decision, ttl, contextHash, loadSnapshot, ct).ConfigureAwait(false);
-
-        return decision;
+        // A filter without a typed form (a source that is not SQL): the text decides.
+        return decision.RowPolicy is not null || string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
+            || StreamingRowFilterAstEvaluator.Matches(payload, decision.CombinedRowFilterSql, metadata.Dialect);
     }
 
     private bool IsTokenExpired(ClaimsPrincipal subscriber)
@@ -427,73 +297,6 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         var exp = subscriber.FindFirst("exp")?.Value;
         return exp != null && (!long.TryParse(exp, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var expSeconds) ||
                                expSeconds <= _time.GetUtcNow().ToUnixTimeSeconds());
-    }
-
-    /// <summary>
-    /// The verdict of a consent row filter that names caller attributes, or null when it names none. The subscriber principal is captured at
-    /// subscribe time, so the event is dropped once its token has expired (<c>exp</c>), and the principal is a long-lived scope (no request memo):
-    /// the value cache keeps the cost per event at one memory lookup.
-    /// </summary>
-    private sealed class SubjectBox
-    {
-        public volatile SubjectEntry? Entry;
-    }
-
-    private sealed record SubjectEntry(Autheris.Application.Identity.Attributes.CallerSubject Subject);
-
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConsentRowFilterRecipe, IReadOnlyCollection<string>> RecipeNames = new();
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ClaimsPrincipal, SubjectBox> Subjects = new();
-
-    private async ValueTask<bool?> EvaluateAttributeFilterAsync(
-        TableAccessDecision decision, ClaimsPrincipal subscriber, TableMetadata metadata,
-        IReadOnlyDictionary<string, object?> payload, CancellationToken ct)
-    {
-        if (!_callerAttributes.IsEnabled || decision.ConsentFilterRecipe is not { } recipe)
-        {
-            return null;
-        }
-
-        var names = RecipeNames.GetValue(recipe, static r => Autheris.Application.Identity.Attributes.CallerAttributeRecipes.Names(r));
-        if (names.Count == 0)
-        {
-            return null;
-        }
-
-        var exp = subscriber.FindFirst("exp")?.Value;
-        if (exp != null && (!long.TryParse(exp, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var expSeconds) ||
-                            expSeconds <= _time.GetUtcNow().ToUnixTimeSeconds()))
-        {
-            return false;
-        }
-
-        try
-        {
-            // The subscriber principal is fixed for the subscription: its subject is built once, not per event.
-            var cached = Subjects.GetValue(subscriber, _ => new SubjectBox());
-            var entry = cached.Entry;
-            if (entry is null)
-            {
-                // One immutable pair swapped by a single reference write: a concurrent event never sees a half-built subject.
-                entry = new SubjectEntry(_callerAttributes.CreateSubject(subscriber, longLived: true));
-                cached.Entry = entry;
-            }
-
-            var subject = entry.Subject;
-            var (set, padding) = await Autheris.Application.Identity.Attributes.CallerAttributeRecipes.ResolveAsync(_callerAttributes, subject, names, ct).ConfigureAwait(false);
-            var predicate = new Autheris.Application.Sql.Policy.TypedRowFilterBuilder().BuildCombined(
-                recipe.Allow, recipe.Deny, default, Autheris.Application.Sql.Policy.PolicyParameterNamer.ToTargetDialect(metadata.Dialect), set, padding);
-            if (predicate is null)
-            {
-                return true;
-            }
-
-            return Autheris.Application.Services.PolicyPredicateRowEvaluator.Matches(payload, predicate, metadata);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError("Streaming attribute filter evaluation failed ({ExceptionType}) - failing closed", ex.GetType().Name);
-            return false;
-        }
     }
 
     private IPAddress ResolveClientIp(ClaimsPrincipal subscriber)
@@ -520,10 +323,5 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         // SEC H-09: Never fall back to Loopback (which may satisfy "internal network" ABAC rules).
         // The client IP of the request security context is non-nullable, so the unroutable IPAddress.None is used as "unknown".
         return IPAddress.None;
-    }
-
-    private static bool MatchesStreamingRowFilter(IReadOnlyDictionary<string, object?> payload, string filterSql, DatabaseDialect? dialect = null)
-    {
-        return StreamingRowFilterAstEvaluator.Matches(payload, filterSql, dialect);
     }
 }

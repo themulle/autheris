@@ -568,6 +568,7 @@ public static partial class GatewayMcpServer
             }
         }
 
+        using var staleReads = Autheris.Application.Products.StaleReads.Collect();
         try
         {
             result = await guardrail.ExecuteToolWithGuardrailAsync(
@@ -633,9 +634,14 @@ public static partial class GatewayMcpServer
             meta["pageSizeCapped"] = true;
         }
 
+        if (staleReads.AsOf is { } staleAsOf)
+        {
+            meta[Autheris.Application.Products.StaleReads.FieldName] = Autheris.Application.Products.StaleReads.Format(staleAsOf);
+        }
+
         return new CallToolResult
         {
-            Content = [new TextContentBlock { Text = result.ContentJson }],
+            Content = [new TextContentBlock { Text = Autheris.Application.Products.StaleReads.Mark(result.ContentJson, staleReads.AsOf) }],
             IsError = false,
             Meta = meta
         };

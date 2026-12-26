@@ -25,14 +25,15 @@ public sealed record AsyncQueryJobRequest(
     public string? StepUpTicketId { get; init; }
 }
 
+/// <summary>The policy a stored result was produced under, for one table.</summary>
+/// <param name="PolicyDigest">
+/// The keyed digest of the row policies, cell scopes and masks with their bound values; it contains no value. Null (a record written before the
+/// digest existed) is compatible with no decision.
+/// </param>
 public sealed record AsyncJobTablePolicySnapshot(
     bool IsAllowed,
     System.Collections.Generic.IReadOnlyDictionary<string, Interfaces.ColumnAccessLevel> ColumnAccess,
-    string? ColumnMasksFingerprint,
-    string? CombinedRowFilterSql,
-    string? RowPolicyFingerprint = null,
-    string? MandatoryRowPolicyFingerprint = null,
-    System.Collections.Generic.IReadOnlyList<string>? AppliedVirtualFilters = null);
+    string? PolicyDigest = null);
 
 public sealed record AsyncJobDescriptor(
     string JobId,
@@ -56,7 +57,11 @@ public sealed record AsyncJobDescriptor(
     System.Collections.Generic.IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>? SubmittedTableSnapshots = null,
     string? ErrorCode = null,
     string? StepUpTicketId = null,
-    bool Truncated = false);
+    bool Truncated = false)
+{
+    /// <summary>The load time of the oldest stale data product rows in the result file; null for current rows.</summary>
+    public DateTimeOffset? StaleAsOf { get; init; }
+}
 
 /// <summary>The kind of an asynchronous operation (wire values <c>QUERY_JOB</c>, <c>SQL_STATEMENT</c>, <c>MATERIALIZATION</c>).</summary>
 public enum AsyncOperationKind
@@ -86,4 +91,9 @@ public sealed record AsyncJobStatusResponse(
     string? ErrorMessage = null,
     string? ErrorCode = null,
     string? TicketId = null,
-    bool Truncated = false);
+    bool Truncated = false)
+{
+    /// <summary>Present when the result contains rows of a data product that could not be refreshed: the load time of the oldest of them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? StaleAsOf { get; init; }
+}

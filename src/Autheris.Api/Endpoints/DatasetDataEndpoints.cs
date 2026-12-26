@@ -445,6 +445,11 @@ public static class DatasetDataEndpoints
         writer.WriteNumber("limit", envelope.Limit);
         writer.WriteBoolean("hasMore", envelope.HasMore);
         writer.WriteBoolean("truncated", envelope.Truncated);
+        if (Autheris.Application.Products.StaleReads.AsOf is { } staleAsOf)
+        {
+            writer.WriteString(Autheris.Application.Products.StaleReads.FieldName, Autheris.Application.Products.StaleReads.Format(staleAsOf));
+        }
+
         if (envelope.TotalCount is { } totalCount)
         {
             writer.WriteNumber("totalCount", totalCount);

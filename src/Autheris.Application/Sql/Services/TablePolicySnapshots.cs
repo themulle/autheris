@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -14,7 +15,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// The policy a result was produced under, per table (allowed, effective column access, mask, row filter and row policy fingerprints),
+/// The policy a result was produced under, per table (allowed, effective column access, and the digest of row policies, cell scopes and masks with their values),
 /// and the rule that decides whether a later decision for the same table is still compatible with it. Shared by the async job result
 /// download and the finished WebSQL statement poll.
 /// </summary>
@@ -48,14 +49,7 @@ internal static class TablePolicySnapshots
         var cols = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in meta.Columns) cols[col.ColumnName] = decision.GetEffectiveColumnAccess(col.ColumnName, meta);
         foreach (var colKey in decision.ColumnAccess.Keys) cols.TryAdd(colKey, decision.GetEffectiveColumnAccess(colKey, meta));
-        return new AsyncJobTablePolicySnapshot(
-            decision.IsAllowed,
-            cols,
-            decision.ColumnMasks?.Fingerprint,
-            decision.CombinedRowFilterSql,
-            decision.RowPolicy?.Fingerprint,
-            decision.MandatoryRowPolicy?.Fingerprint,
-            decision.AppliedVirtualFilters);
+        return new AsyncJobTablePolicySnapshot(decision.IsAllowed, cols, AccessDecisionDigest.Create(decision));
     }
 
     /// <summary>The table's metadata and its current read decision; both null when the table is missing or inactive.</summary>
@@ -77,12 +71,7 @@ internal static class TablePolicySnapshots
 
     public static bool IsCompatible(AsyncJobTablePolicySnapshot snapshot, TableAccessDecision current, TableMetadata meta)
     {
-        if (!snapshot.IsAllowed || !current.IsAllowed ||
-            !string.Equals(snapshot.CombinedRowFilterSql ?? string.Empty, current.CombinedRowFilterSql ?? string.Empty, StringComparison.Ordinal) ||
-            !string.Equals(snapshot.RowPolicyFingerprint ?? string.Empty, current.RowPolicy?.Fingerprint ?? string.Empty, StringComparison.Ordinal) ||
-            !string.Equals(snapshot.MandatoryRowPolicyFingerprint ?? string.Empty, current.MandatoryRowPolicy?.Fingerprint ?? string.Empty, StringComparison.Ordinal) ||
-            !SequenceEqualsOrdinal(snapshot.AppliedVirtualFilters, current.AppliedVirtualFilters) ||
-            !string.Equals(snapshot.ColumnMasksFingerprint ?? string.Empty, current.ColumnMasks?.Fingerprint ?? string.Empty, StringComparison.Ordinal))
+        if (!snapshot.IsAllowed || !current.IsAllowed || !AccessDecisionDigest.Matches(snapshot.PolicyDigest, current))
         {
             return false;
         }
@@ -98,7 +87,4 @@ internal static class TablePolicySnapshots
 
         return true;
     }
-
-    private static bool SequenceEqualsOrdinal(IReadOnlyList<string>? left, IReadOnlyList<string>? right) =>
-        (left ?? []).SequenceEqual(right ?? [], StringComparer.Ordinal);
 }

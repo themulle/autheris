@@ -111,11 +111,12 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var user = CompletePrincipal(AliceSid.Value);
             var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest(query, Format: "json"), user);
             var path = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]");
-            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = path });
-
-            var pdp = new DelegatingPdp((_, _, _) =>
-                TableAccessDecision.Allowed(expectedId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
-
+            var allowed = TableAccessDecision.Allowed(expectedId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+            var pdp = new DelegatingPdp((_, _, _) => allowed);
+            var completed = job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = path };
+            manager.UpdateJob(completed); // without the policy the result was made with
+            await Should.ThrowAsync<GatewayForbiddenException>(() => manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables));
+            manager.UpdateJob(completed with { SubmittedTableSnapshots = await JobPolicyRecords.OfAsync(tables, allowed) });
             await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables);
             stream.ShouldNotBeNull();
         }
@@ -143,8 +144,10 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(options));
             var user = CompletePrincipal(AliceSid.Value);
             var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM products.sales.orders", Format: "json"), user);
-            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]") });
-            var pdp = new DelegatingPdp((_, _, _) => TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+            var allowed = TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+            var pdp = new DelegatingPdp((_, _, _) => allowed);
+            var completed = job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]") };
+            manager.UpdateJob(completed with { SubmittedTableSnapshots = await JobPolicyRecords.OfAsync(tables, allowed) });
 
             await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables);
             stream.ShouldNotBeNull();

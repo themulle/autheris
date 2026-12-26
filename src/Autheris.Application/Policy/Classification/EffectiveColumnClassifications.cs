@@ -40,6 +40,25 @@ public static class EffectiveColumnClassifications
     }
 
     /// <summary>
+    /// <see cref="ResolvePolicyAsync"/> for several tables with one read of the classifications and one of the mask overrides; one entry per table, in
+    /// the order of <paramref name="tables"/>.
+    /// </summary>
+    public static async ValueTask<IReadOnlyList<EffectiveColumnPolicy>> ResolvePoliciesAsync(IClassificationRepository repository, IReadOnlyList<TableMetadata> tables, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(tables);
+        var ids = tables.SelectMany(static t => t.Columns).Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
+        if (ids.Count == 0)
+        {
+            return [.. tables.Select(static table => Merge(table, null, null))];
+        }
+
+        var classes = await repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+        var overrides = await repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+        return [.. tables.Select(table => Merge(table, classes, overrides))];
+    }
+
+    /// <summary>
     /// The effective column protection facts of <paramref name="metadata"/> (see <see cref="EffectiveColumnPolicy"/>): the persisted local
     /// classification and mask override rows come from <paramref name="prefetch"/> when it is fresh and covers the table, otherwise from one batch
     /// read each. A failing read or a corrupted override row is not swallowed: the caller fails closed.

@@ -23,7 +23,7 @@ public sealed class RowScopeValidationException : InvalidOperationException
 }
 
 /// <summary>Validates grant and access-profile <see cref="GrantRowScopeEntry"/> lists at write time.</summary>
-public static class GrantRowScopeValidator
+public static partial class GrantRowScopeValidator
 {
     public const string PolicyNotFoundCode = "ROW_POLICY_NOT_FOUND";
     public const string PolicyNotActiveCode = "ROW_POLICY_NOT_ACTIVE";
@@ -97,6 +97,10 @@ public static class GrantRowScopeValidator
                 }
 
                 ValidateTargetColumns(entry, policy, targetTable);
+                if (MisfitColumn(entry, policy, targetTable) is { } column)
+                {
+                    throw new RowScopeValidationException(InvalidParameterCode, $"Row policy '{policy.Name}' compares column '{column}' of '{targetTable.Identifier}' with a value that does not fit its type.");
+                }
             }
         }
     }

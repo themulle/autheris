@@ -42,7 +42,9 @@ public sealed class ProductConnectorTests
 
     private sealed class NoRouter : IProductResultRouter
     {
-        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoStore : ITableCacheStore
@@ -54,7 +56,7 @@ public sealed class ProductConnectorTests
         public Task<string> StageShadowGenerationAsync(TableIdentifier table, long epoch, IReadOnlyList<string> columns, IAsyncEnumerable<IReadOnlyList<object?>> rows, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, CancellationToken ct = default) =>
+        public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, bool replaceWithEmpty = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task DropGenerationAsync(TableIdentifier table, long epoch, CancellationToken ct = default) => throw new NotSupportedException();

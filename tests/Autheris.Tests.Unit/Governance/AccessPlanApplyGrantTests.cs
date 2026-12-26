@@ -88,7 +88,7 @@ public sealed class AccessPlanApplyGrantTests
 
     private async Task<AdminApplyAccessRequest> PlanAndConfirmAsync(AdminPlanAccessRequest request, ClaimsPrincipal? caller = null, AccessPlanningService? service = null)
     {
-        var plan = await (service ?? _service).PlanAccessAsync(request, AdminSid, caller: caller);
+        var plan = await (service ?? _service).PlanAccessAsync(request, AdminSid, caller ?? AccessPlanCaller.WithoutGroups(AdminSid));
         var enrollment = _totp.GenerateEnrollment(AdminSid, "admin@autheris.local");
         await _secrets.SetSecretAsync(AdminSid, enrollment.SecretBase32);
         var confirm = await (service ?? _service).ConfirmPlanAsync(plan.PlanId, _totp.GenerateTotpCode(enrollment.SecretBase32), AdminSid);
@@ -145,7 +145,7 @@ public sealed class AccessPlanApplyGrantTests
             [new Claim(ClaimTypes.NameIdentifier, AdminSid), new Claim("email", Grantee)], "test"));
 
         await Should.ThrowAsync<SecurityException>(() =>
-            _service.ApplyAccessAsync(apply, AdminSid, caller: caller));
+            _service.ApplyAccessAsync(apply, AdminSid, caller));
     }
 
     [Fact]

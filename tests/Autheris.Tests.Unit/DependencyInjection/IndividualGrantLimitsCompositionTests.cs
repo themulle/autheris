@@ -45,7 +45,6 @@ public sealed class IndividualGrantLimitsCompositionTests
         "Autheris.Application.Governance.Requests.PermissionRequestEngine",
         "Autheris.Infrastructure.Persistence.PermissionRequestStore",
         "Autheris.Application.Governance.Services.DeclarativeConsentApplyService",
-        "Autheris.Application.Streaming.Services.StreamRlsPolicyEnforcer",
         "Autheris.Application.Identity.GovernanceGroupDenyInspector",
         "Autheris.Application.Policy.Pdp.EffectiveAccessService",
         "Autheris.Application.Governance.Services.EffectiveAccessExplanationService",

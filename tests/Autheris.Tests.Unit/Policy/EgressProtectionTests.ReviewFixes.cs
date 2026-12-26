@@ -223,7 +223,8 @@ public sealed partial class EgressProtectionTests
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
-            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = DateTimeOffset.UtcNow, ResultFilePath = filePath });
+            var policies = await manager.CaptureExecutionSnapshotsAsync(job, user, pdp, tables, sqlEngine: null, CancellationToken.None);
+            manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = DateTimeOffset.UtcNow, ResultFilePath = filePath, SubmittedTableSnapshots = policies });
 
             await using (var okStream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables))
             {
@@ -291,7 +292,9 @@ public sealed partial class EgressProtectionTests
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
-            await nodeA.TryTransitionAsync(job with { State = AsyncJobState.Completed, CompletedAt = time.GetUtcNow(), ResultFilePath = filePath }, CancellationToken.None);
+            var policies = await nodeA.CaptureExecutionSnapshotsAsync(job, user, pdp, tables, sqlEngine: null, CancellationToken.None);
+            await nodeA.TryTransitionAsync(
+                job with { State = AsyncJobState.Completed, CompletedAt = time.GetUtcNow(), ResultFilePath = filePath, SubmittedTableSnapshots = policies }, CancellationToken.None);
 
             await using (var s = await nodeB.GetJobResultStreamAsync(job.JobId, user, pdp, tables))
             {

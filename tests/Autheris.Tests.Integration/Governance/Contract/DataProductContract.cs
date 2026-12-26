@@ -152,16 +152,22 @@ public abstract class DataProductContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var schedule = new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromMinutes(5));
-        foreach (var (name, load) in new[] { ("sched_a", schedule), ("sched_b", schedule), ("live_a", LoadSettings.Default) })
+        foreach (var (name, load, status) in new[]
         {
-            var p = NewProduct(name) with { Load = load };
+            ("sched_a", schedule, DataProductStatus.Active), ("sched_b", schedule, DataProductStatus.Active),
+            ("live_a", LoadSettings.Default, DataProductStatus.Active), ("live_invalid", LoadSettings.Default, DataProductStatus.Invalid)
+        })
+        {
+            var p = NewProduct(name) with { Load = load, Status = status };
             await Products.CreateProductAsync(p, Revision(p));
         }
 
         var first = await Products.ListScheduledProductsAsync(null, 1);
         var second = await Products.ListScheduledProductsAsync(first.Single(), 10);
-        first.Concat(second).Select(p => p.Name).Should().Equal("sched_a", "sched_b");
-        first.Single().Load.Interval.Should().Be(TimeSpan.FromMinutes(5));
+        var third = await Products.ListScheduledProductsAsync(second[0], 10);
+        first.Concat(second).Select(p => p.Name).Should().Equal("live_invalid", "sched_a", "sched_b");
+        third.Select(p => p.Name).Should().Equal("sched_b");
+        second[0].Load.Interval.Should().Be(TimeSpan.FromMinutes(5));
     }
 
     [RequiresContainerRuntimeFact]

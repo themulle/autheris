@@ -3,6 +3,7 @@ namespace Autheris.Api.Endpoints;
 using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Domain.Audit;
+using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options.DataSources;
 using Microsoft.AspNetCore.Builder;
@@ -41,7 +42,7 @@ public static class AuthzMigrationReportEndpoints
         {
             deactivatedProfileAssignments = assignments,
             revokedRowFilterConsents,
-            rowFilterValuesThatDoNotFit = misfits.Items.Select(static m => new { source = m.Source.ToString(), id = m.Id, table = m.Table, column = m.Column }),
+            rowFilterValuesThatDoNotFit = misfits.Items.Select(static m => new { source = m.Source.ToWire(), id = m.Id, table = m.Table, column = m.Column }),
             rowFilterValuesTruncated = misfits.Truncated
         });
     }

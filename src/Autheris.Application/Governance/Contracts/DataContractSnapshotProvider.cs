@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.State.Caching;
 
 /// <summary>All contracts at one generation of the contract state, indexed by table key and by id.</summary>
 public sealed class DataContractSnapshot
@@ -80,12 +81,12 @@ public sealed class DataContractSnapshotProvider : IDataContractSnapshotProvider
     private readonly TimeProvider _time;
     private readonly TimeSpan _poll;
     private readonly object _gate = new();
+    private readonly ReloadMark _mark = new();
     private TaskCompletionSource? _inflight;
     private DataContractSnapshot? _snapshot;
     private Exception? _failure;
     private bool _stale;
     private long _nextCheck;
-    private int _invalidated = 1;
 
     public DataContractSnapshotProvider(IDataContractStore store, TimeProvider? time = null, TimeSpan? pollInterval = null)
     {
@@ -94,46 +95,59 @@ public sealed class DataContractSnapshotProvider : IDataContractSnapshotProvider
         _poll = pollInterval ?? DefaultPollInterval;
     }
 
-    public void Invalidate() => Volatile.Write(ref _invalidated, 1);
+    public void Invalidate() => _mark.Invalidate();
 
     public async ValueTask<ContractStateView> GetAsync(CancellationToken ct = default)
     {
-        Task? wait = null;
-        TaskCompletionSource? mine = null;
-        if (!IsCurrent())
+        if (IsCurrent())
         {
-            lock (_gate)
-            {
-                // One refresh at a time: concurrent readers share it. The caller's token only ends its wait, never the refresh.
-                if (!IsCurrent())
-                {
-                    if (_inflight is { } running)
-                    {
-                        wait = running.Task;
-                    }
-                    else
-                    {
-                        mine = _inflight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        wait = RefreshAsync(mine);
-                    }
-                }
-            }
+            return new ContractStateView(Volatile.Read(ref _snapshot), Volatile.Read(ref _stale), Volatile.Read(ref _failure));
         }
 
-        if (wait is not null)
+        // A shared refresh may have begun before the write that this reader follows; the next one did not.
+        if (await RefreshIfNeededAsync(ct).ConfigureAwait(false) && !_mark.IsCurrent)
         {
-            await wait.WaitAsync(ct).ConfigureAwait(false);
+            await RefreshIfNeededAsync(ct).ConfigureAwait(false);
         }
 
         return new ContractStateView(Volatile.Read(ref _snapshot), Volatile.Read(ref _stale), Volatile.Read(ref _failure));
     }
 
-    private bool IsCurrent() => Volatile.Read(ref _invalidated) == 0 && _time.GetTimestamp() < Volatile.Read(ref _nextCheck);
+    /// <summary>Waits for a refresh when one is due. True when it was a refresh that had already been running.</summary>
+    private async Task<bool> RefreshIfNeededAsync(CancellationToken ct)
+    {
+        Task wait;
+        var shared = false;
+        lock (_gate)
+        {
+            // One refresh at a time: concurrent readers share it. The caller's token only ends its wait, never the refresh.
+            if (IsCurrent())
+            {
+                return false;
+            }
+
+            if (_inflight is { } running)
+            {
+                wait = running.Task;
+                shared = true;
+            }
+            else
+            {
+                var mine = _inflight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                wait = RefreshAsync(mine);
+            }
+        }
+
+        await wait.WaitAsync(ct).ConfigureAwait(false);
+        return shared;
+    }
+
+    private bool IsCurrent() => _mark.IsCurrent && _time.GetTimestamp() < Volatile.Read(ref _nextCheck);
 
     private async Task RefreshAsync(TaskCompletionSource completion)
     {
-        // Cleared before the generation is read: an invalidation that lands during the refresh keeps the next read honest.
-        Interlocked.Exchange(ref _invalidated, 0);
+        // An invalidation that lands during the refresh is not covered by it: the next read refreshes again.
+        var begun = _mark.Begin();
 #pragma warning disable CA1031 // Fail closed: any failure of the refresh leaves the last snapshot in place, marked stale.
         try
         {
@@ -159,6 +173,7 @@ public sealed class DataContractSnapshotProvider : IDataContractSnapshotProvider
         }
         finally
         {
+            _mark.Loaded(begun);
             lock (_gate)
             {
                 _inflight = null;

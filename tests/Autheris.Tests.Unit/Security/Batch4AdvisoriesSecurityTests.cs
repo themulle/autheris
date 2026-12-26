@@ -239,10 +239,6 @@ public sealed class Batch4AdvisoriesSecurityTests
             PdpTestDoubles.AllowAll(),
             metaRepo,
             StubColumnMaskingProvider.Null,
-            new FakeEpochValidationService(),
-            new InMemoryConsentRepository(),
-            StubConsentResolutionService.Unconfigured,
-            new InMemoryConsentCacheService(),
             transportGate: gate);
 
         var user = Wp0.User("user-1");

@@ -38,7 +38,7 @@ public sealed class EnforcementRunner(EnforcementHost host)
         var differences = new List<Difference>();
         foreach (var source in host.SourcesFor(c.Policy).Where(s => EnforcementHost.Tables(s).Contains(c.Request.Table)))
         {
-            foreach (var channel in EnforcementChannels.Channels.Where(ch => ch.Expresses(source, c.Request) && ch.States(c.Policy)))
+            foreach (var channel in EnforcementChannels.Channels.Where(ch => ch.Expresses(source, c.Request)))
             {
                 var (hasRows, found) = await CompareAsync(c, caller, source, channel);
                 answers.Add(($"{channel.Name} on {source.Key}", hasRows && found.Count == 0));

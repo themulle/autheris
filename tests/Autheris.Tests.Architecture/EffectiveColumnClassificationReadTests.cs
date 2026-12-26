@@ -23,7 +23,6 @@ public sealed class EffectiveColumnClassificationReadTests
         ["src/Autheris.Application/Policy/Classification/EffectiveColumnClassifications.cs"] = "the one merge of the global and the local rows",
         ["src/Autheris.Application/Policy/TableAccessPolicy.Classification.cs"] = "reads the metadata of the query, which the decision point made effective",
         ["src/Autheris.Application/Policy/RowScopes/RowScopeCompiler.PerCell.cs"] = "reads the metadata of the query, which the decision point made effective",
-        ["src/Autheris.Application/Services/TableMetadataSensitivityLookup.cs"] = "combines the global rows with its own read of the local rows",
         ["src/Autheris.Application/Catalog/Discovery/DiscoveryService.AccessState.cs"] = "decides which columns need a read of the local rows, then unions them",
         ["src/Autheris.Application/Mcp/Services/McpDatasetCatalog.cs"] = "short-circuit only when the catalog has no classification resolver",
         ["src/Autheris.Application/Governance/Provisioning/UcProvisioningEligibility.cs"] = "is fed the effective facts by the Unity Catalog table context source",

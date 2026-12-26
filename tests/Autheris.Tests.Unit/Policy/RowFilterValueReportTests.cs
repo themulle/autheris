@@ -30,7 +30,7 @@ public sealed class RowFilterValueReportTests
     };
 
     internal static RowFilterValueReport Report(IReadOnlyList<Consent> consents, IReadOnlyList<VirtualFilter> filters, params VirtualFilterAccessProfile[] profiles) => new(
-        new InMemoryConsentRepository([.. consents]), new InMemoryTableMetadataRepository(Orders, Notes), new Policies(new VirtualFilterSnapshot(1, filters, profiles)), new StructuredFilterSqlBuilder());
+        new InMemoryConsentRepository([.. consents]), new InMemoryTableMetadataRepository(Orders, Notes), new Policies(new VirtualFilterSnapshot(1, filters, profiles)));
 
     private static Consent Grant(TableMetadata table, ConsentEffect effect = ConsentEffect.Allow, params ConsentRowFilter[] filters) => new()
     {

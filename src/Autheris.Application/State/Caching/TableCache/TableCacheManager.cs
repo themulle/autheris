@@ -211,10 +211,10 @@ public sealed class TableCacheManager : ITableCacheManager
         {
             if (meta.ExpiresAt.HasValue && meta.ExpiresAt.Value <= now)
             {
-                if (meta.OfflinePolicy != TableCacheOfflinePolicy.ServeStaleWithWarning)
+                // Only the generation seen above: a load may have replaced it in the meantime.
+                if (meta.OfflinePolicy != TableCacheOfflinePolicy.ServeStaleWithWarning && _catalog.RemoveGeneration(meta))
                 {
-                    _catalog.Remove(meta.Table);
-                    await _store.EvictAsync(meta.Table, ct).ConfigureAwait(false);
+                    await _store.EvictGenerationAsync(meta.Table, meta.GenerationEpoch, ct).ConfigureAwait(false);
                     Interlocked.Increment(ref _totalEvictions);
                 }
             }
@@ -308,7 +308,7 @@ public sealed class TableCacheManager : ITableCacheManager
         var expiresAt = _timeProvider.GetUtcNow().AddSeconds(ttlSeconds);
 
         var shadowIdentifier = await _store.StageShadowGenerationAsync(table, epoch, loadResult.Columns, loadResult.Rows, ct).ConfigureAwait(false);
-        var meta = await _store.SwapActiveGenerationAsync(table, epoch, shadowIdentifier, loadResult.RowCount, loadResult.SizeInBytes, expiresAt, ct).ConfigureAwait(false);
+        var meta = await _store.SwapActiveGenerationAsync(table, epoch, shadowIdentifier, loadResult.RowCount, loadResult.SizeInBytes, expiresAt, ct: ct).ConfigureAwait(false);
 
         // Update metadata with cached columns and explicit or default policy
         var enrichedMeta = meta with

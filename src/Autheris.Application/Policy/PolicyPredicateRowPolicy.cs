@@ -53,8 +53,32 @@ public sealed class PolicyPredicateRowPolicy : IRowPolicy
         return typed.IsDenyAll ? typed : new PolicyPredicateRowPolicy(Predicate.And(typed.Predicate), Dialect, _renderer);
     }
 
-    internal PolicyPredicateRowPolicy WithPredicate(PolicyPredicate predicate) =>
-        new(predicate, Dialect, _renderer);
+    public IRowPolicy DistinctFrom(TableAccessDecision decision)
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        var names = new PolicyParameterScope();
+        if (decision.RowPolicy is PolicyPredicateRowPolicy rows)
+        {
+            names.Reserve(rows.Predicate);
+        }
+
+        if (decision.PerCellColumns is RowScopes.PerCellColumnPolicy cells)
+        {
+            foreach (var signature in cells.TypedPolicy.Signatures)
+            {
+                names.Reserve(signature.Scope);
+            }
+
+            if (cells.TypedPolicy.NarrowingPredicate is { } narrowing)
+            {
+                names.Reserve(narrowing);
+            }
+        }
+
+        names.ReserveMarkers(decision.RowFilterParameters?.Keys ?? []);
+        var distinct = names.Add(Predicate);
+        return ReferenceEquals(distinct, Predicate) ? this : new PolicyPredicateRowPolicy(distinct, Dialect, _renderer);
+    }
 
     /// <summary>This policy over <paramref name="map"/> of its predicate; the same instance when the predicate does not change.</summary>
     internal PolicyPredicateRowPolicy Map(Func<PolicyPredicate, PolicyPredicate> map)

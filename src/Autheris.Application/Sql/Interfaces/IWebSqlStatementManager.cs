@@ -23,6 +23,9 @@ public sealed record StatementExecutionStatus(
     IReadOnlyList<TrinoColumnType>? ColumnTypes = null,
     DateTimeOffset? CreatedAt = null)
 {
+    /// <summary>The load time of the oldest stale data product rows in the result (see <see cref="Autheris.Application.Products.StaleReads"/>); null for current rows.</summary>
+    public DateTimeOffset? StaleAsOf { get; init; }
+
     public string? ErrorMessage => Failure?.FixedMessage;
     public string? ErrorCode => Failure?.Code;
     public int? ErrorLine => Failure?.Line;

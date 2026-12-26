@@ -153,6 +153,37 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         (await moveNext.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Subscription_on_one_table_ends_with_a_code_when_no_event_of_it_can_be_delivered(bool notEnforceable)
+    {
+        var table = new Autheris.Domain.Common.TableIdentifier("shop", "public", "orders");
+        var channel = NullFake.Create<ICdcEventChannel>((m, _) => m.Name == nameof(ICdcEventChannel.SubscribeAsync)
+            ? OneEventAsync(new CdcEvent("e", table, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow))
+            : NullFake.UseDefault);
+        var enforcer = NullFake.Create<Autheris.Application.Streaming.Interfaces.IStreamRlsPolicyEnforcer>((_, _) => new ValueTask<StreamSecurityDecision>(Task.FromResult(
+            notEnforceable ? StreamSecurityDecision.NotEnforceable("a key source") : StreamSecurityDecision.Denied("Filtered by row-level security"))));
+        await using var events = new Subscription().SubscribeToTableEventsAsync(
+            "shop.public.orders", channel, enforcer, SubscriptionServices().BuildServiceProvider(), TokenPrincipal(DateTimeOffset.UtcNow.AddHours(1)), CancellationToken.None).GetAsyncEnumerator();
+
+        if (notEnforceable)
+        {
+            var error = await Should.ThrowAsync<GraphQLException>(async () => await events.MoveNextAsync());
+            error.Errors[0].Code.ShouldBe("CHANGE_EVENTS_NOT_ENFORCEABLE");
+        }
+        else
+        {
+            (await events.MoveNextAsync()).ShouldBeFalse("the row is filtered, and the channel ends");
+        }
+
+        static async IAsyncEnumerable<CdcEvent> OneEventAsync(CdcEvent change)
+        {
+            await Task.Yield();
+            yield return change;
+        }
+    }
+
     // ---------------------------------------------------------------- A-4
 
     [Fact]

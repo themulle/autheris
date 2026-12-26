@@ -35,7 +35,7 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
 
     public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default)
     {
-        var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.Schedule && p.Status != DataProductStatus.Retired)
+        var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && (p.Load.Mode == LoadMode.Schedule || p.Status == DataProductStatus.Invalid) && p.Status != DataProductStatus.Retired)
             .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
         var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);

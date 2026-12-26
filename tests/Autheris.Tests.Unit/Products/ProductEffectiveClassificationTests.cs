@@ -34,7 +34,7 @@ public sealed class ProductEffectiveClassificationTests
         ]
     };
 
-    private static IClassificationRepository RepoWith(TableMetadata table, string column, string code)
+    private static FakeClassificationRepository RepoWith(TableMetadata table, string column, string code)
     {
         var id = table.Columns.Single(c => c.ColumnName == column).Id.ToString();
         return new FakeClassificationRepository(new Dictionary<string, IReadOnlyList<ColumnClassification>>
@@ -49,11 +49,16 @@ public sealed class ProductEffectiveClassificationTests
     {
         public List<ColumnMaskOverride> Overrides { get; } = [];
 
+        public int BatchReads { get; private set; }
+
         public Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>> GetColumnClassificationsBatchAsync(
-            IReadOnlyCollection<string> tableColumnIds, string? tenantScope = null, CancellationToken ct = default) =>
-            failure is not null
+            IReadOnlyCollection<string> tableColumnIds, string? tenantScope = null, CancellationToken ct = default)
+        {
+            BatchReads++;
+            return failure is not null
                 ? Task.FromException<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>>(failure)
                 : Task.FromResult(rows ?? new Dictionary<string, IReadOnlyList<ColumnClassification>>());
+        }
 
         public Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(string? tenantScope, bool includeInactive = false, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataClassification>>([.. ClassificationAccessResolver.BuiltInCatalog().Definitions.Values]);
@@ -164,6 +169,23 @@ public sealed class ProductEffectiveClassificationTests
         var columns = await new ProductCatalogColumns(Metadata(table), new EffectiveColumnClassificationReader(new FakeClassificationRepository())).GetColumnsAsync(Staff);
 
         columns!.Single(c => c.Name == "salary").IsPii.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Classifications_of_all_base_tables_are_read_at_once_and_stay_with_their_table()
+    {
+        var staff = StaffTable();
+        var payroll = StaffTable() with { Identifier = new TableIdentifier("hr", "dbo", "payroll") };
+        var unknown = new TableIdentifier("hr", "dbo", "unknown");
+        var repo = RepoWith(payroll, "salary", "FINANCIAL");
+        var metadata = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(staff, payroll);
+
+        var columns = await new ProductCatalogColumns(metadata, new EffectiveColumnClassificationReader(repo)).GetColumnsBatchAsync([Staff, unknown, payroll.Identifier]);
+
+        repo.BatchReads.ShouldBe(1);
+        columns[Staff]!.Single(c => c.Name == "salary").IsPii.ShouldBeFalse();
+        columns[payroll.Identifier]!.Single(c => c.Name == "salary").IsPii.ShouldBeTrue();
+        columns[unknown].ShouldBeNull();
     }
 
     [Fact]

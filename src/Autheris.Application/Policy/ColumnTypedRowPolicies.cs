@@ -11,6 +11,7 @@ using Autheris.Application.Sql.Policy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
@@ -23,6 +24,19 @@ internal static class ColumnTypedRowPolicies
 {
     public const string MisfitReason = "A row policy value does not fit the type of its column (fail-closed).";
     private const string MisfitCode = "ROW_POLICY_VALUE_TYPE";
+
+    /// <summary>One value that does not fit denies the whole table: the log names the column and the grants, never the value.</summary>
+    public static TableAccessDecision LoggedMisfit(this TableAccessDecision decision, ILogger logger)
+    {
+        if (decision.RowPolicyMisfit is { } misfit)
+        {
+            logger.LogWarning(
+                "Access to {Table} is denied: a row policy value does not fit the type of column {Column} (grants: {GrantIds}). The migration report lists all of them.",
+                decision.Table.ToQualifiedName(), misfit.Column, string.Join(", ", misfit.GrantIds));
+        }
+
+        return decision;
+    }
 
     /// <summary>The decision with typed values; a value that does not fit its column denies the table.</summary>
     public static TableAccessDecision Apply(TableAccessDecision decision, TableMetadata metadata)
@@ -76,7 +90,7 @@ internal static class ColumnTypedRowPolicies
         string? Text(IReadOnlyList<IReadOnlyList<ConsentRowFilter>> filters) => new RowFilterSqlBuilder().BuildCombinedRowFilter(
             [.. filters.Select(static f => new Consent { RowFilters = f })], [.. recipe.Deny.Select(static f => new Consent { Effect = ConsentEffect.Deny, RowFilters = f })], metadata.Dialect);
         return Text(recipe.Allow) is { Length: > 0 } before && Text(allow) is { } after
-            ? decision with { CombinedRowFilterSql = text.Replace(before, after, StringComparison.Ordinal), ConsentFilterRecipe = recipe with { Allow = allow } }
+            ? decision.ReplaceConsentFilterText(before, after, recipe with { Allow = allow })
             : decision;
     }
 

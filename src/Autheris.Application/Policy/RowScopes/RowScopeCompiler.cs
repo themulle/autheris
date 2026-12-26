@@ -117,29 +117,17 @@ public sealed partial class RowScopeCompiler
 
         if (snapshot == null && needsSnapshot)
         {
-            if (_snapshots == null)
+            (snapshot, var unavailable) = await LoadSnapshotAsync(ct).ConfigureAwait(false);
+            if (unavailable is not null)
             {
-                return RowScopeCompileOutcome.Deny(
-                    VirtualFilterErrorCodes.BindingMisconfigured,
-                    "Virtual filter snapshot provider is unavailable for row-scope compilation.");
-            }
-
-            try
-            {
-                snapshot = await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                return RowScopeCompileOutcome.Deny(
-                    VirtualFilterErrorCodes.BindingMisconfigured,
-                    $"Virtual filter snapshot could not be loaded ({ex.GetType().Name}).");
+                return unavailable;
             }
         }
 
         var dialect = request.TargetDialect ?? PolicyParameterNamer.ToTargetDialect(request.Metadata.Dialect);
         var predicatesToAnd = new List<PolicyPredicate>();
         bool isUnfilteredGrantUnion = true;
-        int paramSeq = request.ParameterSequenceStart;
+        int paramSeq = 0;
 
         if (includeGrants)
         {
@@ -216,7 +204,7 @@ public sealed partial class RowScopeCompiler
                 IsUnfilteredGrantUnion: isUnfilteredGrantUnion);
         }
 
-        var combined = predicatesToAnd.Aggregate(static (l, r) => l.And(r));
+        var combined = predicatesToAnd.Select(new PolicyParameterScope().Add).Aggregate(static (l, r) => l.And(r));
         var callerAttrs = CallerAttributeBinder.SlotAttributes(combined)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -248,9 +236,7 @@ public sealed partial class RowScopeCompiler
             return (RowScopeCompileOutcome.Deny(NoContributingGrantCode, "No allow grants supplied."), null, false);
         }
 
-        var filtersByName = snapshot?.Filters
-            .ToDictionary(f => f.Name, StringComparer.Ordinal)
-            ?? new Dictionary<string, VirtualFilter>(StringComparer.Ordinal);
+        var filtersByName = FiltersByName(snapshot);
 
         var evaluatedGrants = new List<EvaluatedGrant>();
         foreach (var grant in request.AllowGrants)
@@ -272,12 +258,7 @@ public sealed partial class RowScopeCompiler
 
         if (evaluatedGrants.Count == 0)
         {
-            return (
-                RowScopeCompileOutcome.Deny(
-                    NoContributingGrantCode,
-                    $"No contributing grant covers target table '{request.Metadata.Identifier}'."),
-                null,
-                false);
+            return (NoContributingGrant(request.Metadata), null, false);
         }
 
         if (evaluatedGrants.Any(g => g.Entries.Count == 0 && (g.Grant.LegacyRowFilters is null or { Count: 0 })))
@@ -362,6 +343,33 @@ public sealed partial class RowScopeCompiler
         var union = grantBranches.Aggregate(static (l, r) => l.Or(r));
         return (null, union, false);
     }
+
+    private async ValueTask<(VirtualFilterSnapshot? Snapshot, RowScopeCompileOutcome? Denial)> LoadSnapshotAsync(CancellationToken ct)
+    {
+        if (_snapshots == null)
+        {
+            return (null, RowScopeCompileOutcome.Deny(
+                VirtualFilterErrorCodes.BindingMisconfigured,
+                "Virtual filter snapshot provider is unavailable for row-scope compilation."));
+        }
+
+        try
+        {
+            return (await _snapshots.GetEnforceableAsync(ct).ConfigureAwait(false), null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (null, RowScopeCompileOutcome.Deny(
+                VirtualFilterErrorCodes.BindingMisconfigured,
+                $"Virtual filter snapshot could not be loaded ({ex.GetType().Name})."));
+        }
+    }
+
+    private static Dictionary<string, VirtualFilter> FiltersByName(VirtualFilterSnapshot? snapshot) =>
+        snapshot?.Filters.ToDictionary(static f => f.Name, StringComparer.Ordinal) ?? new Dictionary<string, VirtualFilter>(StringComparer.Ordinal);
+
+    private static RowScopeCompileOutcome NoContributingGrant(TableMetadata metadata) =>
+        RowScopeCompileOutcome.Deny(NoContributingGrantCode, $"No contributing grant covers target table '{metadata.Identifier}'.");
 
     private static (RowScopeCompileOutcome? Denial, List<ResolvedEntry>? Entries) ResolveGrantEntries(
         RowScopeGrant grant,
