@@ -145,7 +145,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     public async Task DbtHealthMiddleware_MappedCatalogModelInError_ReturnsTableInQuarantine()
     {
         // The manifest maps model "orders" to sales.mart.orders; an error run result quarantines that real table id.
-        var targetMap = new DbtTestTargetMap();
+        var targetMap = new DbtTestTargetMap(new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore());
         targetMap.Replace(
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase)
             {
@@ -153,7 +153,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
                 ["orders"] = OrdersId
             },
             new Dictionary<string, IReadOnlyList<string>>());
-        var circuitBreaker = new DbtHealthCircuitBreaker(targetMap);
+        var circuitBreaker = new DbtHealthCircuitBreaker(targetMap, new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<DbtHealthCircuitBreaker>.Instance);
         const string runResults = """
             { "results": [ { "status": "error", "unique_id": "model.shop.orders", "message": "boom" } ] }
             """;
@@ -264,7 +264,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     public async Task DbtHealthMiddleware_MappedModel_GuessedKeyOfFieldNameIsNotConsulted()
     {
         // The model is mapped, so a stale health entry under the guessed key of the field or table name does not apply.
-        var targetMap = new DbtTestTargetMap();
+        var targetMap = new DbtTestTargetMap(new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore());
         targetMap.Replace(
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["orders"] = OrdersId },
             new Dictionary<string, IReadOnlyList<string>>());

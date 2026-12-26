@@ -87,6 +87,7 @@ public static class CatalogGovernanceRatchet
             ExpectedRows = inTable.ExpectedRows ?? exTable.ExpectedRows,
             DiscoveryHidden = exTable.DiscoveryHidden || inTable.DiscoveryHidden,
             SamplesDisabled = exTable.SamplesDisabled || inTable.SamplesDisabled,
+            Quarantined = exTable.Quarantined,
             ObjectKind = inTable.ObjectKind switch
             {
                 DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView or DiscoveryObjectKind.SemanticModel => inTable.ObjectKind,

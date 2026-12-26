@@ -1,0 +1,7 @@
+{
+  "ops": [
+    {"op": "addColumn", "table": "table_catalog_settings", "column": {"name": "dbt_health_status", "type": "SMALLINT", "family": "integer", "nullable": true}},
+    {"op": "addColumn", "table": "table_catalog_settings", "column": {"name": "dbt_health_json", "type": "TEXT", "family": "string", "nullable": true}},
+    {"op": "addColumn", "table": "table_catalog_settings", "column": {"name": "dbt_model_json", "type": "TEXT", "family": "string", "nullable": true}}
+  ]
+}

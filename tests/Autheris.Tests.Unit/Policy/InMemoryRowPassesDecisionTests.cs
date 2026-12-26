@@ -99,7 +99,7 @@ public sealed class InMemoryRowPassesDecisionTests : IDisposable
     }
 
     [Fact]
-    public async Task ADriftedTextProjection_IsRefused()
+    public async Task ADriftedTextProjection_DeniesTheRow()
     {
         var decision = await Decide(["CC100"]);
         var drifted = decision with { CombinedRowFilterSql = "1 = 1" };

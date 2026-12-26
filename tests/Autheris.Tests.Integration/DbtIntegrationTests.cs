@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Integration;
 
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http.Headers;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Autheris.Domain.Model;
 using Shouldly;
 using Xunit;
 using Autheris.Tests.Common.Hosting;
@@ -250,7 +252,7 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
             {
               "status": "fail",
               "execution_time": 0.5,
-              "unique_id": "test.analytics.not_null_monthly_revenue_account_id.xyz",
+              "unique_id": "test.analytics.not_null_revenue_health_account_id.xyz",
               "failures": 5,
               "message": "Got 5 nulls"
             }
@@ -259,30 +261,45 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         """;
 
         // 0. Sync manifest so that models and test target mappings are registered
-        var syncContent = new StringContent(SampleDbtManifest, Encoding.UTF8, "application/json");
+        const string healthManifest = """{"nodes":{"model.analytics.revenue_health":{"name":"revenue_health","database":"default","schema":"default","config":{"materialized":"table"},"columns":{}}}}""";
+        var syncContent = new StringContent(healthManifest, Encoding.UTF8, "application/json");
         var syncResponse = await client.PostAsync("/api/v1/integrations/dbt/sync", syncContent);
         syncResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await AddToCatalogAsync("revenue_health");
 
         // 1. Post run_results.json
         var content = new StringContent(sampleRunResults, Encoding.UTF8, "application/json");
         var postResponse = await client.PostAsync("/api/v1/integrations/dbt/run-results", content);
         postResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        // 2. Query health for monthly_revenue
-        var healthResponse = await client.GetAsync("/api/v1/integrations/dbt/health?table=monthly_revenue");
+        // 2. Query health for the model
+        var healthResponse = await client.GetAsync("/api/v1/integrations/dbt/health?table=revenue_health");
         healthResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var healthBody = await healthResponse.Content.ReadAsStringAsync();
         healthBody.ShouldContain("\"status\":\"QUARANTINED\""); // UPPER_SNAKE wire name
 
         // 3. Reset health
-        var resetResponse = await client.PostAsync("/api/v1/integrations/dbt/health/reset?table=monthly_revenue", null);
+        var resetResponse = await client.PostAsync("/api/v1/integrations/dbt/health/reset?table=revenue_health", null);
         resetResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // 4. Verify healthy again
-        var recheckResponse = await client.GetAsync("/api/v1/integrations/dbt/health?table=monthly_revenue");
+        var recheckResponse = await client.GetAsync("/api/v1/integrations/dbt/health?table=revenue_health");
         recheckResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var recheckBody = await recheckResponse.Content.ReadAsStringAsync();
         recheckBody.ShouldContain("\"status\":\"HEALTHY\""); // UPPER_SNAKE wire name
+    }
+
+    /// <summary>The table of a synchronised model: health is stored with the catalog entry, and only a table of the catalog can be read.</summary>
+    private Task AddToCatalogAsync(string table)
+    {
+        var id = new Autheris.Domain.Common.TableIdentifier("default", "default", table);
+        return _factory.Services.GetRequiredService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>().UpsertTableMetadataAsync(new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table { Id = Guid.NewGuid(), SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }]
+        });
     }
 
     [Fact]
@@ -310,6 +327,8 @@ public class DbtIntegrationTests : IClassFixture<DbtIntegrationTests.HostFixture
         """;
         var syncResponse = await client.PostAsync("/api/v1/integrations/dbt/sync", new StringContent(sampleManifest, Encoding.UTF8, "application/json"));
         syncResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await AddToCatalogAsync("finance_table_1");
 
         // 1. Post failing run_results for finance_table_1
         var sampleRunResults = """

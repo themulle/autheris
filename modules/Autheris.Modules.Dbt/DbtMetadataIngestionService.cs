@@ -1661,6 +1661,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             await _metadataRepository.UpsertBatchWithFallbackAsync(pendingUpserts, ct).ConfigureAwait(false);
         }
 
+        await (dryRun ? Task.CompletedTask : _testTargetMap?.SaveAsync(ct) ?? Task.CompletedTask).ConfigureAwait(false);
+
         // R-50: virtual filters and access profiles are saved as the calling user (never as the sync), so the approval
         // workflow and the managed-resource lock of VirtualFilterAdministrationService apply.
         // The reported counts are the items that were saved.

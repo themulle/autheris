@@ -80,11 +80,17 @@ public sealed class EffectiveTablePolicyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void A_mandatory_policy_is_refused_without_a_database_also_when_it_could_be_evaluated()
+    public void A_mandatory_policy_filters_with_the_grants_when_it_can_be_evaluated_on_a_row_and_is_refused_otherwise()
     {
-        var policy = EffectiveTablePolicy.Of(Allowed().WithMandatoryPredicate(PolicyOf(Region("EU")), ["vf_region"]), Orders);
+        var both = EffectiveTablePolicy.Of(
+            Allowed().WithAdditionalRowPolicy(PolicyOf(Region("EU").Or(Region("US")))).WithMandatoryPredicate(PolicyOf(Region("EU")), ["vf_region"]), Orders);
+        both.FilterRows(Rows).ShouldHaveSingleItem()["region"].ShouldBe("EU");
 
-        Should.Throw<GatewayForbiddenException>(policy.EnsureRowsCanBeFiltered).Message.ShouldContain("vf_region");
+        var keySource = EffectiveTablePolicy.Of(Allowed().WithMandatoryPredicate(KeySourcePolicy(), ["vf_keys"]), Orders);
+        Should.Throw<GatewayForbiddenException>(keySource.EnsureRowsCanBeFiltered).Message.ShouldContain("vf_keys");
+
+        var text = EffectiveTablePolicy.Of(Allowed().WithMandatoryPredicate("region = 'EU'", ["vf_text"]), Orders);
+        Should.Throw<GatewayForbiddenException>(text.EnsureRowsCanBeFiltered).Message.ShouldContain("vf_text");
     }
 
     [Theory]

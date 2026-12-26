@@ -737,6 +737,7 @@ public sealed partial class DbtSemanticManifestIngestionService
         if (pendingTables.Count > 0)
         {
             await _tableRepository.UpsertBatchWithFallbackAsync(pendingTables, cancellationToken).ConfigureAwait(false);
+            await SemanticModelVisibility.StoreAsync(_tableRepository, pendingTables, _logger, cancellationToken).ConfigureAwait(false);
             if (_tagImport is not null)
             {
                 foreach (var tableMeta in pendingTables)

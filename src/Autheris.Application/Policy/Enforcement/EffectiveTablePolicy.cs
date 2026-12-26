@@ -76,8 +76,8 @@ public sealed class EffectiveTablePolicy
         _decision.ColumnMasks is ColumnMaskPolicy masks && masks.TryGetSpec(column, out var spec) ? spec : null;
 
     /// <summary>
-    /// Refuses the request (403) when the rows cannot be filtered without the database of the source: a mandatory policy applies, or the row
-    /// policy reads another table or compares in a way that has no equal outside of it. Call it before the source is read.
+    /// Refuses the request (403) when the rows cannot be filtered without the database of the source: a part of the row policy reads another table
+    /// (a key source) or compares in a way that has no equal outside of it. Call it before the source is read.
     /// </summary>
     public void EnsureRowsCanBeFiltered()
     {
@@ -125,7 +125,8 @@ public sealed class EffectiveTablePolicy
 
     private bool CanFilterRows()
     {
-        if (_metadata is null || _decision.HasMandatoryRowPolicy || (_decision.RowPolicy is not null && RowPolicy is null))
+        // A mandatory policy is part of the typed policy; one that exists as text only cannot be told from a text that lost it.
+        if (_metadata is null || (_decision.RowPolicy is not null && RowPolicy is null) || (_decision.HasMandatoryRowPolicy && !_decision.RequireTypedRowPolicy().IsAllowed))
         {
             return false;
         }

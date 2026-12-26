@@ -32,7 +32,8 @@ internal static class DatasetCatalogStore
         bool? NonPersonal = null,
         bool DiscoveryHidden = false,
         bool SamplesDisabled = false,
-        IReadOnlySet<string>? HiddenColumns = null)
+        IReadOnlySet<string>? HiddenColumns = null,
+        bool Quarantined = false)
     {
         private static readonly DatasetTag[] NoTags = [];
         private static readonly string[] NoTagNames = [];
@@ -76,6 +77,7 @@ internal static class DatasetCatalogStore
         private readonly Dictionary<Guid, bool> _samplesDisabled = [];
         private readonly Dictionary<Guid, HashSet<string>> _hiddenColumns = [];
         private readonly HashSet<Guid> _poisoned = [];
+        private readonly HashSet<Guid> _quarantined = [];
         private readonly Dictionary<Guid, RowOverlay> _built = [];
 
         internal bool AllDegraded { get; init; }
@@ -112,6 +114,8 @@ internal static class DatasetCatalogStore
             list.Add(tag);
         }
 
+        internal void SetQuarantined(Guid id) => _quarantined.Add(id);
+
         internal void Poison(Guid id) => _poisoned.Add(id);
 
         internal RowOverlay Get(Guid tableId)
@@ -132,7 +136,7 @@ internal static class DatasetCatalogStore
             var discoveryHidden = _discoveryHidden.TryGetValue(tableId, out var dh) && dh;
             var samplesDisabled = _samplesDisabled.TryGetValue(tableId, out var sd) && sd;
             _hiddenColumns.TryGetValue(tableId, out var hiddenCols);
-            return _built[tableId] = RowOverlay.Create(list, minGroupSize, nonPersonal, discoveryHidden, samplesDisabled, hiddenCols);
+            return _built[tableId] = RowOverlay.Create(list, minGroupSize, nonPersonal, discoveryHidden, samplesDisabled, hiddenCols) with { Quarantined = _quarantined.Contains(tableId) };
         }
     }
 
@@ -157,7 +161,8 @@ internal static class DatasetCatalogStore
             Table = structural.Table with
             {
                 DiscoveryHidden = row.Degraded || row.DiscoveryHidden,
-                SamplesDisabled = row.SamplesDisabled
+                SamplesDisabled = row.SamplesDisabled,
+                Quarantined = row.Quarantined
             },
             Columns = columns,
             CatalogTags = row.TagNames,
@@ -280,7 +285,7 @@ internal static class DatasetCatalogStore
         await using (var cmd = conn.CreateCommand())
         {
             Enlist(cmd, tx);
-            cmd.CommandText = $"SELECT table_id, min_group_size, non_personal, discovery_hidden, samples_disabled FROM {dialect.Prefix}{SettingsTable}{filter}";
+            cmd.CommandText = $"SELECT table_id, min_group_size, non_personal, discovery_hidden, samples_disabled, dbt_health_status FROM {dialect.Prefix}{SettingsTable}{filter}";
             if (tableId is { } id)
             {
                 AddParameter(cmd, "@tid", id.ToString());
@@ -323,6 +328,10 @@ internal static class DatasetCatalogStore
                 }
 
                 set.SetDiscoveryFlags(rowId, rowDiscoveryHidden, rowSamplesDisabled);
+                if (reader.FieldCount > 5 && !reader.IsDBNull(5) && Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture) == (int)DbtModelHealthStatus.Quarantined)
+                {
+                    set.SetQuarantined(rowId);
+                }
             }
         }
 

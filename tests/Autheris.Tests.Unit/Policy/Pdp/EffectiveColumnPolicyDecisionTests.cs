@@ -57,6 +57,28 @@ public sealed class EffectiveColumnPolicyDecisionTests
         decision.GetEffectiveColumnAccess("region", table).ShouldBe(ColumnAccessLevel.Clear);
     }
 
+    /// <summary>A failed dbt test closes the rows on every channel that asks the decision point, but only a caller who may read the table learns of it.</summary>
+    [Fact]
+    public async Task A_quarantined_table_refuses_reads_after_the_grants_and_allows_what_is_no_read()
+    {
+        var f = new Fixture();
+        var table = f.AddTable();
+        var quarantined = table with { Table = table.Table with { Quarantined = true } };
+
+        TableQuarantine.Denies(await f.DecideAsync(quarantined)).ShouldBeFalse("a caller without a grant gets the usual refusal");
+
+        f.AddConsent(OwnerGrant(table));
+        (await f.DecideAsync(table)).IsAllowed.ShouldBeTrue();
+        foreach (var operation in new[] { AccessOperation.Read, AccessOperation.Execute })
+        {
+            var refused = await f.DecideAsync(quarantined, operation);
+            refused.IsAllowed.ShouldBeFalse();
+            TableQuarantine.Denies(refused).ShouldBeTrue();
+        }
+
+        (await f.DecideAsync(quarantined, AccessOperation.Discover)).IsAllowed.ShouldBeTrue("the table stays in the catalog");
+    }
+
     [Fact]
     public async Task Restricted_scope_masks_a_locally_classified_column_on_a_confidential_table()
     {

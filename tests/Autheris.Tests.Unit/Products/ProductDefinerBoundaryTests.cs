@@ -37,6 +37,20 @@ public sealed class ProductDefinerBoundaryTests
     }
 
     [Fact]
+    public async Task Definer_does_not_load_from_a_quarantined_base_object()
+    {
+        var suspects = SqlTable("lab", "public", "suspects", "id", "name");
+        suspects = suspects with { Table = suspects.Table with { Quarantined = true } };
+        var pipeline = Pipeline(extra: suspects);
+        const string sql = "SELECT s.id FROM lab.public.suspects s JOIN erp.public.orders o ON o.id = s.id";
+
+        var refused = await Should.ThrowAsync<WebSqlTableDeniedException>(() => ((IProductDefinerExecutor)pipeline.Service).ExecuteAsync(
+            new ProductDefiner(Product(sql, [suspects.Identifier, Orders.Identifier]), ProductLimits.Default), Request(sql), default));
+
+        refused.Message.ShouldContain("quarantined");
+    }
+
+    [Fact]
     public async Task Definer_rejects_sql_different_from_definition()
     {
         var pipeline = Pipeline();

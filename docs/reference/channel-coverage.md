@@ -29,6 +29,7 @@ Legend: **Yes** implemented · **Partial** implemented with restrictions (see no
 | Control | REST | OData | GraphQL | WebSQL | Trino | SQL endp. | Proc. | Analytics | OLAP | Async | Arrow | Stream | MCP |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Masking, row rules, virtual filters | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| dbt quarantine (rows of a table with a failed model or test) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | HitL step-up enforced | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Step-up challenge (`ticketId`) can be completed | Yes | Yes | Yes | Yes | No | Yes | Yes | Yes | ? | No | ? | ? | Partial (not `call_procedure`, `CALL` in `query_sql`) |
 | Fixed error messages (no internal text) | Yes | No | Partial | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

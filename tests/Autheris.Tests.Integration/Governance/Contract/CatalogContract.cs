@@ -13,7 +13,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Engine-agnostic contract suite for <c>ITableMetadataRepository</c>, <c>IDatasetSettingsRepository</c> (dataset tags, privacy and discovery settings), <c>ICatalogVersionFlusher</c>, <c>IPolicyEpochRepository</c>, <c>ICatalogChangeStore</c> and <c>IGovernanceRetentionStore</c> (catalog change feed retention; the manifest proposal purge is covered by <c>ManifestProposalContract</c>).
+/// Engine-agnostic contract suite for <c>ITableMetadataRepository</c>, <c>IDatasetSettingsRepository</c> (dataset tags, privacy and discovery settings), <c>ICatalogVersionFlusher</c>, <c>IPolicyEpochRepository</c>, <c>IDbtHealthStore</c>, <c>ICatalogChangeStore</c> and <c>IGovernanceRetentionStore</c> (catalog change feed retention; the manifest proposal purge is covered by <c>ManifestProposalContract</c>).
 /// </summary>
 public abstract partial class CatalogContract : GovernanceContractBase
 {

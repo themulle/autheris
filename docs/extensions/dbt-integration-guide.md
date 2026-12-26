@@ -13,7 +13,7 @@ The module connects dbt projects to Autheris governance:
 3. **Contract check.** [`DbtContractComparer`](../../modules/Autheris.Modules.Dbt/DbtContractComparer.cs) compares a manifest against the active table schemas and reports breaking changes for models with `contract.enforced: true`. The result is the `contractValidation` field of `POST /api/v1/integrations/dbt/sync?dryRun=true`.
 4. **Exposures.** [`DbtExposurePublisher`](../../modules/Autheris.Modules.Dbt/DbtExposurePublisher.cs) renders an `exposures.yaml` for dbt.
 
-Runtime health of dbt-backed tables is tracked by `DbtHealthCircuitBreaker` and enforced for GraphQL by `DbtHealthExecutionMiddleware`.
+Runtime health of dbt-backed tables is recorded by `DbtHealthCircuitBreaker` and stored with the catalog settings of the table, so it holds on every replica and after a restart. The rows of a quarantined table (a failed model or test) are handed out on no channel, also not from finished statements, jobs and materializations: the read decision of a caller who may read the table is refused with the reason `TABLE_IN_QUARANTINE`. The table stays in the catalog, row writes stay allowed, and a data product over the table is not loaded again but keeps the rows it has. GraphQL answers with the error code `TABLE_IN_QUARANTINE` and names degraded tables in the `dbt_health` extension. Run results that contain the model as successful and no failed test of it (`dbt build`) end the quarantine, and so does `POST /api/v1/integrations/dbt/health/reset`; results of passing tests alone do not. A failure of a table that the catalog does not contain is listed in `unattributedFailures`.
 
 ---
 
@@ -54,7 +54,7 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 | `/api/v1/integrations/dbt/proposals` | `GET` | Lists pending proposals as one page: query `cursor` and `limit` (default 50, at most 200), response `{ "items": [...], "nextCursor": ..., "totalCount": n }` (`nextCursor` is `null` on the last page). |
 | `/api/v1/integrations/dbt/proposals/{id}/decision` | `POST` | Decides a proposal. Body `{ "action": "APPROVE" \| "REJECT" }`; only a GatewayAdmin may decide. |
 | `/api/v1/integrations/dbt/exposures` | `GET` | Generates `exposures.yaml`. |
-| `/api/v1/integrations/dbt/run-results` | `POST` | Receives dbt run results. |
+| `/api/v1/integrations/dbt/run-results` | `POST` | Receives dbt run results. Tests are assigned to tables by the last imported manifest, whichever replica imported it. |
 | `/api/v1/integrations/dbt/health`, `/api/v1/integrations/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
 | `/api/v1/integrations/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest and replaces the semantic catalog; `?dryRun=true` (only `true` or `false`) checks it without writing. See [Semantic manifest import](#semantic-manifest-import). Size limit 10 MB. |
 | `/api/v1/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. Signature failures return the shared webhook `401` problem body; a byte-identical redelivery within 15 minutes is skipped as a duplicate (`200`); an unavailable replay store returns `503`. A verified event is acknowledged only: it neither quarantines nor fetches run results. |

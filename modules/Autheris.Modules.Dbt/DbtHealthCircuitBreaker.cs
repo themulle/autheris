@@ -1,7 +1,6 @@
 namespace Autheris.Modules.Dbt;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,64 +12,86 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
-public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
+/// <summary>
+/// Records dbt run results and answers the health of a table. The states are stored (<see cref="IDbtHealthStore"/>), so they hold on every replica
+/// and after a restart; the decision point refuses the reads of a quarantined table. This class keeps a copy for <see cref="CopyLifetime"/> for the
+/// channel that explains the refusal and names degraded tables.
+/// </summary>
+public sealed class DbtHealthCircuitBreaker(IDbtTestTargetMap testTargetMap, IDbtHealthStore store, TimeProvider time, ILogger<DbtHealthCircuitBreaker> logger) : IDbtHealthCircuitBreaker
 {
-    private readonly ConcurrentDictionary<TableIdentifier, DbtHealthState> _states = new();
-    private readonly IDbtTestTargetMap? _testTargetMap;
-    private readonly ILogger<DbtHealthCircuitBreaker>? _logger;
+    internal static readonly TimeSpan CopyLifetime = TimeSpan.FromSeconds(5);
 
-    public DbtHealthCircuitBreaker(
-        IDbtTestTargetMap? testTargetMap = null,
-        ILogger<DbtHealthCircuitBreaker>? logger = null)
-    {
-        _testTargetMap = testTargetMap;
-        _logger = logger;
-    }
+    private readonly IDbtTestTargetMap _testTargetMap = testTargetMap ?? throw new ArgumentNullException(nameof(testTargetMap));
+    private readonly ILogger<DbtHealthCircuitBreaker> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    private Copy? _copy;
 
-    public DbtHealthCircuitBreaker(ILogger<DbtHealthCircuitBreaker>? logger)
-        : this(null, logger)
-    {
-    }
+    private sealed record Copy(IReadOnlyDictionary<string, DbtHealthState> States, long ReadAt);
 
-    public ValueTask<DbtHealthState> GetTableHealthAsync(TableIdentifier table, CancellationToken ct = default)
-    {
-        // EXT-08: Exact match only; eliminate prefix collisions
-        if (_states.TryGetValue(table, out var exactState))
-        {
-            return ValueTask.FromResult(exactState);
-        }
+    public async ValueTask<DbtHealthState> GetTableHealthAsync(TableIdentifier table, CancellationToken ct = default) =>
+        // EXT-08: Exact match only; eliminate prefix collisions. Healthy if no adverse test run is recorded.
+        (await StatesAsync(ct).ConfigureAwait(false)).TryGetValue(table.ToString(), out var state)
+            ? state
+            : new DbtHealthState(table, DbtModelHealthStatus.Healthy, [], time.GetUtcNow());
 
-        // Default to Healthy if no adverse test run recorded
-        var defaultHealthy = new DbtHealthState(
-            table,
-            DbtModelHealthStatus.Healthy,
-            Array.Empty<DbtTestFailure>(),
-            DateTimeOffset.UtcNow);
-
-        return ValueTask.FromResult(defaultHealthy);
-    }
-
-    public Task<DbtHealthState> SetTableHealthAsync(
+    public async Task<DbtHealthState> SetTableHealthAsync(
         TableIdentifier table,
         DbtModelHealthStatus status,
         IReadOnlyList<DbtTestFailure> failures,
         CancellationToken ct = default)
     {
-        var newState = new DbtHealthState(table, status, failures, DateTimeOffset.UtcNow);
-        _states[table] = newState;
-
-        _logger?.LogInformation(
-            "dbt Circuit Breaker updated table {Table} to status {Status} with {Count} failure(s).",
-            table, status, failures.Count);
-
-        return Task.FromResult(newState);
+        var state = new DbtHealthState(table, status, failures, time.GetUtcNow());
+        await StoreAsync([state], ct).ConfigureAwait(false);
+        return state;
     }
 
-    public Task<IReadOnlyDictionary<TableIdentifier, DbtHealthState>> GetAllHealthStatesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<TableIdentifier, DbtHealthState>> GetAllHealthStatesAsync(CancellationToken ct = default) =>
+        (await StatesAsync(ct).ConfigureAwait(false)).Values.ToDictionary(static s => s.Table);
+
+    private async ValueTask<IReadOnlyDictionary<string, DbtHealthState>> StatesAsync(CancellationToken ct)
     {
-        IReadOnlyDictionary<TableIdentifier, DbtHealthState> snapshot =
-            new Dictionary<TableIdentifier, DbtHealthState>(_states);
-        return Task.FromResult(snapshot);
+        var copy = Volatile.Read(ref _copy);
+        if (copy is not null && time.GetElapsedTime(copy.ReadAt) < CopyLifetime)
+        {
+            return copy.States;
+        }
+
+        var readAt = time.GetTimestamp();
+        IReadOnlyDictionary<string, DbtHealthState> states;
+        try
+        {
+            states = (await store.ReadHealthAsync(ct).ConfigureAwait(false)).ToDictionary(static s => s.Table.ToString(), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Only the explanation is missing: a quarantined table is refused by the decision point, from its metadata.
+            _logger.LogWarning("The dbt health states could not be read ({ErrorType}); the last known ones stay in use.", ex.GetType().Name);
+            states = copy?.States ?? new Dictionary<string, DbtHealthState>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        Volatile.Write(ref _copy, new Copy(states, readAt));
+        return states;
+    }
+
+    /// <summary>Stores the states and returns the quarantined tables the catalog does not contain: their failure closes nothing.</summary>
+    private async Task<IReadOnlyList<string>> StoreAsync(IReadOnlyCollection<DbtHealthState> states, CancellationToken ct)
+    {
+        await store.WriteHealthAsync(states, ct).ConfigureAwait(false);
+        Volatile.Write(ref _copy, null);
+        foreach (var state in states)
+        {
+            _logger.LogInformation(
+                "dbt Circuit Breaker updated table {Table} to status {Status} with {Count} failure(s).",
+                state.Table, state.Status, state.ActiveFailures.Count);
+        }
+
+        var stored = await StatesAsync(ct).ConfigureAwait(false);
+        var unknown = states.Where(s => s.Status == DbtModelHealthStatus.Quarantined && !stored.ContainsKey(s.Table.ToString())).Select(static s => s.Table.ToString()).ToList();
+        if (unknown.Count > 0)
+        {
+            _logger.LogWarning("The dbt failures of {Tables} have no effect: the catalog does not contain the tables.", string.Join(", ", unknown));
+        }
+
+        return unknown;
     }
 
     public async Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, CancellationToken ct = default)
@@ -114,7 +135,8 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
         var tableStatuses = new Dictionary<TableIdentifier, DbtModelHealthStatus>();
         var unattributedFailures = new List<string>();
 
-        var knownModels = _testTargetMap?.GetKnownModels() ?? new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
+        await _testTargetMap.RefreshAsync(ct).ConfigureAwait(false);
+        var knownModels = _testTargetMap.GetKnownModels();
 
         if (root.TryGetProperty("results", out var resultsElem) && resultsElem.ValueKind == JsonValueKind.Array)
         {
@@ -143,8 +165,8 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                     uniqueId.StartsWith("seed.", StringComparison.OrdinalIgnoreCase))
                 {
                     var modelName = ExtractModelNameFromUniqueId(uniqueId);
-                    if ((_testTargetMap == null || !_testTargetMap.TryResolveModel(uniqueId, out var tableId)) &&
-                        (_testTargetMap == null || !_testTargetMap.TryResolveModel(modelName, out tableId)) &&
+                    if (!_testTargetMap.TryResolveModel(uniqueId, out var tableId) &&
+                        !_testTargetMap.TryResolveModel(modelName, out tableId) &&
                         !knownModels.TryGetValue(modelName, out tableId))
                     {
                         // A model the last manifest sync did not map has no catalog identity; its failure is reported as unattributed.
@@ -152,7 +174,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                             string.Equals(status, "fail", StringComparison.OrdinalIgnoreCase))
                         {
                             unattributedFailures.Add(uniqueId);
-                            _logger?.LogWarning("Unattributed model failure for {UniqueId}: no matching catalog table found.", uniqueId);
+                            _logger.LogWarning("Unattributed model failure for {UniqueId}: no matching catalog table found.", uniqueId);
                         }
 
                         continue;
@@ -198,7 +220,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                         var testPart = parts.Length >= 3 ? parts[2] : uniqueId;
 
                         IReadOnlyList<TableIdentifier> targetTables;
-                        if (_testTargetMap != null && _testTargetMap.TryResolveTest(uniqueId, out var resolved) && resolved.Count > 0)
+                        if (_testTargetMap.TryResolveTest(uniqueId, out var resolved) && resolved.Count > 0)
                         {
                             targetTables = resolved;
                         }
@@ -213,7 +235,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                             else
                             {
                                 unattributedFailures.Add(uniqueId);
-                                _logger?.LogWarning("Unattributed test failure for {UniqueId}: no matching model found.", uniqueId);
+                                _logger.LogWarning("Unattributed test failure for {UniqueId}: no matching model found.", uniqueId);
                                 targetTables = Array.Empty<TableIdentifier>();
                             }
                         }
@@ -253,29 +275,25 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
             }
         }
 
-        // Apply health state updates
-        foreach (var (tableId, status) in tableStatuses)
-        {
-            var failures = tableFailures.TryGetValue(tableId, out var list) ? list : (IReadOnlyList<DbtTestFailure>)Array.Empty<DbtTestFailure>();
-            await SetTableHealthAsync(tableId, status, failures, ct).ConfigureAwait(false);
-        }
+        unattributedFailures.AddRange(await StoreAsync(
+            [.. tableStatuses.Select(t => new DbtHealthState(t.Key, t.Value, tableFailures.TryGetValue(t.Key, out var list) ? list : [], time.GetUtcNow()))], ct).ConfigureAwait(false));
 
         return new DbtRunResultsReport(dbtVersion, generatedAt, totalElapsedTime, resultsList, unattributedFailures);
     }
 
-    public Task ResetTableHealthAsync(TableIdentifier table, CancellationToken ct = default)
+    public async Task ResetTableHealthAsync(TableIdentifier table, CancellationToken ct = default)
     {
         // EXT-08: Exact match only
-        _states.TryRemove(table, out _);
-        _logger?.LogInformation("dbt Circuit Breaker reset table health for {Table}.", table);
-        return Task.CompletedTask;
+        await store.ClearHealthAsync(table, ct).ConfigureAwait(false);
+        Volatile.Write(ref _copy, null);
+        _logger.LogInformation("dbt Circuit Breaker reset table health for {Table}.", table);
     }
 
-    public Task ResetAllAsync(CancellationToken ct = default)
+    public async Task ResetAllAsync(CancellationToken ct = default)
     {
-        _states.Clear();
-        _logger?.LogInformation("dbt Circuit Breaker reset all table health states.");
-        return Task.CompletedTask;
+        await store.ClearHealthAsync(null, ct).ConfigureAwait(false);
+        Volatile.Write(ref _copy, null);
+        _logger.LogInformation("dbt Circuit Breaker reset all table health states.");
     }
 
     private static List<DbtTestFailure> EnsureFailureList(Dictionary<TableIdentifier, List<DbtTestFailure>> dict, TableIdentifier table)

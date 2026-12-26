@@ -156,8 +156,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
                 childMetadata.Identifier,
                 allowed: false,
                 batchesExecuted: 0,
-                rowsMaterialized: 0,
-                ct).ConfigureAwait(false);
+                rowsMaterialized: 0, ct).ConfigureAwait(false);
             childPolicy.EnsureRowsCanBeFiltered();
         }
 

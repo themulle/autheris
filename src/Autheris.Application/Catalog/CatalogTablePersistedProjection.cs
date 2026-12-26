@@ -461,7 +461,7 @@ public sealed class CatalogTablePersistedProjection
             ["Table.EnforcementMode"] = notWritten, ["Table.PhysicalDatabaseName"] = notWritten, ["Table.Location"] = notWritten,
             ["Table.RlsExpression"] = notWritten, ["Table.SmallGroupStrategy"] = notWritten,
             ["Table.ExpectedRows"] = notWritten, ["Table.Tags"] = overlay,
-            ["Table.DiscoveryHidden"] = overlay, ["Table.SamplesDisabled"] = overlay,
+            ["Table.DiscoveryHidden"] = overlay, ["Table.SamplesDisabled"] = overlay, ["Table.Quarantined"] = overlay,
             ["Table.IsDelegatedSource"] = derived, ["Table.Dialect"] = derived,
             ["TableColumn.Name"] = derived, ["TableColumn.Semantics"] = derived, ["TableColumn.WriteProtected"] = notWritten,
             ["TableColumn.DiscoveryHidden"] = overlay,

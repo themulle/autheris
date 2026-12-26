@@ -3,11 +3,13 @@ namespace Autheris.Modules.Dbt;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
-public sealed class DbtTestTargetMap : IDbtTestTargetMap
+public sealed class DbtTestTargetMap(IDbtHealthStore store) : IDbtTestTargetMap
 {
     private sealed record Mapping(
         Dictionary<string, TableIdentifier> ModelToTable,
@@ -33,6 +35,34 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
         }
 
         _mapping = new Mapping(modelDict, testDict);
+    }
+
+    public async Task SaveAsync(CancellationToken ct = default)
+    {
+        if (_mapping is not { } mapping)
+        {
+            return;
+        }
+
+        var testsOf = mapping.TestToModels.SelectMany(static t => t.Value.Select(model => (Model: model, Test: t.Key))).ToLookup(static t => t.Model, static t => t.Test, StringComparer.OrdinalIgnoreCase);
+
+        // the map also holds the short name of each model; the unique id is the one with parts
+        await store.ReplaceModelsAsync(
+            [.. mapping.ModelToTable.Where(static m => m.Key.Contains('.', StringComparison.Ordinal)).Select(m => new DbtModelTests(m.Key, m.Value, [.. testsOf[m.Key].Order(StringComparer.Ordinal)]))], ct)
+            .ConfigureAwait(false);
+    }
+
+    public async Task RefreshAsync(CancellationToken ct = default)
+    {
+        var models = await store.ReadModelsAsync(ct).ConfigureAwait(false);
+        if (models.Count > 0)
+        {
+            Replace(
+                models.SelectMany(static m => new[] { KeyValuePair.Create(m.UniqueId, m.Table), KeyValuePair.Create(m.UniqueId.Split('.')[^1], m.Table) })
+                    .DistinctBy(static m => m.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase),
+                models.SelectMany(static m => m.Tests.Select(test => (Test: test, m.UniqueId))).GroupBy(static t => t.Test, static t => t.UniqueId, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(static g => g.Key, static g => (IReadOnlyList<string>)[.. g], StringComparer.OrdinalIgnoreCase));
+        }
     }
 
     public bool TryResolveTest(string testUniqueId, out IReadOnlyList<TableIdentifier> tables)

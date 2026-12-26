@@ -72,7 +72,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     }
 
     [Fact]
-    public void UnknownPredicateNode_IsRefused()
+    public void UnknownPredicateNode_DeniesAllRows()
     {
         var unsupported = new FunctionCallExpression(new SqlQualifiedName("upper"), [Col("region")]);
         var policy = Policy(Predicate(Binary(unsupported, BinaryOperator.Equal, Str("EU"))));
@@ -81,7 +81,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     }
 
     [Fact]
-    public void UnknownNodeInAShortCircuitedBranch_IsStillRefused()
+    public void UnknownNodeInAShortCircuitedBranch_StillDeniesAllRows()
     {
         var unsupported = new FunctionCallExpression(new SqlQualifiedName("upper"), [Col("region")]);
         var expression = Binary(
@@ -93,7 +93,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     }
 
     [Fact]
-    public void ColumnUnknownToTheMetadata_IsRefused()
+    public void ColumnUnknownToTheMetadata_DeniesAllRows()
     {
         var policy = Policy(Predicate(Binary(Col("secret"), BinaryOperator.Equal, Str("x"))));
 
@@ -225,7 +225,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     }
 
     [Fact]
-    public void Decision_WhoseTextDriftedFromTheTypedPolicy_IsRefused()
+    public void Decision_WhoseTextDriftedFromTheTypedPolicy_DeniesAllRows()
     {
         var policy = Policy(Predicate(Binary(Col("region"), BinaryOperator.Equal, Param("p1")), ("p1", "US", SqlParameterType.String)));
         var decision = TableAccessDecision.Allowed(Table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)

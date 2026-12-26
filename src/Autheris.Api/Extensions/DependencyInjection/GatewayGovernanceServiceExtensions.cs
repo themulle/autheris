@@ -335,6 +335,9 @@ public static partial class GatewayGovernanceServiceExtensions
             new MetadataProposalSetWriter(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<ITableMetadataRepository>()));
         // Issue #1971: glossaries with their own generation (a glossary changes no table).
         services.AddSingleton<Autheris.Application.Catalog.Glossary.IGlossaryStore>(sp => new GlossaryStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        // Issue #2066: dbt health and model tests, stored with the catalog settings so that every replica knows them.
+        services.AddSingleton<Autheris.Application.Catalog.Semantic.IDbtHealthStore>(sp =>
+            new DbtHealthStore(sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>() ?? TimeProvider.System));
         // Issue #1122: Unity Catalog provisioning ledger and feedback (writes carry their audit in the governance transaction).
         services.AddSingleton<Autheris.Application.Governance.Provisioning.IUcProvisioningStore>(sp =>
             new UcProvisioningStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>(), timeProvider: sp.GetService<TimeProvider>()));

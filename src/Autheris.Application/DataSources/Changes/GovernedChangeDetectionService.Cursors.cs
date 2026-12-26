@@ -134,6 +134,14 @@ public sealed partial class GovernedChangeDetectionService
         return payload;
     }
 
+    /// <summary>The changes are compared with the rows of the caller here, not in the database: a policy that needs the database is refused.</summary>
+    private static EffectiveTablePolicy RowPolicyOf(TableAccessDecision decision, TableMetadata metadata)
+    {
+        var policy = EffectiveTablePolicy.Of(decision, metadata);
+        policy.EnsureRowsCanBeFiltered();
+        return policy;
+    }
+
     /// <summary>VF-11: a table is scoped when rows differ per caller: any row-level filter (row policy or virtual filter).</summary>
     private static bool IsScopedTable(TableAccessDecision decision) => decision.HasRowFilter;
 

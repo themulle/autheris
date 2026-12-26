@@ -19,8 +19,8 @@ public class DbtHealthCircuitBreakerTests
 
     public DbtHealthCircuitBreakerTests()
     {
-        _testTargetMap = new DbtTestTargetMap();
-        _circuitBreaker = new DbtHealthCircuitBreaker(_testTargetMap);
+        _testTargetMap = new DbtTestTargetMap(new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore());
+        _circuitBreaker = new DbtHealthCircuitBreaker(_testTargetMap, new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<DbtHealthCircuitBreaker>.Instance);
 
         var models = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase)
         {
@@ -346,5 +346,60 @@ public class DbtHealthCircuitBreakerTests
 
         (await _circuitBreaker.GetTableHealthAsync(tableA)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
         (await _circuitBreaker.GetTableHealthAsync(tableB)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
+    }
+
+    [Fact]
+    public async Task A_run_result_counts_on_every_replica_and_after_a_restart()
+    {
+        var store = new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var orders = new TableIdentifier("corp_dw", "sales", "orders");
+        (DbtTestTargetMap Map, DbtHealthCircuitBreaker Breaker) Replica()
+        {
+            var map = new DbtTestTargetMap(store);
+            return (map, new DbtHealthCircuitBreaker(map, store, clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DbtHealthCircuitBreaker>.Instance));
+        }
+
+        // One replica imports the manifest, a second one gets the run results, a third one answers.
+        var importer = Replica();
+        importer.Map.Replace(
+            new Dictionary<string, TableIdentifier> { ["model.corp.orders"] = orders, ["orders"] = orders },
+            new Dictionary<string, IReadOnlyList<string>> { ["test.corp.assert_totals.abc"] = ["model.corp.orders"] });
+        await importer.Map.SaveAsync();
+        var (reader, other) = (Replica().Breaker, Replica().Breaker);
+        (await reader.GetTableHealthAsync(orders)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
+
+        const string failed = """{"results":[{"unique_id":"test.corp.assert_totals.abc","status":"fail","failures":3,"message":"totals differ"}]}""";
+        var report = await other.RecordRunResultsAsync(new MemoryStream(Encoding.UTF8.GetBytes(failed)));
+
+        report.UnattributedFailures.ShouldBeEmpty("a singular test is found by the stored manifest, not by its name");
+        (await other.GetTableHealthAsync(new TableIdentifier("CORP_DW", "sales", "Orders"))).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
+        clock.Advance(DbtHealthCircuitBreaker.CopyLifetime);
+        (await reader.GetTableHealthAsync(orders)).ActiveFailures.ShouldHaveSingleItem().Message.ShouldBe("totals differ");
+        (await Replica().Breaker.GetTableHealthAsync(orders)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
+
+        await other.ResetTableHealthAsync(orders);
+        clock.Advance(DbtHealthCircuitBreaker.CopyLifetime);
+        (await reader.GetTableHealthAsync(orders)).Status.ShouldBe(DbtModelHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task The_states_are_read_once_per_interval_and_the_last_ones_outlive_a_failed_read()
+    {
+        var store = new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var breaker = new DbtHealthCircuitBreaker(new DbtTestTargetMap(store), store, clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DbtHealthCircuitBreaker>.Instance);
+        var orders = new TableIdentifier("corp_dw", "sales", "orders");
+        await breaker.SetTableHealthAsync(orders, DbtModelHealthStatus.Quarantined, []);
+
+        for (var i = 0; i < 5; i++)
+        {
+            (await breaker.GetTableHealthAsync(orders)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
+        }
+
+        store.Reads.ShouldBe(1);
+        store.Unavailable = true;
+        clock.Advance(DbtHealthCircuitBreaker.CopyLifetime);
+        (await breaker.GetTableHealthAsync(orders)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
     }
 }

@@ -297,6 +297,7 @@ A retired key cannot authenticate entries after the rotation point, but whoever 
   | `0010` | runs and proposals of metadata imports | `0008` |
   | `0011` | lifecycle, intake decisions, load runs and refresh requests of data products | `0008` |
   | `0012` | glossaries | `0008` |
+  | `0013` | dbt health and model tests in the catalog settings of a table (three columns, no table) | `0008` |
 
 - **Running replicas during an upgrade with schema steps.** With `governanceMigrationJob.enabled=true` the job commits the steps before the first new pod is scheduled.
   - *Every step allows the running release* (table above, release notes): nothing has to be set, the old replicas stay ready. A replica of the old build that restarts next to the newer schema does not start without `AllowNewerSchema` (last bullets); set it on the running release first when that matters to you.

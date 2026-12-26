@@ -33,8 +33,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
   deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
 - Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
+- Governance schema: step 0013 adds three nullable columns and no table. Version 3.5.0 stays ready next to it, and a separate runtime login needs no
+  new rights.
+- With the dbt module, a failed dbt model or test now closes the table on every channel, not only in GraphQL. Results of a
+  run that contain the model as successful and no failed test of it (`dbt build`) open the table again, results of `dbt test` alone do not;
+  `POST /api/v1/integrations/dbt/health/reset` does it by hand. Until the first run results after the
+  upgrade no table is quarantined, because the states were kept in memory before.
+- Semantic models that an import hides (no `product_owner`, `visibility: hidden`, an unresolved base table) disappear from the catalog of users with
+  the next import. A model that was stored as hidden stays hidden when the manifest shows it later, unless its product is new; the log names it. Show
+  it with the dataset settings.
 
 ### Changed
+- The dbt quarantine applies on every channel and replica and survives a restart (#2066). The rows of a table whose dbt model or tests failed are
+  refused with the reason `TABLE_IN_QUARANTINE`, also from finished statements, jobs and materializations. The table stays in the catalog, row
+  writes stay allowed, and a data product over it keeps its rows and is not loaded from it.
+- Run results are assigned to tables by the last imported manifest, also when another replica imported it.
+- A request whose row policy cannot be evaluated without the database of the source is refused with 403 instead of returning nothing (#2066): a
+  relation to another source whose target has a grant scope with a key source, and an aggregate over an HTTP or plugin table with a mandatory row policy that reads its keys from another table. A mandatory
+  row policy without a key source (for example `region = 'EU'`) is applied on HTTP and plugin tables, data products and relations instead of being
+  refused.
 - `requireResolvableApprover` of a workflow route is gone from the answers of the admin API. It had no effect, because Data Governance can decide
   every request without another approver. The field is still accepted in requests and ignored.
 - An import of a semantic manifest that is not authorized to change the product of a model keeps the stored definition of that model and the
@@ -45,6 +62,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When memory for finished statement results is needed, results that nobody fetches any longer are released before those of a large account that is in use.
 
 ### Fixed
+- Semantic models that an import keeps hidden are stored as hidden. Before, users with a grant or with visibility of the container saw them (#2066).
+- A grant with a scope per cell whose key source table is inactive is refused like a grant with one scope.
 - A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its
   result when grants of others are written before it is fetched. It ends when a new query would be decided differently: after a change of the
   definition, the column classes or the source masks of the product, also one of a base column that the product takes over only with its next

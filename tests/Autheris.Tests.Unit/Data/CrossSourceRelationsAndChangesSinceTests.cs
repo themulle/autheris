@@ -703,10 +703,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
     [InlineData(true)]
     [InlineData(false)]
     [Trait("Category", "Security")]
-    public async Task ResolveRelation_ChildWithAPolicyThatReadsAnotherTable_Forbidden(bool mandatory)
+    public async Task ResolveRelation_ChildWithVirtualFilter_Forbidden(bool mandatory)
     {
-        // VF-02: the policy (a Virtual Filter, a grant scope with a key source) is a subquery; it cannot be evaluated on the rows that were read, so
-        // the relation is refused and not empty.
+        // VF-02: a Virtual Filter and a grant scope with a key source are subqueries, which the rows that were read cannot answer.
         var keySource = Autheris.Tests.Unit.Policy.Enforcement.EffectiveTablePolicyTests.KeySourcePolicy();
         var (resolver, relation, customers, pdp) = CreateCustomerResolver(
         [

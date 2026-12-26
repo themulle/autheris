@@ -153,7 +153,10 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         }
     }
 
-    public async ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default)
+    public async ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default) =>
+        TableQuarantine.Apply(await DecideAccessAsync(request, ct).ConfigureAwait(false), request);
+
+    private async ValueTask<TableAccessDecision> DecideAccessAsync(AccessRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 

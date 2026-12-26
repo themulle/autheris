@@ -169,6 +169,7 @@ public abstract class CatalogTransactionalMergeContractTestsBase
         var id = SemanticVirtualTables.IdentifierFor("orders_source");
         InvalidateCache();
         var stored = (await Repo.GetTableMetadataAsync(id))!;
+        stored.Table.DiscoveryHidden.ShouldBeTrue("a model without an owner is stored as hidden");
 
         // stored governance: a mask, a classification, a group size and a required filter, then a deactivation by an administrator (no origin marker)
         await Repo.UpsertTableMetadataAsync(stored with

@@ -202,8 +202,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
 
         EnsurePrimaryKeyColumnsClear(metadata, decision);
 
-        // VF-11: on a scoped table (row-level filter) a removal is only disclosed with a pre-image proving that the caller could see
-        // the row. A provider without pre-images cannot serve it, and it is refused before any change is read (never a silent drop of removals).
+        // VF-11: a removal on a scoped table needs a pre-image that the caller could see; without them the read is refused, not cut.
         if (IsScopedTable(decision) && !_versionProvider.ProvidesPreImages)
         {
             throw new GatewaySecurityException(
@@ -211,10 +210,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
                 ChangeDetectionErrorCodes.ChangeTrackingNotSupported);
         }
 
-        // The changes are compared with the rows of the caller here, not in the database.
-        var rowPolicy = EffectiveTablePolicy.Of(decision, metadata);
-        rowPolicy.EnsureRowsCanBeFiltered();
-
+        var rowPolicy = RowPolicyOf(decision, metadata);
         var currentVersion = await _versionProvider.GetCurrentVersionAsync(request.Table, ct).ConfigureAwait(false)
             ?? throw new GatewaySecurityException(
                 $"Table '{request.Table}' does not support change tracking.",
