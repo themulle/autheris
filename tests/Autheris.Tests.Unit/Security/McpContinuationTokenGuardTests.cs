@@ -83,6 +83,76 @@ public sealed class McpContinuationTokenGuardTests
         guarded.InjectionWithheld.ShouldBe(0);
     }
 
+    /// <summary>Two page tokens of the test hosts that a filter once damaged: the same key, statement, caller and second give the same tokens again.</summary>
+    [Theory]
+    [InlineData(false, 1798213173L, "Fc681gswJighhH5KHURxOkTWFZHjxzVQA")]
+    [InlineData(true, 1798158569L, "Op019Vb5s7TjWl02EN0nPjlOoSx9Kx")]
+    public void Known_page_token_with_a_piece_like_an_iban_survives_the_filters(bool keyset, long expiry, string piece)
+    {
+        var lifetime = TimeSpan.FromMinutes(15);
+        var codec = new WebSqlPageTokenCodec(
+            new CompiledSqlAuditDigester(Options.Create(new GatewayOptions { GovernanceDb = new GovernanceDbOptions { AuditHmacKeyVaultRef = "AUDIT" } }), new InMemoryKeyVaultSecretProvider(CompiledSqlAuditDigester.DeriveAuditKeyFromMaster("DEV_INSECURE_TEST_KEY_ONLY"u8.ToArray()))),
+            new ManualClock(DateTimeOffset.FromUnixTimeSeconds(expiry) - lifetime));
+        ClaimsPrincipal Caller(string sid) => new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid)], "TestAuth"));
+        using var scope = GatewayMintedValues.Begin();
+        var token = keyset
+            ? codec.EncodeKeysetToken("SELECT id, label FROM default.main.mcp_paged_ledger ORDER BY id", null, Caller("S-1-5-MCP-E2E-USER"), "default", SqlTransports.Mcp, 50, 10, 6, "1a9074c349bcecb4", [50], lifetime)!
+            : codec.EncodeToken("SELECT id, label FROM default.main.mcp_http_rows ORDER BY id", null, Caller("S-1-MCP-HTTP-USER"), "default", SqlTransports.Mcp, 200, 100, 3, lifetime);
+        token.ShouldContain(piece);
+
+        var guarded = Guard().Apply("surface", JsonSerializer.Serialize(new { next = token, rows = new[] { new { iban = piece } } }));
+
+        var root = JsonNode.Parse(guarded.Body)!;
+        root["next"]!.GetValue<string>().ShouldBe(token);
+        root["rows"]![0]!["iban"]!.GetValue<string>().ShouldBe(IbanMask);
+    }
+
+    /// <summary>The trace id is the reference for the support; the same characters in the data are filtered.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Error_answer_keeps_its_trace_id_and_correlation_id(bool fromClient)
+    {
+        var id = HexLookalike();
+        using var activity = new Activity("request");
+        activity.SetIdFormat(ActivityIdFormat.W3C);
+        activity.SetParentId(ActivityTraceId.CreateFromString(fromClient ? "0af7651916cd43dd8448eb211c80319c" : id), ActivitySpanId.CreateRandom());
+        activity.Start();
+
+        var body = await InvokeHttpAsync(
+            async ctx =>
+            {
+                ctx.Items[CorrelationIdMiddleware.ItemKey].ShouldBe(id);
+                await ctx.Response.WriteAsJsonAsync(new { traceId = activity.TraceId.ToHexString(), correlationId = id, detail = id[..^1] + " and DE89370400440532013000" });
+            },
+            ctx => ctx.Items[CorrelationIdMiddleware.ItemKey] = id);
+
+        body["traceId"]!.GetValue<string>().ShouldBe(activity.TraceId.ToHexString());
+        body["correlationId"]!.GetValue<string>().ShouldBe(id);
+        body["detail"]!.GetValue<string>().ShouldNotContain("DE89370400440532013000");
+    }
+
+    [Fact]
+    public void Value_that_is_an_iban_as_a_whole_is_filtered_even_when_it_is_marked()
+    {
+        using var scope = GatewayMintedValues.Begin();
+        GatewayMintedValues.Mark("DE89370400440532013000");
+
+        Guard().Apply("surface", """{"id":"DE89370400440532013000"}""").Body.ShouldNotContain("DE89370400440532013000");
+    }
+
+    /// <summary>The ids of data sources and stored contracts have this form: no group of it is long enough for an IBAN.</summary>
+    [Fact]
+    public void Id_with_hyphens_is_never_taken_for_an_iban()
+    {
+        var hex = HexLookalike();
+        var guid = Guid.ParseExact(hex, "N");
+        Guard().Apply("surface", JsonSerializer.Serialize(new { id = "ds-" + hex })).Body.ShouldNotContain(hex);
+        var hyphens = "ds-" + guid.ToString("D");
+
+        Guard().Apply("surface", JsonSerializer.Serialize(new { id = hyphens })).Body.ShouldContain(hyphens);
+    }
+
     [Theory]
     [InlineData("query_sql", "next")]
     [InlineData("get_changes", "nextCursor")]
@@ -320,9 +390,26 @@ public sealed class McpContinuationTokenGuardTests
 
     private static AgentOutputGuard Guard() => new(new SemanticPromptGuardrail(), Options.Create(new GatewayOptions()));
 
-    private static async Task<JsonNode> InvokeHttpAsync(RequestDelegate next)
+    /// <summary>32 hexadecimal digits with a piece that passes the IBAN check.</summary>
+    private static string HexLookalike()
+    {
+        var guard = Guard();
+        for (var i = 0; i < 2_000_000; i++)
+        {
+            var hex = Convert.ToHexStringLower(SHA256.HashData(BitConverter.GetBytes(i)))[..32];
+            if (!guard.Apply("surface", $$"""{"id":"{{hex}}"}""").Body.Contains(hex, StringComparison.Ordinal))
+            {
+                return hex;
+            }
+        }
+
+        throw new InvalidOperationException("No lookalike found.");
+    }
+
+    private static async Task<JsonNode> InvokeHttpAsync(RequestDelegate next, Action<HttpContext>? prepare = null)
     {
         var ctx = new DefaultHttpContext { User = User };
+        prepare?.Invoke(ctx);
         ctx.Request.Path = "/api/v1/sql";
         ctx.Request.Method = "POST";
         ctx.Response.Body = new MemoryStream();

@@ -108,6 +108,8 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
                 : IdempotentResponses.ResolveExisting(context, existing, requestHash);
         }
 
+        // The tokens of the answer are stored with it: a replay may go to an agent token, whose answers are filtered.
+        using var mintedValues = Autheris.Application.Security.GatewayMintedValues.BeginIfNone();
         object? result;
         try
         {

@@ -3,6 +3,7 @@ namespace Autheris.Application.Security;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 
@@ -27,8 +28,22 @@ public static class GatewayMintedValues
     {
         var scope = new GatewayMintedValueScope(Ambient.Value);
         Ambient.Value = scope;
+
+        // The reference a caller gives to the support: the trace id, which is also the correlation id of a request that brings none. It is 32
+        // hexadecimal digits by its type, so it carries no text even when it comes from the traceparent header of the client.
+        if (Activity.Current is { } activity)
+        {
+            scope.Add(activity.TraceId.ToHexString());
+        }
+
         return scope;
     }
+
+    /// <summary>
+    /// Opens a scope only when the request has none, for a component that stores minted tokens for a later answer: that answer may go through
+    /// an output guardrail even though this one does not. Synchronous on purpose, like <see cref="Begin"/>.
+    /// </summary>
+    public static IDisposable? BeginIfNone() => Ambient.Value is null ? Begin() : null;
 
     /// <summary>
     /// Marks an opaque value and returns it. Call it only where the gateway creates the value, has verified its signature or reads it from its
