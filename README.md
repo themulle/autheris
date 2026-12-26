@@ -54,7 +54,7 @@ Optional capabilities outside the core enforcement pipeline are isolated into mo
 | **CDC & Event Webhooks** | SQL Server Change Tracking, custom query pollers (any source, PostgreSQL included), and outbound event webhooks (consent workflow webhooks stay in core) | `Gateway:Modules:Enabled = ["events"]` / `autheris-full` |
 | **Lineage** | Downstream lineage impact analysis and OpenLineage export (the table access report stays in core) | `Gateway:Modules:Enabled = ["lineage"]` / `autheris-full` |
 
-See the [Simplification Migration Guide](docs/operations/migration-simplification.md) for removed integrations and configuration keys.
+For an upgrade from 3.4.0 work through the [upgrade checklist](docs/operations/upgrade-3.4-to-3.5.md). See the [Simplification Migration Guide](docs/operations/migration-simplification.md) for removed integrations and configuration keys.
 
 ## Quick start
 
