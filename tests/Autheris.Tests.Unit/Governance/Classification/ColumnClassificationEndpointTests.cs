@@ -50,9 +50,25 @@ public sealed class ColumnClassificationEndpointTests
     }
 
     [Fact]
-    public async Task Patch_ClearProtection()
+    [Trait("Category", "Security")]
+    public async Task Patch_LoweringSecret_Is422AndWritesNothing()
     {
         var f = Create(columnOverride: ProtectionClass.Secret);
+
+        foreach (var body in new[] { """{"protection":{"clear":true}}""", """{"protection":{"class":"CONFIDENTIAL"}}""" })
+        {
+            var result = await Patch(f, Http(GovernanceAdmin(), body: body));
+            Status(result).ShouldBe(StatusCodes.Status422UnprocessableEntity);
+        }
+
+        f.Store.Writes.ShouldBeEmpty();
+        f.Audits.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Patch_ClearProtection()
+    {
+        var f = Create(tableClass: ProtectionClass.Internal, columnOverride: ProtectionClass.Confidential);
 
         var result = await Patch(f, Http(GovernanceAdmin(), body: """{"protection":{"clear":true}}"""));
 

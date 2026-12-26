@@ -209,21 +209,6 @@ public sealed class ManagedSecretStoreTests : IDisposable
         Text(Provider(KeyC).GetSecretBytes(Ref)).ShouldBe("v1-secret");
     }
 
-    private sealed class StoreWithListHook(IDatasourceSecretStore inner, Action listed) : IDatasourceSecretStore
-    {
-        public DatasourceSecretRecord? Find(string normalizedRef) => inner.Find(normalizedRef);
-        public bool TryInsert(DatasourceSecretRecord record) => inner.TryInsert(record);
-        public bool TryReplace(DatasourceSecretRecord record, byte[] expectedCiphertext) => inner.TryReplace(record, expectedCiphertext);
-        public int PurgeExpiredPrevious(DateTimeOffset now) => inner.PurgeExpiredPrevious(now);
-
-        public IReadOnlyList<DatasourceSecretRecord> ListNotUnderKey(string primaryKekId, string afterRef, int limit)
-        {
-            var rows = inner.ListNotUnderKey(primaryKekId, afterRef, limit);
-            listed();
-            return rows;
-        }
-    }
-
     [Fact]
     public void KeyRotation_WithoutTheOldKey_FailsClosed_AndRowsStayUntouched()
     {
@@ -368,5 +353,20 @@ public sealed class ManagedSecretStoreTests : IDisposable
 
         Text(provider.GetSecretBytes(Ref)).ShouldBe("v1-secret");
         _store.Rows.ShouldBeEmpty();
+    }
+
+    private sealed class StoreWithListHook(IDatasourceSecretStore inner, Action listed) : IDatasourceSecretStore
+    {
+        public DatasourceSecretRecord? Find(string normalizedRef) => inner.Find(normalizedRef);
+        public bool TryInsert(DatasourceSecretRecord record) => inner.TryInsert(record);
+        public bool TryReplace(DatasourceSecretRecord record, byte[] expectedCiphertext) => inner.TryReplace(record, expectedCiphertext);
+        public int PurgeExpiredPrevious(DateTimeOffset now) => inner.PurgeExpiredPrevious(now);
+
+        public IReadOnlyList<DatasourceSecretRecord> ListNotUnderKey(string primaryKekId, string afterRef, int limit)
+        {
+            var rows = inner.ListNotUnderKey(primaryKekId, afterRef, limit);
+            listed();
+            return rows;
+        }
     }
 }
