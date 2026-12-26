@@ -143,6 +143,7 @@ public sealed partial class ExternalCatalogReader
             var artifactsByTable = _artifactStore is null
                 ? null
                 : await _artifactStore.GetAllForTablesAsync(pageTables.Select(static t => t.Table.Id).ToList(), ct).ConfigureAwait(false);
+            var hiddenTexts = await HiddenTextColumnsAsync(pageTables, ct).ConfigureAwait(false);
             foreach (var table in pageTables)
             {
                 var owners = ownersByTable.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
@@ -152,10 +153,8 @@ public sealed partial class ExternalCatalogReader
                 versions.TryGetValue(table.Identifier.ToString(), out var ver);
                 productOrigins.TryGetValue(table.Identifier, out var resolvedOrigin);
                 dtos.Add(MapAppObject(
-                    table,
-                    owners,
-                    artifacts,
-                    ver?.Seq,
+                    table, hiddenTexts[table.Identifier],
+                    owners, artifacts, ver?.Seq,
                     CanViewHiddenColumns(table, visibility),
                     protectionsByTable.GetValueOrDefault(table.Identifier),
                     resolvedOrigin));

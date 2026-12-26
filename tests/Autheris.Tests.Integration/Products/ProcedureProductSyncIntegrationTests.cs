@@ -349,6 +349,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             procedureRegistry: registry);
 
         var reader = new ExternalCatalogReader(
+            Store.Services.GetRequiredService<IClassificationRepository>(),
             Store.TableMetadata,
             discovery,
             Store.Consents,
@@ -502,6 +503,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             procedureRegistry: registry);
 
         var reader = new ExternalCatalogReader(
+            Store.Services.GetRequiredService<IClassificationRepository>(),
             Store.TableMetadata,
             discovery,
             Store.Consents,

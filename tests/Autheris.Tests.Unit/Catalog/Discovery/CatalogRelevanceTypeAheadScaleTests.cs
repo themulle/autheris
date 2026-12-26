@@ -569,6 +569,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 accessViewCache: accessViewCache);
 
             var reader = new ExternalCatalogReader(
+                new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
                 repo,
                 discovery,
                 consents,

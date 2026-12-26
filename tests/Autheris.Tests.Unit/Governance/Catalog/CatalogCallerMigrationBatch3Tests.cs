@@ -155,7 +155,8 @@ public sealed class CatalogCallerMigrationBatch3Tests
 
         var maskingCatalog = new CatalogFederatedMaskingCatalog(
             repo,
-            Options.Create(new GatewayOptions()));
+            Options.Create(new GatewayOptions()),
+            new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore()));
         var classifications = await maskingCatalog.GetClassificationsAsync();
         classifications.ShouldContainKey("secretcolactive");
         classifications.ShouldNotContainKey("secretcololdold_customers");
@@ -178,6 +179,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
         await indexer.IndexOnceAsync();
 
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             repo,
             new StubDiscoveryService(),
             consents,
