@@ -416,6 +416,42 @@ public sealed class CatalogSearchIncrementalIndexSecurityTests
         snapshot.BaseDocumentCount.ShouldBe(10);
     }
 
+    /// <summary>The text of a table can change without its row (a rule hides the texts of a class): the vector of the former text is not kept for the new one.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Compaction_EmbedsATableAgainWhoseTextChangedWithoutItsRow()
+    {
+        var columnId = Guid.NewGuid();
+        var people = CreateTable("hr", "people", "People") with
+        {
+            Columns = [new TableColumn { Id = columnId, ColumnName = "ssn", DataType = "text", DisplayName = "Taxpayer number" }],
+            ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ssn"] = [new ColumnClassification { Scope = ClassificationScopes.Global, TableColumnId = columnId.ToString(), Code = ClassificationScopes.PiiSpecialCode, Source = "OWNER", AssignedAt = DateTimeOffset.UnixEpoch }],
+            },
+        };
+        var classes = new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore();
+        Task Show(CatalogTextVisibility text) => classes.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
+        {
+            Scope = ClassificationScopes.Global, Code = ClassificationScopes.PiiSpecialCode, MaskFunction = MaskFunction.TypeSafeRedact, CatalogText = text, UpdatedBy = "admin", UpdatedAt = DateTimeOffset.UnixEpoch,
+        }, null);
+        await Show(CatalogTextVisibility.Visible);
+        var embedder = new TrackingEmbeddingGenerator(vectorSelector: text => text.Contains("Taxpayer", StringComparison.Ordinal) ? BaseVec : AltVec);
+        var engine = new CatalogSearchEngine(
+            embedder,
+            Options.Create(new CatalogSearchOptions { EmbeddingProvider = CatalogEmbeddingProvider.LocalOnnx, EmbeddingDimensions = embedder.EmbeddingDimensions }),
+            NullLogger<CatalogSearchEngine>.Instance,
+            classificationRepository: classes);
+        await engine.RebuildIndexAsync([people, .. Enumerable.Range(0, 9).Select(i => CreateTable("sales", $"tbl_{i}", $"Order ledger item {i}"))]);
+        await Show(CatalogTextVisibility.Hidden);
+
+        await engine.ApplyDeltaAsync([CreateTable("sales", "tbl_0", "Changed zero"), CreateTable("sales", "tbl_1", "Changed one")], []);
+
+        engine.CurrentSnapshotForTesting!.TombstoneCount.ShouldBe(0, "the segments were merged");
+        engine.CurrentSnapshotForTesting!.VectorIndex.TryGetVector(people.Identifier, out var vector).ShouldBeTrue();
+        vector.ToArray().ShouldBe(AltVec);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task TombstonedDocument_RemovedColumnText_NeverMatchesInBm25OrVector()
