@@ -12,8 +12,8 @@ using System.Linq;
 /// </summary>
 internal sealed class FinishedResultBudget(long capacityBytes, long userShareBytes)
 {
-    /// <summary>A result counts as being paged through until this time after its last page was handed out.</summary>
-    internal static readonly TimeSpan PagingWindow = TimeSpan.FromMinutes(1);
+    /// <summary>A result is in use until this time after it finished or after its last page was handed out.</summary>
+    internal static readonly TimeSpan UseWindow = TimeSpan.FromMinutes(2);
 
     private readonly Dictionary<string, Held> _held = new(StringComparer.Ordinal);
 
@@ -33,8 +33,8 @@ internal sealed class FinishedResultBudget(long capacityBytes, long userShareByt
     {
         List<(string Id, bool Paging)> released = [];
         var own = _held.Where(r => r.Value.Owner == owner).ToList();
-        Release(own.Sum(static r => r.Value.Bytes) + bytes - userShareBytes, own.Select(static r => r.Key), now, released);
-        Release(HeldBytes + bytes - capacityBytes, _held.Keys, now, released);
+        Release(own.Sum(static r => r.Value.Bytes) + bytes - userShareBytes, own.Select(static r => r.Key), newOwner: null, now, released);
+        Release(HeldBytes + bytes - capacityBytes, _held.Keys, owner, now, released);
         _held[id] = new Held(owner, bytes, now);
         return released;
     }
@@ -58,40 +58,47 @@ internal sealed class FinishedResultBudget(long capacityBytes, long userShareByt
         }
     }
 
-    public bool IsPaging(string id, DateTimeOffset now) => _held.TryGetValue(id, out var result) && Rank(result, now) == 2;
+    /// <summary>True while a client that fetched at least one page may come back for the next one.</summary>
+    public bool IsPaging(string id, DateTimeOffset now) => _held.TryGetValue(id, out var result) && result.Fetched && IsInUse(result, now);
 
     /// <summary>
-    /// The order in which statements give way: those without a result first, then delivered results, then results nobody is fetching, and last
-    /// those a client is paging through; among equals the results of the user who holds the most, then the longest unused.
+    /// The order in which statements give way: those without a result first, then delivered results, then results that are not in use, and last
+    /// those in use. When another user needs the room (<paramref name="newOwner"/>), the results of a user who holds more than an equal part of
+    /// the memory give way right after the delivered ones. Among equals: the user who holds the most, then what is not in use, then the longest
+    /// unused.
     /// </summary>
-    public IReadOnlyList<string> ReleaseOrder(IEnumerable<string> ids, DateTimeOffset now)
+    public IReadOnlyList<string> ReleaseOrder(IEnumerable<string> ids, DateTimeOffset now, string? newOwner = null)
     {
         var owned = _held.Values.GroupBy(static r => r.Owner).ToDictionary(static g => g.Key, static g => g.Sum(static r => r.Bytes));
+        var equalPart = newOwner is null ? long.MaxValue : capacityBytes / owned.Keys.Append(newOwner).Distinct().Count();
+        int Rank(Held result) =>
+            result.Delivered ? 0
+            : result.Owner != newOwner && owned[result.Owner] > equalPart ? 1
+            : IsInUse(result, now) ? 3 : 2;
         return [.. ids
             .Select(id => (Id: id, Result: _held.GetValueOrDefault(id)))
-            .OrderBy(x => x.Result is null ? -1 : Rank(x.Result, now))
+            .OrderBy(x => x.Result is null ? -1 : Rank(x.Result))
             .ThenByDescending(x => x.Result is null ? 0 : owned[x.Result.Owner])
+            .ThenBy(x => x.Result is not null && IsInUse(x.Result, now))
             .ThenBy(static x => x.Result?.LastUse ?? DateTimeOffset.MinValue)
             .Select(static x => x.Id)];
     }
 
     public void Remove(string id) => _held.Remove(id);
 
-    private static int Rank(Held result, DateTimeOffset now) =>
-        result.Delivered ? 0 : result.Fetched && now - result.LastUse < PagingWindow ? 2 : 1;
+    private static bool IsInUse(Held result, DateTimeOffset now) => !result.Delivered && now - result.LastUse < UseWindow;
 
-    private void Release(long excess, IEnumerable<string> candidates, DateTimeOffset now, List<(string Id, bool Paging)> released)
+    private void Release(long excess, IEnumerable<string> candidates, string? newOwner, DateTimeOffset now, List<(string Id, bool Paging)> released)
     {
-        if (excess <= 0)
+        // The order is taken again after every release: a user stops giving way first as soon as only an equal part is left.
+        var left = candidates.ToHashSet(StringComparer.Ordinal);
+        while (excess > 0 && left.Count > 0)
         {
-            return;
-        }
-
-        foreach (var id in ReleaseOrder(candidates, now).TakeWhile(_ => excess > 0))
-        {
+            var id = ReleaseOrder(left, now, newOwner)[0];
             released.Add((id, IsPaging(id, now)));
             excess -= _held[id].Bytes;
             _held.Remove(id);
+            left.Remove(id);
         }
     }
 }

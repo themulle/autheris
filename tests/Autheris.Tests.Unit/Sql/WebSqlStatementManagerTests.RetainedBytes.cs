@@ -114,29 +114,55 @@ public sealed partial class WebSqlStatementManagerTests
         released.ShouldContain((maxStatements == 3 ? "sessions" : "memory", false));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Results_are_released_in_the_order_delivered_idle_paging(bool pausedForLong)
+    [Fact]
+    public void Results_are_released_in_the_order_delivered_unused_in_use()
     {
         var start = DateTimeOffset.UtcNow;
         var budget = new FinishedResultBudget(capacityBytes: 100, userShareBytes: 75);
-        budget.Add("paged", "bi", 25, start).ShouldBeEmpty();
-        budget.Add("delivered", "bi", 25, start).ShouldBeEmpty();
-        budget.Add("idle", "other", 25, start).ShouldBeEmpty();
-        budget.Fetched("paged", start);
-        budget.Fetched("delivered", start.AddSeconds(5));
-        budget.Delivered("delivered");
-        var now = start.AddSeconds(10) + (pausedForLong ? FinishedResultBudget.PagingWindow : TimeSpan.Zero);
+        foreach (var id in new[] { "paged", "delivered", "left" })
+        {
+            budget.Add(id, "a", 20, start).ShouldBeEmpty();
+            budget.Fetched(id, start);
+        }
 
-        budget.IsPaging("paged", now).ShouldBe(!pausedForLong);
-        budget.ReleaseOrder(["paged", "idle", "failed", "delivered"], now)
-            .ShouldBe(pausedForLong ? ["failed", "delivered", "paged", "idle"] : ["failed", "delivered", "idle", "paged"]);
+        budget.Delivered("delivered");
+        budget.Fetched("paged", start + FinishedResultBudget.UseWindow);
+        var now = start + FinishedResultBudget.UseWindow + TimeSpan.FromSeconds(10);
+        budget.Add("fresh", "b", 20, now).ShouldBeEmpty();
+
+        (budget.IsPaging("paged", now), budget.IsPaging("left", now), budget.IsPaging("fresh", now)).ShouldBe((true, false, false));
+        budget.ReleaseOrder(["paged", "fresh", "left", "failed", "delivered"], now).ShouldBe(["failed", "delivered", "left", "paged", "fresh"]);
     }
 
-    /// <summary>Several parallel statements of one service account stay; the results of others keep a quarter of the memory whatever that account does.</summary>
+    /// <summary>
+    /// An account that fetches many results all the time keeps its share only while nobody else needs the memory; then it gives way down to an
+    /// equal part, and a result that its client has not asked for yet is not released before it.
+    /// </summary>
     [Fact]
-    public void One_account_with_parallel_results_does_not_push_out_the_results_of_others()
+    public void One_account_gives_way_down_to_an_equal_part_when_others_need_the_memory()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var budget = new FinishedResultBudget(capacityBytes: 240, userShareBytes: 180);
+        foreach (var i in Enumerable.Range(0, 3))
+        {
+            budget.Add($"bi{i}", "bi", 60, now).ShouldBeEmpty();
+            budget.Fetched($"bi{i}", now.AddSeconds(i));
+        }
+
+        budget.Add("b", "b", 60, now).ShouldBeEmpty();
+        now += FinishedResultBudget.UseWindow + TimeSpan.FromMinutes(1); // nobody fetched b, the client of the account goes on
+        foreach (var i in Enumerable.Range(0, 3))
+        {
+            budget.Fetched($"bi{i}", now.AddSeconds(i));
+        }
+
+        budget.Add("c", "c", 60, now).ShouldBe([("bi0", true)]);
+        budget.Add("d", "d", 60, now).ShouldBe([("bi1", true)]);
+        budget.HeldBytes.ShouldBe(240);
+    }
+
+    [Fact]
+    public void One_account_with_parallel_results_replaces_its_own_result_first()
     {
         var now = DateTimeOffset.UtcNow;
         var budget = new FinishedResultBudget(capacityBytes: 100, userShareBytes: 75);
