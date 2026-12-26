@@ -35,7 +35,8 @@ public sealed class FederatedMaskingCatalogRuleWriteTests : IDisposable
             ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["pin"] = new MaskingRule { RuleType = ruleType } }
         };
 
-        var live = new CatalogFederatedMaskingCatalog(real, Options.Create(new GatewayOptions()));
+        var live = new CatalogFederatedMaskingCatalog(
+            real, Options.Create(new GatewayOptions()), new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(new Autheris.Infrastructure.Persistence.GovernanceClassificationRepository(real)));
         await real.UpsertTableMetadataAsync(Stored("MASK_EMAIL"));
         (await live.GetClassificationsAsync())["pin"].RuleType.ShouldBe("MASK_EMAIL");
         await real.UpsertTableMetadataAsync(Stored("NULLIFY"));

@@ -190,7 +190,7 @@ public sealed class SubgraphResultMaskerCatalogTests
         repo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
         Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(repo);
         var options = Options.Create(new GatewayOptions { Federation = new FederationOptions { CatalogMaskingCacheSeconds = 60 } });
-        var catalog = new CatalogFederatedMaskingCatalog(repo, options);
+        var catalog = new CatalogFederatedMaskingCatalog(repo, options, new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore()));
 
         var map = await catalog.GetClassificationsAsync();
         await catalog.GetClassificationsAsync();
@@ -206,5 +206,34 @@ public sealed class SubgraphResultMaskerCatalogTests
         await repo.Received(1).QueryTablesAsync(
             Arg.Any<Autheris.Application.Catalog.CatalogTableQuery>(),
             Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The map follows the column policy of the decision point, which also knows the classifications and mask overrides of the local scope.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task CatalogFederatedMaskingCatalog_MapsLocallyProtectedColumns()
+    {
+        TableColumn Column(string name) => new() { Id = Guid.NewGuid(), ColumnName = name };
+        var (margin, bonus, note) = (Column("margin"), Column("bonus"), Column("note"));
+        var repo = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(new TableMetadata
+        {
+            Identifier = new TableIdentifier("erp", "dbo", "orders"),
+            Table = new Table { SourceName = "erp", SchemaName = "dbo", TableName = "orders", IsActive = true },
+            Columns = [margin, bonus, note],
+        });
+        var store = new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore();
+        store.ColumnClassifications.Add(new ColumnClassification
+        {
+            Scope = ClassificationScopes.Local, TableColumnId = margin.Id.ToString(), Code = "FINANCIAL", Source = "OWNER", AssignedAt = DateTimeOffset.UnixEpoch,
+        });
+        store.ColumnClassifications.Add(new ColumnClassification
+        {
+            Scope = ClassificationScopes.Local, TableColumnId = note.Id.ToString(), Code = ClassificationScopes.PublicCode, Source = "OWNER", AssignedAt = DateTimeOffset.UnixEpoch,
+        });
+
+        var map = await new CatalogFederatedMaskingCatalog(
+            repo, Options.Create(new GatewayOptions()), new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(store)).GetClassificationsAsync();
+
+        map.Keys.ShouldBe(["margin"]);
     }
 }
