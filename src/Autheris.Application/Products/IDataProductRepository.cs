@@ -54,8 +54,8 @@ public interface IDataProductRepository
     }
 
     /// <summary>
-    /// All scheduled views, ordered by schema and name (keyset after <paramref name="after"/>). It serves the schedule worker, which loads
-    /// each due product.
+    /// All scheduled views and all invalid views of the other load modes, ordered by schema and name (keyset after <paramref name="after"/>).
+    /// It serves the schedule worker, which loads each due product and makes the invalid ones readable again.
     /// </summary>
     Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default);
 

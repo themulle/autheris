@@ -92,6 +92,12 @@ public static class GrantErrorCodes
     /// <summary>Issue #1121: a declarative or single-actor path cannot grant <c>secret</c> data; two distinct approvals are needed.</summary>
     public const string SecretRequiresFourEyes = "SECRET_GRANT_REQUIRES_FOUR_EYES";
     public const string SelfGrantExceedsCeiling = "SELF_GRANT_EXCEEDS_CEILING";
+
+    /// <summary>An access plan grant carries a free-text row filter, which a grant record cannot store.</summary>
+    public const string PlanRowFilterUnsupported = "ACCESS_PLAN_ROW_FILTER_UNSUPPORTED";
+
+    /// <summary>An access plan grant names no column; a record without column rules would cover the whole table.</summary>
+    public const string PlanColumnsRequired = "ACCESS_PLAN_COLUMNS_REQUIRED";
     public const string Indeterminate = "INDIVIDUAL_GRANT_INDETERMINATE";
 }
 

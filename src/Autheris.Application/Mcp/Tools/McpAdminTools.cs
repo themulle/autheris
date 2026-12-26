@@ -82,8 +82,7 @@ public static class McpAdminTools
                     "required": ["principal", "columns"],
                     "properties": {
                       "principal": { "type": "string" },
-                      "columns": { "type": "object", "additionalProperties": true },
-                      "rowFilter": { "type": "string" },
+                      "columns": { "type": "object", "minProperties": 1, "additionalProperties": true, "description": "Access level (clear, mask or deny) per column; at least one column. Columns that are not named are not granted. Row filters are not supported." },
                       "validUntil": { "type": "string" }
                     }
                   }
@@ -243,7 +242,7 @@ public static class McpAdminTools
             {
                 var req = JsonSerializer.Deserialize<AdminPlanAccessRequest>(argumentsJson, JsonOptions)
                     ?? throw new ArgumentException("Invalid arguments for admin_plan_access.");
-                var result = await planningService.PlanAccessAsync(req, adminSid, ct: ct).ConfigureAwait(false);
+                var result = await planningService.PlanAccessAsync(req, adminSid, Caller(sessionContext), ct).ConfigureAwait(false);
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 
@@ -251,7 +250,7 @@ public static class McpAdminTools
             {
                 var req = JsonSerializer.Deserialize<AdminApplyAccessRequest>(argumentsJson, JsonOptions)
                     ?? throw new ArgumentException("Invalid arguments for admin_apply_access.");
-                var result = await planningService.ApplyAccessAsync(req, adminSid, ct: ct).ConfigureAwait(false);
+                var result = await planningService.ApplyAccessAsync(req, adminSid, Caller(sessionContext), ct).ConfigureAwait(false);
                 return new McpToolCallResult(true, JsonSerializer.Serialize(result, JsonOptions));
             }
 
@@ -311,6 +310,10 @@ public static class McpAdminTools
             return new McpToolCallResult(false, "{}", $"Admin tool '{toolName}' failed.");
         }
     }
+
+    /// <summary>The session principal (roles, groups and their resolution status), so the grant rules see the same caller as over REST.</summary>
+    private static System.Security.Claims.ClaimsPrincipal Caller(McpSessionContext session) =>
+        Autheris.Application.Mcp.Services.McpProtocolHandler.BuildPrincipalFromSession(session)!;
 
     /// <summary>Property names of the second, confirming call of a mutating admin tool; they are not part of the confirmed arguments.</summary>
     private sealed record ConfirmationArguments(string? PlanId, string? ConfirmationToken);
@@ -455,7 +458,7 @@ public static class McpAdminTools
             }
         }
 
-        var principal = Autheris.Application.Mcp.Services.McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
+        var principal = Caller(sessionContext);
 
         // A key payload with a bad direction keeps an empty placeholder, so the capability for the member is still decided before the refusal.
         DatasetKeyEdit? keys = null;

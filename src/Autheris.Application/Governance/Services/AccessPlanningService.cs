@@ -69,7 +69,7 @@ public class AccessPlanningService : IAccessPlanningService
     private readonly IProtectionSnapshotProvider? _protectionProvider;
 
     private async Task<IReadOnlyList<DateTimeOffset?>> EnsureGrantsAllowedAsync(
-        ClaimsPrincipal? caller,
+        ClaimsPrincipal caller,
         Sid actorSid,
         AdminPlanAccessRequest request,
         TableMetadata? meta,
@@ -203,11 +203,13 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        ClaimsPrincipal? caller = null,
+        ClaimsPrincipal caller,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
+        ArgumentNullException.ThrowIfNull(caller);
+        AccessGrantRecords.EnsureRepresentable(request.Grants);
         var tableId = ParseTableIdentifier(request.DatasetId);
         var meta = await _tableRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
         if (!Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true))
@@ -340,9 +342,10 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        ClaimsPrincipal? caller = null,
+        ClaimsPrincipal caller,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(caller);
         var consentRepository = _consentRepository
             ?? throw new SecurityException("Access plans are applied as grant records; no grant store is available.");
 
@@ -353,6 +356,7 @@ public class AccessPlanningService : IAccessPlanningService
 
         var stored = await ConsumeConfirmedPlanAsync(request, adminSid, AccessPlanKind.Access, async (plan, innerCt) =>
         {
+            AccessGrantRecords.EnsureRepresentable(plan.Request.Grants);
             foreach (var grant in plan.Request.Grants)
             {
                 if (!AccessGrantRecords.TryParseGrantee(grant.Principal, out _, out _))

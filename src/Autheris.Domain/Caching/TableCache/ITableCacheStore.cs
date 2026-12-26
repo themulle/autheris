@@ -24,6 +24,10 @@ public interface ITableCacheStore
         IAsyncEnumerable<IReadOnlyList<object?>> rows,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Makes a staged generation the active one. A cached copy of a table never replaces rows with an empty generation (a failed upstream
+    /// read looks the same); <paramref name="replaceWithEmpty"/> allows it for a query result, where no row is a valid answer.
+    /// </summary>
     Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(
         TableIdentifier table,
         long epoch,
@@ -31,6 +35,7 @@ public interface ITableCacheStore
         long rowCount,
         long sizeInBytes,
         DateTimeOffset? expiresAt,
+        bool replaceWithEmpty = false,
         CancellationToken ct = default);
 
     Task DropGenerationAsync(TableIdentifier table, long epoch, CancellationToken ct = default);
@@ -49,4 +54,7 @@ public interface ITableCacheStore
         DbConnection connection);
 
     Task EvictAsync(TableIdentifier table, CancellationToken ct = default);
+
+    /// <summary>Evicts the table only while <paramref name="epoch"/> is its active generation; a generation that was swapped in meanwhile stays.</summary>
+    Task EvictGenerationAsync(TableIdentifier table, long epoch, CancellationToken ct = default) => EvictAsync(table, ct);
 }

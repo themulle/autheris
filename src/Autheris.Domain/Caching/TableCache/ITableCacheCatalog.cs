@@ -13,7 +13,13 @@ public interface ITableCacheCatalog
 
     void Upsert(TableCacheEntryMetadata metadata);
 
+    /// <summary>Replaces <paramref name="seen"/> only while it still is the entry of its table.</summary>
+    bool TryReplace(TableCacheEntryMetadata seen, TableCacheEntryMetadata next);
+
     bool Remove(TableIdentifier table);
+
+    /// <summary>Removes the entry of <paramref name="seen"/> only while it still is that generation.</summary>
+    bool RemoveGeneration(TableCacheEntryMetadata seen);
 
     IReadOnlyList<TableCacheEntryMetadata> GetAll();
 

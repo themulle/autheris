@@ -43,8 +43,9 @@ public sealed class CatalogSnapshotBackgroundService : BackgroundService
 
         try
         {
+            var marks = _dirtyFlag.Marks;
             await _flusher.FlushCatalogVersionAsync(1, 1, ct).ConfigureAwait(false);
-            _dirtyFlag.Clear();
+            _dirtyFlag.Clear(marks);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

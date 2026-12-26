@@ -80,21 +80,15 @@ public sealed class EventsModuleGovernanceTests
         }));
         var gate = Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>();
         return new StreamRlsPolicyEnforcer(
-            Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
+            new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
+                Options.Create(new GatewayOptions()), new Autheris.Application.Services.ConsentResolutionService(), consentRepo, cache),
             metadataRepo,
             masking,
-            epoch,
             NullLogger<StreamRlsPolicyEnforcer>.Instance,
-            consentRepo,
-            new Autheris.Application.Services.ConsentResolutionService(),
-            cache,
             Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance,
             Options.Create(new GatewayOptions()),
-            Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
-            Autheris.Tests.Common.Fakes.DisabledCallerAttributeResolver.Instance,
             TimeProvider.System,
-            gate,
-            Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
+            gate);
     }
 
     private static async Task<Host> LoadModuleOverHost(bool withConsent)

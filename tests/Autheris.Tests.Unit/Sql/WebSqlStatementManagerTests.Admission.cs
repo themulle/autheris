@@ -157,6 +157,7 @@ public sealed partial class WebSqlStatementManagerTests
         var store = new StubEpochStore();
         var provider = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(store);
         _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(provider);
+        _serviceProvider.GetService(typeof(Autheris.Application.Common.Interfaces.IEpochValidationService)).Returns(_tableEpochs);
         var id = await SubmitStatementAsync(tcs, snapshots, sql, resolved, composedOf);
         return (id, store, provider);
     }
@@ -166,14 +167,18 @@ public sealed partial class WebSqlStatementManagerTests
     {
         _serviceProvider.GetService(typeof(TrinoSqlEngine.ISqlEngine)).Returns(TrinoSqlEngine.FastSqlEngine.Default);
         var request = new GovernedSqlQueryRequest(sql);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(_ =>
         {
             if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots, resolved ?? snapshots.Keys, composedOf);
+            started.TrySetResult();
             return tcs.Task;
         });
 
         var running = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromMilliseconds(50));
         running.State.ShouldBe("RUNNING");
+        // The state of the governance data is recorded before the execution: a test that changes it afterwards needs a started execution.
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         tcs.SetResult(new GovernedSqlResult(request.Sql, ["val"], [new Dictionary<string, object?> { ["val"] = 42 }], 1, 5));
         return running.StatementId;
     }

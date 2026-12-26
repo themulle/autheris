@@ -31,7 +31,6 @@ src/Autheris.Application/Sql/Services/GovernedSqlRewriter.WriteGrants.cs|GrantRo
 src/Autheris.Application/Sql/Services/GovernedSqlRewriter.WriteGrants.cs|RowFilter
 src/Autheris.Application/Sql/Services/WebSqlStatementManager.cs|CostQuota
 src/Autheris.Application/Sql/Tree/TreeSqlCompiler.cs|RequiredFilterColumns
-src/Autheris.Application/Streaming/Services/StreamRlsPolicyEnforcer.cs|RowFilter
 src/Autheris.Application/VirtualFilters/Federation/VirtualFilterFederationPlanner.cs|FederatedVirtualFilter
 src/Autheris.GraphQL/Interceptors/CostAndQuotaMiddleware.cs|CostQuota
 src/Autheris.GraphQL/Subscriptions/Subscription.cs|CostQuota

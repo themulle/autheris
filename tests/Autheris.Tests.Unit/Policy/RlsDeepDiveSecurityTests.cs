@@ -156,7 +156,6 @@ public sealed class RlsDeepDiveSecurityTests
         var policyEnforcement = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
         var metadataRepo = Substitute.For<ITableMetadataRepository>();
         var maskingProvider = Substitute.For<IColumnMaskingProvider>();
-        var epochService = Substitute.For<IEpochValidationService>();
 
         policyEnforcement.DecideAsync(Arg.Any<Autheris.Application.Policy.Pdp.AccessRequest>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<TableAccessDecision>(TableAccessDecision.Allowed(
@@ -181,25 +180,10 @@ public sealed class RlsDeepDiveSecurityTests
                 }
             }));
 
-        // SEC H-09: Consent is the primary decision; Casbin (with RLS filter) acts as additional gate when policies exist.
-        var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
-        var resolution = Substitute.For<IConsentResolutionService>();
-        resolution.ResolveAccess(
-                Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(),
-                Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
-            .Returns(TableAccessDecision.Allowed(_testTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
-
         var enforcer = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
             policyEnforcement,
             metadataRepo,
-            maskingProvider,
-            epochService,
-            consentRepo,
-            resolution,
-            Substitute.For<IConsentCacheService>());
+            maskingProvider);
 
         var cdcEvent = new CdcEvent(
             EventId: "evt-us-1",

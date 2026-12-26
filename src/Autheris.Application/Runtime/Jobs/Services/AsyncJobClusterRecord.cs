@@ -30,4 +30,7 @@ public sealed record AsyncJobClusterRecord(
     System.Collections.Generic.IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>? SubmittedTableSnapshots = null,
     string? ErrorCode = null,
     string? StepUpTicketId = null,
-    bool Truncated = false);
+    bool Truncated = false)
+{
+    public System.DateTimeOffset? StaleAsOf { get; init; }
+}

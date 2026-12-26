@@ -321,12 +321,12 @@ public sealed class ProductDiscoveryTests
         var product = await _h.Service.PutAsync(new ProductPutRequest(
             _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob, onDemand));
         var cluster = ProductHarness.LeasingCluster();
-        var runner = new ScriptedRunner { Failure = _ => new InvalidOperationException("source down") };
+        var runner = new ScriptedRunner { Failure = _ => new ProductLoadException(ProductErrorCodes.LimitExceeded) };
         var catalogStore = new RecordingCatalogStore();
         var loader = new ProductLoadService(_h.Store, runner, new RecordingCacheStore(), new TableCacheCatalog(), cluster, _h.Audit, _time, null, catalogStore);
         _h.Audit.Entries.Clear();
 
-        // a failed first load turns the product invalid, which re-projects (deactivates) its catalog object
+        // a load that no later attempt repairs marks the product stale at once, which re-projects its catalog object
         await Should.ThrowAsync<ProductLoadException>(() => loader.LoadAsync(product));
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductReprojected);
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductLoadFailed);
@@ -336,6 +336,7 @@ public sealed class ProductDiscoveryTests
 
         // an idle drop of a loaded result is on record
         runner.Failure = _ => null;
+        _time.Advance(ProductLoadBackoff.FirstLastingPause);
         var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await loader.GetResultAsync(current);
         _time.Advance(TimeSpan.FromMinutes(31));

@@ -108,6 +108,7 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
         {
             if (consent.TableIdentifier.Equals(query.Table.Identifier) &&
                 consent.GrantKind == PermissionGrantKind.Data &&
+                !query.UncoveredGrants.Contains(consent.Id) &&
                 consent.IsActive(now, _grantLimits) &&
                 GranteeMatcher.MatchesGrant(
                     consent.GranteeType,

@@ -14,4 +14,8 @@ public sealed class EffectiveColumnClassificationReader(IClassificationRepositor
 {
     public ValueTask<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>> ReadAsync(TableMetadata metadata, CancellationToken ct = default) =>
         EffectiveColumnClassifications.ReadAsync(repository, metadata, ct);
+
+    /// <summary>The same for several tables with one read of the stored rows; one entry per table, in the order of <paramref name="tables"/>.</summary>
+    public ValueTask<IReadOnlyList<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>>> ReadAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct = default) =>
+        EffectiveColumnClassifications.ReadAsync(repository, tables, ct);
 }

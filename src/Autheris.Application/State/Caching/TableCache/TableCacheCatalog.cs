@@ -33,6 +33,22 @@ public sealed class TableCacheCatalog : ITableCacheCatalog
         }
     }
 
+    public bool TryReplace(TableCacheEntryMetadata seen, TableCacheEntryMetadata next)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(next);
+        lock (_syncLock)
+        {
+            if (!_entries.TryGetValue(seen.Table, out var current) || !ReferenceEquals(current, seen))
+            {
+                return false;
+            }
+
+            Upsert(next);
+            return true;
+        }
+    }
+
     public bool Remove(TableIdentifier table)
     {
         lock (_syncLock)
@@ -44,6 +60,15 @@ public sealed class TableCacheCatalog : ITableCacheCatalog
             }
 
             return false;
+        }
+    }
+
+    public bool RemoveGeneration(TableCacheEntryMetadata seen)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        lock (_syncLock)
+        {
+            return _entries.TryGetValue(seen.Table, out var current) && current.GenerationEpoch == seen.GenerationEpoch && Remove(seen.Table);
         }
     }
 

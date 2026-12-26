@@ -15,7 +15,7 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
     public Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        ClaimsPrincipal? caller = null,
+        ClaimsPrincipal caller,
         CancellationToken ct = default)
         => throw new NotSupportedException();
 
@@ -29,7 +29,7 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
     public Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        ClaimsPrincipal? caller = null,
+        ClaimsPrincipal caller,
         CancellationToken ct = default)
         => OnApplyAccess is not null ? OnApplyAccess(request, adminSid, caller) : throw new NotSupportedException();
 
