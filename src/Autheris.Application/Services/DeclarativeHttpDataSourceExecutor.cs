@@ -214,7 +214,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 break;
             }
 
-            var firstRowFingerprint = ComputeFirstRowFingerprint(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField);
+            var firstRowFingerprint = HttpRowFingerprint.Compute(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField);
             if (page > 0 && string.Equals(firstRowFingerprint, previousFirstRowFingerprint, StringComparison.Ordinal))
             {
                 _logger.LogWarning(

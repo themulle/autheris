@@ -2,12 +2,10 @@ namespace Autheris.Application.Services;
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,129 +47,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
                string.Equals(NormalizeParameterName(effectiveSizeParam), normalizedName, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string ComputeFirstRowFingerprint(
-        IReadOnlyDictionary<string, object?> firstRow,
-        IReadOnlyList<string> primaryKeyColumns,
-        string? fallbackPrimaryKeyField)
-    {
-        IReadOnlyList<string>? keyCols = primaryKeyColumns.Count > 0
-            ? primaryKeyColumns
-            : (!string.IsNullOrWhiteSpace(fallbackPrimaryKeyField) ? [fallbackPrimaryKeyField] : null);
-
-        if (keyCols is { Count: > 0 } && TryBuildKeyFingerprint(firstRow, keyCols, out var keyFingerprint))
-        {
-            return keyFingerprint;
-        }
-
-        return BuildRowFingerprint(firstRow);
-    }
-
-    private static bool TryBuildKeyFingerprint(
-        IReadOnlyDictionary<string, object?> row,
-        IReadOnlyList<string> keyColumns,
-        out string fingerprint)
-    {
-        var sb = new StringBuilder("K:");
-        var matchedAny = false;
-        foreach (var col in keyColumns)
-        {
-            if (!TryFindValueIgnoreCase(row, col, out var val))
-            {
-                fingerprint = string.Empty;
-                return false;
-            }
-
-            matchedAny = true;
-            AppendToken(sb, col.ToUpperInvariant());
-            sb.Append('=');
-            AppendValueToken(sb, val);
-            sb.Append(';');
-        }
-
-        fingerprint = sb.ToString();
-        return matchedAny;
-    }
-
-    private static bool TryFindValueIgnoreCase(
-        IReadOnlyDictionary<string, object?> row,
-        string key,
-        out object? value)
-    {
-        if (row.TryGetValue(key, out value))
-        {
-            return true;
-        }
-
-        foreach (var (k, v) in row)
-        {
-            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase))
-            {
-                value = v;
-                return true;
-            }
-        }
-
-        value = null;
-        return false;
-    }
-
-    private static string BuildRowFingerprint(IReadOnlyDictionary<string, object?> row)
-    {
-        var keys = new List<string>(row.Keys);
-        keys.Sort(StringComparer.OrdinalIgnoreCase);
-
-        var sb = new StringBuilder("R:");
-        foreach (var key in keys)
-        {
-            AppendToken(sb, key.ToUpperInvariant());
-            sb.Append('=');
-            AppendValueToken(sb, row[key]);
-            sb.Append(';');
-        }
-
-        return sb.ToString();
-    }
-
-    private static void AppendValueToken(StringBuilder sb, object? value)
-    {
-        switch (value)
-        {
-            case null:
-                sb.Append("N:");
-                break;
-            case bool b:
-                sb.Append(b ? "B:1" : "B:0");
-                break;
-            case int i:
-                sb.Append("I:");
-                sb.Append(i.ToString(CultureInfo.InvariantCulture));
-                break;
-            case long l:
-                sb.Append("I:");
-                sb.Append(l.ToString(CultureInfo.InvariantCulture));
-                break;
-            case double d:
-                sb.Append("D:");
-                sb.Append(d.ToString("R", CultureInfo.InvariantCulture));
-                break;
-            case decimal dec:
-                sb.Append("D:");
-                sb.Append(dec.ToString(CultureInfo.InvariantCulture));
-                break;
-            default:
-                sb.Append("S:");
-                AppendToken(sb, Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);
-                break;
-        }
-    }
-
-    private static void AppendToken(StringBuilder sb, string text)
-    {
-        sb.Append(text.Length.ToString(CultureInfo.InvariantCulture));
-        sb.Append(':');
-        sb.Append(text);
-    }
-
     /// <summary>The time limit a page has of its own; null when none was declared (<see cref="HttpEndpointDescriptor.Timeout"/>).</summary>
     internal static TimeSpan? DeclaredPageTimeout(HttpEndpointDescriptor descriptor) =>
         descriptor.Timeout > TimeSpan.Zero && descriptor.Timeout != HttpEndpointDescriptor.DefaultTimeout ? descriptor.Timeout : null;
@@ -193,8 +68,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
         (jsonRootPath ?? string.Empty).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>
-    /// True when a later page has no rows element (or null there, or no list although the first page had one) and nothing speaks against the end of the data: every object on the declared
-    /// path, from the root on, holds only paging figures and the next element of the path, as in <c>{}</c> or <c>{"total": 200, "data": {}}</c>.
+    /// True when a later page has no rows element (or null there, or no list although the first page had one) and nothing speaks against the end of
+    /// the data: every object on the declared path, from the root on, holds only paging figures and the next element of the path, as in
+    /// <c>{}</c> or <c>{"total": 200, "data": {}}</c>.
     /// The pages before had the rows element, so anything else is another answer, for example an error body with status 200, and fails.
     /// </summary>
     private bool LeavesTheRowsOut(JsonElement root, HttpEndpointDescriptor descriptor, DataSourceExecutionContext context, int page, bool pagesAreLists)
@@ -291,7 +167,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
 
             var rows = ExtractRowsFromJson(jsonDoc.RootElement, descriptor.JsonRootPath);
             return rows.Count > 0
-                && !string.Equals(ComputeFirstRowFingerprint(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField), lastFingerprint, StringComparison.Ordinal);
+                && !string.Equals(HttpRowFingerprint.Compute(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField), lastFingerprint, StringComparison.Ordinal);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested
             && ex is HttpRequestException or OperationCanceledException or JsonException or IOException
