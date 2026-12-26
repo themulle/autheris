@@ -58,6 +58,8 @@ public sealed class GovernanceUsageRepository(IGovernanceDbSession session) : IU
         return UsageStore.GetClassReadsAsync(_session, tableIds, fromUtc, ct);
     }
 
+    public Task<DateOnly?> GetFirstDayAsync(CancellationToken ct = default) => UsageStore.GetFirstClassReadDayAsync(_session, ct);
+
     public Task<IReadOnlyList<ClassReadCount>> GetTotalsAsync(DateOnly fromUtc, CancellationToken ct = default) =>
         UsageStore.GetClassReadsAsync(_session, tableIds: null, fromUtc, ct);
 }

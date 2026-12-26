@@ -676,9 +676,9 @@ Both queries are read-only. They list grants on a named table. They do not cover
 
 A table with the effective class `PUBLIC` is readable by every signed-in caller, a table with the class `INTERNAL` by every employee, without a grant ([F-GOV-13](features/f-gov-13-data-classification-and-pii-governance.md)). The gateway names and counts these reads. The access itself does not depend on the counting.
 
-**What counts.** A read counts when the grants of the caller alone would deny it or would give less than the whole table (fewer rows or columns). The audit entry of the read then lists the reference `CLASS:<class>:<kind of caller>` in `grants`, next to the ids of partial grants. `GET /api/v1/authz/subjects/{subject}/effective-access` shows the same reference as `allowedByClass`. The usage accounting stores one series per table, reference, channel and day; it holds no person. The metric `autheris.access.class_reads` has the labels `class`, `caller` and `channel`.
+**What counts.** A read counts when the grants of the caller alone would deny it or would give less than the whole table (fewer rows or columns). The audit entry of the read then lists the reference `CLASS:<class>:<kind of caller>` in `grants`, next to the ids of partial grants. The entry of a procedure (`PROCEDURE_EXECUTE`) names the procedure as its target and lists the references per table. `GET /api/v1/authz/subjects/{subject}/effective-access` shows the same reference as `allowedByClass`. The usage accounting stores one series per table, reference, channel and day; it holds no person. Reads without a usage record of the table are counted in this series only, so quotas and the other usage figures do not change: related tables of a GraphQL query, tables behind a procedure, aggregations over sources without SQL, stored sample rows, `changes since`, change events and webhooks, tables a write statement reads from, federated types, and accesses that Envoy or the Iceberg catalog let through. The metric `autheris.access.class_reads` has the labels `class`, `caller` and `channel`.
 
-**The report.** `GET /api/v1/admin/authz/migration-report?section=class-reads` answers `GovernanceAdmin`, `GatewayAdmin` and `SecurityAuditor`. `days` sets the period (1 to 366, default 30), `limit` (at most 200) and `cursor` page it. One page looks at `limit` tables of the catalog and leaves out those that the class does not open, so a page can be empty: read on until `nextCursor` is `null`.
+**The report.** `GET /api/v1/admin/authz/migration-report?section=class-reads` answers `GovernanceAdmin`, `GatewayAdmin` and `SecurityAuditor`. `days` sets the period (1 to 366, default 30), `limit` (at most 200) and `cursor` page it. One page looks at `limit` tables of the catalog and leaves out those that the class does not open, so a page can be empty: read on until `nextCursor` is `null`. The database sums the counts per page, but reads all class reads of the period for it: with 4,000 tables a page over 30 days takes well below a second, a page over a full year some seconds.
 
 | Field | Meaning |
 |---|---|
@@ -687,7 +687,9 @@ A table with the effective class `PUBLIC` is readable by every signed-in caller,
 | `readsWithoutTable` (first page) | Reads that were counted without their table because a replica held more than `Gateway:UsageAccounting:MaxSeries` series |
 | `items[].class`, `container*`, `ownerGroup` | The effective class (the strictest of table and columns), and the governance domain or data product with its owner group. For a data product `containerName` is empty. |
 | `items[].readers` | Who reads by the class: kind of caller, channels (`OTHER`: background work and everything without a channel of its own), number of reads, last day (UTC) |
-| `items[].employeeGrantCovers` | `true` when read grants on this table to all employee groups would reach every caller counted in the period |
+| `countsSince` | The first day with stored counts, `null` before the first one. It is never older than `Gateway:UsageAccounting:RetentionDays`. A period that begins earlier shows nothing for the days before |
+| `notCounted` | What the class opens and no count contains: `CATALOG_STATISTICS`, the values in the column statistics of the catalog |
+| `items[].employeeGrantCoversCallersSeen` | `true` when all callers counted in the period are members of an employee group and the table has no open point. It speaks only of the callers seen and is no proof that nobody else reads the table |
 | `items[].openPoints` | Why not, see below |
 | `complete` | `false` for an auditor: the report then holds only the tables the catalog shows to this person, without hidden tables, totals and any note about the others |
 
@@ -698,12 +700,12 @@ A table with the effective class `PUBLIC` is readable by every signed-in caller,
 | `GUEST` | Guest account, also as a member of an employee group | a group for guests, or the person |
 | `APPLICATION`, `AGENT` | Service principal; agent identity acting for itself (an agent acting for a user counts as the user) | its service principal or a group |
 | `NO_GROUP` | Not an employee and without any directory group, for example a customer | nothing but the caller itself: no group exists |
-| `OTHER` | Not an employee, with another group | that group |
+| `OTHER` | Not an employee, with another group, or a caller whose groups are not known | the group that the audit entry leads to |
 
 | Open point | What to do |
 |---|---|
 | `OTHER_CALLERS` | Find the callers in the audit log, see below, and decide who needs a grant |
-| `HIDDEN_TABLE` | The table is hidden from discovery. Pattern grants never cover it; it needs a grant that names it |
+| `HIDDEN_TABLE` | The table is hidden from discovery. Grants on a pattern never cover it; it needs a grant that names it |
 | `NO_CONTAINER` | Assign the table to a governance domain, so that it has an owner who can decide |
 | `NO_EMPLOYEE_GROUP` | Employees are recognised only by tenant or application. Create a group and add it to `Gateway:Governance:AccessPolicy:Internal:EmployeeGroupSids` |
 
@@ -712,7 +714,7 @@ A table with the effective class `PUBLIC` is readable by every signed-in caller,
 ```sql
 SELECT actor_sid, COUNT(*) AS reads, MAX(occurred_at) AS last_read
 FROM AUDIT_LOG_ENTRIES
-WHERE target_table = 'crm.public.price_list' AND decision = 'ALLOW'
+WHERE LOWER(target_table) = 'crm.public.price_list' AND decision = 'ALLOW'
   AND details_json LIKE '%"CLASS:%' AND details_json NOT LIKE '%"CLASS:%:EMPLOYEE_GROUP"%'
 GROUP BY actor_sid
 ORDER BY reads DESC;
@@ -722,11 +724,12 @@ ORDER BY reads DESC;
 
 **What the report cannot show.**
 
-- Reads before the upgrade to this version, and reads on replicas that still run an older version. They were counted without a grant.
-- Uses that write an audit entry but no usage record, or neither: change events and webhooks, `changes since` requests, related rows from another data source in GraphQL, access decisions for Envoy, and tables read through the Iceberg catalog.
+- Reads before `countsSince`, and reads on replicas that still run an older version.
+- The values in the column statistics of the catalog (`notCounted`), and requests that the usage accounting does not meter.
 - Callers who could read but did not. A table without `readers` is open all the same.
 - Counts of the last seconds: every replica stores its counts every `Gateway:UsageAccounting:FlushIntervalSeconds`. A read counts for the container the table has now, not for the one it had then.
 - Tables whose class was raised in the period. They are closed for these callers already and only part of `totals`.
+- Callers with a grant on a metric of the table count as class reads, although they would keep the metric.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 

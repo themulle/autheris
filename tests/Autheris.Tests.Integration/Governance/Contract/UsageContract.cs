@@ -285,6 +285,7 @@ public abstract class UsageContract : GovernanceContractBase
             new Autheris.Application.Policy.Protection.ClassReadCount("Class.dbo.Orders", series, 2, Day2),
             new Autheris.Application.Policy.Protection.ClassReadCount("Class.dbo.Orders", "CLASS:INTERNAL:GUEST:MCP", 1, Day2));
         (await reads.GetByTableAsync(["class.dbo.orders"], Day2)).Sum(r => r.Reads).Should().Be(2);
+        (await reads.GetFirstDayAsync()).Should().NotBeNull();
         (await reads.GetTotalsAsync(Day1)).Single(r => r.GrantId == series).Reads.Should().Be(3);
     }
 

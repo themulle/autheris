@@ -273,7 +273,7 @@ public sealed class UsageStoreTests
 
         session.ReaderCommands.Count.ShouldBe(2);
         session.ReaderCommands.ShouldAllBe(static sql => sql.Contains("LIKE 'CLASS:%'", StringComparison.Ordinal) && sql.Contains("gd.day >= @from_day", StringComparison.Ordinal));
-        session.ReaderCommands[0].ShouldContain("LOWER(gd.table_id) IN (@t0,@t1) GROUP BY gd.table_id, gd.grant_id");
+        session.ReaderCommands[0].ShouldContain("JOIN (VALUES (LOWER(@t0)),(LOWER(@t1))) w(id) ON w.id = LOWER(gd.table_id)");
     }
 
     [Fact]

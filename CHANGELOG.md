@@ -24,13 +24,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Reads that only the protection class of a table allows are named and counted (#2064). The audit entry lists a reference such as
   `CLASS:INTERNAL:EMPLOYEE_GROUP` in `grants`, the effective access report shows it as `allowedByClass`, and the metric
-  `autheris.access.class_reads` counts by class, kind of caller and channel. Access does not change.
+  `autheris.access.class_reads` counts by class, kind of caller and channel. Paths without a usage record of the table (related tables in
+  GraphQL, procedures, sample rows, change events and others) are counted too, without a change of quotas or usage figures. Access and the
+  answer of `POST /api/v1/authz/explain` do not change.
 - `GET /api/v1/admin/authz/migration-report?section=class-reads` lists per table and container who reads by the class and what a grant to the
-  employee groups would not cover, for administrators and security auditors
+  employee groups would not cover, for administrators and security auditors. The answer says since when counts exist and what is not counted
   ([runbook 4.ak9](docs/operations-runbook.md#4ak9-reads-that-only-the-protection-class-allows)).
 
 ### Changed
-- `autheris_usage_allow_without_grant_total` no longer counts reads that the protection class allows, and `GET /api/v1/usage/grants/invalid` no
+- `autheris_usage_allow_without_grant_total` no longer counts reads of tables that the protection class allows (a procedure without a grant still
+  counts), and `GET /api/v1/usage/grants/invalid` no
   longer contains them.
 
 ## [3.5.0] - 2026-12-26

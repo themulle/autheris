@@ -80,7 +80,7 @@ public sealed class ProtectionClassReadReportTests
         orders.GetProperty("class").GetString().ShouldBe("INTERNAL");
         orders.GetProperty("containerName").GetString().ShouldBe("Sales");
         orders.GetProperty("ownerGroup").GetString().ShouldBe("S-1-5-21-OWNERS");
-        orders.GetProperty("employeeGrantCovers").GetBoolean().ShouldBeTrue();
+        orders.GetProperty("employeeGrantCoversCallersSeen").GetBoolean().ShouldBeTrue();
         var reader = orders.GetProperty("readers").EnumerateArray().ShouldHaveSingleItem();
         reader.GetProperty("caller").GetString().ShouldBe("EMPLOYEE_GROUP");
         reader.GetProperty("reads").GetInt64().ShouldBe(2);
@@ -88,10 +88,12 @@ public sealed class ProtectionClassReadReportTests
         reader.GetProperty("lastRead").GetString().ShouldBe(DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
 
         Points(Item(body, "prices")).ShouldBe(["OTHER_CALLERS"]);
-        Item(body, "prices").GetProperty("employeeGrantCovers").GetBoolean().ShouldBeFalse();
+        Item(body, "prices").GetProperty("employeeGrantCoversCallersSeen").GetBoolean().ShouldBeFalse();
         Points(Item(body, "hidden")).ShouldBe(["HIDDEN_TABLE"]);
         Points(Item(body, "stray")).ShouldBe(["NO_CONTAINER"]);
         body.GetProperty("complete").GetBoolean().ShouldBeTrue();
+        body.GetProperty("countsSince").GetString().ShouldBe(reader.GetProperty("lastRead").GetString());
+        body.GetProperty("notCounted").EnumerateArray().Select(static c => c.GetString()).ShouldBe(["CATALOG_STATISTICS"]);
         body.GetProperty("totals").EnumerateArray().Select(static t => (t.GetProperty("caller").GetString(), t.GetProperty("reads").GetInt64()))
             .ShouldBe([("EMPLOYEE_GROUP", 3), ("NO_GROUP", 2)]);
         text.ShouldNotContain(Reader);
@@ -108,6 +110,17 @@ public sealed class ProtectionClassReadReportTests
 
         body.GetProperty("audience").GetProperty("employeeGroups").GetInt32().ShouldBe(0);
         Points(Item(body, "orders")).ShouldBe(["NO_EMPLOYEE_GROUP"]);
+    }
+
+    [Fact]
+    public async Task Counts_begin_with_the_first_read_but_not_before_the_retention()
+    {
+        var fixture = new Fixture();
+        (await fixture.GetAsync("GovernanceAdmin")).Body.GetProperty("countsSince").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        fixture.Store = new Counts(new UsageAggregator().Swap()) { FirstDay = new DateOnly(2020, 1, 1) };
+        var since = (await fixture.GetAsync("GovernanceAdmin", days: 366)).Body.GetProperty("countsSince").GetString();
+        since.ShouldBe(DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Theory]
@@ -186,7 +199,7 @@ public sealed class ProtectionClassReadReportTests
 
         public Protections Protection { get; } = new();
         public FakeConsentRepository Consents { get; } = new();
-        public Counts Store { get; private set; } = new(new UsageAggregator().Swap());
+        public Counts Store { get; set; } = new(new UsageAggregator().Swap());
         public ProtectionClassReadReport? Report { get; private set; }
         public string[] EmployeeGroups { get; init; } = ["S-1-5-21-EMPLOYEES"];
 
@@ -215,7 +228,8 @@ public sealed class ProtectionClassReadReportTests
             var policy = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { Internal = new InternalAccessPolicySettings { EmployeeGroupSids = [.. EmployeeGroups] } });
             Report = new ProtectionClassReadReport(
                 _tables, CatalogVisibilityTestFactory.Create(_tables, Consents), Protection, DispatchProxy.Create<IGovernanceDomainRepository, SalesDomain>(),
-                new ProtectionClassReadsTests.FixedPolicy(policy), Store, TimeProvider.System);
+                new ProtectionClassReadsTests.FixedPolicy(policy), Store,
+                Microsoft.Extensions.Options.Options.Create(new UsageAccountingOptions { RetentionDays = 30 }), TimeProvider.System);
             var principal = Principal(role);
             var context = new DefaultHttpContext
             {
@@ -237,10 +251,9 @@ public sealed class ProtectionClassReadReportTests
 #pragma warning restore CA1852
     {
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod!.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>((Guid)args![0]! == Sales
-                    ? new GovernanceDomain(Sales, "Sales", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, default, default)
-                    : null)
+            targetMethod!.Name == nameof(IGovernanceDomainRepository.ListAsync)
+                ? Task.FromResult<IReadOnlyList<GovernanceDomain>>(
+                    [new GovernanceDomain(Sales, "Sales", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, default, default)])
                 : throw new NotSupportedException(targetMethod.Name);
     }
 
@@ -269,6 +282,11 @@ public sealed class ProtectionClassReadReportTests
         private IEnumerable<ClassReadCount> Rows => usage.GrantSeries.Select(static s => new ClassReadCount(s.Key.TableId, s.Key.GrantId, s.Value.Accesses, s.Key.DayUtc)).Concat(before?.Rows ?? []);
 
         public int Requested { get; private set; }
+
+        public DateOnly? FirstDay { get; init; }
+
+        public Task<DateOnly?> GetFirstDayAsync(CancellationToken ct = default) =>
+            Task.FromResult(before?.FirstDay ?? FirstDay ?? (Rows.Any() ? Rows.Min(static r => r.LastDay) : (DateOnly?)null));
 
         public Task<IReadOnlyList<ClassReadCount>> GetByTableAsync(IReadOnlyCollection<string> tableIds, DateOnly fromUtc, CancellationToken ct = default)
         {
