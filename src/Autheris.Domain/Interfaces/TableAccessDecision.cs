@@ -847,7 +847,7 @@ public readonly record struct DecisionGrantRef(
     DateTimeOffset? ValidUntil = null)
 {
     /// <summary>The start of the grant; null for a read by the protection class, which has none.</summary>
-    public DateTimeOffset? GrantedFrom => Source == GrantSourceKind.ProtectionClass ? null : ValidFrom;
+    internal DateTimeOffset? GrantedFrom => Source == GrantSourceKind.ProtectionClass ? null : ValidFrom;
 }
 
 public sealed record MaskedColumnAuditEntry(

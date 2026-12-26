@@ -102,16 +102,19 @@ public sealed class ProtectionClassReadsTests
             accessPolicySettings: new FixedPolicy(policy));
     }
 
-    private static ValueTask<TableAccessDecision> ReadAsync(AccessDecisionPoint decisionPoint, SecurityPrincipalContext subject) =>
-        decisionPoint.DecideAsync(new AccessRequest(subject, Table, AccessOperation.Read, AccessTransport.Rest), CancellationToken.None);
+    private static ValueTask<TableAccessDecision> ReadAsync(AccessDecisionPoint decisionPoint, SecurityPrincipalContext subject, TableMetadata? table = null) =>
+        decisionPoint.DecideAsync(new AccessRequest(subject, table ?? Table, AccessOperation.Read, AccessTransport.Rest), CancellationToken.None);
 
     internal static Consent Grant(
-        ConsentEffect effect = ConsentEffect.Allow, ConsentRowFilter? rows = null, ConsentColumnRule? column = null, TableIdentifier? on = null, Sid? to = null) => new()
+        ConsentEffect effect = ConsentEffect.Allow, ConsentRowFilter? rows = null, ConsentColumnRule? column = null, TableIdentifier? on = null, Sid? to = null, string? pattern = null) => new()
     {
         Id = Guid.NewGuid(),
         GranteeType = GranteeType.User,
         GranteeSid = to ?? Caller,
-        TableIdentifier = on ?? TableId,
+        TableIdentifier = pattern is null ? on ?? TableId : default,
+        DataSource = pattern is null ? null : "crm",
+        ObjectPattern = pattern,
+        WorkflowMode = pattern is null ? ConsentWorkflowMode.Internal : ConsentWorkflowMode.External,
         Effect = effect,
         ColumnSetMode = ColumnSetMode.Explicit,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -175,6 +178,37 @@ public sealed class ProtectionClassReadsTests
 
         decision.HasRowFilter.ShouldBeFalse();
         decision.Grants.Select(static g => g.GrantId).ShouldBe([grant.Id.ToString("D"), "CLASS:INTERNAL:EMPLOYEE_GROUP"]);
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public async Task Pattern_grant_that_closes_a_hidden_column_is_less_than_the_class_unless_a_deny_closes_it(bool denied, int grants)
+    {
+        var hidden = Table with
+        {
+            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "region", DataType = "varchar", DiscoveryHidden = true }]
+        };
+        var pattern = Grant(pattern: "crm.public.*");
+        var deny = Grant(ConsentEffect.Deny, column: new ConsentColumnRule { ColumnName = "region", AccessLevel = ColumnAccessLevel.Deny });
+
+        var decision = await ReadAsync(await DecisionPointAsync(ProtectionClass.Internal, consents: denied ? [pattern, deny] : [pattern]), Subject(groups: [Employees]), hidden);
+
+        decision.GetColumnAccess("region").ShouldBe(denied ? ColumnAccessLevel.Deny : ColumnAccessLevel.Clear);
+        decision.Grants.Count.ShouldBe(grants);
+        decision.Grants.Any(static g => g.Source == GrantSourceKind.ProtectionClass).ShouldBe(!denied);
+    }
+
+    [Fact]
+    public async Task Explain_answer_lists_grants_only()
+    {
+        var grant = Grant(rows: RegionIs("EU"));
+        var explanation = await (await DecisionPointAsync(ProtectionClass.Internal, consents: [grant])).ExplainAsync(
+            new AccessRequest(Subject(groups: [Employees]), Table, AccessOperation.Read, AccessTransport.Rest), CancellationToken.None);
+
+        explanation.Allowed.ShouldBeTrue();
+        explanation.Grants.ShouldHaveSingleItem().GrantId.ShouldBe(grant.Id.ToString("D"));
+        JsonSerializer.Serialize(explanation.Grants).ShouldNotContain("GrantedFrom");
     }
 
     [Fact]

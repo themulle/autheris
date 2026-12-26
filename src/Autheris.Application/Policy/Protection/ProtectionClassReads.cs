@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Security;
 using Autheris.Application.Usage;
+using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -107,6 +108,21 @@ public static class ProtectionClassReads
         return counted.Ref;
     }
 
+    /// <summary>
+    /// Counts a read of <paramref name="decision"/>'s table by the class where the path records no usage of that table, and returns its grants for
+    /// the audit entry. Only the series of the mark grows: requests, queries, rows, cost and quotas stay as they are. Outside a request that is
+    /// metered nothing is counted.
+    /// </summary>
+    public static IReadOnlyList<DecisionGrantRef> CountRead(TableAccessDecision decision)
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        CountRead(decision.Table, decision.Grants);
+        return decision.Grants;
+    }
+
+    /// <summary>The same for a path that keeps only the table and its grants.</summary>
+    public static void CountRead(TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants) => UsageRequestScope.Current?.AddClassReads(table, grants);
+
     /// <summary>What a stored usage reference counts; false for the id of a grant.</summary>
     public static bool TryGetSeries(string grantId, out ClassReadSeries series) => SeriesById.TryGetValue(grantId, out series);
 
@@ -124,11 +140,18 @@ public static class ProtectionClassReads
             return false;
         }
 
+        // A column that the grants close although no deny asks for it, for example a hidden column of a pattern grant.
+        var restrictions = consentDecision.ExplicitRestrictions.DeniedColumns;
+        if (metadata.Table.ObjectKind != DiscoveryObjectKind.MetricView)
+        {
+            return consentDecision.HasUnconstrainedColumnAllow
+                && consentDecision.ColumnAccess.All(c => c.Value is ColumnAccessLevel.Clear or ColumnAccessLevel.Mask || restrictions.Contains(c.Key));
+        }
+
         // The measures of a metric view need a rule of their own, also for a caller the class admits: only the dimensions count.
-        return metadata.Table.ObjectKind == DiscoveryObjectKind.MetricView
-            ? metadata.Columns.Where(static c => c.Role == MetricViewColumnRole.Dimension)
-                .All(c => consentDecision.ColumnAccess.TryGetValue(c.ColumnName, out var level) && level is ColumnAccessLevel.Clear or ColumnAccessLevel.Mask)
-            : consentDecision.HasUnconstrainedColumnAllow;
+        return metadata.Columns.Where(static c => c.Role == MetricViewColumnRole.Dimension)
+            .All(c => restrictions.Contains(c.ColumnName)
+                || (consentDecision.ColumnAccess.TryGetValue(c.ColumnName, out var level) && level is ColumnAccessLevel.Clear or ColumnAccessLevel.Mask));
     }
 
     private static ClassReadCaller CallerOf(SecurityPrincipalContext caller, bool isInternal)
