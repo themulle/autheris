@@ -18,6 +18,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Shouldly;
 using TrinoSqlEngine;
+using TrinoSqlEngine.Analysis;
 using Xunit;
 
 /// <summary>The pushed-down same-source subtree read: source, row limit, truncation, column types and dialect.</summary>
@@ -36,12 +37,14 @@ public sealed class SubtreeReadExecutionTests
     private static TableAccessDecision Open(TableMetadata m) =>
         TableAccessDecision.Allowed(m.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
 
-    private static CrossSourcePlan Plan(DatabaseDialect pgDialect)
+    private const string Sql =
+        "SELECT o.amount, i.qty, s.tracking FROM pg.public.orders o " +
+        "JOIN pg.public.items i ON o.id = i.order_id " +
+        "JOIN other.dbo.shipments s ON o.shipment_id = s.id";
+
+    private static (SqlQueryMetadata Metadata, List<ResolvedSourceTable> Tables, Dictionary<TableIdentifier, TableAccessDecision> Decisions) Setup(DatabaseDialect pgDialect)
     {
-        const string sql = "SELECT o.amount, i.qty, s.tracking FROM pg.public.orders o " +
-                           "JOIN pg.public.items i ON o.id = i.order_id " +
-                           "JOIN other.dbo.shipments s ON o.shipment_id = s.id";
-        var metadata = Engine.Analyze(sql.AsMemory());
+        var metadata = Engine.Analyze(Sql.AsMemory());
         var orders = Table("pg", "public", "orders", pgDialect, ("id", "bigint"), ("shipment_id", "bigint"), ("amount", "decimal"));
         var items = Table("pg", "public", "items", pgDialect, ("order_id", "bigint"), ("qty", "integer"));
         var ship = Table("other", "dbo", "shipments", DatabaseDialect.PostgreSql, ("id", "bigint"), ("tracking", "varchar"));
@@ -52,8 +55,13 @@ public sealed class SubtreeReadExecutionTests
             new(metadata.ReferencedTables[2], ship.Identifier, ship, "other")
         };
         var decisions = tables.ToDictionary(t => t.Metadata.Identifier, t => Open(t.Metadata));
-        return new CrossSourcePlanner(Engine).Plan(
-            sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
+        return (metadata, tables, decisions);
+    }
+
+    private static SubtreeExecutionPlan Subtree()
+    {
+        var (_, tables, decisions) = Setup(DatabaseDialect.PostgreSql);
+        return Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, Sql, tables, decisions).Subtree!;
     }
 
     private static DataSourceExecutionContext Context(SubtreeExecutionPlan plan, int limit) =>
@@ -74,7 +82,7 @@ public sealed class SubtreeReadExecutionTests
     [Fact]
     public async Task Subtree_read_names_its_source_and_bounds_the_rows_by_the_staging_limit()
     {
-        var plan = Plan(DatabaseDialect.PostgreSql).StagingRequests.Single(r => r.Subtree != null).Subtree!;
+        var plan = Subtree();
         var governed = Governed(new GovernedSqlResult("", [], [], 0, 0));
         var executor = new SqlTableReadExecutor(new GovernedTableReadPlanner(), () => governed);
 
@@ -90,7 +98,7 @@ public sealed class SubtreeReadExecutionTests
     [Fact]
     public async Task Subtree_read_fails_closed_when_the_rows_were_cut_below_the_limit()
     {
-        var plan = Plan(DatabaseDialect.PostgreSql).StagingRequests.Single(r => r.Subtree != null).Subtree!;
+        var plan = Subtree();
         var governed = Governed(new GovernedSqlResult("", [], [new Dictionary<string, object?> { ["amount"] = 1m }], 1, 0, Truncated: true));
         var executor = new SqlTableReadExecutor(new GovernedTableReadPlanner(), () => governed);
 
@@ -101,7 +109,7 @@ public sealed class SubtreeReadExecutionTests
     [Fact]
     public void Subtree_metadata_keeps_the_source_column_types()
     {
-        var plan = Plan(DatabaseDialect.PostgreSql).StagingRequests.Single(r => r.Subtree != null).Subtree!;
+        var plan = Subtree();
 
         var types = plan.SyntheticMetadata.Columns.ToDictionary(c => c.ColumnName, c => c.DataType, StringComparer.OrdinalIgnoreCase);
         types["amount"].ShouldBe("decimal");
@@ -111,7 +119,10 @@ public sealed class SubtreeReadExecutionTests
     [Fact]
     public void Same_source_tables_of_a_dialect_the_pipeline_does_not_parse_are_staged_separately()
     {
-        var plan = Plan(DatabaseDialect.SqlServer);
+        var (metadata, tables, decisions) = Setup(DatabaseDialect.SqlServer);
+        SubtreeCompiler.IsPushdownDialect(tables[0]).ShouldBeFalse();
+        var plan = new CrossSourcePlanner(Engine).Plan(
+            Sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.StagingRequests.ShouldAllBe(r => r.Subtree == null);
         plan.StagingRequests.Count.ShouldBe(3);

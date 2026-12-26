@@ -394,9 +394,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     internal static bool TryMapProviderToDialect(string? provider, out DatabaseDialect dialect) =>
         DataSourceProvider.TryResolveDialect(provider, out dialect) && SqlDialectMapper.IsExecutable(dialect);
 
-    internal static bool ReferencesColumn(string? tableOrAlias, string referencedColumn, string columnName, TableAccessTarget target) =>
-        SqlDataSourceResolver.ReferencesColumn(tableOrAlias, referencedColumn, columnName, target);
-
     internal static void EnforceMaskedColumnGuardrails(
         TableAccessTarget target,
         TableMetadata tableMeta,
@@ -423,7 +420,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
                 bool isUsedInJoin = false;
                 if (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Count > 0)
                 {
-                    isUsedInJoin = metadata.JoinColumnReferences.Any(jc => ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target));
+                    isUsedInJoin = metadata.JoinColumnReferences.Any(jc => SqlDataSourceResolver.ReferencesColumn(jc.TableOrAlias, jc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
                 }
 
                 if (isUsedInJoin)
@@ -439,7 +436,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
                 // #322: a window PARTITION BY / ORDER BY over a masked column answers with the window code before execution.
                 // A denied column in a window stays a filter-style denial (the existing hidden-column answer).
                 bool isUsedInWindow = metadata.WindowColumnReferences is { Count: > 0 } windowRefs &&
-                    windowRefs.Any(wc => ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target));
+                    windowRefs.Any(wc => SqlDataSourceResolver.ReferencesColumn(wc.TableOrAlias, wc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
                 if (isUsedInWindow && lvl == ColumnAccessLevel.Mask)
                 {
                     throw new MaskedAggregationException();
@@ -448,7 +445,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
                 bool isUsedInFilter = false;
                 if (metadata.FilterColumnReferences != null && metadata.FilterColumnReferences.Count > 0)
                 {
-                    isUsedInFilter = metadata.FilterColumnReferences.Any(fc => ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target));
+                    isUsedInFilter = metadata.FilterColumnReferences.Any(fc => SqlDataSourceResolver.ReferencesColumn(fc.TableOrAlias, fc.ColumnName, col.ColumnName, target, tableMeta.Identifier));
                 }
 
                 isUsedInFilter |= isUsedInWindow;

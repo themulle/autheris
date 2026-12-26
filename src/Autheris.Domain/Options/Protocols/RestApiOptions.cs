@@ -257,7 +257,7 @@ public sealed class CrossSourceOptions
     public int TimeoutSeconds { get; init; } = 30;
 
     /// <summary>
-    /// Issue #123: Maximum number of tables permitted in a single same-source AST subtree pushdown (default 12).
+    /// Maximum number of tables in one join that is pushed down to its source (default 12). Has no effect while joins of several tables are not pushed down.
     /// </summary>
     public int MaxTablesPerSubtree { get; init; } = 12;
 

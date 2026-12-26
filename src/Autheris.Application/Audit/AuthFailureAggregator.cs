@@ -33,9 +33,10 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
     private readonly ConcurrentDictionary<ForbiddenBucketKey, ForbiddenBucket> _forbiddenBuckets = new(ForbiddenBucketKeyComparer.Instance);
 
     private const int MaxBuckets = 5000;
+    private const int MaxCountedSources = 100;
     private const string OverflowBucketKey = "__overflow__|OVERFLOW";
 
-    private readonly record struct ForbiddenBucketKey(long MinuteBucket, string Actor, string Path);
+    private readonly record struct ForbiddenBucketKey(long MinuteBucket, string Actor, string Path, int StatusCode);
 
     private sealed class ForbiddenBucketKeyComparer : IEqualityComparer<ForbiddenBucketKey>
     {
@@ -43,12 +44,14 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
         public bool Equals(ForbiddenBucketKey x, ForbiddenBucketKey y) =>
             x.MinuteBucket == y.MinuteBucket &&
+            x.StatusCode == y.StatusCode &&
             string.Equals(x.Actor, y.Actor, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.Path, y.Path, StringComparison.OrdinalIgnoreCase);
 
         public int GetHashCode(ForbiddenBucketKey obj) =>
             HashCode.Combine(
                 obj.MinuteBucket,
+                obj.StatusCode,
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Actor),
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Path));
     }
@@ -59,6 +62,29 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         public DateTimeOffset FirstSeen;
         public required AuditLogEntry FirstEntry;
         public required string Path;
+
+        /// <summary>Set when an address was seen that <see cref="Sources"/> no longer holds: the count is then a lower bound.</summary>
+        public volatile bool MoreSources;
+
+        /// <summary>The distinct client addresses, at most <see cref="MaxCountedSources"/>.</summary>
+        public ConcurrentDictionary<string, byte> Sources { get; } = new(StringComparer.Ordinal);
+
+        public void AddSource(string? sourceIp)
+        {
+            if (string.IsNullOrWhiteSpace(sourceIp) || Sources.ContainsKey(sourceIp))
+            {
+                return;
+            }
+
+            if (Sources.Count < MaxCountedSources)
+            {
+                Sources.TryAdd(sourceIp, 0);
+            }
+            else
+            {
+                MoreSources = true;
+            }
+        }
     }
 
     public AuthFailureAggregator(
@@ -161,6 +187,8 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
     public async Task RecordForbiddenAsync(
         AuditLogEntry entry,
         string path,
+        int statusCode,
+        string? sourceIp,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -186,7 +214,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
             }
         }
 
-        var key = new ForbiddenBucketKey(minuteBucket, actor, normalizedPath);
+        var key = new ForbiddenBucketKey(minuteBucket, actor, normalizedPath, statusCode);
         var isFirst = false;
         while (true)
         {
@@ -198,6 +226,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                 Path = normalizedPath
             };
 
+            fresh.AddSource(sourceIp);
             if (_forbiddenBuckets.TryAdd(key, fresh))
             {
                 isFirst = true;
@@ -207,6 +236,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
             if (_forbiddenBuckets.TryGetValue(key, out var existingBucket))
             {
                 Interlocked.Increment(ref existingBucket.Count);
+                existingBucket.AddSource(sourceIp);
                 break;
             }
         }
@@ -304,6 +334,9 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
                 var details = new AuditDetailsBuilder()
                     .WithField("actorSid", first.ActorSid.Value)
                     .WithField("path", bucket.Path)
+                    .WithField("statusCode", key.StatusCode)
+                    .WithField("distinctSources", bucket.Sources.Count)
+                    .WithField("moreSources", bucket.MoreSources)
                     .WithField("minuteBucket", key.MinuteBucket)
                     .WithField("totalDenialsInWindow", count)
                     .WithField("suppressedDenialsInWindow", count - 1)

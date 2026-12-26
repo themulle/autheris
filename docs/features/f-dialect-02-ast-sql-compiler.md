@@ -270,7 +270,7 @@ The client message is always the fixed message of the code; it never contains `E
 - A recursive statement that is not stopped by a depth or cycle error ends at `Gateway:WebSql:ExecutionTimeoutSeconds` as 504 `SQL_TIMEOUT` (PostgreSQL through the execution guard, Oracle when the database does not raise ORA-32044). The driver text of a 530 or ORA-32044 error is never part of the response, the audit record or the log message.
 - `SQL_POLICY_VIOLATION` is reserved for statement-level rules that do not depend on a table: DDL, a function that is not permitted, a read-only token, a missing write grant or DML transport gate, a table-less statement (with a fixed `hint`: name a table of the source or ask `SHOW FUNCTIONS FROM <source>`; MCP `query_sql` answers the same). A refused function carries a `hint` that names `SHOW FUNCTIONS FROM <source>` and, where the source has one, the permitted form on its dialect (for example `datediff(day, start_date, end_date)` on SQL Server for `date_diff`).
 - `SQL_COMPILER_INVARIANT` and `DML_CHECKED_EXECUTION_REQUIRED` are counted by `autheris_sql_compiler_invariant_failures_total`.
-- Other codes of the security context middleware: 400 `TENANT_HEADER_NOT_SUPPORTED` (an `X-Tenant-ID` header, before authentication), 401 `UNAUTHORIZED_NO_SID`.
+- Other codes of the security context middleware: 400 `TENANT_HEADER_NOT_SUPPORTED` (an `X-Tenant-ID` header, before authorization), 401 `UNAUTHORIZED_NO_SID`.
 - GitOps declaration endpoints (for example `/consent-manifests/apply`) answer a curated 400 without the JSON parser message.
 
 ### 5.7 Error sanitization

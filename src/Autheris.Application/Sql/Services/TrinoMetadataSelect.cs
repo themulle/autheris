@@ -283,7 +283,15 @@ internal sealed class TrinoMetadataSelect
                 return Comparison(comparison.Operator, OperandOf(comparison.Left), OperandOf(comparison.Right));
             case InListExpression list:
                 var operand = OperandOf(list.Operand);
-                return Negate(Logical([.. list.Items.Select(i => Comparison(BinaryOperator.Equal, operand, OperandOf(i)))], decisive: true), list.IsNotIn);
+                var items = list.Items.Select(OperandOf).ToArray();
+                if (operand.Type == Text && Array.TrueForAll(items, static i => i is { Column: < 0, Value: string }))
+                {
+                    // a list of names, which may be thousands: one lookup per row instead of one comparison per name
+                    var names = items.Select(static i => (string)i.Value!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    return Negate(row => operand.Get(row) is string value ? names.Contains(value) : null, list.IsNotIn);
+                }
+
+                return Negate(Logical([.. items.Select(i => Comparison(BinaryOperator.Equal, operand, i))], decisive: true), list.IsNotIn);
             case LikeExpression like:
                 var (text, pattern, escape) = (OperandOf(like.Operand), OperandOf(like.Pattern), like.Escape is null ? null : OperandOf(like.Escape));
                 Require(text.Type == Text && pattern is { Column: < 0, Value: string } && escape is null or { Column: < 0, Value: string { Length: 1 } });

@@ -1079,7 +1079,7 @@ Optional operator limits of individual grants (`User` / `ServicePrincipal` grant
 
 A deployment is **one governance domain**; there is no tenant dimension and no configuration selects one. Every former tenancy key fails start-up on presence, whatever its value and spelling (for example `Gateway__Tenancy__DefaultTenantId`), and the message names its replacement. The full list is in [Upgrading to the single governance domain](operations-runbook.md#13-upgrading-to-the-single-governance-domain).
 
-A request carrying an `X-Tenant-ID` header is rejected before authentication with `400 TENANT_HEADER_NOT_SUPPORTED` (the value is never echoed); the Envoy ext_authz check route is exempt because it forwards the headers of the checked upstream request.
+A request carrying an `X-Tenant-ID` header is rejected with `400 TENANT_HEADER_NOT_SUPPORTED` (the value is never echoed); the Envoy ext_authz check route is exempt because it forwards the headers of the checked upstream request.
 
 **Identity realms.** Identity realms are read from `Authentication:Realms` once at start and registered in the realm registry. Changes to `Authentication:Realms` need an application restart: the realm registry is initialised once at start-up and is not reloaded. Every realm admits into the one governance domain. A realm that must admit only some directories or customers sets an admission filter:
 

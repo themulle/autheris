@@ -230,12 +230,20 @@ public static class SubtreeCompiler
         || dialect is TargetSqlDialect.Ansi or TargetSqlDialect.PostgreSql or TargetSqlDialect.DuckDb;
 
     /// <summary>
-    /// The one decision whether a table may be part of a pushed-down subtree: its dialect is pushed down, it is read once by the statement
-    /// (<paramref name="multiReference"/> holds the tables read more than once) and every column is Clear for its own decision. Execution
-    /// and query analysis both use it.
+    /// Whether joins of several tables are pushed down to their source at all. They are not: the statement over the staged results still names
+    /// the single tables with their filters, aliases and derived tables, which one staged join does not reproduce for every statement. Every
+    /// table is therefore staged on its own, with its own row policy, projection and pushed filters. This is the one switch for execution,
+    /// query analysis and data product loads; <c>FederatedPlanRowsTests</c> compares the rows of plans and statements and must pass with it on.
+    /// </summary>
+    internal static bool PushesDownJoins => false;
+
+    /// <summary>
+    /// The one decision whether a table may be part of a pushed-down subtree: joins are pushed down (<see cref="PushesDownJoins"/>), its
+    /// dialect is pushed down, it is read once by the statement (<paramref name="multiReference"/> holds the tables read more than once) and
+    /// every column is Clear for its own decision. Execution and query analysis both use it.
     /// </summary>
     internal static bool IsPushdownCandidate(ResolvedSourceTable table, TableAccessDecision? decision, ISet<TableIdentifier> multiReference) =>
-        !multiReference.Contains(table.Metadata.Identifier) && IsPushdownDialect(table) && IsPushdownEligible(table, decision);
+        PushesDownJoins && !multiReference.Contains(table.Metadata.Identifier) && IsPushdownDialect(table) && IsPushdownEligible(table, decision);
 
     private static (List<string> Projected, HashSet<string> Masked) CollectMaskingHeritage(
         SourceSubtree subtree, Dictionary<TableIdentifier, TableAccessDecision> memberDecisions)

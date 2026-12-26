@@ -149,6 +149,7 @@ public sealed class BasicAuthSharedMarkerTests
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/v1/datasets";
         context.Request.Headers["Authorization"] = authorization;
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(), "routed-test"));
 
         await middleware.InvokeAsync(context);
         return (nextCalled, limiter, context);

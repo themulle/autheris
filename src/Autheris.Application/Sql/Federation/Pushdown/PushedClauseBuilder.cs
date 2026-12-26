@@ -179,7 +179,7 @@ public static class PushedClauseBuilder
 
         var leaves = new List<TableSource>();
         if (querySpec.From != null) CollectLeaves(querySpec.From, leaves);
-        var targetSources = leaves.OfType<NamedTableSource>().Where(l => IsSourceOf(l, target)).ToList();
+        var targetSources = leaves.OfType<NamedTableSource>().Where(l => TableReferenceNames.IsSameReference(l, target)).ToList();
         if (targetSources.Count != 1) return null;
 
         var whereConjuncts = SqlConjunctSplitter.Split(statement)
@@ -319,10 +319,6 @@ public static class PushedClauseBuilder
         if (source is JoinedTableSource join) { CollectLeaves(join.Left, leaves); CollectLeaves(join.Right, leaves); }
         else leaves.Add(source);
     }
-
-    private static bool IsSourceOf(NamedTableSource source, TableAccessTarget target) =>
-        string.Equals(source.Name.Parts[^1].Value, target.TableName, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(source.Alias?.Value ?? string.Empty, target.Alias ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// What may narrow a source read without the collation and type checks of the conjunct classifier: an equality or IN list (the source can

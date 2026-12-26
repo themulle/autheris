@@ -207,8 +207,7 @@ public sealed partial class AdvisoryRegressionTests
         var decisions = tables.ToDictionary(t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-REG")], "TestAuth"));
-        var plan = new CrossSourcePlanner(engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true },
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
+        var request = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(engine, sql, tables, decisions);
 
         var connector = new StubAutherisConnector(
             "pg",
@@ -220,7 +219,7 @@ public sealed partial class AdvisoryRegressionTests
 
         var staging = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, audit,
             Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "sales", "hr"] } }), NullLogger<FederatedStagingService>.Instance);
-        await staging.StageAsync([plan.StagingRequests.Single(r => r.Subtree != null)], user,             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
+        await staging.StageAsync([request], user, new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
 
         var members = audit.Entries.Where(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead).ToList();
         members.ShouldNotBeEmpty();
