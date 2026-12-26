@@ -37,14 +37,14 @@ public sealed class DbtSemanticModelProductSecurityTests
     private const string DbtAdminUserSid = "S-1-5-21-100-200-300-4001";
     private const string GovernanceAdminUserSid = "S-1-5-21-100-200-300-4002";
 
-    private static string BuildManifestJson(string ownerSid, string visibility = "public") => $$"""
+    private static string BuildManifestJson(string ownerSid, string visibility = "public", string relation = "analytics.public.orders", string metric = "revenue") => $$"""
     {
       "version": "1.12",
       "semantic_models": [
         {
           "name": "orders_cube",
           "description": "Governed orders semantic model",
-          "node_relation": { "relation_name": "analytics.public.orders" },
+          "node_relation": { "relation_name": "{{relation}}" },
           "config": {
             "meta": {
               "product_owner": "{{ownerSid}}",
@@ -57,7 +57,7 @@ public sealed class DbtSemanticModelProductSecurityTests
           "dimensions": [{ "name": "country", "type": "categorical" }]
         }
       ],
-      "metrics": []
+      "metrics": [{ "name": "{{metric}}", "type": "simple", "type_params": { "measure": "gross_amount" } }]
     }
     """;
 
@@ -168,6 +168,35 @@ public sealed class DbtSemanticModelProductSecurityTests
         var afterHijack = await harness.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders_cube");
         afterHijack!.OwnerGroupSid.ShouldBe(new Sid(ProductOwnerGroupSid));
         afterHijack.Version.ShouldBe(created.Version);
+    }
+
+    /// <summary>The grants on a model were given for its stored base table: an import whose product change is refused leaves model and metrics as they are.</summary>
+    [Fact]
+    public async Task RefusedModel_KeepsItsStoredDefinitionAndMetrics()
+    {
+        var harness = new SecurityHarness();
+        harness.AddBaseTable("analytics", "public", "orders");
+        harness.AddBaseTable("analytics", "public", "salaries");
+        async Task<string> ImportAsync(string sid, string role, string manifest)
+        {
+            var context = HttpCtx(Principal(sid, role), manifest);
+            await (await DbtEndpoints.HandleImportSemanticManifestAsync(context, new ModuleRequestContext(), harness.Service)).ExecuteAsync(context);
+            context.Response.Body.Position = 0;
+            return await new StreamReader(context.Response.Body).ReadToEndAsync();
+        }
+
+        await ImportAsync(GovernanceAdminUserSid, "GovernanceAdmin", BuildManifestJson(ProductOwnerGroupSid));
+        var stored = await harness.Catalog.GetSemanticModelAsync("orders_cube");
+
+        var refused = await ImportAsync(DbtAdminUserSid, "DbtAdmin", BuildManifestJson(ProductOwnerGroupSid, relation: "analytics.public.salaries", metric: "paid"));
+
+        refused.ShouldContain("OWNER_NOT_AUTHORIZED");
+        (await harness.Catalog.GetSemanticModelAsync("orders_cube"))!.NodeRelation.ShouldBe(stored!.NodeRelation);
+        (await harness.Catalog.ListMetricsAsync(null)).Select(m => m.Name).ShouldBe(["revenue"]);
+
+        await ImportAsync(GovernanceAdminUserSid, "GovernanceAdmin", BuildManifestJson(ProductOwnerGroupSid, relation: "analytics.public.salaries", metric: "paid"));
+        (await harness.Catalog.GetSemanticModelAsync("orders_cube"))!.NodeRelation.ShouldNotBe(stored.NodeRelation);
+        (await harness.Catalog.ListMetricsAsync(null)).Select(m => m.Name).ShouldBe(["paid"]);
     }
 
     private static ClaimsPrincipal Principal(string sid, params string[] roles)

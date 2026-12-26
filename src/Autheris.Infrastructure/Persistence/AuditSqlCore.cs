@@ -795,14 +795,7 @@ internal static partial class AuditSqlCore
     {
         try
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = dialect is SqlServerGovernanceDialect
-                ? "INSERT INTO dbo.AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at) VALUES (@id, @batch, @err, @failed)"
-                : "INSERT INTO AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at) VALUES (@id, @batch, @err, @failed)";
-            cmd.AddBound("@id", Guid.NewGuid().ToString("N"), System.Data.DbType.String);
-            cmd.AddBound("@batch", AuditDeadLetterSerializer.SerializeBatch(batch), System.Data.DbType.String);
-            cmd.AddBound("@err", errorReason, System.Data.DbType.String);
-            cmd.AddBound("@failed", UtcTimestamp.Now(), System.Data.DbType.DateTimeOffset);
+            await using var cmd = CreateDeadLetterInsert(conn, dialect is SqlServerGovernanceDialect, Guid.NewGuid().ToString("N"), batch, errorReason);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             return true;
         }

@@ -753,9 +753,7 @@ public sealed partial class DbtSemanticManifestIngestionService
     private static string SerializeModelDefinition(DbtSemanticModel model, IReadOnlyList<DbtMetric> allMetrics)
     {
         var modelMetrics = allMetrics
-            .Where(m =>
-                string.Equals(m.AggregationParams?.SemanticModel, model.Name, StringComparison.OrdinalIgnoreCase) ||
-                m.Measures.Any(ms => model.Measures.Any(mm => string.Equals(mm.Name, ms, StringComparison.OrdinalIgnoreCase))))
+            .Where(m => StoredSemanticDefinitions.IsMetricOf(m, model))
             .Select(static m => m.Name)
             .OrderBy(static n => n, StringComparer.Ordinal)
             .ToArray();

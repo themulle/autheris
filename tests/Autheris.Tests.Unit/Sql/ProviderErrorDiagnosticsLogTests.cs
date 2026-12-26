@@ -52,7 +52,7 @@ public sealed class ProviderErrorDiagnosticsLogTests
             : null;
         try
         {
-            await GovernedSqlExecutorX1Tests.ExecuteAsync(h, compiled, clientValues: values);
+            await GovernedSqlExecutorX1Tests.ExecuteAsync(h, compiled, clientValues: values, tables: [new Autheris.Domain.Common.TableIdentifier("sales", "dbo", "orders")]);
         }
         catch (GovernedSqlException)
         {
@@ -90,6 +90,17 @@ public sealed class ProviderErrorDiagnosticsLogTests
         var databricks = await RunAsync("Databricks", new DatabricksLikeFailure(Quoted, "UNRESOLVED_COLUMN.WITH_SUGGESTION"));
         var databricksLine = databricks.Messages.Single(m => m.Contains("WebSQL provider error"));
         databricksLine.ShouldContain("ErrorClass=UNRESOLVED_COLUMN.WITH_SUGGESTION");
+    }
+
+    /// <summary>The answer blames the statement, but a row policy can be the cause, so the log names the tables. No other error does.</summary>
+    [Theory]
+    [InlineData(206, true)]
+    [InlineData(8116, false)]
+    public async Task TypeMismatch_NamesTheTablesInTheLog(int number, bool named)
+    {
+        var log = await RunAsync("SqlServer", new SqlServerLikeException("operand type clash", number, 16));
+
+        log.Messages.Any(m => m.Contains("a row policy of these tables is the cause", StringComparison.Ordinal) && m.Contains("orders", StringComparison.Ordinal)).ShouldBe(named);
     }
 
     [Theory]

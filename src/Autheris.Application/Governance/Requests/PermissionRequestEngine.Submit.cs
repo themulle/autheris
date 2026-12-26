@@ -172,7 +172,6 @@ public sealed partial class PermissionRequestEngine
             BundleId = bundleIdOverride ?? submission.BundleId
         };
 
-        await WorkflowRouteSelector.EnsureResolvableApproverAsync(_approverResolver, route, submission.RequestKind, draft, ct).ConfigureAwait(false);
         return new PreparedPermissionSubmission(draft, callerCtx, normalizedJustification, grantKind, now, policyRequest);
     }
 

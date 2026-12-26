@@ -116,10 +116,10 @@ public static class SemanticPostProcessor
             {
                 var leftVal = EvaluateExpression(item.Expression, a.Row, a.Index, parameters, emptyWindows);
                 var rightVal = EvaluateExpression(item.Expression, b.Row, b.Index, parameters, emptyWindows);
-                int cmp = CompareValues(leftVal, rightVal);
+                int cmp = CompareInOrder(leftVal, rightVal, item);
                 if (cmp != 0)
                 {
-                    return item.Direction == SortDirection.Descending ? -cmp : cmp;
+                    return cmp;
                 }
             }
 
@@ -231,10 +231,10 @@ public static class SemanticPostProcessor
                     {
                         var lv = EvaluateExpression(item.Expression, a.Row, a.Index, parameters, windowValues);
                         var rv = EvaluateExpression(item.Expression, b.Row, b.Index, parameters, windowValues);
-                        int cmp = CompareValues(lv, rv);
+                        int cmp = CompareInOrder(lv, rv, item);
                         if (cmp != 0)
                         {
-                            return item.Direction == SortDirection.Descending ? -cmp : cmp;
+                            return cmp;
                         }
                     }
 
@@ -648,6 +648,18 @@ public static class SemanticPostProcessor
 
         value = null;
         return false;
+    }
+
+    /// <summary>The order of two values under one ORDER BY item. A stated NULLS FIRST or NULLS LAST decides about NULL whatever the direction is; without it NULL is the smallest value.</summary>
+    private static int CompareInOrder(object? left, object? right, OrderByElement item)
+    {
+        if (item.NullOrder != NullOrdering.Default && (left is null) != (right is null))
+        {
+            return (left is null) == (item.NullOrder == NullOrdering.First) ? -1 : 1;
+        }
+
+        var cmp = CompareValues(left, right);
+        return item.Direction == SortDirection.Descending ? -cmp : cmp;
     }
 
     internal static int CompareValues(object? left, object? right)

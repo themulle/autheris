@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Products;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -25,6 +26,7 @@ public sealed partial class AsyncQueryJobManager
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository metadataRepository,
         TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+        IServiceProvider? services = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -39,7 +41,7 @@ public sealed partial class AsyncQueryJobManager
             return null;
         }
 
-        await ReauthorizeJobFetchAsync(job, user, userSid, decisionPoint, metadataRepository, sqlEngine ?? TrinoSqlEngine.FastSqlEngine.Default, ct)
+        await ReauthorizeJobFetchAsync(job, user, userSid, decisionPoint, metadataRepository, sqlEngine ?? TrinoSqlEngine.FastSqlEngine.Default, services, ct)
             .ConfigureAwait(false);
 
         return await GetJobResultStreamAsync(jobId, userSid, ct).ConfigureAwait(false);
@@ -52,6 +54,7 @@ public sealed partial class AsyncQueryJobManager
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository metadataRepository,
         TrinoSqlEngine.ISqlEngine sqlEngine,
+        IServiceProvider? services,
         CancellationToken ct)
     {
         if (_epochProvider is not null)
@@ -98,6 +101,11 @@ public sealed partial class AsyncQueryJobManager
             if (job.SubmittedTableSnapshots is not { } snapshots || !snapshots.TryGetValue(tableId.ToString(), out var snapshot) ||
                 !TablePolicySnapshots.IsCompatible(snapshot, decision, meta!))
                 await FailForbiddenAsync(job, userSid, $"Async job result download denied: column masking or row-level policy changed for '{tableId}' since execution.", "Access to async job result is denied because column or row protections changed since execution.", ct).ConfigureAwait(false);
+
+            // the stored product takes a mask or class of a base column over only with its next read
+            if (ProductSource.IsProductSource(tableId.Domain) &&
+                (services is null || !await ProductResultBinding.IsCurrentAsync(services, tableId, decision.ProductBinding, ct).ConfigureAwait(false)))
+                await FailForbiddenAsync(job, userSid, $"Async job result download denied: data product '{tableId}' or one of its base columns changed since execution.", "Access to async job result is denied because the data product changed since execution.", ct).ConfigureAwait(false);
         }
     }
 

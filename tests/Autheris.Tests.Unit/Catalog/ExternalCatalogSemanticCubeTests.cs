@@ -410,6 +410,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
             timeProvider: time);
 
         var externalReader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             consents,

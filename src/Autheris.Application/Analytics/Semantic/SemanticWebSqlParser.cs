@@ -900,6 +900,11 @@ public static partial class SemanticWebSqlParser
         var result = new List<TableOrderBy>(orderBy.Elements.Count);
         foreach (var item in orderBy.Elements)
         {
+            if (item.NullOrder != NullOrdering.Default)
+            {
+                return null; // the metric query has no place for NULL in its order: the result is sorted here, before the limit
+            }
+
             // MEASURE(x) names the metric itself, never an output of the same name; a plain name means the output first.
             var name = SemanticPostProcessorSupport.MeasureName(item.Expression);
             if (name is null && item.Expression is ColumnReference cr)

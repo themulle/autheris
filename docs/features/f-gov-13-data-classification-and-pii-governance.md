@@ -163,13 +163,13 @@ Authorization: Bearer <DataOwner-Token>
 }
 ```
 
-`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. `?dryRun=true` computes the result without writing, and `?scope=global` (`GatewayAdmin` only) addresses the global classification (scope `*`) instead of the local one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
+`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. This is a direct change by one person, an owner or an administrator, and it may lower the class. `?dryRun=true` computes the result without writing, and `?scope=global` (`GatewayAdmin` only) addresses the global classification (scope `*`) instead of the local one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
 
 ---
 
 ### Channel 3: GraphQL Mutations with 4-Eyes Segregation of Duties (SoD)
 
-Modifications to highly sensitive classifications (`RESTRICTED` or `STRICTLY_CONFIDENTIAL`), and especially **sensitivity downgrades** (e.g. downgrading from `RESTRICTED` to `INTERNAL`), can never be performed unilaterally by a single administrator:
+A change proposed on this channel, for example a **sensitivity downgrade** from `RESTRICTED` to `INTERNAL`, takes effect only after another person approved it. The rule belongs to the proposal, not to the class: an owner or administrator can also lower a class alone with a direct change (Channel 2), with the default class of a domain or product, or by moving a table to another domain. Those changes are audited. An automated sync cannot lower `SECRET`. A class that an owner or administrator set directly is not overwritten by a proposal.
 
 ```graphql
 # 1. Propose Classification Downgrade:
@@ -308,7 +308,7 @@ Once a classification is activated, Autheris projects it across all 4 client int
 |---|---|---|
 | **TEST-CLASS-01** | Taxonomy hierarchy: Rank enforcement (`SensitivityRank`) and downgrade lock. | Unit Test in `ClassificationTaxonomyTests.cs` |
 | **TEST-CLASS-02** | Auto-masking binding: Verifies `ColumnMaskingProvider` triggers whenever a column is `PII_DIRECT`. | Integration Test with unauthenticated query |
-| **TEST-CLASS-03** | 4-Eyes Segregation of Duties: Unilateral downgrade of `RESTRICTED` table is rejected. | GraphQL Mutation Test (`AntiSelfApproval`) |
+| **TEST-CLASS-03** | 4-Eyes Segregation of Duties: A proposed downgrade of a `RESTRICTED` table is not approved by its proposer. | GraphQL Mutation Test (`AntiSelfApproval`) |
 | **TEST-CLASS-04** | Smart Profiler: Verified detection of IBANs and credit card numbers with checksum validation. | Unit Test in `SmartDataClassifierTests.cs` |
 | **TEST-CLASS-05** | MCP Schema Enrichment: `tools/list` reflects PII annotations in `InputSchema`. | MCP Protocol Runner Test |
 | **TEST-CLASS-06** | Multi-DB Persistence: Migrations execute cleanly on Postgres and SQL Server. | Testcontainers Integration Test |

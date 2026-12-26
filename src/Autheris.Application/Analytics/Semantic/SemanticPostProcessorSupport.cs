@@ -197,7 +197,14 @@ internal static class SemanticPostProcessorSupport
                     return Output(metric) ?? node;
                 case ColumnReference column:
                     var name = column.Name.SimpleName;
-                    return name.StartsWith("__param_", StringComparison.OrdinalIgnoreCase) || _outputs.Contains(name) ? node : Output(name) ?? node;
+                    if (name.StartsWith("__param_", StringComparison.OrdinalIgnoreCase) || _outputs.Contains(name))
+                    {
+                        return node;
+                    }
+
+                    // the name itself, then the name without its entity prefix, as the evaluation looks it up
+                    var plain = _outputOfSource.ContainsKey(name) ? name : SemanticEntityJoinPlanner.StripEntityPrefix(name);
+                    return plain != name && _outputs.Contains(plain) ? node : Output(plain) ?? node;
                 default:
                     return base.Visit(node);
             }

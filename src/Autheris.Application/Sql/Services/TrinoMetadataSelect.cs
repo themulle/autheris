@@ -286,9 +286,15 @@ internal sealed class TrinoMetadataSelect
                 var items = list.Items.Select(OperandOf).ToArray();
                 if (operand.Type == Text && Array.TrueForAll(items, static i => i is { Column: < 0, Value: string }))
                 {
-                    // a list of names, which may be thousands: one lookup per row instead of one comparison per name
+                    // a list of names or numbers, which may be thousands: one lookup per row instead of one comparison per item
                     var names = items.Select(static i => (string)i.Value!).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     return Negate(row => operand.Get(row) is string value ? names.Contains(value) : null, list.IsNotIn);
+                }
+
+                if (operand.Type is "integer" or "bigint" && Array.TrueForAll(items, static i => i is { Column: < 0, Value: int or long }))
+                {
+                    var numbers = items.Select(static i => Convert.ToInt64(i.Value, CultureInfo.InvariantCulture)).ToHashSet();
+                    return Negate(row => operand.Get(row) is { } value ? numbers.Contains(Convert.ToInt64(value, CultureInfo.InvariantCulture)) : null, list.IsNotIn);
                 }
 
                 return Negate(Logical([.. items.Select(i => Comparison(BinaryOperator.Equal, operand, i))], decisive: true), list.IsNotIn);

@@ -82,6 +82,7 @@ public sealed class AsyncJobEndpointTests
             IAccessDecisionPoint decisionPoint,
             ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+            IServiceProvider? services = null,
             CancellationToken ct = default)
         {
             Guard(jobId);

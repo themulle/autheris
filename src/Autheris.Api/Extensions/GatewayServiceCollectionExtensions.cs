@@ -367,6 +367,7 @@ public static partial class GatewayServiceCollectionExtensions
         options.Events ??= new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents();
         options.Events.OnTokenValidated = ctx =>
         {
+            EmptyScopeClaim.Keep(ctx.Principal, ctx.SecurityToken);
             RealmTokenScopePolicy.Apply(ctx.Principal, realm);
             return Task.CompletedTask;
         };
@@ -461,6 +462,7 @@ public static partial class GatewayServiceCollectionExtensions
                     return Task.CompletedTask;
                 }
 
+                EmptyScopeClaim.Keep(ctx.Principal, ctx.SecurityToken);
                 string? failure = null;
                 if (useEntra && entraIssuers.Contains(issuer))
                 {

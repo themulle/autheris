@@ -393,6 +393,26 @@ public sealed class MandatoryRowFilterResolverTests
         explanation.Outcome.DenyReason.ShouldBe(outcome.DenyReason);
     }
 
+    /// <summary>The reads enforce a key set of another source with its loaded keys, so the inspection names it instead of calling the table uncovered.</summary>
+    [Theory]
+    [InlineData(UncoveredPolicy.Deny)]
+    [InlineData(UncoveredPolicy.Skip)]
+    public async Task ExplainAsync_NamesAKeySetOfAnotherSource(UncoveredPolicy uncovered)
+    {
+        var keySet = ByClient with { Source = "other", EvaluationMode = RowPolicyEvaluationMode.KeySet };
+        var resolver = Resolver(Snapshot([keySet, ByClientAndTs], Profile(
+            uncovered, new FilterBinding { FilterName = "filter_a", TargetPattern = "lwetem_prod.*.*.client_id" }, new FilterBinding { FilterName = "filter_b" })));
+
+        var one = await resolver.ExplainAsync(Query(Table("fms", "air1", "client_id")));
+        var both = await resolver.ExplainAsync(Query(Table("fms", "air1", "client_id", "ts")));
+
+        one.Decision.ShouldBe("allow", one.Outcome.DenyReason);
+        one.Outcome.AppliedFilters.ShouldBe(["filter_a"]);
+        one.Outcome.PredicateSql.ShouldBeNull();
+        both.Outcome.AppliedFilters.ShouldBe(["filter_a", "filter_b"]);
+        both.Outcome.PredicateSql.ShouldBe("P_filter_b(client_id,ts)");
+    }
+
     private sealed class FixedContainerOwnership : Autheris.Application.Governance.Ownership.IContainerOwnership
     {
         public Task<string?> GetContainerKeyForTableAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult<string?>("c1");

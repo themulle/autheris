@@ -17,6 +17,7 @@ public sealed class ManagedSecretStoreTests : IDisposable
 {
     private const string KeyA = "0123456789abcdef0123456789abcdef-kek-one";
     private const string KeyB = "fedcba9876543210fedcba9876543210-kek-two";
+    private const string KeyC = "cccccccccccccccccccccccccccccccc-cccc";
     private const string Ref = "datasource:acme:weather:auth_secret";
     private readonly TempDirectory _dir = new();
     private readonly InMemoryDatasourceSecretStore _store = new();
@@ -190,6 +191,24 @@ public sealed class ManagedSecretStoreTests : IDisposable
         Text(newOnly.GetSecretBytes(Ref)).ShouldBe("v1-secret");
     }
 
+    /// <summary>The primary key can change while a pass runs: a value is stored under the key it was encrypted with, never under the one the pass started with.</summary>
+    [Fact]
+    public void KeyRotation_KeyChangesDuringThePass_EveryValueStaysReadable()
+    {
+        Provider(KeyA).SetSecret(Ref, Bytes("v1-secret"));
+        var keys = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["DATASOURCE_SECRET_KEK"] = KeyB, ["DATASOURCE_SECRET_KEK_PREVIOUS"] = KeyA }).Build();
+        var store = new StoreWithListHook(_store, () =>
+        {
+            keys["DATASOURCE_SECRET_KEK"] = KeyC;
+            _time.Advance(DatasourceSecretCipher.KeyCacheTtl + TimeSpan.FromSeconds(1));
+        });
+        var provider = new DefaultEnvironmentSecretProvider(keys, new TestHostEnvironment(Environments.Production), null, _dir.Path, store, _time);
+
+        provider.RunMaintenance(batchSize: 10, CancellationToken.None);
+
+        Text(Provider(KeyC).GetSecretBytes(Ref)).ShouldBe("v1-secret");
+    }
+
     [Fact]
     public void KeyRotation_WithoutTheOldKey_FailsClosed_AndRowsStayUntouched()
     {
@@ -334,5 +353,20 @@ public sealed class ManagedSecretStoreTests : IDisposable
 
         Text(provider.GetSecretBytes(Ref)).ShouldBe("v1-secret");
         _store.Rows.ShouldBeEmpty();
+    }
+
+    private sealed class StoreWithListHook(IDatasourceSecretStore inner, Action listed) : IDatasourceSecretStore
+    {
+        public DatasourceSecretRecord? Find(string normalizedRef) => inner.Find(normalizedRef);
+        public bool TryInsert(DatasourceSecretRecord record) => inner.TryInsert(record);
+        public bool TryReplace(DatasourceSecretRecord record, byte[] expectedCiphertext) => inner.TryReplace(record, expectedCiphertext);
+        public int PurgeExpiredPrevious(DateTimeOffset now) => inner.PurgeExpiredPrevious(now);
+
+        public IReadOnlyList<DatasourceSecretRecord> ListNotUnderKey(string primaryKekId, string afterRef, int limit)
+        {
+            var rows = inner.ListNotUnderKey(primaryKekId, afterRef, limit);
+            listed();
+            return rows;
+        }
     }
 }

@@ -63,9 +63,8 @@ internal sealed class FinishedResultBudget(long capacityBytes, long userShareByt
 
     /// <summary>
     /// The order in which statements give way: those without a result first, then delivered results, then results that are not in use, and last
-    /// those in use. When another user needs the room (<paramref name="newOwner"/>), the results of a user who holds more than an equal part of
-    /// the memory give way right after the delivered ones. Among equals: the user who holds the most, then what is not in use, then the longest
-    /// unused.
+    /// those in use. When another user needs the room (<paramref name="newOwner"/>), a user who holds more than an equal part of the memory gives
+    /// way first among those in use. Among equals: the user who holds the most, then the longest unused.
     /// </summary>
     public IReadOnlyList<string> ReleaseOrder(IEnumerable<string> ids, DateTimeOffset now, string? newOwner = null)
     {
@@ -73,13 +72,12 @@ internal sealed class FinishedResultBudget(long capacityBytes, long userShareByt
         var equalPart = newOwner is null ? long.MaxValue : capacityBytes / owned.Keys.Append(newOwner).Distinct().Count();
         int Rank(Held result) =>
             result.Delivered ? 0
-            : result.Owner != newOwner && owned[result.Owner] > equalPart ? 1
-            : IsInUse(result, now) ? 3 : 2;
+            : !IsInUse(result, now) ? 1
+            : result.Owner != newOwner && owned[result.Owner] > equalPart ? 2 : 3;
         return [.. ids
             .Select(id => (Id: id, Result: _held.GetValueOrDefault(id)))
             .OrderBy(x => x.Result is null ? -1 : Rank(x.Result))
             .ThenByDescending(x => x.Result is null ? 0 : owned[x.Result.Owner])
-            .ThenBy(x => x.Result is not null && IsInUse(x.Result, now))
             .ThenBy(static x => x.Result?.LastUse ?? DateTimeOffset.MinValue)
             .Select(static x => x.Id)];
     }

@@ -82,8 +82,7 @@ public sealed partial class DefaultEnvironmentSecretProvider
         var store = ResolveStore();
 
         var cipher = Cipher;
-        var kekId = cipher.KekId ?? throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
-        var blob = cipher.Encrypt(canonical, secretBytes);
+        var blob = cipher.Encrypt(canonical, secretBytes, out var kekId);
         var record = new DatasourceSecretRecord(canonical, ExtractDomain(canonical), kekId, blob, _timeProvider.GetUtcNow());
         bool inserted;
         try

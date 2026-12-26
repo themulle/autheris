@@ -25,21 +25,20 @@ public sealed class GovernanceConsentWorkflowAdminRepository(IGovernanceDbSessio
     private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
 
     private const string SelectWorkflowRouteSql = @"SELECT scope_kind, scope_ref, mode, external_system_id, max_duration_days,
-       request_timeout_days, require_resolvable_approver, updated_by, updated_at, row_version
+       request_timeout_days, updated_by, updated_at, row_version
 FROM CONSENT_WORKFLOW_ROUTES
 WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
 
     private const string UpsertWorkflowRoutePgSql = @"INSERT INTO CONSENT_WORKFLOW_ROUTES
 (scope_kind, scope_ref, mode, external_system_id, max_duration_days,
- request_timeout_days, require_resolvable_approver, updated_by, updated_at)
+ request_timeout_days, updated_by, updated_at)
 VALUES (@scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
-        @requestTimeoutDays, @requireResolvableApprover, @updatedBy, @updatedAt)
+        @requestTimeoutDays, @updatedBy, @updatedAt)
 ON CONFLICT (scope_kind, scope_ref) DO UPDATE
 SET mode = EXCLUDED.mode,
     external_system_id = EXCLUDED.external_system_id,
     max_duration_days = EXCLUDED.max_duration_days,
     request_timeout_days = EXCLUDED.request_timeout_days,
-    require_resolvable_approver = EXCLUDED.require_resolvable_approver,
     updated_by = EXCLUDED.updated_by,
     updated_at = EXCLUDED.updated_at,
     row_version = CONSENT_WORKFLOW_ROUTES.row_version + 1";
@@ -50,7 +49,6 @@ SET mode = @mode,
     external_system_id = @externalSystemId,
     max_duration_days = @maxDurationDays,
     request_timeout_days = @requestTimeoutDays,
-    require_resolvable_approver = @requireResolvableApprover,
     updated_by = @updatedBy,
     updated_at = @updatedAt,
     row_version = row_version + 1
@@ -58,9 +56,9 @@ WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
 
     private const string InsertWorkflowRouteSsSql = @"INSERT INTO dbo.CONSENT_WORKFLOW_ROUTES
 (scope_kind, scope_ref, mode, external_system_id, max_duration_days,
- request_timeout_days, require_resolvable_approver, updated_by, updated_at)
+ request_timeout_days, updated_by, updated_at)
 VALUES (@scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
-        @requestTimeoutDays, @requireResolvableApprover, @updatedBy, @updatedAt)";
+        @requestTimeoutDays, @updatedBy, @updatedAt)";
 
     private const string DeleteWorkflowRouteSql = @"DELETE FROM CONSENT_WORKFLOW_ROUTES
 WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
@@ -694,11 +692,10 @@ WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPRO
             ConsentWorkflowSql.ReadOptionalGuid(reader, 3),
             Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture),
             Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
-            Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) == 1,
-            reader.GetString(7),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? DateTimeOffset.UnixEpoch)
+            reader.GetString(6),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? DateTimeOffset.UnixEpoch)
         {
-            RowVersion = GovernanceConsentWorkflowConfigRepository.ReadRowVersion(reader, 9)
+            RowVersion = GovernanceConsentWorkflowConfigRepository.ReadRowVersion(reader, 8)
         };
 
     private static ExternalWorkflowSystem ReadExternalWorkflowSystemRow(DbDataReader reader) =>
@@ -725,7 +722,6 @@ WHERE r.status IN ('PENDING', 'PENDING_SECOND_APPROVAL', 'PENDING_EXTERNAL_APPRO
         cmd.AddBound("@externalSystemId", (object?)route.ExternalSystemId?.ToString("D") ?? DBNull.Value);
         cmd.AddBound("@maxDurationDays", route.MaxDurationDays, DbType.Int32);
         cmd.AddBound("@requestTimeoutDays", route.RequestTimeoutDays, DbType.Int32);
-        cmd.AddBound("@requireResolvableApprover", route.RequireResolvableApprover, DbType.Boolean);
         cmd.AddBound("@updatedBy", route.UpdatedBy);
         cmd.AddBound("@updatedAt", route.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
     }

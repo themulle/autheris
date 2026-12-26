@@ -261,6 +261,7 @@ public sealed class ExternalCatalogContainerVisibilityTests
                 null));
 
             Reader = new ExternalCatalogReader(
+                new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
                 Tables,
                 discovery,
                 Consents,

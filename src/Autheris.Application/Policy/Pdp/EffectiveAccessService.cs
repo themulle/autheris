@@ -188,7 +188,7 @@ public sealed class EffectiveAccessService(
         {
             try
             {
-                snapshot = await _filterSnapshots.GetAsync(ct).ConfigureAwait(false);
+                snapshot = await _filterSnapshots.GetEnforceableAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

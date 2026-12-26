@@ -68,12 +68,17 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, 
     public bool IsSecondary(string? kekId) =>
         Keys() is { SecondaryId: { } secondaryId } && string.Equals(secondaryId, kekId, StringComparison.Ordinal);
 
-    public byte[] Encrypt(string normalizedRef, ReadOnlySpan<byte> plaintext)
+    /// <param name="normalizedRef">The canonical reference the value belongs to.</param>
+    /// <param name="plaintext">The value.</param>
+    /// <param name="kekId">The key the value is encrypted with. It is stored next to the value: the primary key can change between two calls, and a value under another id is never readable again.</param>
+    public byte[] Encrypt(string normalizedRef, ReadOnlySpan<byte> plaintext, out string kekId)
     {
         if (Keys() is not { } keys)
         {
             throw Unavailable();
         }
+
+        kekId = keys.PrimaryId;
 
         try
         {

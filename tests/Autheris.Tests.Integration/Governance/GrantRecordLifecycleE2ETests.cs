@@ -80,7 +80,6 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             MaxDurationDays: 30,
             RequestTimeoutDays: 14,
             // The lifecycle test has no SCIM directory; approver resolution is covered by the external decision guard tests.
-            RequireResolvableApprover: false,
             UpdatedBy: "admin-e2e",
             UpdatedAt: now), null);
 

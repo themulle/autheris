@@ -57,6 +57,7 @@ public sealed class ExternalCatalogCursorTests
         var app = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogRead);
 
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             harness.Tables,
             new DiscoveryServicePlaceholder(),
             harness.Consents,
@@ -82,6 +83,41 @@ public sealed class ExternalCatalogCursorTests
         page2.Value.Items.Select(static x => x.ObjectId).ShouldBe(["pg.dbo.t_02", "pg.dbo.t_03"]);
         countingArtifacts.Reads.ShouldBe(2);
         countingArtifacts.BatchedTableIds.Count.ShouldBe(4);
+    }
+
+    /// <summary>An application reads the catalog without an access decision of its own, so it gets the column texts a caller without access gets.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AppOnly_ColumnTextWithheldByItsClassification_IsNotReturned()
+    {
+        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
+        harness.RegisterExternalSystem("sync-app", enabled: true);
+        var table = harness.AddTable("pg", "people");
+        TableColumn Column(string name) => new() { Id = Guid.NewGuid(), ColumnName = name, DataType = "text", DisplayName = "Title of " + name, Description = "Text of " + name };
+        var (shown, withheld) = (Column("id"), Column("diagnosis"));
+        harness.Tables.Tables.Remove(table);
+        harness.Tables.Tables.Add(table with { Columns = [shown, withheld] });
+        var classifications = new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore();
+        classifications.ColumnClassifications.Add(new ColumnClassification
+        {
+            Scope = ClassificationScopes.Local, TableColumnId = withheld.Id.ToString(), Code = ClassificationScopes.PiiSpecialCode, Source = "OWNER", AssignedAt = DateTimeOffset.UnixEpoch,
+        });
+        await classifications.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
+        {
+            Scope = ClassificationScopes.Global, Code = ClassificationScopes.PiiSpecialCode, MaskFunction = MaskFunction.TypeSafeRedact, CatalogText = CatalogTextVisibility.Hidden, UpdatedBy = "admin", UpdatedAt = DateTimeOffset.UnixEpoch,
+        }, null);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogRead);
+        var reader = new ExternalCatalogReader(
+            classifications, harness.Tables, new DiscoveryServicePlaceholder(), harness.Consents, harness.Owners, harness.WorkflowRepo, harness.ChangeStore,
+            Microsoft.Extensions.Options.Options.Create(harness.GatewayOptions), harness.Artifacts, harness.Clock, environment: new Autheris.Tests.Common.TestHostEnvironment());
+
+        var listed = (await reader.ListObjectsAsync(app, new ExternalCatalogListQuery())).Value!.Items.ShouldHaveSingleItem();
+        var single = (await reader.GetObjectAsync(app, listed.ObjectId)).Value!;
+
+        foreach (var columns in new[] { listed.Columns, single.Columns })
+        {
+            columns.Select(c => (c.Name, c.DisplayName, c.Description)).ShouldBe([("id", "Title of id", "Text of id"), ("diagnosis", null, null)]);
+        }
     }
 
     [Fact]

@@ -237,6 +237,7 @@ public sealed class ExternalCatalogSurfaceParityTests
         var changeStore = new InMemoryCatalogChangeStore();
         var options = Options.Create(new GatewayOptions());
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             repo,
             Substitute.For<IDiscoveryService>(),
             new FakeDiscoveryConsentRepository(),

@@ -454,7 +454,7 @@ public sealed class GrantRenewalTests
     private sealed class MaxDurationRouter(int maxDays) : Autheris.Application.ConsentRequests.Routing.IConsentWorkflowRouter
     {
         private Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution Route() =>
-            new(ConsentWorkflowMode.Internal, null, maxDays, 30, true, WorkflowRouteScopeKind.Global);
+            new(ConsentWorkflowMode.Internal, null, maxDays, 30, WorkflowRouteScopeKind.Global);
 
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
             Autheris.Domain.Common.TableIdentifier table, System.Threading.CancellationToken ct = default) => Task.FromResult(Route());

@@ -209,6 +209,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         var (productPlans, modelProductState, planDiagnostics) = await PlanSemanticModelProductsAsync(
             manifest, caller, modelBaseObjects, unresolvedModels, cancellationToken).ConfigureAwait(false);
         productDiagnostics.AddRange(planDiagnostics);
+        manifest = await StoredSemanticDefinitions.KeepRefusedAsync(_metricImport, manifest, planDiagnostics, cancellationToken).ConfigureAwait(false);
 
         if (productDiagnostics.Count > 0)
         {

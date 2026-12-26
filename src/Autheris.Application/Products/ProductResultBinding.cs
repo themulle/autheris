@@ -4,7 +4,11 @@ using System;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Ties a cached stage-1 result to the definition it was loaded under: the definition hash, the column classes and the masks of
@@ -34,4 +38,28 @@ internal static class ProductResultBinding
 
     public static bool Matches(DataProduct product, string? binding) =>
         binding is not null && string.Equals(binding, Of(product), StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when a read of <paramref name="table"/> now would still return rows of the state <paramref name="binding"/>: the stored product has it,
+    /// its base objects are active, and the classes and masks its source columns have now are the stored ones. A classification of a base
+    /// column reaches the stored product only with its next read, so the stored state alone does not tell. Writes nothing.
+    /// </summary>
+    public static async Task<bool> IsCurrentAsync(IServiceProvider services, TableIdentifier table, string? binding, CancellationToken ct)
+    {
+        if (!ProductSource.TryParse(table, out var schema, out var name)
+            || services.GetService<IDataProductRepository>() is not { } products
+            || await products.GetProductAsync(schema, name, ct).ConfigureAwait(false) is not { } product
+            || product.Status == DataProductStatus.Retired || !Matches(product, binding))
+        {
+            return false;
+        }
+
+        if (services.GetService<IProductBaseObjectCheck>() is { } baseObjects && !await baseObjects.AllActiveAsync(product.BaseObjects, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        return services.GetService<IProductCatalogColumns>() is not { } columns
+            || ReferenceEquals(await new ProductColumnClassEscalator(columns).EscalateAsync(product.Columns, ct).ConfigureAwait(false), product.Columns);
+    }
 }

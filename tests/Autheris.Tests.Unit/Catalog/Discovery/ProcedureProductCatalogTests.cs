@@ -334,6 +334,7 @@ public sealed partial class ProcedureProductCatalogTests
             procedureRegistry: registry);
 
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             new FakeDiscoveryConsentRepository(),
@@ -736,6 +737,7 @@ public sealed partial class ProcedureProductCatalogTests
             containerVisibility: containerVisibility);
 
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             new FakeDiscoveryConsentRepository(),

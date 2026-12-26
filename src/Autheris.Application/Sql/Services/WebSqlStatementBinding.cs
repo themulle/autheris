@@ -9,9 +9,14 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TrinoSqlEngine.Analysis;
+using Autheris.Application.Analytics;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Application.Catalog;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Products;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
@@ -25,7 +30,8 @@ using Microsoft.Extensions.DependencyInjection;
 /// when the execution started. A request for the rows checks them again: the tables are decided again as soon as anything that can change a
 /// decision was written since the last check (the governance epoch, the grants and policies of a table, the row policies), and at the latest
 /// after <see cref="RecheckInterval"/>, because a grant also ends without a write. The rows are served only while every table is still
-/// allowed under a policy with the same values.
+/// allowed under a policy with the same values. The questions are the ones the execution asked: a semantic model is decided with the grants and
+/// denials on the model and its metrics, and a data product must still have the state (definition, classes, source masks) the rows came from.
 /// </summary>
 internal sealed class WebSqlStatementBinding(string principalDigest, bool groupResolutionComplete)
 {
@@ -38,10 +44,13 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     private Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>? _snapshots;
     private bool _incomplete;
     private Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>>? _repeat;
-    private HashSet<TableIdentifier>? _composed;
+    private readonly List<SemanticModelRead> _models = [];
     private IReadOnlyList<TableAccessTarget>? _referenced;
 
     private sealed record Check(GovernanceStamp Stamp, long At);
+
+    /// <summary>One decision to ask again: a table, or a semantic model over its backing table.</summary>
+    private sealed record Read(TableIdentifier Table, AsyncJobTablePolicySnapshot Snapshot, SemanticModelRead? Model = null);
 
     public static WebSqlStatementBinding For(ClaimsPrincipal user) =>
         new(DigestOf(user), SecurityPrincipalContext.FromPrincipal(user).GroupResolutionStatus == GroupResolutionStatus.Complete);
@@ -55,22 +64,34 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     }
 
     /// <summary>Records the policy of every table the execution read; a result without it is served only while no governance data changes at all.</summary>
-    public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots, bool complete = true, IEnumerable<TableIdentifier>? composedOf = null)
+    /// <param name="planned">
+    /// Tables read with a decision made for a semantic model. The model is decided again for them, with its grants; the table alone would
+    /// refuse a caller whose only grant is one on the model or a metric.
+    /// </param>
+    public void AddSnapshots(IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot> snapshots, bool complete = true, IEnumerable<TableIdentifier>? planned = null)
     {
         lock (_snapshotLock)
         {
             _incomplete |= !complete;
-            if (composedOf is not null)
-            {
-                _composed ??= [];
-                _composed.UnionWith(composedOf);
-            }
-
             _snapshots ??= [];
+            var byModel = planned?.Where(table => _models.Any(model => model.Table == table)).ToHashSet();
             foreach (var (table, snapshot) in snapshots)
             {
-                _snapshots[table] = snapshot;
+                if (byModel?.Contains(table) != true)
+                {
+                    _snapshots[table] = snapshot;
+                }
             }
+        }
+    }
+
+    /// <summary>Records the semantic models a query of the execution was decided for.</summary>
+    public void AddModels(IReadOnlyList<SemanticModelRead> models)
+    {
+        lock (_snapshotLock)
+        {
+            _snapshots ??= [];
+            _models.AddRange(models);
         }
     }
 
@@ -109,27 +130,30 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
             return await AnswersTheSameAsync(repeat, services, user, stamp, ct).ConfigureAwait(false);
         }
 
-        var (snapshots, complete) = Snapshots();
+        var (reads, complete) = Reads();
         if (!complete && !(Volatile.Read(ref _start) is { } start && stamp is not null && start.IsUnchanged(stamp, services, tables: null)))
         {
             return false; // a table whose policy is not known cannot be decided again
         }
 
-        if (!complete && snapshots.Length == 0)
+        if (!complete && reads.Count == 0)
         {
             return true; // procedure calls: there is no table to decide
         }
 
         var time = TimeOf(services);
         var last = Volatile.Read(ref _lastCheck);
-        var unchanged = last is not null && stamp is not null && last.Stamp.IsUnchanged(stamp, services, snapshots.Select(static s => s.Key));
-        if (unchanged && time.GetElapsedTime(last!.At) < RecheckInterval)
+        var unchanged = last is not null && stamp is not null && last.Stamp.IsUnchanged(stamp, services, reads.Select(static r => r.Table));
+
+        // The denials on a model or a metric and the classes of the base columns of a product are written under other names than the read tables.
+        var dependsOnOtherNames = reads.Any(static r => r.Model is not null || ProductSource.IsProductSource(r.Table.Domain));
+        if (unchanged && (!dependsOnOtherNames || last!.Stamp.IsUnchanged(stamp!, services, tables: null)) && time.GetElapsedTime(last!.At) < RecheckInterval)
         {
             return true;
         }
 
         var checkedAt = time.GetTimestamp();
-        if (!await DecideAgainAsync(services, user, snapshots, governanceChanged: !unchanged, ct).ConfigureAwait(false))
+        if (!await DecideAgainAsync(services, user, reads, governanceChanged: !unchanged, ct).ConfigureAwait(false))
         {
             return false;
         }
@@ -165,12 +189,14 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
 
     private static TimeProvider TimeOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
 
-    /// <summary>The recorded policies, and whether every table of the statement has one.</summary>
-    private (KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[] Known, bool Complete) Snapshots()
+    /// <summary>The recorded decisions, and whether every table of the statement has one.</summary>
+    private (IReadOnlyList<Read> Known, bool Complete) Reads()
     {
         lock (_snapshotLock)
         {
-            return _snapshots is null ? ([], false) : ([.. _snapshots], !_incomplete && _referenced is not null && _referenced.All(IsCovered));
+            return _snapshots is null
+                ? ([], false)
+                : ([.. _snapshots.Select(static s => new Read(s.Key, s.Value)), .. _models.Select(static m => new Read(m.Table, m.Snapshot, m))], !_incomplete && _referenced is not null && _referenced.All(IsCovered));
         }
     }
 
@@ -178,7 +204,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     /// A table that needs a step-up approval was approved for the execution; only a change can have made another one need it.
     /// </param>
     private async Task<bool> DecideAgainAsync(
-        IServiceProvider services, ClaimsPrincipal user, KeyValuePair<TableIdentifier, AsyncJobTablePolicySnapshot>[] snapshots, bool governanceChanged, CancellationToken ct)
+        IServiceProvider services, ClaimsPrincipal user, IReadOnlyList<Read> reads, bool governanceChanged, CancellationToken ct)
     {
         var context = SecurityPrincipalContext.FromPrincipal(user);
         var now = TimeOf(services).GetUtcNow();
@@ -196,10 +222,14 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         var stepUp = governanceChanged ? services.GetService<IHitLStepUpEnforcer>() : null;
         try
         {
-            foreach (var (table, snapshot) in snapshots)
+            foreach (var (table, snapshot, model) in reads)
             {
-                var (meta, decision) = await TablePolicySnapshots.TryDecideReadAsync(context, table, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
+                var meta = await TablePolicySnapshots.TryGetActiveAsync(table, metadataRepository, ct).ConfigureAwait(false);
+                var decision = meta is null ? null : model is null
+                    ? await decisionPoint.DecideAsync(new AccessRequest(context, meta, AccessOperation.Read, AccessTransport.WebSql), ct).ConfigureAwait(false)
+                    : await model.DecideAsync(services, user, meta, ct).ConfigureAwait(false);
                 if (meta is null || decision is null || !TablePolicySnapshots.IsCompatible(snapshot, decision, meta)
+                    || (ProductSource.IsProductSource(table.Domain) && !await ProductResultBinding.IsCurrentAsync(services, table, decision.ProductBinding, ct).ConfigureAwait(false))
                     || (stepUp is not null && await stepUp.IsTableStepUpRestrictedAsync(table, decision, meta, ct).ConfigureAwait(false)))
                 {
                     return false;
@@ -214,10 +244,33 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         return true;
     }
 
-    private bool IsCovered(TableAccessTarget target) => _snapshots!.Keys.Concat(_composed ?? Enumerable.Empty<TableIdentifier>()).Any(id =>
-        string.Equals(id.TableName, target.TableName, StringComparison.OrdinalIgnoreCase)
-        && (target.Schema is null || string.Equals(id.Schema, target.Schema, StringComparison.OrdinalIgnoreCase))
-        && (target.Catalog is null || string.Equals(id.Domain, target.Catalog, StringComparison.OrdinalIgnoreCase)));
+    /// <summary>
+    /// A statement names a data product as <c>products.schema.name</c>, a semantic model as <c>semantic.model</c> and all of them as
+    /// <c>semantic.metrics</c>; the policies are recorded under the catalog identities. The semantic layer reports every model it read.
+    /// </summary>
+    private bool IsCovered(TableAccessTarget target)
+    {
+        var (catalog, schema, table) = (target.Catalog, target.Schema, target.TableName);
+        if (_models.Count > 0 && (IsSemantic(schema) || IsSemantic(catalog))
+            && (string.Equals(table, SemanticWebSqlParser.UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase)
+                || _models.Any(read => string.Equals(read.Model, table, StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        if (TableIdentifier.TryCreate(catalog, schema, table, out var named))
+        {
+            var identity = CatalogObjectNames.Expand(named);
+            (catalog, schema, table) = (identity.Domain, identity.Schema, identity.TableName);
+        }
+
+        return _snapshots!.Keys.Any(id =>
+            string.Equals(id.TableName, table, StringComparison.OrdinalIgnoreCase)
+            && (schema is null || string.Equals(id.Schema, schema, StringComparison.OrdinalIgnoreCase))
+            && (catalog is null || string.Equals(id.Domain, catalog, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsSemantic(string? name) => string.Equals(name, SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase);
 
     private static string DigestOf(ClaimsPrincipal user)
     {

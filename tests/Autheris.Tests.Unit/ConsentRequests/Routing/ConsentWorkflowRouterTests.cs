@@ -62,8 +62,8 @@ public sealed class ConsentWorkflowRouterTests
         var domainSystemId = Guid.NewGuid();
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, true, "admin", FixedNow),
-            new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, domainSystemId, 14, 7, true, "admin", FixedNow)
+            new(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 90, 30, "admin", FixedNow),
+            new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, domainSystemId, 14, 7, "admin", FixedNow)
         };
 
         var resolution = await Router(routes, DomainId).ResolveForTableAsync(Table);
@@ -82,9 +82,9 @@ public sealed class ConsentWorkflowRouterTests
         // Routes whose scope kind was removed (data owner / data source) or is unknown never match, never auto-approve and never act as wildcard.
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(WorkflowRouteScopeKind.Unknown, "owner-1", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow),
-            new((WorkflowRouteScopeKind)99, "sales_db", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow),
-            new(WorkflowRouteScopeKind.Unknown, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, true, "admin", FixedNow)
+            new(WorkflowRouteScopeKind.Unknown, "owner-1", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, "admin", FixedNow),
+            new((WorkflowRouteScopeKind)99, "sales_db", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, "admin", FixedNow),
+            new(WorkflowRouteScopeKind.Unknown, "*", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 15, "admin", FixedNow)
         };
 
         var resolution = await Router(routes, DomainId).ResolveForTableAsync(Table);
@@ -110,7 +110,7 @@ public sealed class ConsentWorkflowRouterTests
     {
         var routes = new List<ConsentWorkflowRoute>
         {
-            new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, Guid.NewGuid(), 14, 7, true, "admin", FixedNow)
+            new(WorkflowRouteScopeKind.Domain, DomainId.ToString("D"), ConsentWorkflowMode.External, Guid.NewGuid(), 14, 7, "admin", FixedNow)
         };
 
         (await Router(routes, Guid.NewGuid()).ResolveForTableAsync(Table)).Mode.ShouldBe(ConsentWorkflowMode.Internal);
@@ -145,7 +145,7 @@ public sealed class ConsentWorkflowRouterTests
     {
         var adminRepo = Substitute.For<IConsentWorkflowAdminRepository>();
         adminRepo.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Global, "*", Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "admin", FixedNow));
+            .Returns(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 30, 14, "admin", FixedNow));
 
         var configRepo = Substitute.For<IConsentWorkflowConfigRepository>();
         var body = new ConsentWorkflowAdminEndpoints.UpsertWorkflowRouteRequest(

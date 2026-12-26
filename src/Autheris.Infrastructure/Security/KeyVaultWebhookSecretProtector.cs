@@ -17,7 +17,7 @@ using Autheris.Application.Webhooks;
 public sealed class KeyVaultWebhookSecretProtector(IKeyVaultSecretProvider secrets, IGovernanceDomainIdentity? domain = null) : IWebhookSecretProtector
 {
     // Derived once per process once available: the key provider is not asked per call after resolution, while a transient startup failure
-    // does not permanently latch null. Rotation = provision a new KEK and restart.
+    // does not permanently latch null. Rotation = provision a new KEK, restart and create the subscriptions again: a value carries no key id.
     private readonly object _keyGate = new();
     private byte[]? _key;
 

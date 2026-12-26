@@ -107,7 +107,7 @@ internal sealed class RecordingAsyncQueryJobManager(Func<AsyncQueryJobRequest, A
 
     public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) => throw new NotSupportedException();
 
-    public Task<Stream?> GetJobResultStreamAsync(string jobId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository, TrinoSqlEngine.ISqlEngine? sqlEngine = null, CancellationToken ct = default) =>
+    public Task<Stream?> GetJobResultStreamAsync(string jobId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository, TrinoSqlEngine.ISqlEngine? sqlEngine = null, IServiceProvider? services = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>

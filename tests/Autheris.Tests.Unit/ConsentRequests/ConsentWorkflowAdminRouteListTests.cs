@@ -23,7 +23,7 @@ using Xunit;
 public sealed class ConsentWorkflowAdminRouteListTests
 {
     private static ConsentWorkflowRoute Route(string scopeRef) =>
-        new(WorkflowRouteScopeKind.Domain, scopeRef, ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-ADMIN", DateTimeOffset.UnixEpoch);
+        new(WorkflowRouteScopeKind.Domain, scopeRef, ConsentWorkflowMode.Internal, null, 30, 14, "S-1-5-21-ADMIN", DateTimeOffset.UnixEpoch);
 
     private static DefaultHttpContext Http(string query = "")
     {

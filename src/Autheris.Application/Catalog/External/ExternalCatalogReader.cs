@@ -19,6 +19,7 @@ using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
+using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -33,6 +34,7 @@ using Microsoft.Extensions.Options;
 /// registered app-only service principals with strict hidden-object visibility rules and caller-specific hashing.
 /// </summary>
 public sealed partial class ExternalCatalogReader(
+    IClassificationRepository classifications,
     ITableMetadataRepository metadataRepository,
     IDiscoveryService discoveryService,
     IConsentRepository consentRepository,
@@ -66,6 +68,7 @@ public sealed partial class ExternalCatalogReader(
     internal const string InvalidAccessStatusMessage =
         "Invalid accessStatus filter. Allowed values: GRANTED, REQUESTED, EXPIRED, NONE (or PENDING, REQUEST_ACCESS).";
 
+    private readonly IClassificationRepository _classifications = classifications ?? throw new ArgumentNullException(nameof(classifications));
     private readonly ITableMetadataRepository _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
     private readonly IDiscoveryService _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
     private readonly IConsentRepository _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
@@ -489,11 +492,27 @@ public sealed partial class ExternalCatalogReader(
             .ResolveSingleAsync(table, _procedureRegistry, _productRepository, originVisibility, ct)
             .ConfigureAwait(false);
         versions.TryGetValue(table.Identifier.ToString(), out var ver);
-        return MapAppObject(table, owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin);
+        var hiddenTexts = await HiddenTextColumnsAsync([table], ct).ConfigureAwait(false);
+        return MapAppObject(table, hiddenTexts[table.Identifier], owners, artifacts, ver?.Seq, canSeeHidden, protection, resolvedOrigin);
+    }
+
+    /// <summary>The columns whose texts the classification policy withholds. An application has no access decision of its own, so it is treated like a caller without access.</summary>
+    private async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> HiddenTextColumnsAsync(IReadOnlyList<TableMetadata> tables, CancellationToken ct)
+    {
+        var resolver = new ClassificationAccessResolver.IndexingHiddenTextResolver(_classifications);
+        await resolver.PrefetchAsync(tables, ct).ConfigureAwait(false);
+        var hidden = new Dictionary<TableIdentifier, IReadOnlySet<string>>(tables.Count);
+        foreach (var table in tables)
+        {
+            hidden[table.Identifier] = await resolver.ResolveAsync(table, ct).ConfigureAwait(false);
+        }
+
+        return hidden;
     }
 
     private ExternalCatalogObjectDto MapAppObject(
         TableMetadata table,
+        IReadOnlySet<string> hiddenTextColumns,
         IReadOnlyList<ContainerOwnerEntry> activeOwners,
         DiscoveryArtifacts? artifacts,
         long? changeSeq,
@@ -509,7 +528,7 @@ public sealed partial class ExternalCatalogReader(
                     IsAllowed: false,
                     ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
                     CombinedRowFilterSql: null,
-                    DeniedReasons: []),
+                    DeniedReasons: []) { HiddenCatalogTextColumns = hiddenTextColumns },
                 activeOwners,
                 isPendingRequest: false,
                 isRecentlyExpired: false,

@@ -204,7 +204,7 @@ public static class GatewayCatalogServiceExtensions
         services.TryAddSingleton<Autheris.Application.Catalog.External.ICatalogChangedSignal, Autheris.Application.Catalog.External.CatalogChangedSignal>();
         // Issue #1050: single objects come from the catalog snapshot, which exists only with the governance repository (as for discovery).
         services.TryAddScoped(sp => new Autheris.Application.Catalog.External.ExternalCatalogReader(
-            sp.GetRequiredService<ITableMetadataRepository>(),
+            sp.GetRequiredService<IClassificationRepository>(), sp.GetRequiredService<ITableMetadataRepository>(),
             sp.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>(),
             sp.GetRequiredService<IConsentRepository>(),
             sp.GetRequiredService<IContainerOwnership>(),

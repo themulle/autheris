@@ -159,6 +159,24 @@ public sealed class SemanticEntityJoinAndEvaluatorTests
     }
 
     [Fact]
+    public void CalculatedMetrics_AreRoundedOnlyWhenFinished()
+    {
+        DbtMetric Metric(string name, string type, string? expression, params string[] measures) =>
+            new(name, type, null, null, null, expression, [], measures, new Dictionary<string, string>());
+        var metrics = new[] { Metric("share", "ratio", null, "errors", "total"), Metric("per_million", "derived", "share * 1000000"), Metric("third", "ratio", null, "one", "three") };
+
+        var (groups, totals) = SemanticMetricEvaluator.EnrichRows(
+            [new(new Dictionary<string, object?>(), 1, new Dictionary<string, object?> { ["errors"] = 3m, ["total"] = 10_000_000m, ["one"] = 1m, ["three"] = 3m })],
+            new(new Dictionary<string, object?>(), 1, new Dictionary<string, object?> { ["errors"] = 1m, ["total"] = 3_000_000m, ["one"] = 2m, ["three"] = 3m }),
+            metrics.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase), [OrdersModel], []);
+
+        groups[0].Aggregates["per_million"].ShouldBe(0.3m);
+        groups[0].Aggregates["third"].ShouldBe(0.333333m);
+        totals!.Aggregates["per_million"].ShouldBe(0.333333m);
+        totals.Aggregates["third"].ShouldBe(0.666667m);
+    }
+
+    [Fact]
     public async Task DatabricksMetricViewBackend_PushesDownMeasureSql_WhenBackingObjectIsMetricView()
     {
         var mvTable = new TableMetadata

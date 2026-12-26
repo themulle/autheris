@@ -26,7 +26,7 @@ public sealed class DatasourceSecretCipherTests
     public void EncryptDecrypt_Roundtrip_ReturnsPlaintext()
     {
         var cipher = Cipher();
-        var blob = cipher.Encrypt("datasource:a:b", Plain);
+        var blob = cipher.Encrypt("datasource:a:b", Plain, out _);
 
         cipher.Decrypt("datasource:a:b", cipher.KekId!, blob).ShouldBe(Plain);
         blob.Length.ShouldBe(28 + Plain.Length);
@@ -37,7 +37,7 @@ public sealed class DatasourceSecretCipherTests
     {
         var cipher = Cipher();
 
-        cipher.Encrypt("datasource:a:b", Plain).Take(12).ShouldNotBe(cipher.Encrypt("datasource:a:b", Plain).Take(12));
+        cipher.Encrypt("datasource:a:b", Plain, out _).Take(12).ShouldNotBe(cipher.Encrypt("datasource:a:b", Plain, out _).Take(12));
     }
 
     [Theory]
@@ -47,7 +47,7 @@ public sealed class DatasourceSecretCipherTests
     public void Decrypt_TamperedNonceTagOrCiphertext_Throws(int index)
     {
         var cipher = Cipher();
-        var blob = cipher.Encrypt("datasource:a:b", Plain);
+        var blob = cipher.Encrypt("datasource:a:b", Plain, out _);
         blob[index] ^= 0x80;
 
         Should.Throw<InvalidOperationException>(() => cipher.Decrypt("datasource:a:b", cipher.KekId!, blob));
@@ -57,7 +57,7 @@ public sealed class DatasourceSecretCipherTests
     public void Decrypt_DifferentAad_Throws()
     {
         var cipher = Cipher();
-        var blob = cipher.Encrypt("datasource:a:b", Plain);
+        var blob = cipher.Encrypt("datasource:a:b", Plain, out _);
 
         Should.Throw<InvalidOperationException>(() => cipher.Decrypt("datasource:a:c", cipher.KekId!, blob));
     }
@@ -78,7 +78,7 @@ public sealed class DatasourceSecretCipherTests
             var cipher = Cipher(kek);
             cipher.IsAvailable.ShouldBeFalse();
             cipher.KekId.ShouldBeNull();
-            Should.Throw<InvalidOperationException>(() => cipher.Encrypt("datasource:a:b", Plain));
+            Should.Throw<InvalidOperationException>(() => cipher.Encrypt("datasource:a:b", Plain, out _));
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class DatasourceSecretCipherTests
     public void Decrypt_RowUnderTheSecondaryKey_UsesTheSecondary_AndIsNotUnderThePrimary()
     {
         var old = Cipher(KeyA);
-        var blob = old.Encrypt("datasource:a:b", Plain);
+        var blob = old.Encrypt("datasource:a:b", Plain, out _);
         var rotated = new DatasourceSecretCipher(new MutableKeks { Primary = KeyB, Secondary = KeyA });
 
         rotated.Decrypt("datasource:a:b", old.KekId!, blob).ShouldBe(Plain);
@@ -102,7 +102,7 @@ public sealed class DatasourceSecretCipherTests
     public void Decrypt_UnknownKeyId_FailsClosed_EvenWhenTheBlobWouldAuthenticate()
     {
         var old = Cipher(KeyA);
-        var blob = old.Encrypt("datasource:a:b", Plain);
+        var blob = old.Encrypt("datasource:a:b", Plain, out _);
         var other = new DatasourceSecretCipher(new MutableKeks { Primary = KeyB });
 
         Should.Throw<InvalidOperationException>(() => other.Decrypt("datasource:a:b", old.KekId!, blob)).Message
@@ -141,7 +141,7 @@ public sealed class DatasourceSecretCipherTests
         var keks = new MutableKeks { Primary = KeyA };
         var time = new FakeTimeProvider();
         var cipher = new DatasourceSecretCipher(keks, time);
-        var blob = cipher.Encrypt("datasource:a:b", Plain);
+        var blob = cipher.Encrypt("datasource:a:b", Plain, out _);
         var id = cipher.KekId!;
 
         keks.Primary = null;

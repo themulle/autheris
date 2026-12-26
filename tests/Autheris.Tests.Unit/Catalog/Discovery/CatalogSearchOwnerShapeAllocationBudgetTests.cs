@@ -223,6 +223,7 @@ public sealed class CatalogSearchOwnerShapeAllocationBudgetTests
 
             // One discovery service and reader per request, as in the host (scoped); the engine and the caches are shared.
             ExternalCatalogReader NewReader() => new(
+                new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
                 repo,
                 new DiscoveryService(
                     repo,

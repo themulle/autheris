@@ -220,11 +220,11 @@ public sealed class ProfileAssignmentTests
 
             if (globalRouteExternal)
             {
-                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, ExternalSystemId, 90, 30, false, "admin", FixedNow));
+                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, ExternalSystemId, 90, 30, "admin", FixedNow));
             }
             else
             {
-                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 60, 30, false, "admin", FixedNow));
+                Routes.Add(new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 60, 30, "admin", FixedNow));
             }
 
             var writer = new GrantWriter(this, Signer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), Clock);

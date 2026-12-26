@@ -55,7 +55,7 @@ bool enabled = true, string? secret = Secret, string clientId = ClientId) =>
     };
 
     private static ConsentWorkflowRouteResolution Route(Guid? systemId = null) =>
-        new(ConsentWorkflowMode.External, systemId ?? SystemId, 60, 30, true, WorkflowRouteScopeKind.Global);
+        new(ConsentWorkflowMode.External, systemId ?? SystemId, 60, 30, WorkflowRouteScopeKind.Global);
 
     private static ClaimsPrincipal Caller(string clientId = ClientId) =>
         new(new ClaimsIdentity([new Claim("azp", clientId)], "OAuth"));

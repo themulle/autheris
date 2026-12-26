@@ -150,7 +150,7 @@ public sealed class GovernedSqlExecutorX1Tests
         return service;
     }
 
-    private static GovernedRewrite Rewrite(CompiledSql compiled) => new(compiled, [], DataSource);
+    private static GovernedRewrite Rewrite(CompiledSql compiled, IReadOnlyList<TableIdentifier>? tables = null) => new(compiled, tables ?? [], DataSource);
 
     internal static DmlAuditContext Dml() => new() { StatementType = TrinoSqlEngine.Analysis.SqlStatementType.Insert, Tables = ["orders"] };
 
@@ -206,9 +206,9 @@ public sealed class GovernedSqlExecutorX1Tests
     }
 
     internal static Task<string> ExecuteAsync(Harness h, CompiledSql compiled, GovernedSqlQueryRequest? request = null, DmlAuditContext? dml = null,
-        IReadOnlyDictionary<string, object?>? clientValues = null, Func<DbDataReader, CancellationToken, Task>? rowWriter = null) =>
+        IReadOnlyDictionary<string, object?>? clientValues = null, Func<DbDataReader, CancellationToken, Task>? rowWriter = null, IReadOnlyList<TableIdentifier>? tables = null) =>
         h.Executor.ExecuteRewrittenAsync(
-            request ?? new GovernedSqlQueryRequest("SELECT 1"), Writer(), Rewrite(compiled), dml ?? new DmlAuditContext(),
+            request ?? new GovernedSqlQueryRequest("SELECT 1"), Writer(), Rewrite(compiled, tables), dml ?? new DmlAuditContext(),
             clientValues ?? new Dictionary<string, object?>(), rowWriter ?? ((_, _) => Task.CompletedTask), CancellationToken.None);
 
     // -------------------------------------------------------------------------------------------------------------------

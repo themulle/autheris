@@ -173,6 +173,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             services.AddSingleton<Autheris.Application.Catalog.ICatalogSnapshotProvider>(new LiveCatalogSnapshotProvider(tables, relations));
         }
 
+        services.AddSingleton<Autheris.Application.Common.Interfaces.IClassificationRepository>(new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore());
         services.AddSingleton<ExternalCatalogReader>();
         services.AddSingleton(Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.ConsentRequests.IConsentDecisionDenialRecorder>());
         services.AddSingleton<IAuthorizationHandler, ExternalSystemRequirementHandler>();
@@ -385,7 +386,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
 
     /// <summary>Issue #1050: a reader without the catalog snapshot (the full-read path), sharing every other dependency.</summary>
     public ExternalCatalogReader CreateFullReadReader() => new(
-        Tables, _services.GetRequiredService<IDiscoveryService>(), Consents, Owners, WorkflowRepo, ChangeStore, Options.Create(GatewayOptions), Artifacts, Clock,
+        _services.GetRequiredService<Autheris.Application.Common.Interfaces.IClassificationRepository>(), Tables, _services.GetRequiredService<IDiscoveryService>(), Consents, Owners, WorkflowRepo, ChangeStore, Options.Create(GatewayOptions), Artifacts, Clock,
         environment: new Autheris.Tests.Common.TestHostEnvironment(),
         procedureRegistry: _services.GetService<Autheris.Application.Procedures.Interfaces.IProcedureRegistry>(),
         productRepository: _services.GetService<Autheris.Application.Products.IDataProductRepository>());

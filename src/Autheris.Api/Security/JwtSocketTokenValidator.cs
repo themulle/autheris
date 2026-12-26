@@ -104,6 +104,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
             // The token policy is selected by the issuer exactly like on the HTTP path: Entra tokens meet the Entra policy, AD FS tokens the
             // AD FS client allowlist.
             var rawPrincipal = new ClaimsPrincipal(validationResult.ClaimsIdentity);
+            EmptyScopeClaim.Keep(rawPrincipal, validationResult.SecurityToken);
             string? failure;
             if (_genericOidc.TryGetRealm(scheme, out var realm))
             {

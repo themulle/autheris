@@ -226,7 +226,7 @@ public sealed partial class GovernedSqlExecutor
     private static void NotifyAccessFacts(GovernedSqlQueryRequest request, GovernedRewrite rewrite)
     {
         request.OnDatasetFacts?.Invoke(rewrite.DatasetFacts ?? []);
-        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables);
+        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables, request.PlannedTableDecisions?.Keys);
     }
 
     public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
@@ -792,7 +792,7 @@ public sealed partial class GovernedSqlExecutor
                 : caught;
 
             // A driver error is reduced to a stable code first; the original is logged server-side only (see SanitizeProviderError).
-            var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, compiled, clientValues), rewrite.ColumnProbe, binderDialect);
+            var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, rewrite, clientValues), rewrite.ColumnProbe, binderDialect);
             var reported = sanitized ?? ex;
 
             if (!dmlContext.IsDml)
