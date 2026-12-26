@@ -342,10 +342,10 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                         .ToDictionary(d => d.Key.ToString(), d => d.Value.Decision.AppliedVirtualFilters),
                     returnedColumns = governed.Columns.Count,
                     droppedColumns = raw.Columns.Count - governed.Columns.Count,
-                    parameterHashes = HashParameters(values)
+                    parameterHashes = HashParameters(values),
+                    tableGrants = decisions.ToDictionary(d => d.Key, d => Autheris.Application.Policy.GovernedQueryStages.ToAuditGrants(d.Value.Decision.Grants))
                 },
-                traceId,
-                ct).ConfigureAwait(false);
+                traceId, ct).ConfigureAwait(false);
 
             RecordProcedureUsage(
                 definition,

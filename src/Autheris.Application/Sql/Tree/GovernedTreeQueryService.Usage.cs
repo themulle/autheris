@@ -1,9 +1,12 @@
 namespace Autheris.Application.Sql.Tree;
 
 using System;
+using System.Collections.Generic;
 using System.Data.Common;
 using Autheris.Application.Policy;
+using Autheris.Application.Policy.Protection;
 using Autheris.Application.Usage;
+using Autheris.Domain.Common;
 
 public sealed partial class GovernedTreeQueryService
 {
@@ -27,8 +30,18 @@ public sealed partial class GovernedTreeQueryService
         UsageOutcome outcome,
         long rows,
         bool rowsMeasured,
-        SourceExecutionStats source)
+        SourceExecutionStats source,
+        IReadOnlyDictionary<TableIdentifier, TreeTableAccess>? related = null)
     {
+        // The usage fact names the root table only; the related tables of the statement are read too.
+        foreach (var (table, read) in related ?? new Dictionary<TableIdentifier, TreeTableAccess>())
+        {
+            if (table != access.Metadata.Identifier)
+            {
+                ProtectionClassReads.CountRead(read.Decision);
+            }
+        }
+
         _usageRecorder?.Record(
             new UsageFact(
                 access.Metadata.Identifier,

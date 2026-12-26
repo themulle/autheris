@@ -107,11 +107,12 @@ public sealed class RequiredConstructorCompositionTests
             NullClientIpResolver.Instance,
             options,
             TimeProvider.System,
-            AllowAllTransportGate.Instance
+            AllowAllTransportGate.Instance,
+            new Autheris.Application.Usage.UsageAggregator()
         ];
 
         var parameters = ctor.GetParameters();
-        parameters.Length.ShouldBe(8);
+        parameters.Length.ShouldBe(9);
 
         for (var i = 0; i < parameters.Length; i++)
         {

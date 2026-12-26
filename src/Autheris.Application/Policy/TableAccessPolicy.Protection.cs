@@ -85,8 +85,8 @@ public sealed partial class TableAccessPolicy
         var isInternal = InternalAudienceResolver.IsInternal(
             callerContext,
             tenantPolicy.Internal,
-            _realmRegistry,
-            timeProvider: _timeProvider);
+            out var byEmployeeGroup,
+            _realmRegistry, timeProvider: _timeProvider);
         var callerBaseline = isInternal ? ProtectionClass.Internal : ProtectionClass.Public;
         var baselineSatisfied = !effectiveTableClass.IsStricterThan(callerBaseline);
         if (query.Unmask is null && (!query.AllowOnly || AuthorizationHooksActive))
@@ -129,9 +129,8 @@ public sealed partial class TableAccessPolicy
             }
 
             var baselineDecision = consentDecision.AsBaselineAllow(
-                columnAccess,
-                denyRowFilterSql,
-                denyOnlyRecipe,
+                columnAccess, denyRowFilterSql, denyOnlyRecipe,
+                ProtectionClassReads.GrantsOf(consentDecision, query, effectiveTableClass, callerContext, isInternal, byEmployeeGroup),
                 BuildBaselineReasons(effectiveTableClass, consentDecision),
                 BaselineScopeClearance(consentDecision, query));
 
@@ -221,7 +220,7 @@ public sealed partial class TableAccessPolicy
         return result;
     }
 
-    private static ProtectionClass RollupEffectiveTableClass(EffectiveProtection protection)
+    internal static ProtectionClass RollupEffectiveTableClass(EffectiveProtection protection)
     {
         var current = protection.TableClass.NormalizeOrConfidential();
         foreach (var col in protection.Columns.Values)

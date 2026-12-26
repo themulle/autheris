@@ -36,6 +36,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
     private readonly GatewayOptions _options;
     private readonly TimeProvider _time;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
+    private readonly Autheris.Application.Usage.IUsageAggregator _usage;
 
     [ActivatorUtilitiesConstructor]
     public StreamRlsPolicyEnforcer(
@@ -46,7 +47,8 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         IClientIpResolver clientIpResolver,
         IOptions<GatewayOptions> options,
         TimeProvider time,
-        Autheris.Application.DataSources.IDataSourceTransportGate transportGate)
+        Autheris.Application.DataSources.IDataSourceTransportGate transportGate,
+        Autheris.Application.Usage.IUsageAggregator usage)
     {
         ArgumentNullException.ThrowIfNull(decisionPoint);
         ArgumentNullException.ThrowIfNull(metadataRepository);
@@ -57,6 +59,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         ArgumentNullException.ThrowIfNull(options.Value, nameof(options));
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(transportGate);
+        ArgumentNullException.ThrowIfNull(usage);
 
         _decisionPoint = decisionPoint;
         _metadataRepository = metadataRepository;
@@ -66,6 +69,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         _options = options.Value;
         _time = time;
         _transportGate = transportGate;
+        _usage = usage;
     }
 
     public async ValueTask<StreamSecurityDecision> EvaluateAndMaskAsync(
@@ -242,6 +246,8 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             }
         }
 
+        // Webhooks are delivered outside of a request, so an event is counted without a channel.
+        _usage.RecordClassReads(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None, metadata.Identifier, decision.Grants);
         return StreamSecurityDecision.Allowed(maskedResult);
     }
 

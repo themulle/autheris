@@ -15,6 +15,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.GraphQL.Types;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -131,6 +132,23 @@ public sealed class DiscoverySampleRowsRowFilterTests
         obj.Statistics!.ApproxRowCount.ShouldBe(RowCount);
         obj.Statistics.SizeBytes.ShouldBe(SizeBytes);
         Query.ToTableMetadataDto(obj).Statistics!.ApproxRowCount.ShouldBe(RowCount);
+    }
+
+    [Theory]
+    [InlineData(ArtifactProvenance.Upload)]
+    [InlineData(ArtifactProvenance.Import)]
+    public async Task Samples_read_by_the_protection_class_are_counted_and_named_in_the_audit_entry(ArtifactProvenance provenance)
+    {
+        using var probe = new ClassReadProbe();
+        var (service, _, audit, table) = CreateChannels(static req => Allowed(req.Object.Identifier) with { Grants = ClassReadProbe.Mark }, provenance);
+
+        (await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER"), table.Identifier.ToString())).Payload!.Available.ShouldBeTrue();
+
+        probe.Counted.ShouldBe([$"{table.Identifier} CLASS:PUBLIC:NO_GROUP:REST=1"]);
+        audit.Entries.Single(e => e.EventType == AuditEventTypes.MetadataSampleRead).DetailsJson!
+            .ShouldContain("""
+                "grants":[{"grantId":"CLASS:PUBLIC:NO_GROUP","grantValidFrom":null,"grantValidUntil":null}]
+                """.Trim());
     }
 
     private static TableAccessDecision Restrict(TableAccessDecision decision, string kind) => kind switch

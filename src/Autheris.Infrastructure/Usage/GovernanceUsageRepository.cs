@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Policy.Protection;
 using Autheris.Application.Usage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -13,7 +14,7 @@ using Autheris.Infrastructure.Persistence;
 /// Usage accounting in the governance database. A standalone store over <see cref="IGovernanceDbSession"/>, registered directly on
 /// <see cref="IUsageRepository"/>.
 /// </summary>
-public sealed class GovernanceUsageRepository(IGovernanceDbSession session) : IUsageRepository
+public sealed class GovernanceUsageRepository(IGovernanceDbSession session) : IUsageRepository, IClassReadStore
 {
     private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
 
@@ -50,4 +51,15 @@ public sealed class GovernanceUsageRepository(IGovernanceDbSession session) : IU
     public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
         DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
         UsageStore.GetQuotaSnapshotAsync(_session, fromUtc, toUtc, ct);
+
+    public Task<IReadOnlyList<ClassReadCount>> GetByTableAsync(IReadOnlyCollection<string> tableIds, DateOnly fromUtc, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(tableIds);
+        return UsageStore.GetClassReadsAsync(_session, tableIds, fromUtc, ct);
+    }
+
+    public Task<DateOnly?> GetFirstDayAsync(CancellationToken ct = default) => UsageStore.GetFirstClassReadDayAsync(_session, ct);
+
+    public Task<IReadOnlyList<ClassReadCount>> GetTotalsAsync(DateOnly fromUtc, CancellationToken ct = default) =>
+        UsageStore.GetClassReadsAsync(_session, tableIds: null, fromUtc, ct);
 }

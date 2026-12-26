@@ -719,7 +719,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             decision.Reasons,
             cols,
             groups,
-            decision.Grants,
+            decision.Grants.Any(static g => g.Source == GrantSourceKind.ProtectionClass) ? [.. decision.Grants.Where(static g => g.Source != GrantSourceKind.ProtectionClass)] : decision.Grants,
             decision.PolicyEpoch,
             request.Subject.GroupResolutionStatus == GroupResolutionStatus.Complete)
         {

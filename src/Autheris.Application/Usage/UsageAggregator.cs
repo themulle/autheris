@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Threading;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
@@ -15,6 +16,9 @@ using Microsoft.Extensions.Options;
 public sealed class UsageAggregator : IUsageAggregator
 {
     public const int MaxPendingSourceQueries = 50_000;
+
+    /// <summary>The table id of events that are counted without their table because the replica holds too many series.</summary>
+    public const string OtherTable = "*other*";
 
     private readonly UsageAccountingOptions _options;
     private readonly byte[]? _hmacKey;
@@ -293,7 +297,7 @@ public sealed class UsageAggregator : IUsageAggregator
                                 (grant.ValidUntil.HasValue && grant.ValidUntil.Value < now) ||
                                 (grant.ValidFrom.HasValue && grant.ValidFrom.Value > now);
 
-                            var effectiveGrant = isInvalid ? GrantRef.Invalid : grant;
+                            var effectiveGrant = isInvalid ? GrantRef.Invalid : Autheris.Application.Policy.Protection.ProtectionClassReads.Count(grant, transport);
                             RecordGrantEntry(
                                 gen,
                                 dayUtc,
@@ -328,6 +332,43 @@ public sealed class UsageAggregator : IUsageAggregator
                         now));
                 }
             }
+        }
+        finally
+        {
+            gen.Exit();
+        }
+    }
+
+    public void RecordClassReads(DataSourceTransportFlags transport, TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants)
+    {
+        try
+        {
+            foreach (var grant in grants ?? [])
+            {
+                if (grant.Source == GrantSourceKind.ProtectionClass)
+                {
+                    RecordClassRead(transport, table, grant.GrantId);
+                }
+            }
+        }
+        catch
+        {
+            // The read has taken place, or the write is committed: a count that fails must not turn it into an error.
+            UsageDiagnostics.RecordErrorsCounter.Add(1);
+        }
+    }
+
+    private void RecordClassRead(DataSourceTransportFlags transport, TableIdentifier table, string mark)
+    {
+        var counted = Autheris.Application.Policy.Protection.ProtectionClassReads.Count(new GrantRef(mark, null, null), transport);
+        var day = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var gen = _currentGeneration;
+        gen.Enter();
+        try
+        {
+            RecordGrantEntry(
+                gen, day, UsageAttribution.BoundIdentifier(table.Domain), UsageAttribution.BoundIdentifier(table.ToString()), counted,
+                isInvalid: false, factQueries: 0, factRows: 0, factBytes: 0, factAnalysisCost: 0, computeMs: null, costMicros: null);
         }
         finally
         {
@@ -639,7 +680,7 @@ public sealed class UsageAggregator : IUsageAggregator
             {
                 var foldedKey = key with
                 {
-                    TableId = "*other*",
+                    TableId = OtherTable,
                     Application = "*other*",
                     ClientId = string.Empty
                 };
@@ -673,7 +714,7 @@ public sealed class UsageAggregator : IUsageAggregator
 
             if (_grantSeries.Count >= _maxSeries)
             {
-                var foldedKey = key with { TableId = "*other*" };
+                var foldedKey = key with { TableId = OtherTable };
                 if (_grantSeries.TryGetValue(foldedKey, out var foldedCounters))
                 {
                     UsageDiagnostics.SeriesOverflowCounter.Add(1);

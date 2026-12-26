@@ -32,7 +32,8 @@ internal static class StreamRlsPolicyEnforcerTestFactory
         IClientIpResolver? clientIpResolver = null,
         IOptions<GatewayOptions>? options = null,
         TimeProvider? time = null,
-        IDataSourceTransportGate? transportGate = null) =>
+        IDataSourceTransportGate? transportGate = null,
+        Autheris.Application.Usage.IUsageAggregator? usage = null) =>
         new(
             decisionPoint,
             metadataRepository,
@@ -41,7 +42,8 @@ internal static class StreamRlsPolicyEnforcerTestFactory
             clientIpResolver ?? NullClientIpResolver.Instance,
             options ?? Options.Create(new GatewayOptions()),
             time ?? TimeProvider.System,
-            transportGate ?? AllowAllTransportGate.Instance);
+            transportGate ?? AllowAllTransportGate.Instance,
+            usage ?? new Autheris.Application.Usage.UsageAggregator());
 
     /// <summary>An enforcer over the production decision point for the grants of a repository.</summary>
     public static StreamRlsPolicyEnforcer FromGrants(

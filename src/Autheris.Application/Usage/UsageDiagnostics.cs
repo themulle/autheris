@@ -35,6 +35,11 @@ public static class UsageDiagnostics
             "autheris_usage_allow_without_grant_total",
             description: "Allowed usage facts without any contributing grant recorded");
 
+    public static readonly Counter<long> ClassReadCounter =
+        GatewayDiagnostics.Meter.CreateCounter<long>(
+            "autheris.access.class_reads",
+            description: "Reads that only the protection class of the table allows (class, kind of caller, channel)");
+
     public static readonly Counter<long> SourceUnitMismatchCounter =
         GatewayDiagnostics.Meter.CreateCounter<long>(
             "autheris_usage_source_unit_mismatch_total",

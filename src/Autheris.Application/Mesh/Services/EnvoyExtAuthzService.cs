@@ -207,6 +207,7 @@ public sealed class EnvoyExtAuthzService : IEnvoyExtAuthzService
             }
         }
 
+        Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(decision);
         _logger.LogInformation("Envoy ext_authz ALLOWED: Subject '{Principal}', Resource '{Resource}'",
             ForLog(principal), ForLog(resourceName));
 

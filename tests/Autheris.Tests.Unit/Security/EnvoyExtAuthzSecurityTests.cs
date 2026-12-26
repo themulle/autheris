@@ -197,6 +197,21 @@ public sealed class EnvoyExtAuthzSecurityTests
     }
 
     [Fact]
+    public async Task CheckHttpAsync_AllowedByTheProtectionClass_IsCounted()
+    {
+        using var probe = new Autheris.Tests.Common.Fakes.ClassReadProbe();
+        _policyService
+            .DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ci => TableAccessDecision.Allowed(ci.Arg<AccessRequest>().Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
+                with { Grants = Autheris.Tests.Common.Fakes.ClassReadProbe.Mark });
+
+        var response = await _service.CheckHttpAsync("GET", "/api/v1/customers", new Dictionary<string, string>(), Subject(MeshCaller("alice")));
+
+        Assert.Equal(0, response.Status.Code);
+        Assert.EndsWith("customers CLASS:PUBLIC:NO_GROUP:REST=1", Assert.Single(probe.Counted), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CheckHttpAsync_AllowedTableThatNeedsStepUp_IsDeniedBecauseNoChallengeCanBeAnswered()
     {
         _policyService

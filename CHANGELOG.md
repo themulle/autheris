@@ -34,6 +34,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
 - Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
 
+### Added
+- Reads that only the protection class of a table allows are named and counted (#2064). The audit entry lists a reference such as
+  `CLASS:INTERNAL:EMPLOYEE_GROUP` in `grants`, the effective access report shows it as `allowedByClass`, and the metric
+  `autheris.access.class_reads` counts by class, kind of caller and channel. Paths without a usage record of the table (related tables in
+  GraphQL, procedures, sample rows, change events and others) are counted too, without a change of quotas or usage figures. Access and the
+  answer of `POST /api/v1/authz/explain` do not change.
+- Audit details: `METADATA_SYNTHETIC_SAMPLE` has the field `grants` in the form of table reads, and `PROCEDURE_EXECUTE` the new field `tableGrants`
+  with such a list per table (#2064).
+- `GET /api/v1/admin/authz/migration-report?section=class-reads` lists per table and container who reads by the class and what a grant to the
+  employee groups would not cover, for administrators and security auditors. The answer says since when counts exist and what is not counted
+  ([runbook 4.ak9](docs/operations-runbook.md#4ak9-reads-that-only-the-protection-class-allows)).
+
 ### Changed
 - `requireResolvableApprover` of a workflow route is gone from the answers of the admin API. It had no effect, because Data Governance can decide
   every request without another approver. The field is still accepted in requests and ignored.
@@ -43,6 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - HTTP API sync with a repository also finds the tables of that repository in domains the commit does not name. When a source moves to another
   domain, its tables in the former domain are deactivated and count for the commit order. Like every deactivation this needs the hash of the plan.
 - When memory for finished statement results is needed, results that nobody fetches any longer are released before those of a large account that is in use.
+- `autheris_usage_allow_without_grant_total` no longer counts reads of tables that the protection class allows (a procedure without a grant still
+  counts), and `GET /api/v1/usage/grants/invalid` no longer contains them.
 
 ### Fixed
 - A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its

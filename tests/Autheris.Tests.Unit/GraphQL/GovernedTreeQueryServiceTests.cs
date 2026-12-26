@@ -421,6 +421,20 @@ public sealed partial class GovernedTreeQueryServiceTests
     }
 
     [Fact]
+    public async Task ReadByTheClass_OfARelatedTable_IsCountedWithoutAUsageFact()
+    {
+        using var probe = new ClassReadProbe();
+        var fixture = Create(
+            a => a[Articles] = a[Articles] with { Decision = a[Articles].Decision with { Grants = ClassReadProbe.Mark } },
+            stubReaderJson: """[{"id":1,"name":"Ann","articles":[{"title":"A1"}]}]""");
+
+        using var result = await fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null);
+
+        probe.Counted.ShouldBe(["blog.main.articles CLASS:PUBLIC:NO_GROUP:REST=1"]);
+        probe.Usage.Series.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ResponseAboveByteLimit_IsRejected()
     {
         var fixture = Create(

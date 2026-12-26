@@ -256,7 +256,7 @@ public sealed class EffectiveAccessService(
                 redundant,
                 emptyHardIntersection,
                 explanation.PolicyEpoch,
-                catalogEpoch));
+                catalogEpoch) { AllowedByClass = explanation.SourceDecision?.Grants.FirstOrDefault(static g => g.Source == GrantSourceKind.ProtectionClass).GrantId });
         }
 
         var resolved = subject.GroupResolutionStatus == GroupResolutionStatus.Complete;

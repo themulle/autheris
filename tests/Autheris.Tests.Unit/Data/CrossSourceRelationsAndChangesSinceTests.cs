@@ -126,7 +126,8 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 ["email"] = ColumnAccessLevel.Mask,
                 ["region"] = ColumnAccessLevel.Clear
             },
-            rowFilterSql: "region = 'EU'"));
+            rowFilterSql: "region = 'EU'") with { Grants = Autheris.Tests.Common.Fakes.ClassReadProbe.Mark });
+        using var probe = new Autheris.Tests.Common.Fakes.ClassReadProbe();
 
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customersMeta.Identifier,
@@ -186,6 +187,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         // Parent 2 (customer 30 - EU): resolved with masked email
         result.ManyToOneByParentIndex[2].Should().NotBeNull();
         result.ManyToOneByParentIndex[2]!["name"].Should().Be("Clara AG");
+
+        // The related table is counted as read by its protection class
+        probe.Counted.Should().ContainSingle().Which.Should().Be($"{customersMeta.Identifier} CLASS:PUBLIC:NO_GROUP:REST=1");
 
         // Dedicated audit log entry recorded for Source 2
         auditRepo.Entries.Should().ContainSingle(e =>

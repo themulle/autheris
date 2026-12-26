@@ -84,7 +84,12 @@ public sealed record EffectiveAccessObjectEntry(
     IReadOnlyList<RedundantGrantFlag> RedundantGrants,
     bool EmptyHardIntersection,
     long PolicyEpoch,
-    long? CatalogEpoch = null);
+    long? CatalogEpoch = null)
+{
+    /// <summary>Set when the grants alone do not give the subject the whole table and its protection class does: the class and the kind of caller.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllowedByClass { get; init; }
+}
 
 /// <summary>Paged effective-access report for one subject.</summary>
 public sealed record EffectiveAccessReport(
