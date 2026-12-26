@@ -142,7 +142,7 @@ public sealed class ErrorMessageIdentifierLeakTests
     [Theory]
     [InlineData("HTTP_PAGE_LIMIT_EXCEEDED", "table 'crm.api.customers' (maxPages 50, defaultPageSize 100)")]
     [InlineData("HTTP_STAGING_LIMIT_EXCEEDED", "table 'crm.api.customers' (maxStagedRows 100000)")]
-    public async Task LimitOfAnHttpTable_NamesItsSettingsOnEveryChannel(string code, string cause)
+    public async Task PageLimitOfAnHttpTable_NamesItsSettingsOnEveryChannel(string code, string cause)
     {
         var table = new TableIdentifier("crm", "api", "customers");
         var failure = code == "HTTP_PAGE_LIMIT_EXCEEDED" ? HttpTableLimitExceededException.Pages(table, 50, 100) : HttpTableLimitExceededException.Rows(table, 100_000);
