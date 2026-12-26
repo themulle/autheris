@@ -395,7 +395,7 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/grants?clamped=true&state=ALL` as an administrator or auditor (paged with `cursor` and `limit`), and plan renewals with the data owners.
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
-- **The queries of 4.ak1 to 4.ak4 and 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
+- **The queries of 4.ak1 to 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
 
 ### 4.ak0 Owner grants of domains and data products
 
@@ -508,6 +508,50 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 **Finding the reason of a masked column.** The access explanation of the caller lists the reason `SNAPSHOT_CLEAR_MASKED` with the column. The grant list (`GET /api/v1/grants`) shows owners, reviewers, auditors and administrators `clearColumns` with the origin `RELEASE`, `SNAPSHOT` or `NOT_RECORDED` per column.
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
+
+### 4.ak5 Unmask grants whose effect changed
+
+Two kinds of unmask grants behave differently since this version. Review both before the upgrade; the queries run on PostgreSQL and SQL Server and are read-only.
+
+**1. The grantee type does not fit the grantee.** An unmask grant applies only to the kind of grantee it names, like a data grant: `GROUP` to the members of the group, `USER` and `SERVICE_PRINCIPAL` to that identity. A grant for a group that was stored as `USER`, or the other way round, no longer shows clear text, and renewing it does not change that. The query finds references that are written like a group or a user of a realm, that belong to a group or user of the identity store, or that another grant names with the other type while the identity store does not know them. A Windows SID of a group that neither the identity store nor another grant knows cannot be recognised; compare the remaining `USER` grants with your directory.
+
+```sql
+SELECT u.id, u.grantee_type, u.grantee_sid, t.source_name, t.schema_name, t.table_name, u.target_columns, u.valid_from, u.valid_to
+FROM CONSENTS u
+JOIN TABLES t ON t.id = u.table_id
+WHERE u.grant_kind = 'UNMASK' AND u.effect = 'ALLOW' AND u.is_revoked = 0 AND u.valid_to > CURRENT_TIMESTAMP
+  AND ((u.grantee_type IN ('USER', 'SERVICE_PRINCIPAL')
+        AND (u.grantee_sid LIKE 'realm:%' OR u.grantee_sid LIKE 'group:%'
+             OR EXISTS (SELECT 1 FROM IDENTITY_GROUPS g WHERE g.object_sid = u.grantee_sid)
+             OR (EXISTS (SELECT 1 FROM CONSENTS o WHERE o.grantee_type = 'GROUP' AND o.grantee_sid = u.grantee_sid)
+                 AND NOT EXISTS (SELECT 1 FROM IDENTITY_USERS i WHERE i.object_sid = u.grantee_sid))))
+    OR (u.grantee_type = 'GROUP'
+        AND (u.grantee_sid LIKE '%|%'
+             OR EXISTS (SELECT 1 FROM IDENTITY_USERS i WHERE i.object_sid = u.grantee_sid)
+             OR (EXISTS (SELECT 1 FROM CONSENTS o WHERE o.grantee_type IN ('USER', 'SERVICE_PRINCIPAL') AND o.grantee_sid = u.grantee_sid)
+                 AND NOT EXISTS (SELECT 1 FROM IDENTITY_GROUPS g WHERE g.object_sid = u.grantee_sid)))))
+ORDER BY t.source_name, t.schema_name, t.table_name, u.grantee_sid;
+```
+
+Another grant with the other type is a hint, not a proof: one of the two is stored with the wrong type. Remedy: revoke the grant with the wrong type and request it again with the type of its grantee.
+
+**2. The grant names no columns.** Such a grant covers the whole table. It now shows every column that only a mask override protects, whatever the shape of the data grant; before, only where the data grant named the column. This includes an override that was added after the grant in order to hide the column (`override_after_grant = 1`). Classified columns, denied columns and `CREDENTIALS` behave as before.
+
+```sql
+SELECT u.id, u.grantee_type, u.grantee_sid, t.source_name, t.schema_name, t.table_name, tc.column_name, u.valid_from, u.valid_to, p.protected_since,
+       CASE WHEN p.protected_since > u.valid_from THEN 1 ELSE 0 END AS override_after_grant
+FROM CONSENTS u
+JOIN TABLES t ON t.id = u.table_id
+JOIN TABLE_COLUMNS tc ON tc.table_id = u.table_id
+JOIN (SELECT m.table_column_id, MAX(m.updated_at) AS protected_since FROM COLUMN_MASK_OVERRIDES m WHERE m.code IS NULL GROUP BY m.table_column_id) p
+  ON p.table_column_id = tc.id
+WHERE u.grant_kind = 'UNMASK' AND u.effect = 'ALLOW' AND u.is_revoked = 0 AND u.valid_to > CURRENT_TIMESTAMP
+  AND (u.target_columns IS NULL OR u.target_columns = '[]')
+  AND NOT EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = tc.id)
+ORDER BY t.source_name, t.schema_name, t.table_name, tc.column_name, u.grantee_sid;
+```
+
+`protected_since` is the last edit of the override. Where the column must stay masked for the grantee, revoke the grant and request one that names the intended columns. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
 ### 4.ak6 Grants created by access plans
 
