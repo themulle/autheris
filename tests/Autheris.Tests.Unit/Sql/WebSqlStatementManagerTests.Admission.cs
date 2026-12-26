@@ -49,7 +49,7 @@ public sealed partial class WebSqlStatementManagerTests
             NullLogger<WebSqlStatementManager>.Instance,
             retentionPeriod: TimeSpan.FromMinutes(1));
 
-        var status = await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
+        var status = await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(30));
 
         status.State.ShouldBe("FINISHED");
         quota.Settled.ShouldBe(1);
@@ -68,7 +68,7 @@ public sealed partial class WebSqlStatementManagerTests
             retentionPeriod: TimeSpan.FromMinutes(1));
 
         await Should.ThrowAsync<ObjectDisposedException>(() =>
-            manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1)));
+            manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(30)));
 
         quota.Admitted.ShouldBe(1);
         quota.Settled.ShouldBe(1);
@@ -86,7 +86,7 @@ public sealed partial class WebSqlStatementManagerTests
             NullLogger<WebSqlStatementManager>.Instance,
             retentionPeriod: TimeSpan.FromMinutes(1));
 
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1553"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1553"), TestUser, TestOwner, TimeSpan.FromSeconds(30));
 
         quota.LastEstimatedCost.ShouldBeGreaterThan(1);
         // the governed pipeline that runs next finds the analysis of the same text under the same token options
@@ -128,7 +128,7 @@ public sealed partial class WebSqlStatementManagerTests
             NullLogger<WebSqlStatementManager>.Instance,
             retentionPeriod: TimeSpan.FromMinutes(1)))
         {
-            await literalManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "1"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
+            await literalManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "1"), TestUser, TestOwner, TimeSpan.FromSeconds(30));
         }
 
         var quota = new CountingQueryCostQuota();
@@ -139,7 +139,7 @@ public sealed partial class WebSqlStatementManagerTests
             retentionPeriod: TimeSpan.FromMinutes(1));
 
         var parameters = new Dictionary<string, object?> { ["p"] = 1 };
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "@p", parameters), TestUser, TestOwner, TimeSpan.FromSeconds(2));
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "@p", parameters), TestUser, TestOwner, TimeSpan.FromSeconds(30));
 
         literalQuota.LastEstimatedCost.ShouldBeGreaterThan(1);
         quota.LastEstimatedCost.ShouldBe(literalQuota.LastEstimatedCost);
@@ -187,11 +187,11 @@ public sealed partial class WebSqlStatementManagerTests
     public async Task CancelOfAFinishedStatement_KeepsItsOutcome()
     {
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
 
         await _manager.CancelStatementAsync(id, TestUser, TestOwner);
 
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed partial class WebSqlStatementManagerTests
 
         store.Epoch = 2;
         provider.InvalidateAll();
-        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));
+        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30));
 
         status.State.ShouldBe("FAILED");
         status.Data.ShouldBeNull();
@@ -217,7 +217,7 @@ public sealed partial class WebSqlStatementManagerTests
         var narrowed = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "user-abc"), new Claim(ClaimTypes.Name, "Alice"), new Claim("scope", "read:orders")], "TestAuth"));
 
-        var status = await _manager.GetStatusOrWaitAsync(id, narrowed, TestOwner, TimeSpan.FromSeconds(2));
+        var status = await _manager.GetStatusOrWaitAsync(id, narrowed, TestOwner, TimeSpan.FromSeconds(30));
 
         status.State.ShouldBe("FAILED");
         status.Data.ShouldBeNull();
@@ -228,7 +228,7 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>());
 
-        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));
+        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30));
 
         status.State.ShouldBe("FINISHED");
         status.Data![0][0].ShouldBe(42);

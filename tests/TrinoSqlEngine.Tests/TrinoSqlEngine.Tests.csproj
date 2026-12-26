@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TrinoSqlEngine\TrinoSqlEngine.csproj" />
+    <Compile Include="..\Autheris.Tests.Common\WallClockLimit.cs" Link="WallClockLimit.cs" />
   </ItemGroup>
 
   <ItemGroup>

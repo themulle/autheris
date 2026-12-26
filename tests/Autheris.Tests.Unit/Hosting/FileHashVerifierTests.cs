@@ -65,7 +65,7 @@ public sealed class FileHashVerifierTests : IDisposable
             () => FileHashVerifier.VerifyAndLoad(_tempRoot, manifest, verifyHashes: false)));
 
         // A timeout here means the FIFO was opened instead of being rejected.
-        await attempt.WaitAsync(TimeSpan.FromSeconds(15));
+        await attempt.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]

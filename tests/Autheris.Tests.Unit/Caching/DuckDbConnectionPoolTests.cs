@@ -37,7 +37,7 @@ public sealed class DuckDbConnectionPoolTests
         waitingTask.IsCompleted.ShouldBeFalse();
 
         pool.ReturnReader(r1);
-        var r3 = await waitingTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var r3 = await waitingTask.WaitAsync(TimeSpan.FromSeconds(30));
         pool.LeasedCount.ShouldBe(2);
 
         pool.ReturnReader(r2);

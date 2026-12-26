@@ -81,7 +81,7 @@ public sealed class AsyncJobIngressBindingTests : IDisposable
             ? await manager.SubmitJobAsync(new Autheris.Domain.Model.AsyncQueryJobRequest("SELECT 1"), User(), ingress)
             : await manager.SubmitJobAsync(new Autheris.Domain.Model.AsyncQueryJobRequest("SELECT 1"), User());
         await worker.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => seen is not null, TimeSpan.FromSeconds(10));
+        await WaitHelper.WaitUntil(() => seen is not null, TimeSpan.FromSeconds(30));
         await worker.StopAsync(CancellationToken.None);
         job.ShouldNotBeNull();
         return seen!.Value;

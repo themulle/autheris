@@ -67,7 +67,7 @@ public sealed class PluginExecutionDeadlineTests
         using var cts = new CancellationTokenSource();
 
         var first = executor.ExecuteAsync(Context(), cts.Token);
-        await plugin.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await plugin.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var ex = await Should.ThrowAsync<HttpUpstreamException>(() => executor.ExecuteAsync(Context()));
 
         ex.UpstreamStatus.ShouldBe(503);

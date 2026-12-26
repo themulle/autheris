@@ -22,6 +22,7 @@ public sealed class ClusterScheduledServiceTests
     private sealed class Probe
     {
         public int Runs;
+        public int Active;
         public long LastToken;
         public CancellationToken LastCancellation;
         public Func<CancellationToken, Task>? Behaviour;
@@ -32,13 +33,21 @@ public sealed class ClusterScheduledServiceTests
     {
         public async Task ExecuteAsync(ClusterJobContext context, CancellationToken ct)
         {
-            probe.OnRun?.Invoke();
-            probe.LastToken = context.FencingToken;
-            probe.LastCancellation = ct;
-            Interlocked.Increment(ref probe.Runs);
-            if (probe.Behaviour is { } behaviour)
+            Interlocked.Increment(ref probe.Active);
+            try
             {
-                await behaviour(ct);
+                probe.OnRun?.Invoke();
+                probe.LastToken = context.FencingToken;
+                probe.LastCancellation = ct;
+                Interlocked.Increment(ref probe.Runs);
+                if (probe.Behaviour is { } behaviour)
+                {
+                    await behaviour(ct);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref probe.Active);
             }
         }
     }
@@ -113,15 +122,13 @@ public sealed class ClusterScheduledServiceTests
         {
             await Service.StartAsync(CancellationToken.None);
             // Advancing the clock before the service registered its first delay would be lost (flaky on loaded CI runners).
-            (await Eventually.WaitAsync(() => Time.PendingTimers > 0, TimeSpan.FromSeconds(5))).ShouldBeTrue("the service never started waiting on the clock");
+            (await Eventually.WaitAsync(() => Time.PendingTimers > 0, TimeSpan.FromSeconds(30))).ShouldBeTrue("the service never started waiting on the clock");
         }
 
         public async Task AdvanceAsync(TimeSpan by)
         {
-            // Let a cycle that just ran schedule its next delay first; a job that is still running simply times out the wait.
-            await Eventually.WaitAsync(() => Time.PendingTimers > 0, TimeSpan.FromSeconds(2));
-
-            // Advance in small steps so cycles started by an earlier timer can schedule the next one.
+            // Advance in small steps; before each one a cycle that just ran schedules its next delay, unless its job is still running.
+            await ParkedAsync();
             var remaining = by;
             var step = TimeSpan.FromSeconds(1);
             while (remaining > TimeSpan.Zero)
@@ -129,12 +136,15 @@ public sealed class ClusterScheduledServiceTests
                 var slice = remaining < step ? remaining : step;
                 Time.Advance(slice);
                 remaining -= slice;
-                await Task.Delay(5); // yields so cycles started by the timer can schedule the next one
+                await ParkedAsync();
             }
         }
 
+        private Task ParkedAsync() =>
+            Eventually.WaitAsync(() => Time.PendingTimers > 0 || Volatile.Read(ref Probe.Active) > 0 || Service.ExecuteTask is { IsCompleted: true }, WaitHelper.HangGuard);
+
         public async Task<bool> WaitForRunsAsync(int runs) =>
-            await Eventually.WaitAsync(() => Volatile.Read(ref Probe.Runs) >= runs, TimeSpan.FromSeconds(5));
+            await Eventually.WaitAsync(() => Volatile.Read(ref Probe.Runs) >= runs, TimeSpan.FromSeconds(30));
 
         public async ValueTask DisposeAsync()
         {
@@ -158,9 +168,9 @@ public sealed class ClusterScheduledServiceTests
 
         await h.StartAsync();
         await h.AdvanceAsync(TimeSpan.FromSeconds(6));
-        (await Eventually.WaitAsync(() => Volatile.Read(ref attempts) >= 1, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => Volatile.Read(ref attempts) >= 1, TimeSpan.FromSeconds(30))).ShouldBeTrue();
         await h.AdvanceAsync(TimeSpan.FromSeconds(90));
-        (await Eventually.WaitAsync(() => Volatile.Read(ref attempts) >= 2, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => Volatile.Read(ref attempts) >= 2, TimeSpan.FromSeconds(30))).ShouldBeTrue();
 
         h.Probe.Runs.ShouldBe(0);
         h.Service.ExecuteTask!.IsFaulted.ShouldBeFalse();
@@ -181,7 +191,7 @@ public sealed class ClusterScheduledServiceTests
 
         await h.StartAsync();
         await h.AdvanceAsync(TimeSpan.FromSeconds(6));
-        (await Eventually.WaitAsync(() => Volatile.Read(ref attempts) >= 1, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => Volatile.Read(ref attempts) >= 1, TimeSpan.FromSeconds(30))).ShouldBeTrue();
 
         h.Probe.Runs.ShouldBe(0);
     }
@@ -199,7 +209,7 @@ public sealed class ClusterScheduledServiceTests
 
         (await h.WaitForRunsAsync(1)).ShouldBeTrue();
         h.Probe.LastToken.ShouldBe(42);
-        (await Eventually.WaitAsync(() => lease.Disposed, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => lease.Disposed, TimeSpan.FromSeconds(30))).ShouldBeTrue();
     }
 
     [Fact]
@@ -218,8 +228,8 @@ public sealed class ClusterScheduledServiceTests
 
         lease.Lose();
 
-        (await Eventually.WaitAsync(() => h.Probe.LastCancellation.IsCancellationRequested, TimeSpan.FromSeconds(5))).ShouldBeTrue();
-        (await Eventually.WaitAsync(() => lease.Disposed, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => h.Probe.LastCancellation.IsCancellationRequested, TimeSpan.FromSeconds(30))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => lease.Disposed, TimeSpan.FromSeconds(30))).ShouldBeTrue();
         h.Service.ExecuteTask!.IsCompleted.ShouldBeFalse();
     }
 

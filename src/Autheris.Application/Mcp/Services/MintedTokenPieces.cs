@@ -23,7 +23,9 @@ internal sealed class MintedTokenPieces
         {
             for (var match = pattern.Match(token); match.Success; match = match.NextMatch())
             {
-                if (!isFinding(match.Value))
+                // A token that is a finding as a whole is no token with a chance match inside: it stays filtered. An id of 32 hexadecimal digits
+                // is the exception; no country with such a code has account numbers of that length.
+                if ((match.Length == token.Length && !Guid.TryParseExact(token, "N", out _)) || !isFinding(match.Value))
                 {
                     continue;
                 }

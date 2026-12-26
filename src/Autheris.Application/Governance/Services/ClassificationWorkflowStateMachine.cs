@@ -216,7 +216,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         {
             var existingProtection = await LoadExistingProtectionAsync(proposal.TableIdentifier, ct).ConfigureAwait(false);
             var writtenPlan = ResolveWrittenProtection(proposal, request, options);
-            var protectionChange = EvaluateProtectionChange(existingProtection, request.ExistingTableClass, writtenPlan);
+            var protectionChange = await EvaluateProtectionChangeAsync(existingProtection, proposal, request, writtenPlan, ct).ConfigureAwait(false);
 
             if (IsRequesterDecidingOwnDowngrade(proposal, request, reviewerSid, options, existingProtection, protectionChange))
             {
@@ -606,6 +606,65 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         return resolved;
     }
 
+    /// <summary>
+    /// The change of the classes, and of the masks: a column that names no mask keeps the stored one, and replacing a stored category counts as a
+    /// downgrade because another one may show more of the value; only CREDENTIALS, which no grant ever lifts, never weakens it. A column whose
+    /// stored protection comes from a source the proposal cannot overwrite is not written and does not count.
+    /// </summary>
+    private async Task<ProtectionChangeEvaluation> EvaluateProtectionChangeAsync(
+        EffectiveProtection? existing,
+        TableClassificationProposal proposal,
+        TableClassificationApprovalRequest request,
+        WrittenProtectionPlan writtenPlan,
+        CancellationToken ct)
+    {
+        var change = EvaluateProtectionChange(existing, request.ExistingTableClass, writtenPlan);
+        if (change.IsDowngrade || existing is null)
+        {
+            return change;
+        }
+
+        foreach (var (column, writtenClass, writtenMask) in writtenPlan.Columns)
+        {
+            if (writtenMask is not null
+                && existing.Columns.TryGetValue(column, out var stored)
+                && !string.IsNullOrEmpty(stored.EffectiveMaskCategory)
+                && !string.Equals(writtenMask, stored.EffectiveMaskCategory, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(writtenMask, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase)
+                && (_columnClassification is null
+                    || (await WriteColumnAsync(_columnClassification, proposal, request, column, writtenClass, writtenMask, dryRun: true, ct).ConfigureAwait(false)).Value
+                        is not { Outcome: ColumnWriteOutcome.SkippedByPrecedence }))
+            {
+                return change with { IsDowngrade = true };
+            }
+        }
+
+        return change;
+    }
+
+    private static Task<DomainServiceResult<ColumnClassificationOutcome>> WriteColumnAsync(
+        IColumnClassificationService service, TableClassificationProposal proposal, TableClassificationApprovalRequest request,
+        string column, ProtectionClass protectionClass, string? mask, bool dryRun, CancellationToken ct) =>
+        service.ApplyAsync(
+            ColumnClassificationCaller.ApprovedProposal(CallerOf(request)),
+            ColumnRef.ByName(proposal.TableIdentifier.ToString(), column),
+            new ColumnClassificationEdit(null, null, null, new ProtectionEdit(protectionClass, mask)),
+            dryRun,
+            ct);
+
+    private static SecurityPrincipalContext CallerOf(TableClassificationApprovalRequest request) =>
+        request.Caller is not null
+            ? SecurityPrincipalContext.FromPrincipal(request.Caller)
+            : new SecurityPrincipalContext
+            {
+                UserSid = request.ReviewerSid,
+                GroupSids = new HashSet<Sid>(),
+                GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Degraded,
+                Roles = new HashSet<string>(),
+                AuthenticationScheme = "Workflow",
+                IsAuthenticated = true
+            };
+
     private static ProtectionChangeEvaluation EvaluateProtectionChange(
         EffectiveProtection? existing,
         ProtectionClass? callerExistingTableClass,
@@ -633,19 +692,13 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
 
         if (existing is not null)
         {
-            foreach (var (colName, writtenClass, writtenMask) in writtenPlan.Columns)
+            foreach (var (colName, writtenClass, _) in writtenPlan.Columns)
             {
                 if (!existing.Columns.TryGetValue(colName, out var existingCol))
                 {
                     continue;
                 }
 
-                // A column that names no mask keeps the stored one. Another category may show more of the value, so replacing one counts as a downgrade;
-                // only CREDENTIALS, which no grant ever lifts, never weakens it.
-                isDowngrade |= writtenMask is not null
-                    && !string.IsNullOrEmpty(existingCol.EffectiveMaskCategory)
-                    && !string.Equals(writtenMask, existingCol.EffectiveMaskCategory, StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(writtenMask, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase);
                 var prevClass = existingCol.EffectiveClass.NormalizeOrConfidential();
                 if (writtenClass < prevClass)
                 {
@@ -797,18 +850,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
         {
             return null;
         }
-        var callerCtx = request.Caller is not null
-            ? SecurityPrincipalContext.FromPrincipal(request.Caller)
-            : new SecurityPrincipalContext
-            {
-                UserSid = request.ReviewerSid,
-                GroupSids = new HashSet<Sid>(),
-                GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Degraded,
-                Roles = new HashSet<string>(),
-                AuthenticationScheme = "Workflow",
-                IsAuthenticated = true
-            };
-
+        var callerCtx = CallerOf(request);
         var baselineClass = writtenPlan.BaselineClass;
         var resolvedColumns = writtenPlan.Columns;
 
@@ -854,12 +896,7 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
             if (colClass == baselineClass && colMask is null) continue;
             if (_columnClassification is null)
                 return Fail(proposal, request, "PROTECTION_WRITE_FAILED", "Column classification writes are not available.");
-            var colOutcome = await _columnClassification.ApplyAsync(
-                ColumnClassificationCaller.ApprovedProposal(callerCtx),
-                ColumnRef.ByName(datasetId, colName),
-                new ColumnClassificationEdit(null, null, null, new ProtectionEdit(colClass, colMask)),
-                dryRun: false,
-                ct).ConfigureAwait(false);
+            var colOutcome = await WriteColumnAsync(_columnClassification, proposal, request, colName, colClass, colMask, dryRun: false, ct).ConfigureAwait(false);
             if (colOutcome.Status != DomainServiceStatus.Ok && colOutcome.Status != DomainServiceStatus.NotFound)
                 return Fail(proposal, request, colOutcome.ErrorCode ?? "PROTECTION_WRITE_FAILED", colOutcome.ErrorMessage ?? $"Failed to write column protection for '{colName}'.");
             if (colOutcome.Value is { Outcome: ColumnWriteOutcome.SkippedByPrecedence })

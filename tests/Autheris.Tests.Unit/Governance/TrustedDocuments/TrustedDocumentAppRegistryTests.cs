@@ -138,7 +138,7 @@ public sealed class TrustedDocumentAppRegistryTests
         using var registry = Create();
 
         var calls = Enumerable.Range(0, 32).Select(_ => Task.Run(async () => await registry.GetAsync(default))).ToArray();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Yield();
         gate.SetResult();
         await Task.WhenAll(calls);

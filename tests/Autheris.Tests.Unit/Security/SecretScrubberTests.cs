@@ -1,8 +1,8 @@
 namespace Autheris.Tests.Unit.Security;
 
 using System;
-using System.Diagnostics;
 using Autheris.Application.Security;
+using Autheris.Tests.Common;
 using Shouldly;
 using Xunit;
 
@@ -173,12 +173,7 @@ public sealed class SecretScrubberTests
     public void Redact_LargeAdversarialInputs_CompletesQuicklyWithoutReDoS(char repeatChar, string prefix)
     {
         var payload = prefix + new string(repeatChar, 100_000);
-        var sw = Stopwatch.StartNew();
 
-        var result = SecretScrubber.Redact(payload);
-
-        sw.Stop();
-        result.ShouldNotBeNull();
-        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+        WallClockLimit.ShouldHoldFor(TimeSpan.FromSeconds(2), () => SecretScrubber.Redact(payload).ShouldNotBeNull());
     }
 }

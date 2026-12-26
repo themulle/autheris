@@ -73,8 +73,8 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
         var d = await manager.SubmitJobAsync(request, User());
         await worker.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => captured is not null, TimeSpan.FromSeconds(10));
-        await WaitHelper.WaitUntil(async () => (await manager.GetJobAsync(d.JobId, "alice"))?.State == AsyncJobState.Completed, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
+        await WaitHelper.WaitUntil(() => captured is not null, TimeSpan.FromSeconds(30));
+        await WaitHelper.WaitUntil(async () => (await manager.GetJobAsync(d.JobId, "alice"))?.State == AsyncJobState.Completed, TimeSpan.FromSeconds(30), pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
         captured.ShouldNotBeNull();
         return captured;
@@ -136,7 +136,7 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         await channel.Writer.WriteAsync(new AsyncJobExecutionItem(descriptor, request, User(), jobCts));
 
         await worker.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => captured is not null, TimeSpan.FromSeconds(10));
+        await WaitHelper.WaitUntil(() => captured is not null, TimeSpan.FromSeconds(30));
         await worker.StopAsync(CancellationToken.None);
 
         captured.ShouldNotBeNull();

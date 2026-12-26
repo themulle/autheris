@@ -2,7 +2,6 @@ namespace Autheris.Tests.Unit.Catalog.Search;
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics.Tensors;
@@ -16,6 +15,7 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Unit.Catalog.Relevance;
+using Autheris.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -203,16 +203,15 @@ public sealed class MultilingualLocalOnnxSearchTests
 
         await engine.RebuildIndexAsync(tables, CancellationToken.None);
 
-        var sw = Stopwatch.StartNew();
-        var hits = await engine.SearchAsync(
-            new CatalogSearchQuery("Standort crane", Limit: 10, Mode: CatalogSearchMode.Hybrid),
-            _ => true,
-            ct: CancellationToken.None);
-        sw.Stop();
-
-        hits.ShouldNotBeEmpty();
-        hits[0].EffectiveMode.ShouldBe("hybrid");
-        sw.ElapsedMilliseconds.ShouldBeLessThan(250);
+        await WallClockLimit.ShouldHoldForAsync(TimeSpan.FromMilliseconds(250), async () =>
+        {
+            var hits = await engine.SearchAsync(
+                new CatalogSearchQuery("Standort crane", Limit: 10, Mode: CatalogSearchMode.Hybrid),
+                _ => true,
+                ct: CancellationToken.None);
+            hits.ShouldNotBeEmpty();
+            hits[0].EffectiveMode.ShouldBe("hybrid");
+        });
     }
 
     private sealed class MultilingualSemanticTestEmbedder : ILocalEmbeddingGenerator

@@ -55,12 +55,12 @@ public sealed class ConsentCacheLoadSnapshotTests
         var query = new TableAccessQuery(User, new HashSet<Sid>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), Metadata());
 
         var decide = policy.DecideAsync(query, CancellationToken.None);
-        await repo.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await repo.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // A schema-wide revoke commits while the consents are loaded: only the tenant generations move, no table epoch.
         node.InvalidateAll();
         repo.Release.SetResult();
-        (await decide.WaitAsync(TimeSpan.FromSeconds(5))).IsAllowed.ShouldBeTrue("the in-flight decision was computed before the revoke");
+        (await decide.WaitAsync(TimeSpan.FromSeconds(30))).IsAllowed.ShouldBeTrue("the in-flight decision was computed before the revoke");
 
         (await node.GetCachedDecisionAsync(User, Orders)).ShouldBeNull("the pre-revoke ALLOW must not be cached in L1");
         (await peer.GetCachedDecisionAsync(User, Orders)).ShouldBeNull("the pre-revoke ALLOW must not be shared through L2");

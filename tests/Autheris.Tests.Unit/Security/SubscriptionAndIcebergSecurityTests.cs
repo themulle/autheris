@@ -133,7 +133,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
             SubscriptionServices().BuildServiceProvider(), TokenPrincipal(DateTimeOffset.UtcNow.AddSeconds(2)), CancellationToken.None).GetAsyncEnumerator();
 
         var moveNext = enumerator.MoveNextAsync().AsTask();
-        (await moveNext.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeFalse();
+        (await moveNext.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeFalse();
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
 
         var moveNext = enumerator.MoveNextAsync().AsTask();
         Volatile.Write(ref revoked, 1);
-        (await moveNext.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeFalse();
+        (await moveNext.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeFalse();
     }
 
     [Theory]

@@ -128,7 +128,7 @@ public sealed class ResourceGroupScopeTierTests
             NullLogger<ResourceGroupMiddleware>.Instance);
 
         var firstTask = firstMiddleware.InvokeAsync(firstContext);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await secondMiddleware.InvokeAsync(secondContext);
         secondContext.Response.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);

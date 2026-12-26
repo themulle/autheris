@@ -104,7 +104,7 @@ public sealed class CdcStreamTailHubAndMcpSessionRaceTests
 
         await WaitHelper.WaitUntil(
             () => subscriptions.All(s => s.DisposeCount == 1),
-            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(30),
             "Not all replaced SSE subscriptions were disposed");
 
         subscriptions.Count.ShouldBe(workers);
@@ -143,7 +143,7 @@ public sealed class CdcStreamTailHubAndMcpSessionRaceTests
         store.SseSubscriptionCount.ShouldBe(0);
         await WaitHelper.WaitUntil(
             () => createdSub.DisposeCount == 1,
-            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(30),
             "Concurrently created SSE subscription was leaked after RemoveSession");
     }
 

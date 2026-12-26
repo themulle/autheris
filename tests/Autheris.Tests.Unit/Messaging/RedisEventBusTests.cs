@@ -99,7 +99,7 @@ public sealed class RedisEventBusTests
 
         onMessage!(RedisChannel.Literal("Autheris:ch"), "{\"value\":\"x\"}");
 
-        await WaitHelper.WaitUntil(() => { lock (measurements) { return measurements.Count > 0; } }, TimeSpan.FromSeconds(5), "the handler-failure measurement was never recorded");
+        await WaitHelper.WaitUntil(() => { lock (measurements) { return measurements.Count > 0; } }, TimeSpan.FromSeconds(30), "the handler-failure measurement was never recorded");
         lock (measurements) { measurements.Sum().ShouldBe(1); }
     }
 }

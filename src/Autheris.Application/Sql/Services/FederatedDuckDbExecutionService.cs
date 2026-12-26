@@ -792,16 +792,18 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         var paramsAudit = parameters?.ToAudit()?.Parameters ?? (IReadOnlyList<FederatedParameterAuditEntry>)Array.Empty<FederatedParameterAuditEntry>();
 
-        var startDetails = JsonSerializer.Serialize(new
+        var startFields = new Dictionary<string, object?>
         {
-            originalSql = redactedOriginalSql,
-            originalSqlHash,
-            tables = tablesAudit,
-            transport = request.Transport ?? "WebSql",
-            virtualFilters = VirtualFilterAudit(vfPlans),
-            parameters = paramsAudit,
-            bindCount
-        });
+            ["originalSql"] = redactedOriginalSql,
+            ["originalSqlHash"] = originalSqlHash,
+            ["tables"] = tablesAudit,
+            ["transport"] = request.Transport ?? "WebSql",
+            ["virtualFilters"] = VirtualFilterAudit(vfPlans),
+            ["parameters"] = paramsAudit,
+            ["bindCount"] = bindCount
+        };
+        GovernedQueryAuditFields.AddClientSession(startFields, request);
+        var startDetails = JsonSerializer.Serialize(startFields);
 
         try
         {
@@ -920,6 +922,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 ["reasonCode"] = reasonCode,
                 ["error"] = errorText
             };
+            GovernedQueryAuditFields.AddClientSession(detailsObj, request);
             if (paramsAudit != null)
             {
                 detailsObj["parameters"] = paramsAudit;

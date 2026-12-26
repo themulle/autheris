@@ -175,7 +175,7 @@
       <rect width="318" height="102" rx="6" fill="#1c1308" stroke="#92400e" stroke-width="1"/>
       <text x="12" y="20" font-size="12.5" font-weight="700" fill="#fbbf24">Tamper-Evident Audit</text>
       <text x="12" y="38" font-size="11" fill="#d1d5db">• Tamper-Evident HMAC-SHA256 Hash Chain</text>
-      <text x="12" y="54" font-size="11" fill="#d1d5db">• Signed Chain Anchors, optional WORM Directory</text>
+      <text x="12" y="54" font-size="11" fill="#d1d5db">• Chain Anchors (optional signer, WORM directory)</text>
       <text x="12" y="70" font-size="11" fill="#d1d5db">• Table Access Report (365-Day Log)</text>
       <text x="12" y="90" font-size="10.5" font-weight="600" fill="#f59e0b">📜 Append-Only Log with Chain Verification</text>
     </g>

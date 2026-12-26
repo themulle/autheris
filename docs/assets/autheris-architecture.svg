@@ -122,7 +122,7 @@
     <rect y="232" width="280" height="114" rx="6" fill="#0d1117" stroke="#30363d"/>
     <text x="14" y="252" font-size="12" font-weight="600" fill="#34d399">Audit &amp; Pure-YAML Procs</text>
     <text x="14" y="272" font-size="10" fill="#c9d1d9">• Cryptographic HMAC-SHA256 Hash Chain</text>
-    <text x="14" y="288" font-size="10" fill="#c9d1d9">• Signed Anchors, optional WORM Directory</text>
+    <text x="14" y="288" font-size="10" fill="#c9d1d9">• Anchors (optional signer, WORM directory)</text>
     <text x="14" y="304" font-size="10" fill="#c9d1d9">• Table Access Report (who queried a table)</text>
     <text x="14" y="320" font-size="10" fill="#c9d1d9">• Zero-Privilege Declared Procs (DDL Hash)</text>
   </g>

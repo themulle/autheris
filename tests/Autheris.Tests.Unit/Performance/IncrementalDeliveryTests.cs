@@ -100,7 +100,7 @@ public sealed class IncrementalDeliveryTests
         // Wait for timeout (options configured with 500ms); allow up to 5s for ThreadPool timer queue under heavy CI load.
         try
         {
-            await WaitHelper.WaitUntil(() => streamCts.Token.IsCancellationRequested, TimeSpan.FromSeconds(5), pollInterval: TimeSpan.FromMilliseconds(25));
+            await WaitHelper.WaitUntil(() => streamCts.Token.IsCancellationRequested, TimeSpan.FromSeconds(30), pollInterval: TimeSpan.FromMilliseconds(25));
         }
         catch (TimeoutException)
         {

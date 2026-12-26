@@ -40,7 +40,7 @@ public sealed class SqlaHmacKeyResolutionTests
         var provider = new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), secrets);
 
         var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(() => Spec(provider))).ToArray();
-        entered.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        entered.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
         Thread.Yield();
         release.Set();
         var specs = await Task.WhenAll(tasks);

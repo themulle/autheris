@@ -151,7 +151,7 @@ public sealed class ContractPlanApplier(IDataContractStore contracts, IMetadataP
 
         var table = target.Table.Table;
         var contract = target.Existing ?? new StoredContract(
-            "odcs-" + Guid.NewGuid().ToString("N"),
+            "odcs-" + Guid.NewGuid().ToString("D"),
             target.Key,
             table.Domain,
             table.Schema,

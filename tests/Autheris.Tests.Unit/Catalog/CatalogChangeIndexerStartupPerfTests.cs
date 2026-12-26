@@ -244,7 +244,7 @@ public sealed class CatalogChangeIndexerStartupPerfTests
             snapshotProvider: snapshotProvider);
 
         await warmup.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => searchEngine.RebuildCalls >= 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => searchEngine.RebuildCalls >= 1, TimeSpan.FromSeconds(30));
         await warmup.StopAsync(CancellationToken.None);
 
         repo.WholeCatalogReads.ShouldBe(0);

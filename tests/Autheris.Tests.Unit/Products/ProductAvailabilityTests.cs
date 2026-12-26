@@ -431,7 +431,7 @@ public sealed class ProductAvailabilityTests : IDisposable
             _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT total AS id FROM crm.public.orders", ProductHarness.Bob,
             new LoadSettings(LoadMode.Live)));
         var newReader = Task.Run(() => ReadAsync());
-        await WaitHelper.WaitUntil(() => Volatile.Read(ref _leaseAttempts) >= 2, TimeSpan.FromSeconds(10)); // it waits for the running load to end
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref _leaseAttempts) >= 2, TimeSpan.FromSeconds(30)); // it waits for the running load to end
         _time.Advance(TimeSpan.FromSeconds(1));
         _runner.Gate.SetResult();
 

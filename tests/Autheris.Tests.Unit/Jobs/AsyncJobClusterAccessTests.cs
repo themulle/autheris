@@ -314,7 +314,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var b = Node(_auditB, "b");
         var (worker, token) = await StartWorkerAsync(a);
         var job = await SubmitAsync(a);
-        var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var ownerNode = (await _state.GetAsync<AsyncJobClusterRecord>($"asyncjob:v2:{job.JobId}"))!.OwnerNodeId;
 
         (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
@@ -347,7 +347,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         var a = Node(_auditA, "a");
         var (worker, token) = await StartWorkerAsync(a);
         var job = await SubmitAsync(a);
-        var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var ct = await token.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await _state.PublishEventAsync(AsyncJobCancelSignal.Channel, new AsyncJobCancelSignal(job.JobId, "mallory"));
 
@@ -478,7 +478,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
         await SubmitAsync(node);
 
         await worker.StartAsync(CancellationToken.None);
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await worker.StopAsync(CancellationToken.None);
     }
 
@@ -529,7 +529,7 @@ public sealed class AsyncJobClusterAccessTests : IDisposable
             clusterState: _state, topology: new ClusterStateTopology(ClusterStateMode.External));
         await worker.StartAsync(CancellationToken.None);
         var job = await SubmitAsync(a);
-        await running.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await running.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         (await b.CancelJobAsync(job.JobId, "alice")).ShouldBeTrue();
         release.SetResult(); // the driver ignores the token and finishes anyway

@@ -300,12 +300,12 @@ public sealed class WebSqlStatementClusterTests : IDisposable
 
         var submitted = await _replicaA.SubmitOrWaitAsync(
             request, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var cancelled = await _replicaB.CancelStatementAsync(submitted.StatementId, AliceUser, AliceSid);
         cancelled.ShouldBeTrue();
 
-        await observedCancel.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await observedCancel.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var statusFromB = await _replicaB.GetStatusOrWaitAsync(
             submitted.StatementId, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);

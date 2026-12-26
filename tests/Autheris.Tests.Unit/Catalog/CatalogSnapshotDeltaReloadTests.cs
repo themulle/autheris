@@ -261,35 +261,28 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var target = tables[25_000];
         var updatedTarget = target with { Table = target.Table with { DisplayName = "updated_25000" } };
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var afterUpdate = baseSnapshot.WithDelta(
+        var limit = TimeSpan.FromMilliseconds(100);
+        var afterUpdate = baseSnapshot;
+        Autheris.Tests.Common.WallClockLimit.ShouldHoldFor(limit, () => afterUpdate = baseSnapshot.WithDelta(
             new CatalogVersion(1, 2),
             [target.Identifier],
-            [updatedTarget]);
-        sw.Stop();
-
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+            [updatedTarget]));
         afterUpdate.TableCount.ShouldBe(tableCount);
         afterUpdate.FindTable(target.Identifier)!.Table.DisplayName.ShouldBe("updated_25000");
         afterUpdate.FindTable(target.Table.Id)!.Table.DisplayName.ShouldBe("updated_25000");
         baseSnapshot.FindTable(target.Identifier)!.Table.DisplayName.ShouldBe("table_25000");
 
         var added = CreateTable("table_added");
-        sw.Restart();
-        var afterAdd = afterUpdate.WithDelta(new CatalogVersion(1, 3), [added.Identifier], [added]);
-        sw.Stop();
-
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        var afterAdd = afterUpdate;
+        Autheris.Tests.Common.WallClockLimit.ShouldHoldFor(limit, () => afterAdd = afterUpdate.WithDelta(new CatalogVersion(1, 3), [added.Identifier], [added]));
         afterAdd.TableCount.ShouldBe(tableCount + 1);
         afterAdd.FindTable(added.Identifier).ShouldNotBeNull();
         afterAdd.FindTable(added.Table.Id).ShouldNotBeNull();
 
         var removed = tables[10];
-        sw.Restart();
-        var afterRemove = afterAdd.WithDelta(new CatalogVersion(1, 4), [removed.Identifier], Array.Empty<TableMetadata>());
-        sw.Stop();
-
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+        var afterRemove = afterAdd;
+        Autheris.Tests.Common.WallClockLimit.ShouldHoldFor(
+            limit, () => afterRemove = afterAdd.WithDelta(new CatalogVersion(1, 4), [removed.Identifier], Array.Empty<TableMetadata>()));
         afterRemove.TableCount.ShouldBe(tableCount);
         afterRemove.FindTable(removed.Identifier).ShouldBeNull();
         afterRemove.FindTable(removed.Table.Id).ShouldBeNull();
