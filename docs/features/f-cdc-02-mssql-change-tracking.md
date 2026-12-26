@@ -34,7 +34,7 @@ The last processed `SYS_CHANGE_VERSION` per table is stored in the governance da
 
 ### 3.2 Poller Semantics
 
-1. **First run:** with no stored watermark, the poller stores `CHANGE_TRACKING_CURRENT_VERSION()` and publishes nothing. The change history before that point is not replayed.
+1. **First run:** with no stored watermark, the poller stores `CHANGE_TRACKING_CURRENT_VERSION()` and publishes nothing. The change history before that point is not replayed. Later, a poll in a snapshot transaction that finds no changes moves the watermark to the current version, at most once per minute, so an idle table does not fall behind the retention period while other tables change.
 2. **Primary key required:** a tracked table without a primary key is a configuration error (`CdcSourceConfigurationException`); so is a database or table without change tracking. There is no default key column.
 3. **Expired watermark:** when the stored watermark is lower than `CHANGE_TRACKING_MIN_VALID_VERSION`, changes were cleaned up and cannot be replayed. The poll fails with `CdcWatermarkExpiredException` and increments `autheris_cdc_watermark_expired_total`; the watermark is never reset automatically.
 4. **Persistent errors back off:** expired watermarks and configuration errors stop polling of that table, are logged once per streak and retried with exponential backoff (starting at 5 s, capped at 5 minutes). Other tables keep polling.

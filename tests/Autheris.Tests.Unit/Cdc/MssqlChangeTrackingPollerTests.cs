@@ -146,6 +146,7 @@ public sealed class MssqlChangeTrackingPollerTests
     public async Task EmptyPoll_WritesNothing_AndTouchesLastPolledAtMostEveryMinute()
     {
         var h = await Seeded(new CdcProducerHarness());
+        h.Source.CurrentVersion = 5;
         var appendsBefore = h.InnerStore.AppendCalls;
 
         await h.Poller.PollTableChangesAsync(TableId, 1);
@@ -157,6 +158,31 @@ public sealed class MssqlChangeTrackingPollerTests
         h.InnerStore.TouchCalls.ShouldBe(2);
         h.InnerStore.AppendCalls.ShouldBe(appendsBefore);
         h.Signal.Notified.ShouldBeEmpty();
+    }
+
+    /// <summary>Other tables of the database change and the cleanup raises the oldest version it keeps: a table without changes follows the current version.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleTable_FollowsTheCurrentVersion_AtMostEveryMinute(bool allowNonSnapshotRead)
+    {
+        var h = await Seeded(new CdcProducerHarness(o => new MssqlChangeTrackingOptions { Enabled = true, TrackedTables = ["finance.dbo.invoices"], AllowNonSnapshotRead = allowNonSnapshotRead }));
+        h.Source.CurrentVersion = 100;
+        await h.Poller.PollTableChangesAsync(TableId, 1);
+        h.Source.CurrentVersion = 200;
+        await h.Poller.PollTableChangesAsync(TableId, 1);
+        h.InnerStore.Only.Watermark.ShouldBe(allowNonSnapshotRead ? 5 : 100, "without a snapshot an empty answer does not prove that nothing changed");
+
+        h.Time.Advance(TimeSpan.FromSeconds(61));
+        await h.Poller.PollTableChangesAsync(TableId, 1);
+        h.InnerStore.Only.Watermark.ShouldBe(allowNonSnapshotRead ? 5 : 200);
+        h.InnerStore.Only.Events.ShouldBeEmpty();
+        h.Signal.Notified.ShouldBeEmpty();
+
+        h.Source.MinValidVersion = 150;
+        h.Source.Changes.Add(Change(201, "U", 1));
+        await h.Poller.PollTableChangesAsync(TableId, 1);
+        h.InnerStore.Only.Events.ShouldHaveSingleItem().Kind.ShouldBe(allowNonSnapshotRead ? CdcStreamEventKind.WatermarkExpired : CdcStreamEventKind.Change);
     }
 
     [Fact]
