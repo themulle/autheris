@@ -178,6 +178,8 @@ public sealed class TrinoClientMetadataStatementsTests
         (await RunAsync(prefix + "table_name NOT IN ('x', NULL)")).Rows.ShouldBeEmpty();
         (await RunAsync(prefix + "table_name NOT IN ('x', CAST(NULL AS varchar))")).Rows.ShouldBeEmpty();
         Column(await RunAsync("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders' AND ordinal_position >= 2 AND comment IS NULL"), "column_name").ShouldBe(["amount", "Placed At"]);
+        Column(await RunAsync("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders' AND ordinal_position IN (2, 3, 9999999999)"), "column_name").ShouldBe(["amount", "Placed At"]);
+        Column(await RunAsync("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders' AND ordinal_position NOT IN (1, 3)"), "column_name").ShouldBe(["amount"]);
         Column(await RunAsync("SELECT table_name FROM hr.information_schema.tables"), "table_name").ShouldBe(["salaries"]);
     }
 
