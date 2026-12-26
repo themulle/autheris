@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-Autheris writes its audit log to an append-only table and links the entries in an HMAC-SHA256 hash chain. Signed anchors of the chain are stored outside the database, so a changed, removed or cut-off entry is found by the chain verification.
+Autheris writes its audit log to an append-only table and links the entries in an HMAC-SHA256 hash chain. Anchors of the chain, signed when a signer is configured, are stored outside the database, so a changed, removed or cut-off entry is found by the chain verification.
 
 These are technical controls. Autheris is not certified or assessed against a law or a standard; whether a deployment meets one (for example a retention rule for records) depends on the storage of the database and the anchors, the retention settings and the processes of the operator.
 
