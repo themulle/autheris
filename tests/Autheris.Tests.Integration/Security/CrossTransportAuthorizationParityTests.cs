@@ -103,6 +103,23 @@ public sealed class CrossTransportAuthorizationParityTests
         analytics.Allowed.ShouldBe(rest.Allowed, $"Scenario={scenarioId}: REST and Analytics must agree on allow/deny. Diagnostic: {analytics.Diagnostic ?? "none"}");
     }
 
+    /// <summary>Paths that record no usage of the table they read still count a read that only the protection class of the table allows.</summary>
+    [Theory]
+    [InlineData(ParitySurface.Procedure, "REST")]
+    [InlineData(ParitySurface.Lakehouse, "REST")]
+    [InlineData(ParitySurface.Streaming, "OTHER")]
+    public async Task Read_by_the_protection_class_is_counted_for_the_table(ParitySurface surface, string channel)
+    {
+        var scenario = ScenarioById[ParityScenarioId.S24_SecretTableUngrantedDenied] with { Protection = new(ProtectionClass.Public, null) };
+        using var probe = new Autheris.Tests.Common.Fakes.ClassReadProbe();
+        await using var harness = new CrossTransportParityHarness { Usage = probe.Aggregator };
+
+        (await harness.EvaluateAsync(surface, scenario, CancellationToken.None)).Allowed.ShouldBeTrue();
+
+        probe.Counted.ShouldBe([$"{scenario.Table.Identifier} CLASS:PUBLIC:NO_GROUP:{channel}=1"]);
+        probe.Usage.Series.ShouldBeEmpty();
+    }
+
     public static IEnumerable<object[]> RestAndAnalyticsScenarios() =>
         Scenarios.Where(s => s.GrantModel is null).Select(s => new object[] { s.Id });
 

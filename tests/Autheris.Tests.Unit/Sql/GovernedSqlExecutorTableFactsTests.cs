@@ -36,6 +36,23 @@ public sealed class GovernedSqlExecutorTableFactsTests
     private const string DataSource = "default";
     private const string JoinSql = "SELECT o.id FROM orders o JOIN customers c ON c.id = o.id LIMIT 5";
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void Source_table_of_a_write_is_counted_as_read_by_its_protection_class(bool failed, int expected)
+    {
+        using var probe = new ClassReadProbe();
+        var rewrite = new Autheris.Application.Sql.Internal.GovernedRewrite(null!, [new TableIdentifier("crm", "public", "orders")], "crm")
+        {
+            AccessedTableGrants = new Dictionary<string, IReadOnlyList<Autheris.Domain.Interfaces.DecisionGrantRef>> { ["public.orders"] = ClassReadProbe.Mark }
+        };
+
+        new StatementReadTracker(new GovernedSqlQueryRequest("INSERT INTO archive SELECT * FROM orders")).Complete(rewrite, "crm", null, failed, isWrite: true);
+
+        probe.Counted.Length.ShouldBe(expected);
+        probe.Usage.Series.ShouldBeEmpty();
+    }
+
     private static GovernedSqlExecutionService Service(IAuditLogRepository auditLog, IUsageRecorder? usage, params string[] catalogued)
     {
         var tables = catalogued.Select(t => new TableMetadata

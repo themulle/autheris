@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
 
@@ -116,6 +118,9 @@ public sealed class UsageRequestScope : IDisposable
             }
         }
     }
+
+    /// <summary>Counts the marks of reads by the protection class among <paramref name="grants"/>; it is no usage fact of the request.</summary>
+    public void AddClassReads(TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants) => _aggregator?.RecordClassReads(Transport, table, grants);
 
     public void ApplyAnalysisCost(long analysisCost)
     {

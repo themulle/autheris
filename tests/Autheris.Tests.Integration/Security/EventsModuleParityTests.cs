@@ -86,7 +86,8 @@ public sealed class EventsModuleParityTests
             Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance,
             Options.Create(new GatewayOptions()),
             TimeProvider.System,
-            Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>());
+            Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>(),
+            new Autheris.Application.Usage.UsageAggregator());
     }
 
     private static CdcEvent Event() =>

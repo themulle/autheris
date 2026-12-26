@@ -197,6 +197,9 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         "CREATE TABLE main.orders (id integer, region text, ssn text); " +
         "INSERT INTO main.orders VALUES (1, 'EMEA', '123-45-6789');"));
 
+    /// <summary>The usage accounting that change events are counted in.</summary>
+    public Autheris.Application.Usage.UsageAggregator Usage { get; init; } = new();
+
     public static IReadOnlyList<ParitySurface> AllSurfaces { get; } = Enum.GetValues<ParitySurface>();
 
     public static IReadOnlyDictionary<AccessTransport, ParitySurface> TransportToSurface { get; } =
@@ -563,13 +566,13 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         return new ParityOutcome(allowed);
     }
 
-    private static async Task<ParityOutcome> EvaluateStreamingAsync(
+    private async Task<ParityOutcome> EvaluateStreamingAsync(
         IAccessDecisionPoint pdp, ITableMetadataRepository metaRepo, IOptions<GatewayOptions> options,
         IClientIpResolver? ipResolver, ParityScenario s, CancellationToken ct)
     {
         var enforcer = new StreamRlsPolicyEnforcer(
             pdp, metaRepo, new PassthroughMaskingProvider(), NullLogger<StreamRlsPolicyEnforcer>.Instance,
-            ipResolver ?? Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance, options, TimeProvider.System, AllowingTransportGate.Instance);
+            ipResolver ?? Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance, options, TimeProvider.System, AllowingTransportGate.Instance, Usage);
         var evt = new CdcEvent("evt_1", s.Table.Identifier, CdcOperation.Insert,             null, new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789" }, DateTimeOffset.UtcNow);
         var decision = await enforcer.EvaluateAndMaskAsync(evt, s.Principal, ct);
         if (!decision.IsAllowed || decision.MaskedPayload is null)

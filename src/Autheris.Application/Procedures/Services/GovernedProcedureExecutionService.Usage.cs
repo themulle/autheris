@@ -2,8 +2,10 @@ namespace Autheris.Application.Procedures.Services;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using Autheris.Application.Policy;
+using Autheris.Application.Policy.Protection;
 using Autheris.Application.Usage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -33,30 +35,12 @@ public sealed partial class GovernedProcedureExecutionService
             sid.Value);
     }
 
-    private static IReadOnlyList<GrantRef> ExtractDecisionGrants(IEnumerable<TableAccessDecision> decisions)
-    {
-        List<GrantRef>? grants = null;
-        HashSet<string>? seen = null;
-        foreach (var decision in decisions)
-        {
-            if (!decision.IsAllowed || decision.Grants.Count == 0)
-            {
-                continue;
-            }
-
-            foreach (var g in GovernedQueryStages.ToGrantRefs(decision))
-            {
-                seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (seen.Add(g.GrantId))
-                {
-                    grants ??= [];
-                    grants.Add(g);
-                }
-            }
-        }
-
-        return grants ?? (IReadOnlyList<GrantRef>)Array.Empty<GrantRef>();
-    }
+    /// <summary>The grants for the usage fact of the procedure. A read by the protection class is counted for its table instead.</summary>
+    private static IReadOnlyList<GrantRef> ExtractDecisionGrants(IEnumerable<TableAccessDecision> decisions) =>
+        [.. decisions.Where(static d => d.IsAllowed)
+            .SelectMany(static d => GovernedQueryStages.ToGrantRefs(ProtectionClassReads.CountRead(d)))
+            .Where(static g => !g.GrantId.StartsWith(ProtectionClassReads.IdPrefix, StringComparison.Ordinal))
+            .DistinctBy(static g => g.GrantId, StringComparer.OrdinalIgnoreCase)];
 
     private void RecordProcedureUsage(
         ProcedureDefinition definition,

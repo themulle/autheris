@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Threading;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
@@ -335,6 +336,32 @@ public sealed class UsageAggregator : IUsageAggregator
         finally
         {
             gen.Exit();
+        }
+    }
+
+    public void RecordClassReads(DataSourceTransportFlags transport, TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants)
+    {
+        foreach (var grant in grants ?? [])
+        {
+            if (grant.Source != GrantSourceKind.ProtectionClass)
+            {
+                continue;
+            }
+
+            var counted = Autheris.Application.Policy.Protection.ProtectionClassReads.Count(new GrantRef(grant.GrantId, null, null), transport);
+            var day = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+            var gen = _currentGeneration;
+            gen.Enter();
+            try
+            {
+                RecordGrantEntry(
+                    gen, day, UsageAttribution.BoundIdentifier(table.Domain), UsageAttribution.BoundIdentifier(table.ToString()), counted,
+                    isInvalid: false, factQueries: 0, factRows: 0, factBytes: 0, factAnalysisCost: 0, computeMs: null, costMicros: null);
+            }
+            finally
+            {
+                gen.Exit();
+            }
         }
     }
 

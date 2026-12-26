@@ -88,7 +88,8 @@ public sealed class EventsModuleGovernanceTests
             Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance,
             Options.Create(new GatewayOptions()),
             TimeProvider.System,
-            gate);
+            gate,
+            new Autheris.Application.Usage.UsageAggregator());
     }
 
     private static async Task<Host> LoadModuleOverHost(bool withConsent)

@@ -54,6 +54,12 @@ internal sealed class StatementReadTracker(GovernedSqlQueryRequest request)
     /// <summary>Reports the statement; nothing is reported for a write or for a failed read that delivered no row (an aborted stream reports what it delivered).</summary>
     public void Complete(GovernedRewrite rewrite, string dataSource, QueryCostAdmission? admission, bool failed, bool isWrite)
     {
+        // A write has no usage fact, but the tables it reads from are read.
+        foreach (var table in isWrite && !failed ? StatementTableFacts.TablesOf(rewrite, dataSource) : [])
+        {
+            Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(table.Table, table.Grants);
+        }
+
         if (isWrite || request.OnStatementRead is not { } callback || rewrite.AccessedTables.Count == 0 || (failed && (_delivered?.Invoke() ?? 0) == 0))
         {
             return;

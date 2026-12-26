@@ -41,7 +41,8 @@ internal static class StreamRlsPolicyEnforcerTestFactory
             clientIpResolver ?? NullClientIpResolver.Instance,
             options ?? Options.Create(new GatewayOptions()),
             time ?? TimeProvider.System,
-            transportGate ?? AllowAllTransportGate.Instance);
+            transportGate ?? AllowAllTransportGate.Instance,
+            new Autheris.Application.Usage.UsageAggregator());
 
     /// <summary>An enforcer over the production decision point for the grants of a repository.</summary>
     public static StreamRlsPolicyEnforcer FromGrants(

@@ -50,7 +50,7 @@ public sealed class AggregationAccessFactsTests
         ];
         var service = new GovernedAggregationService(
             metadataRepository: metaRepo,
-            pdp: TestSupport.AccessDecisionPointStubs.Returning(_ => TableAccessDecision.Allowed(Orders, cols, rowFilterSql: rowFilterSql)),
+            pdp: TestSupport.AccessDecisionPointStubs.Returning(_ => TableAccessDecision.Allowed(Orders, cols, rowFilterSql: rowFilterSql) with { Grants = Autheris.Tests.Common.Fakes.ClassReadProbe.Mark }),
             dataSourceExecutors: [new Rows(rows)],
             analyticsOptions: Options.Create(new AnalyticsOptions { MinimumGroupSize = 1 }));
         var principal = TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
@@ -64,6 +64,16 @@ public sealed class AggregationAccessFactsTests
             Table: Orders,
             GroupBy: ["region"],
             Aggregates: [new AggregateSelection(AggregateFunction.Count, null, "n")]));
+    }
+
+    [Fact]
+    public async Task Execute_OverASourceWithoutSql_CountsAReadByTheProtectionClass()
+    {
+        using var probe = new Autheris.Tests.Common.Fakes.ClassReadProbe();
+
+        await RunAsync(null);
+
+        probe.Counted.ShouldBe([$"{Orders} CLASS:PUBLIC:NO_GROUP:REST=1"]);
     }
 
     [Fact]
