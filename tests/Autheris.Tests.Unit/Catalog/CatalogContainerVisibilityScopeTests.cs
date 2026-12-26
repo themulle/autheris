@@ -228,7 +228,7 @@ public sealed class CatalogContainerVisibilityScopeTests
     private sealed class WholeTableUnmask : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlySet<Sid> userSids, IReadOnlySet<Sid> groupSids, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new UnmaskCoverage(wholeTable: true, new HashSet<string>()));
     }
 }

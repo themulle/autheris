@@ -291,4 +291,43 @@ public class SqlServerPortableSqlTests
 
         Assert.Contains(expected, compiled.Sql);
     }
+
+    /// <summary>A window sorts by source columns, a subquery by its own select list; only the ORDER BY of a statement may name its output columns.</summary>
+    [Theory]
+    [InlineData("SELECT COALESCE(a, 0) AS a, RANK() OVER (ORDER BY a DESC NULLS FIRST) AS r FROM t", "OVER (ORDER BY CASE WHEN [a] IS NULL THEN 0 ELSE 1 END, [a] DESC)")]
+    [InlineData("SELECT ROW_NUMBER() OVER (ORDER BY a NULLS LAST) AS a FROM t", "OVER (ORDER BY CASE WHEN [a] IS NULL THEN 1 ELSE 0 END, [a] ASC) AS [a]")]
+    [InlineData("SELECT x.a AS b FROM t x CROSS JOIN LATERAL (SELECT y.c FROM t y ORDER BY b NULLS LAST LIMIT 1) l", "ORDER BY CASE WHEN [b] IS NULL THEN 1 ELSE 0 END, [b] ASC")]
+    [InlineData("SELECT x.a FROM t x CROSS JOIN LATERAL (SELECT y.c AS k FROM t y ORDER BY k NULLS LAST LIMIT 1) l", "ORDER BY CASE WHEN [y].[c] IS NULL THEN 1 ELSE 0 END, [k] ASC")]
+    [InlineData("SELECT b AS c, (SELECT MAX(q.a) FROM (SELECT a, ROW_NUMBER() OVER (ORDER BY c NULLS LAST) AS n FROM t) q) AS m FROM t ORDER BY c NULLS LAST", "ORDER BY CASE WHEN [b] IS NULL THEN 1 ELSE 0 END, [c] ASC")]
+    public void NullPlacement_NamesOutputColumnsOnlyInTheOrderOfTheStatementItself(string sql, string expected)
+    {
+        Assert.Contains(expected, Sql(sql).Sql);
+    }
+
+    /// <summary>Distinct rows and the rows of a set operation are sorted by output columns only, so a CASE for the NULL rows cannot be executed.</summary>
+    [Theory]
+    [InlineData("SELECT DISTINCT b AS c FROM t ORDER BY c NULLS LAST")]
+    [InlineData("SELECT DISTINCT a FROM t ORDER BY a DESC NULLS FIRST")]
+    [InlineData("SELECT a FROM t UNION SELECT b FROM t ORDER BY a NULLS LAST")]
+    [InlineData("SELECT a FROM t UNION SELECT b FROM t ORDER BY 1 NULLS LAST")]
+    [InlineData("SELECT x.a FROM t x CROSS JOIN LATERAL (SELECT DISTINCT y.b FROM t y ORDER BY y.b NULLS LAST LIMIT 1) l")]
+    public void NullPlacement_OfDistinctRowsAndSetOperations_IsRefused(string sql)
+    {
+        Assert.Contains("put the query into a subquery", Assert.Throws<TrinoSqlEngine.Ast.Builder.AstBuildException>(() => Sql(sql)).Message);
+    }
+
+    [Theory]
+    [InlineData("SELECT DISTINCT b AS c FROM t ORDER BY c NULLS FIRST", "ORDER BY [c] ASC")]
+    [InlineData("SELECT DISTINCT a FROM t ORDER BY a DESC NULLS LAST", "ORDER BY [a] DESC")]
+    [InlineData("SELECT q.a FROM (SELECT DISTINCT a FROM t) q ORDER BY q.a NULLS LAST", "ORDER BY CASE WHEN [q].[a] IS NULL THEN 1 ELSE 0 END, [q].[a] ASC")]
+    public void NullPlacement_ThatTheDialectHasByDefaultOrOutsideOfASubquery_IsEmitted(string sql, string expected)
+    {
+        Assert.Contains(expected, Sql(sql).Sql);
+    }
+
+    [Fact]
+    public void NullPlacement_OfAWindowPosition_IsRefused()
+    {
+        Assert.Throws<TrinoSqlEngine.Ast.Builder.AstBuildException>(() => Sql("SELECT b, RANK() OVER (ORDER BY 1 NULLS LAST) AS r FROM t"));
+    }
 }

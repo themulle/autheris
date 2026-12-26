@@ -205,7 +205,8 @@ public sealed class ScimIdentityCorrelator(
         }
 
         var userKey = chosen.User.Id!;
-        if (!chosen.User.Active || chosen.User.DeactivatedAt.HasValue)
+        // The active flag alone decides: a deactivation time that an active user still carries belongs to an earlier deactivation.
+        if (!chosen.User.Active)
         {
             return new CorrelationResult(CorrelationStatus.Deprovisioned, userKey, chosen.KeyName);
         }

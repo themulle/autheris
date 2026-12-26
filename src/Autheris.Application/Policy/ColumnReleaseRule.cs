@@ -63,24 +63,39 @@ internal static class ColumnReleaseRule
     }
 
     /// <summary>
-    /// An active unmask grant is a deliberate release too. For the recorded columns that only a masking rule protects (no classification;
-    /// classified columns are decided by the classification stage) the covered ones are no longer unreleased. A <c>DENY</c> rule is never lifted.
+    /// An active unmask grant is a deliberate release too. Every column in clear that only a masking rule protects (no classification;
+    /// classified columns are decided by the classification stage) becomes an explicit <c>Clear</c> where the grant covers it, whether a data
+    /// grant names the column or not. A <c>DENY</c> rule and a column level below <c>Clear</c> are never lifted.
     /// </summary>
     internal static async ValueTask<TableAccessDecision> ReleaseUnmaskedAsync(
         TableAccessDecision decision, TableAccessQuery query, Func<CancellationToken, ValueTask<UnmaskCoverage>> coverage, CancellationToken ct)
     {
-        if (decision.UnreleasedClearColumns is not { Count: > 0 } unreleased || !unreleased.Any(c => IsLiftable(query, c)))
+        var protectedOnly = Facts(query).MaskingRules.Keys
+            .Where(c => IsLiftable(query, c) && decision.GetColumnAccess(c) == ColumnAccessLevel.Clear && !decision.HasExplicitClear(c))
+            .ToList();
+        if (protectedOnly.Count == 0)
         {
             return decision;
         }
 
         var covered = await coverage(ct).ConfigureAwait(false);
-        return covered.IsEmpty
-            ? decision
-            : decision with
-            {
-                UnreleasedClearColumns = unreleased.Where(c => !(covered.Covers(c) && IsLiftable(query, c))).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            };
+        var released = protectedOnly.Where(covered.Covers).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (released.Count == 0)
+        {
+            return decision;
+        }
+
+        var access = new Dictionary<string, ColumnAccessLevel>(decision.ColumnAccess, StringComparer.OrdinalIgnoreCase);
+        foreach (var column in released)
+        {
+            access[column] = ColumnAccessLevel.Clear;
+        }
+
+        return decision with
+        {
+            ColumnAccess = access,
+            UnreleasedClearColumns = decision.UnreleasedClearColumns?.Where(c => !released.Contains(c)).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        };
     }
 
     /// <summary>
@@ -95,21 +110,15 @@ internal static class ColumnReleaseRule
                 && classes.Any(static row => ClassificationAccessResolver.IsMaskingClassification(row.Code))))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The unmask coverage a per-cell compilation needs: resolved only when a recorded column is protected by a masking rule alone.</summary>
-    internal static ValueTask<UnmaskCoverage> CoverageForRulesAsync(
-        IReadOnlyList<Consent> allows, TableAccessQuery query, CancellationToken ct) =>
-        query.Unmask is { } unmask && allows.Any(a => a.ColumnRules.Any(r => r.AccessLevel == ColumnAccessLevel.Clear && !r.IsRelease && IsLiftable(query, r.ColumnName)))
+    /// <summary>The unmask coverage a per-cell compilation needs: resolved only when a column is protected by a masking rule alone.</summary>
+    internal static ValueTask<UnmaskCoverage> CoverageForRulesAsync(TableAccessQuery query, CancellationToken ct) =>
+        query.Unmask is { } unmask && Facts(query).MaskingRules.Keys.Any(c => IsLiftable(query, c))
             ? unmask.GetAsync(ct)
             : ValueTask.FromResult(UnmaskCoverage.None);
 
-    /// <summary>True when <paramref name="consent"/> names the column in clear and it stays clear: released by its rule or by an unmask grant.</summary>
+    /// <summary>True when a column that <paramref name="consent"/> gives in clear stays clear: released by its rule or by an unmask grant.</summary>
     internal static bool ReleasesOrUnmasked(Consent consent, string column, IReadOnlySet<string>? callerScopes, TableAccessQuery query, UnmaskCoverage coverage) =>
-        Releases(consent, column, callerScopes)
-        || (coverage.Covers(column)
-            && IsLiftable(query, column)
-            && consent.ColumnRules.Any(r => r.AccessLevel == ColumnAccessLevel.Clear
-                && string.Equals(r.ColumnName, column, StringComparison.OrdinalIgnoreCase)
-                && ConsentResolutionService.RuleAppliesToScopes(r, callerScopes)));
+        Releases(consent, column, callerScopes) || (coverage.Covers(column) && IsLiftable(query, column));
 
     /// <summary>
     /// A compiled decision with one column signature for all rows. The columns it masks only because no grant releases them, and that a grant

@@ -633,13 +633,19 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
 
         if (existing is not null)
         {
-            foreach (var (colName, writtenClass, _) in writtenPlan.Columns)
+            foreach (var (colName, writtenClass, writtenMask) in writtenPlan.Columns)
             {
                 if (!existing.Columns.TryGetValue(colName, out var existingCol))
                 {
                     continue;
                 }
 
+                // A column that names no mask keeps the stored one. Another category may show more of the value, so replacing one counts as a downgrade;
+                // only CREDENTIALS, which no grant ever lifts, never weakens it.
+                isDowngrade |= writtenMask is not null
+                    && !string.IsNullOrEmpty(existingCol.EffectiveMaskCategory)
+                    && !string.Equals(writtenMask, existingCol.EffectiveMaskCategory, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(writtenMask, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase);
                 var prevClass = existingCol.EffectiveClass.NormalizeOrConfidential();
                 if (writtenClass < prevClass)
                 {

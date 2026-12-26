@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 /// <summary>
 /// K-K01: Universal token revocation middleware running immediately after Authentication.
 /// Enforces instantaneous revocation across all HTTP endpoints (GraphQL, WebSQL, SQL-Endpoints, OData, MCP).
+/// A refused request counts against the client IP, not against the SID bucket: that one belongs to the user whose token was revoked.
 /// </summary>
 public sealed class TokenRevocationMiddleware
 {
@@ -24,7 +25,8 @@ public sealed class TokenRevocationMiddleware
     {
         if (context.User?.Identity?.IsAuthenticated == true && revocationService != null)
         {
-            bool revoked;
+            var unavailable = false;
+            var revoked = false;
             try
             {
                 revoked = await revocationService.IsRevokedAsync(context.User, context.RequestAborted).ConfigureAwait(false);
@@ -32,6 +34,16 @@ public sealed class TokenRevocationMiddleware
             catch (TokenRevocationUnavailableException)
             {
                 // SR-L-10: fail closed. The revocation status is unknown, so the pipeline must not run.
+                unavailable = true;
+            }
+
+            if ((unavailable || revoked) && !await PreAuthIpBudget.TryChargeDeferredAsync(context).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            if (unavailable)
+            {
                 context.Response.Headers.RetryAfter = "5";
                 await ApiProblems.WriteAsync(context, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.TokenRevocationUnavailable, "Token revocation status is temporarily unavailable.", context.RequestAborted).ConfigureAwait(false);
                 return;

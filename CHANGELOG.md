@@ -133,9 +133,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (4.ak1) lists the check for grants approved before this version.
 - Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
   subqueries; stored metric filters follow the same rule.
-- Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
-- Metadata statements on `information_schema` over the Trino protocol are limited to 4,096 characters, 32 nested levels of parentheses and
-  `NOT`, and as many sort keys as the view has columns.
+- Cross-source queries, their analysis and data product loads read every table on its own. Joins between tables of one source run in the
+  gateway and are no longer pushed down to the source, so the staging limits (rows and bytes per table and in total) apply to each table.
+  A query or product that joins a large table can now exceed them, also when all its tables are in one source: follow section 4.ak5 of the
+  runbook before the upgrade. `MaxTablesPerSubtree` has no effect. Filters on single tables are still pushed down, and an inner join to a
+  filtered or much smaller table reduces the other table to the matching keys, now inside one source too and in any table order. This
+  needs a join on two number columns, two variable-length text columns or, on SQL Server, two `uniqueidentifier` columns. A table joined on
+  any other or undeclared type, or on more text keys than one batch holds (500), is read whole; the latter not for a column with the
+  `exact_compare` hint.
+- `NATURAL JOIN` over several data sources is refused with a hint (`ON` or `USING`) instead of returning wrong rows. So is a column
+  qualifier that names two tables of one `FROM` clause.
+- Metadata statements (`information_schema`, `system.jdbc`, `system.metadata`) over the Trino protocol are limited to 65,536 characters, 32
+  nested levels of parentheses and `NOT`, 64 select items and as many sort keys as the view has columns. A longer statement is refused with
+  a message that names the limit.
+- `simulate_query` counts against the concurrency and duration limits of the caller. It refuses a query whose fragments expand to more than
+  10,000 selections, nest deeper than 32, repeat a name, form a cycle or do not exist.
+- A request that is refused before its caller is known counts against the IP rate limit, also with a bearer token: a rejected tenant
+  selector, a revoked token, a token without a SID, an authentication error. Refused requests (4xx) of anonymous callers are audited as
+  denials, one row per route, status and minute plus a summary with the count and the number of client addresses. A refused tenant
+  selector is a denial for known callers too, counted per caller, route and minute.
+- A column that the caller sees masked is refused in filters, joins, sorting and windows also when its table is named by schema and table,
+  or with quoted parts. The same holds for a denied column.
 - SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
   invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
@@ -198,6 +216,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A second, different time bucket on the same column of an aggregation is refused.
 - The metadata of the Iceberg REST catalog has the names and the structure of the specification.
 - Startup warnings appear in the log, also for settings without effect.
+- An unmask grant applies only to the grantee type it names: a group grant to members, a user or service principal grant to that identity.
+  Grants whose reference and type do not fit together stop having an effect; list them with section 4.ak7 of the runbook before the upgrade.
+  A request for a user or service principal with a group reference is refused, and a request for a group of the decider counts as the
+  decider's own, whatever its grantee type.
+- An unmask grant without columns shows every column of the table that only a mask override protects, also when the data grant names no
+  columns or has row conditions, when there is no data grant, and when the override was added after the grant. Review these grants with
+  section 4.ak7 of the runbook.
+- Approving a classification proposal keeps the stored mask category of a column that the proposal names no mask for. Replacing
+  a stored category by another one, except by `CREDENTIALS`, needs the step-up of a downgrade.
+- Metric queries over REST and MCP return the requested metrics only. The measures behind a metric and the values per physical column
+  (`sum`, `avg`, `min`, `max`) are no longer part of the answer. Semantic WebSQL refuses a name in an expression, a filter or an order that
+  is neither a metric of the statement nor a grouped dimension (`SEMANTIC_EXPRESSION_NOT_SUPPORTED`), for example a measure behind a metric.
+- An aggregation refuses `MIN`, `MAX` and `COUNT(DISTINCT)` of a column, and negated filters on it, also when the column is grouped by a time
+  bucket that shows less than its value. For metrics the bucket can come from the name of the dimension, the request or the model.
+- Metric views withhold one more group together with groups below the minimum size, as the other metric backends do, and apply the limit
+  afterwards.
+- `tableConsumers` tells callers who are neither owner nor administrator the day of the last access, and below three readers no number of
+  readers or queries: `activeReadersCount` is 0 with `suppressedSmallGroups: true`.
+- Finished statement results have their own memory budget: 256 MiB per replica, 192 MiB per user. Results that were fetched to the end give
+  way first and results a client is still paging through last. Fetching a released result answers with the error `WEBSQL_RESULT_RELEASED`,
+  and `autheris_websql_results_released_total` counts them. The configuration guide (2.19) explains the limits.
+- SQL Server: `NULLS FIRST` and `NULLS LAST` are refused with a hint for `SELECT DISTINCT` and set operations, which the source cannot execute.
 
 ### Removed
 - The signature policy for Podman in the `deploy` directory. The policy format of Podman cannot name a workflow as signer; `SECURITY.md` shows
@@ -256,6 +296,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   key source is unavailable. A rotated audit key applies to them after a restart.
 - PostgreSQL: a timestamp value with an offset other than UTC no longer fails when it is bound (SQL parameters, GraphQL filters, row writes,
   relations across data sources), and a UUID parameter can be compared with a `uuid` column (#2065).
+- An effective `Unmasked` profile releases a recorded clear column for the conditions of a write as it does for reads.
+- A user whom SCIM reactivates with `PATCH` is recognised again, including users who were reactivated by earlier versions.
+- A notification that cannot be delivered or audited never turns a stored approval, request bundle or manifest proposal into an error.
+- The access explanation and the effective access report accept users of realms without Windows SIDs (`realm|key`).
+- `queryMetrics.count` is the sum of the returned group sizes for every query, not 0 for time grains, joins and metric views. It stays 0 for
+  a metric view without a count measure.
+- Among groups of the same size, the group that is withheld together with groups below the minimum no longer depends on the order of a request.
+- Metric queries with an unknown dimension or grain answer like an unknown metric when the caller may not read the metric, and
+  the denial is audited.
+- The GraphQL cost of an HTTP table counts `first` as the page size, not an upstream parameter named `limit`, `last` or `take`.
+- Catalog search finds a table through its source description also when a column the caller may not see matches the search too.
+- SQL Server: `NULLS FIRST` and `NULLS LAST` in a window, an ordered aggregate and a lateral subquery test the source column instead of a
+  select alias of the surrounding statement. Averages of `decimal(p,0)` stay exact.
+- REST row writes and SQL parameters keep very small numbers instead of rounding them to 28 decimal places or 0. A number that no type can
+  hold is refused in row writes.
+- Finished Trino metadata statements are still served after an unrelated governance change.
 - `convert_timezone(to, value)` accepts every value known to have a zone: `CURRENT_TIMESTAMP`, `MIN` and `MAX`, and columns of a common table
   expression or derived table that come from one (#2054). A refused call names its position and the permitted form.
 - Oracle results with more than 28 digits (`AVG`, `STDDEV`, divisions, wide `NUMBER` columns) arrive rounded to 28 digits instead of failing
@@ -345,7 +401,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `information_schema` queries of BI tools evaluate aliases, filters, `ORDER BY` and `LIMIT`; aggregates, functions and joins are refused.
 - Metric filters apply the time grain of a dbt time dimension, and metric views treat several grants as alternatives.
 - The minimum group size applies before `ORDER BY` and `LIMIT`, and also to semantic queries over joins, time grains and metric views.
-- Finished statement results count against the byte budget for results in memory.
 - Rows of HTTP relations across data sources stay with the parent key that requested them, in the order of the API, with exact integers
   beyond 64 bits.
 - GraphQL aggregates work on data products. Configured field sunsetting rules are evaluated.
@@ -394,6 +449,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - WebSocket connections accept tokens of OIDC realms with their own scheme.
 - REST row writes keep all digits of a decimal value. Extreme Trino wait times no longer fail.
 - A failed signature of an audit anchor is repeated after one interval, not two.
+- Cross-source queries that join several tables of one PostgreSQL source return the rows of the statement when they filter one of these
+  tables, join a derived table, start with the table of another source, use a parameter, reuse an alias or select `alias.*`.
+- Cross-source queries resolve names by the SQL scope rules: an alias that equals the name of another table selects its own table, and a
+  table that is read twice under the same alias is read whole.
 
 ## [3.4.0] - 2026-12-20
 

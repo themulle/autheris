@@ -80,8 +80,8 @@ public sealed class CrossSourcePlannerSubtreeTests
     {
         var plan = Plan(ChainAfirst);
 
-        // The pg subtree {a, r} is one staging; the ms table b stays its own staging and keeps its ON clause.
-        plan.StagingRequests.Count.ShouldBe(2);
+        // Every table is staged on its own, also the two with the same bare name; b keeps its ON clause.
+        plan.StagingRequests.Count.ShouldBe(3);
         plan.GeneratedDuckDbSql.ShouldContain("JOIN");
         plan.GeneratedDuckDbSql.ShouldContain("\"b\".\"id\"");
     }

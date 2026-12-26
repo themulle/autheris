@@ -214,9 +214,10 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             groupByColumns = ValidateAndResolveGroupBy(query, metadata, decision);
             resolvedAggregates = ValidateAndResolveAggregates(query, metadata, decision);
 
+            var publishedColumns = SmallGroupRule.FullyPublished(groupByColumns, query.TimeBuckets, metadata);
             if (SmallGroupRule.RefusesExtremes(effectiveMinGroupSize, effectiveStrategy))
             {
-                var groupSet = new HashSet<string>(groupByColumns, StringComparer.OrdinalIgnoreCase);
+                var groupSet = new HashSet<string>(publishedColumns, StringComparer.OrdinalIgnoreCase);
                 foreach (var agg in resolvedAggregates)
                 {
                     if (SmallGroupRule.IsRestrictedExtreme(agg.Function))
@@ -232,7 +233,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             }
 
             ValidateWhereClause(query.Where, metadata, decision);
-            AggregationNegationGuard.Enforce(query.Where, groupByColumns, metadata, effectiveMinGroupSize, _analyticsOptions.Privacy.RestrictNegatedFilters);
+            AggregationNegationGuard.Enforce(query.Where, publishedColumns, metadata, effectiveMinGroupSize, _analyticsOptions.Privacy.RestrictNegatedFilters);
             ValidateOrderByClause(query.OrderBy, groupByColumns, resolvedAggregates, metadata, decision);
 
             // I405-SC-01: the group-key type is refused last, so every access, mask, aggregate, WHERE and noise error wins over it.
@@ -283,7 +284,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
                 && smallBuckets.Sum(b => b.Count) >= effectiveMinGroupSize;
             if (groupByColumns.Count > 0 && !mergeSmallGroups)
             {
-                SmallGroupRule.ApplyComplementarySuppression(survivingBuckets, smallBuckets, b => b.Count);
+                SmallGroupRule.ApplyComplementarySuppression(survivingBuckets, smallBuckets, static b => b.Count, static b => b.GroupKey);
             }
         }
         else

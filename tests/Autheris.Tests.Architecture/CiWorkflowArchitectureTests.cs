@@ -326,7 +326,7 @@ public sealed partial class CiWorkflowArchitectureTests
     public void No_security_class_is_only_in_a_nightly_category()
     {
         // WP-OI-CI-5 (#522): verify Oracle and Stress traits are applied to the planned classes, and no Security class is routed only to nightly.
-        var (classes, _) = ScanIntegrationTraits();
+        var (classes, _) = PullRequestSuiteTraits.Value;
         string[] expectedOracle =
         [
             "Autheris.Tests.Integration.OracleGatewayPathTests",
@@ -358,8 +358,9 @@ public sealed partial class CiWorkflowArchitectureTests
     [Trait("Category", "Security")]
     public void Security_spark_oracle_stress_combinations_do_not_grow()
     {
-        // SEC-OI-522-1 / Q-SEC8-1: shrink-only baseline of classes combining Category=Security with Spark/Parity/Oracle/Stress.
-        var (classes, methods) = ScanIntegrationTraits();
+        // SEC-OI-522-1 / Q-SEC8-1: shrink-only baseline of classes combining Category=Security with a category that the pull request
+        // suite leaves out, in every project of that suite: a unit or module test with such a category runs in no workflow at all.
+        var (classes, methods) = PullRequestSuiteTraits.Value;
         var baseline = LoadSecurityNightlyCombinationsBaseline();
         string[] gatedCategories = ["Spark", "Parity", "Oracle", "Stress", "NightlyGate", "Metamorphic", "Fuzz", "Mutant"];
 
@@ -655,109 +656,6 @@ public sealed partial class CiWorkflowArchitectureTests
 
             throw new InvalidOperationException($"Unsupported category filter token: {tok}");
         }
-    }
-
-    private static (Dictionary<string, HashSet<string>> Classes, Dictionary<string, HashSet<string>> Methods) ScanIntegrationTraits()
-    {
-        var rawClasses = new Dictionary<string, (string Namespace, bool IsAbstract, string? BaseName, HashSet<string> Categories, Dictionary<string, HashSet<string>> Methods)>(StringComparer.Ordinal);
-        var byShortName = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        foreach (var relPath in RepositoryScan.EnumerateFiles("tests/Autheris.Tests.Integration", "*.cs"))
-        {
-            string source = RepositoryScan.ReadText(relPath);
-            var root = CSharpSyntaxTree.ParseText(source).GetRoot();
-            foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
-            {
-                string ns = cls.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? "Autheris.Tests.Integration";
-                string fullName = $"{ns}.{cls.Identifier.Text}";
-                bool isAbstract = cls.Modifiers.Any(m => m.IsKind(SyntaxKind.AbstractKeyword));
-                string? baseName = cls.BaseList?.Types
-                    .Select(t => t.Type.ToString())
-                    .FirstOrDefault(n => !n.StartsWith("IClassFixture", StringComparison.Ordinal) &&
-                                         !n.StartsWith("IAsyncLifetime", StringComparison.Ordinal) &&
-                                         !n.StartsWith("IDisposable", StringComparison.Ordinal));
-
-                if (!rawClasses.TryGetValue(fullName, out var entry))
-                {
-                    entry = (ns, isAbstract, baseName, new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, HashSet<string>>(StringComparer.Ordinal));
-                }
-                else
-                {
-                    entry = (ns, entry.IsAbstract || isAbstract, entry.BaseName ?? baseName, entry.Categories, entry.Methods);
-                }
-
-                foreach (var cat in ExtractCategories(cls.AttributeLists))
-                {
-                    entry.Categories.Add(cat);
-                }
-
-                foreach (var method in cls.Members.OfType<MethodDeclarationSyntax>())
-                {
-                    if (!IsTestMethod(method.AttributeLists)) continue;
-                    if (!entry.Methods.TryGetValue(method.Identifier.Text, out var mCats))
-                    {
-                        mCats = new HashSet<string>(StringComparer.Ordinal);
-                        entry.Methods[method.Identifier.Text] = mCats;
-                    }
-
-                    foreach (var cat in ExtractCategories(method.AttributeLists))
-                    {
-                        mCats.Add(cat);
-                    }
-                }
-
-                rawClasses[fullName] = entry;
-                byShortName[cls.Identifier.Text] = fullName;
-            }
-        }
-
-        var classes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var methods = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-
-        foreach (var (fullName, info) in rawClasses)
-        {
-            if (info.IsAbstract) continue;
-
-            var effectiveClassCats = new HashSet<string>(info.Categories, StringComparer.Ordinal);
-            var allMethods = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            foreach (var (mName, mCats) in info.Methods)
-            {
-                allMethods[mName] = new HashSet<string>(mCats, StringComparer.Ordinal);
-            }
-
-            string? curBase = info.BaseName;
-            while (curBase is not null)
-            {
-                string? resolvedBase = rawClasses.ContainsKey(curBase) ? curBase : (byShortName.TryGetValue(curBase, out var b) ? b : null);
-                if (resolvedBase is null || !rawClasses.TryGetValue(resolvedBase, out var baseInfo)) break;
-
-                foreach (var c in baseInfo.Categories) effectiveClassCats.Add(c);
-                foreach (var (mName, mCats) in baseInfo.Methods)
-                {
-                    if (!allMethods.TryGetValue(mName, out var targetCats))
-                    {
-                        targetCats = new HashSet<string>(StringComparer.Ordinal);
-                        allMethods[mName] = targetCats;
-                    }
-
-                    foreach (var c in mCats) targetCats.Add(c);
-                }
-
-                curBase = baseInfo.BaseName;
-            }
-
-            if (allMethods.Count == 0 && effectiveClassCats.Count == 0) continue;
-
-            classes[fullName] = effectiveClassCats;
-            foreach (var (mName, mCats) in allMethods)
-            {
-                var combined = new HashSet<string>(effectiveClassCats, StringComparer.Ordinal);
-                foreach (var c in mCats) combined.Add(c);
-                methods[$"{fullName}.{mName}"] = combined;
-            }
-        }
-
-        return (classes, methods);
     }
 
     private static bool IsTestMethod(SyntaxList<AttributeListSyntax> lists)

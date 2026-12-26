@@ -516,6 +516,7 @@ public static partial class WebSqlEndpoints
                 ingress,
                 ct);
             await WriteWebSqlStatementResponseAsync(httpContext, status, ct);
+            statementManager.ResultDelivered(status); // the response holds every row
         }
         catch (KeyNotFoundException)
         {

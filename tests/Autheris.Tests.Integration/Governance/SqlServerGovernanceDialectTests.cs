@@ -101,8 +101,8 @@ public sealed class SqlServerGovernanceDialectTests
         var dialect = new SqlServerGovernanceDialect(() => probe);
         using var conn = dialect.CreateConnection();
         Should.Throw<InvalidOperationException>(() => conn.Open()).Message.ShouldContain("QUOTED_IDENTIFIER");
-        probe.Opened.ShouldBeTrue();
-        probe.Queried.ShouldBeTrue();
+        probe.Queried.ShouldBeTrue("the check runs on the opened connection");
+        probe.Opened.ShouldBeFalse("a refused connection is closed, so it does not keep its pool slot");
 
         var ok = new FakeConnection(1);
         using var okConn = new SqlServerGovernanceDialect(() => ok).CreateConnection();

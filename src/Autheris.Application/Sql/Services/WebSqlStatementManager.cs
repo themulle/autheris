@@ -230,6 +230,11 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
         if (!_sessions.TryGetValue(statementId, out var session))
         {
+            if (ReleasedStatus(statementId, owner, ingress) is { } released)
+            {
+                return released;
+            }
+
             if (_clusterStore is not null)
             {
                 return await GetRemoteStatusOrWaitAsync(statementId, owner, waitTimeout, ingress, ct).ConfigureAwait(false);
@@ -399,7 +404,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 binding.SetReferenced(scope.ServiceProvider.GetService<ISqlEngine>() is { } engine
                     ? (await AnalyzeForCostAsync(scope.ServiceProvider, engine, request, sessionToken).ConfigureAwait(false))?.ReferencedTables
                     : null);
-                var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
+                var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, binding, sessionToken).ConfigureAwait(false);
                 prepared = prepared with { StaleAsOf = staleReads.AsOf };
                 if (_clusterStore is not null)
                 {
@@ -410,6 +415,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                     await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, finishedStatus, _clusterStore.UtcNow).ConfigureAwait(false);
                 }
 
+                RetainResult(scope.ServiceProvider, statementId, ownerSid, prepared);
                 return prepared;
             }
             catch (OperationCanceledException ex) when (Errors.SqlCompilerErrorMapper.TryMap(ex, out _))
@@ -480,8 +486,19 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         return BuildStatus(session);
     }
 
-    private StatementExecutionStatus BuildStatus(StatementSession session) =>
-        BuildStatusCore(session) with { CreatedAt = session.CreatedAt };
+    private StatementExecutionStatus BuildStatus(StatementSession session)
+    {
+        var status = BuildStatusCore(session) with { CreatedAt = session.CreatedAt };
+        if (status.State == "FINISHED")
+        {
+            lock (_capacityLock)
+            {
+                _finishedResults?.Fetched(session.StatementId, _time.GetUtcNow());
+            }
+        }
+
+        return status;
+    }
 
     private StatementExecutionStatus BuildStatusCore(StatementSession session)
     {
@@ -538,6 +555,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         ClaimsPrincipal user,
         DataSourceTransportFlags ingress,
         SourceHolder sources,
+        WebSqlStatementBinding binding,
         CancellationToken sessionToken)
     {
         // Issue #447: the background scope carries the ingress of the submitting request. An unstamped submit
@@ -552,22 +570,46 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             scope.ServiceProvider.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SetSuppliedTicketId(request.StepUpTicketId);
         }
 
+        if (await TryExecuteMetadataAsync(scope.ServiceProvider, request, user, sessionToken).ConfigureAwait(false) is { } metadataAnswer)
+        {
+            binding.SetRepeat(MetadataRepeat(request, metadataAnswer));
+            return PrepareStatementResult(TrinoDescribeOutput.Apply(request, metadataAnswer));
+        }
+
+        var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
+        try
+        {
+            var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
+            var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
+            budget.EnsureWithinBudget(result);
+            return PrepareStatementResult(TrinoDescribeOutput.Apply(request, result));
+        }
+        finally
+        {
+            // Issue #447: the sources the choke points checked, kept to re-check later pages.
+            sources.Names = scope.ServiceProvider.GetService<IDataSourceTransportGate>()?.CheckedSources ?? [];
+        }
+    }
+
+    /// <summary>The answer of the Trino metadata emulation, cut to the row limit, or null when the statement is not a metadata statement.</summary>
+    private async Task<GovernedSqlResult?> TryExecuteMetadataAsync(IServiceProvider services, GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken sessionToken)
+    {
         GovernedSqlResult? metadataResult = null;
         var metadataRowLimit = (int)Math.Min(int.MaxValue, (request.RowLimit ?? SqlRowLimit.For(_gatewayOptions?.WebSql ?? new WebSqlOptions())).Effective(null));
         if (string.Equals(request.Transport, SqlTransports.Trino, StringComparison.Ordinal))
         {
-            var metadataRepo = scope.ServiceProvider.GetService<ITableMetadataRepository>();
-            var consentRepo = scope.ServiceProvider.GetService<IConsentRepository>();
-            var consentResolver = scope.ServiceProvider.GetService<IConsentResolutionService>();
-            var discovery = scope.ServiceProvider.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>();
-            var decisionPoint = scope.ServiceProvider.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
+            var metadataRepo = services.GetService<ITableMetadataRepository>();
+            var consentRepo = services.GetService<IConsentRepository>();
+            var consentResolver = services.GetService<IConsentResolutionService>();
+            var discovery = services.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>();
+            var decisionPoint = services.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
             var visibility = new TrinoMetadataVisibility(
                 discovery,
                 decisionPoint,
-                Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(scope.ServiceProvider));
+                Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(services));
             metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
                 request.Sql, user, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
-                scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), request.TrinoSession, request.Parameters, sessionToken).ConfigureAwait(false);
+                services.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), request.TrinoSession, request.Parameters, sessionToken).ConfigureAwait(false);
         }
         if (metadataResult != null)
         {
@@ -583,22 +625,9 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             var metadataBudget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             metadataBudget.EnsureWithinBudget(metadataResult);
-            return Retain(scope.ServiceProvider, PrepareStatementResult(TrinoDescribeOutput.Apply(request, metadataResult)));
         }
 
-        var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
-        try
-        {
-            var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
-            var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
-            budget.EnsureWithinBudget(result);
-            return Retain(scope.ServiceProvider, PrepareStatementResult(TrinoDescribeOutput.Apply(request, result)));
-        }
-        finally
-        {
-            // Issue #447: the sources the choke points checked, kept to re-check later pages.
-            sources.Names = scope.ServiceProvider.GetService<IDataSourceTransportGate>()?.CheckedSources ?? [];
-        }
+        return metadataResult;
     }
 
     /// <summary>
@@ -678,36 +707,11 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         return new PreparedStatementResult(columns, data, columnTypes, result.Truncated);
     }
 
-    /// <summary>A finished result stays in memory until its session is removed; it is charged to the process-wide byte budget for that time.</summary>
-    private static PreparedStatementResult Retain(IServiceProvider services, PreparedStatementResult prepared)
-    {
-        var budget = services.GetService<Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget>();
-        if (budget is null)
-        {
-            return prepared;
-        }
-
-        var reservation = budget.OpenReservation();
-        try
-        {
-            foreach (var row in prepared.Data) { foreach (var cell in row) reservation.ChargeValue(cell); }
-        }
-        catch
-        {
-            reservation.Dispose();
-            throw;
-        }
-
-        return prepared with { Retained = reservation };
-    }
-
-    private static void ReleaseSession(StatementSession session)
+    /// <summary>Called under the capacity lock.</summary>
+    private void ReleaseSession(StatementSession session)
     {
         try { session.Cts.Dispose(); } catch (ObjectDisposedException) { }
-        if (session.ExecutionTask.IsCompletedSuccessfully)
-        {
-            session.ExecutionTask.Result.Retained?.Dispose();
-        }
+        _finishedResults?.Remove(session.StatementId);
     }
 
     private static IReadOnlyList<TrinoColumnType> EncodeTrinoTypes(
@@ -807,30 +811,14 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             if (totalUserSessions >= _maxSessionsPerUser && userCompletedSessions != null)
             {
-                foreach (var old in userCompletedSessions.OrderBy(s => s.CreatedAt).Take(totalUserSessions - _maxSessionsPerUser + 1))
-                {
-                    if (_sessions.TryRemove(old.StatementId, out var removed))
-                    {
-                        ReleaseSession(removed);
-                    }
-                }
+                ReleaseSessionsEarly(userCompletedSessions, totalUserSessions - _maxSessionsPerUser + 1);
             }
 
             if (_sessions.Count + _inFlightGlobalReservations >= _maxTotalSessions)
             {
-                var globalCompleted = _sessions.Values
-                    .Where(s => s.ExecutionTask.IsCompleted)
-                    .OrderBy(s => s.CreatedAt)
-                    .Take(Math.Max(1, _sessions.Count + _inFlightGlobalReservations - _maxTotalSessions + 1))
-                    .ToList();
-
-                foreach (var old in globalCompleted)
-                {
-                    if (_sessions.TryRemove(old.StatementId, out var removed))
-                    {
-                        ReleaseSession(removed);
-                    }
-                }
+                ReleaseSessionsEarly(
+                    _sessions.Values.Where(s => s.ExecutionTask.IsCompleted),
+                    Math.Max(1, _sessions.Count + _inFlightGlobalReservations - _maxTotalSessions + 1));
 
                 if (_sessions.Count + _inFlightGlobalReservations >= _maxTotalSessions)
                 {
@@ -881,6 +869,11 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
     {
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - _retentionPeriod;
+        foreach (var (id, _) in _released.Where(r => r.Value.ReleasedAt < cutoff))
+        {
+            _released.TryRemove(id, out var _);
+        }
+
         foreach (var (id, session) in _sessions)
         {
             // the retention counts from the first time the finished statement is seen here, not from its submission: a long run keeps its result
@@ -950,7 +943,6 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         IReadOnlyList<IReadOnlyList<object?>> Data,
         IReadOnlyList<TrinoColumnType> ColumnTypes,
         bool Truncated,
-        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget.InFlightByteReservation? Retained = null,
         DateTimeOffset? StaleAsOf = null);
 
     private sealed class StatementSession(

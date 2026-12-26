@@ -70,7 +70,8 @@ public sealed partial class SecretFourEyesApprovalTests
     {
         var h = new Harness(ProtectionClass.Secret, ownerGroup: OwnerGroup);
 
-        (await h.Engine.DecideAsync(h.Approve(Owner("user:owner-1")))).Request.Status.ShouldBe(SecretFourEyesRule.PendingSecondApproval);
+        h.Notifications.Failure = new InvalidOperationException("webhook down");
+        (await h.Engine.DecideAsync(h.Approve(Owner("user:owner-1")))).Request.Status.ShouldBe(SecretFourEyesRule.PendingSecondApproval, "the first approval is stored, whatever happens to its notice");
         var done = await h.Engine.DecideAsync(h.Approve(Owner("user:owner-2")));
 
         done.Request.Status.ShouldBe("APPROVED");

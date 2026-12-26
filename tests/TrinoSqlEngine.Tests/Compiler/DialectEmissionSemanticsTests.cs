@@ -21,7 +21,7 @@ public class DialectEmissionSemanticsTests
         {
             new TableCatalogEntry(Items, ImmutableArray.Create(
                 new CatalogColumn("id", "integer"), new CatalogColumn("qty", "integer"), new CatalogColumn("amount", "DECIMAL(10, 2)"),
-                new CatalogColumn("note", "varchar(40)"), new CatalogColumn("secret", "integer")), 1)
+                new CatalogColumn("note", "varchar(40)"), new CatalogColumn("secret", "integer"), new CatalogColumn("units", "numeric(20, 0)")), 1)
         }, "dbo");
         return new FastSqlEngine().Compile(sql.AsMemory(), new CompileRequest
         {
@@ -74,6 +74,17 @@ public class DialectEmissionSemanticsTests
     [Fact]
     public void SqlServer_AverageOfADecimalColumn_IsUnchanged() =>
         Assert.DoesNotContain("CAST", Compile(TargetSqlDialect.SqlServer, "SELECT avg(amount) AS m FROM items").Sql, StringComparison.Ordinal);
+
+    /// <summary>SQL Server averages decimal(p,0) exactly as decimal(38,6); floating point would lose digits.</summary>
+    [Theory]
+    [InlineData("units", false)]
+    [InlineData("units + qty", false)]
+    [InlineData("CAST(note AS decimal(30, 0))", false)]
+    [InlineData("qty + 1", true)]
+    [InlineData("CAST(units AS bigint)", true)]
+    [InlineData("length(note)", true)]
+    public void SqlServer_AverageOfAWholeNumber_IsWidenedOnlyForMachineIntegers(string operand, bool widened) =>
+        Assert.Equal(widened, Compile(TargetSqlDialect.SqlServer, $"SELECT avg({operand}) AS m FROM items").Sql.Contains(" AS float)", StringComparison.Ordinal));
 
     [Theory]
     [InlineData("count(*) / 2")]

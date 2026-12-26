@@ -288,6 +288,7 @@ public static class SqlCompilerErrorMapper
             or Autheris.Application.Analytics.Semantic.SemanticTimeGrainNotAllowedException
             ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.TimeGrainNotAllowedCode, "The requested time grain is not allowed for the selected metrics or time dimension.")
             : null,
+        e => e is WebSqlStatementShapeException shape ? Of(422, shape.Code!) with { Hint = shape.Hint } : null,
         // A statement without a table: the fixed way out (a table of the source, or SHOW FUNCTIONS); decided from the parse alone.
         e => e is WebSqlTablelessStatementException
             ? Of(403, GovernedSqlErrorCodes.PolicyViolation) with { Hint = WebSqlTablelessStatementException.Hint }

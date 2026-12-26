@@ -7,7 +7,7 @@ using Autheris.Domain.Options;
 /// Zero-Trust Governance Guards for Dynamic Key-Set Filters.
 /// Enforces:
 /// - Cleartext join key invariant (both sides must be ColumnAccessLevel.Clear).
-/// - Explicit data-owner consent (AllowKeySetImport == true on target DataSourceConnectionOptions).
+/// - Explicit data-owner consent (AllowKeySetImport == true on target DataSourceConnectionOptions) when the keys come from another source.
 /// </summary>
 public static class KeySetGovernanceGuard
 {
@@ -87,7 +87,21 @@ public static class KeySetGovernanceGuard
     }
 
     /// <summary>
-    /// Evaluates both cleartext key invariant and data-owner consent.
+    /// Both tables belong to one source. Its own keys are no import: they came from the source to which they go back.
+    /// </summary>
+    public static bool ReadSameSource(TableMetadata drivingMeta, TableMetadata drivenMeta)
+    {
+        ArgumentNullException.ThrowIfNull(drivingMeta);
+        ArgumentNullException.ThrowIfNull(drivenMeta);
+        return string.Equals(drivingMeta.Identifier.Domain, drivenMeta.Identifier.Domain, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(
+                   drivingMeta.Table.SourceName ?? drivingMeta.Identifier.Domain,
+                   drivenMeta.Table.SourceName ?? drivenMeta.Identifier.Domain,
+                   StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Evaluates both cleartext key invariant and data-owner consent (needed only for the keys of another source).
     /// </summary>
     public static bool CanApplyKeySetPushdown(
         TableMetadata drivingMeta,
@@ -98,7 +112,7 @@ public static class KeySetGovernanceGuard
         string drivenKeyColumn,
         DataSourceConnectionOptions? targetConnectionOptions)
     {
-        if (!IsKeySetImportAllowed(targetConnectionOptions))
+        if (!ReadSameSource(drivingMeta, drivenMeta) && !IsKeySetImportAllowed(targetConnectionOptions))
         {
             return false;
         }

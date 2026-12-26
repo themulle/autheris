@@ -238,7 +238,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         if (statement.OrderBy != null && ShouldEmitOrderByBeforePagination(statement))
         {
             builder.Append(' ');
-            GenerateOrderBy(statement.OrderBy, ref builder, context);
+            GenerateOrderBy(statement.OrderBy, (statement.Body as QuerySpecification)?.Projections, ref builder, context);
         }
 
         if (statement.Pagination != null)
@@ -614,7 +614,8 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         FormatTableName(ref builder, table.TableName, context);
     }
 
-    protected virtual void GenerateOrderBy(OrderByClause orderBy, ref ValueStringBuilder builder, SqlEmitterContext context)
+    /// <param name="selectList">The select list whose positions and aliases the sort keys may name: the one of the ordered statement; null for a window or an ordered aggregate.</param>
+    protected virtual void GenerateOrderBy(OrderByClause orderBy, IReadOnlyList<SelectItem>? selectList, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         builder.Append("ORDER BY ");
         for (int i = 0; i < orderBy.Elements.Count; i++)

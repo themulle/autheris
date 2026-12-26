@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Sql.Dialects;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.KeySet;
 using Autheris.Application.Sql.Services;
@@ -162,7 +163,7 @@ public sealed class WebSqlDynamicKeySetPlannerTests
     }
 
     [Fact]
-    public void Plan_SameDataSource_SkipsKeySetPushdown()
+    public void Plan_SameDataSource_TheFilteredTableDrivesTheOther()
     {
         // Both tables belong to crm
         var customers = CreateTable("crm", "customers", DataSourceType.Sql, ["id", "status"], expectedRows: 10);
@@ -180,7 +181,74 @@ public sealed class WebSqlDynamicKeySetPlannerTests
 
         var plans = DynamicKeySetPlanner.Plan(stmt, tables, decisions, options);
 
-        plans.ShouldBeEmpty();
+        var plan = plans.ShouldHaveSingleItem();
+        plan.DrivingTable.ResolvedIdentifier.ShouldBe(customers.Identifier);
+        plan.DrivenTable.ResolvedIdentifier.ShouldBe(orders.Identifier);
+    }
+
+    /// <summary>A filter on the last table of a chain reduces every table of it, one after the other, whatever the order in the statement.</summary>
+    [Theory]
+    [InlineData("erp.public.lines l JOIN erp.public.orders o ON l.order_id = o.id JOIN erp.public.customers c ON o.customer_id = c.id")]
+    [InlineData("erp.public.customers c JOIN erp.public.orders o ON o.customer_id = c.id JOIN erp.public.lines l ON l.order_id = o.id")]
+    public void Plan_Chain_IsReducedTableByTable_AndStagedInThatOrder(string from)
+    {
+        var tables = new[]
+        {
+            (Name: "lines", Alias: "l", Columns: new[] { "id", "order_id" }),
+            (Name: "orders", Alias: "o", Columns: new[] { "id", "customer_id" }),
+            (Name: "customers", Alias: "c", Columns: new[] { "id", "status" })
+        }.Select(t =>
+        {
+            var meta = CreateTable("erp", t.Name, DataSourceType.Sql, t.Columns);
+            return new ResolvedSourceTable(Target("erp", "public", t.Name, t.Alias), meta.Identifier, meta, "erp");
+        }).ToList();
+        var statement = Parse($"SELECT l.id FROM {from} WHERE c.status = 'A'");
+
+        var plans = DynamicKeySetPlanner.Plan(statement, tables, tables.ToDictionary(t => t.ResolvedIdentifier, t => AllowAll(t.Metadata)), new CrossSourceOptions());
+
+        plans.Select(static p => $"{p.DrivingTable.Target.TableName}>{p.DrivenTable.Target.TableName}").ShouldBe(["customers>orders", "orders>lines"], ignoreOrder: true);
+        DynamicKeySetPlanner.DrivingTablesFirst(tables, plans).Select(static t => t.Target.TableName).ShouldBe(["customers", "orders", "lines"]);
+    }
+
+    /// <summary>Numbers with numbers, text with text and uniqueidentifier inside SQL Server; every other or unknown type is read whole.</summary>
+    [Theory]
+    [InlineData(DatabaseDialect.PostgreSql, "integer", "bigint", true)]
+    [InlineData(DatabaseDialect.Oracle, "number(38,0)", "NUMBER", true)]
+    [InlineData(DatabaseDialect.PostgreSql, "varchar(20)", "text", true)]
+    [InlineData(DatabaseDialect.Databricks, "string", "string", true)]
+    [InlineData(DatabaseDialect.Databricks, "long", "bigint", true)]
+    [InlineData(DatabaseDialect.SqlServer, "uniqueidentifier", "uniqueidentifier", true)]
+    [InlineData(DatabaseDialect.PostgreSql, "uuid", "uuid", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "uniqueidentifier", "uniqueidentifier", false)]
+    [InlineData(DatabaseDialect.SqlServer, "uniqueidentifier", "varchar(36)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "date", "date", false)]
+    [InlineData(DatabaseDialect.SqlServer, "datetime2(7)", "datetime2(7)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "timestamp(6) with time zone", "timestamp(6) with time zone", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "bytea", "bytea", false)]
+    [InlineData(DatabaseDialect.SqlServer, "varbinary(16)", "varbinary(16)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "boolean", "boolean", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "double precision", "double precision", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "order_state", "order_state", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "citext", "citext", false)]
+    [InlineData(DatabaseDialect.SqlServer, "text", "varchar(20)", false)]
+    [InlineData(DatabaseDialect.SqlServer, "ntext", "ntext", false)]
+    [InlineData(DatabaseDialect.Oracle, "long", "number", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "varchar", "integer", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "char(5)", "char(5)", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "bpchar", "varchar", false)]
+    [InlineData(DatabaseDialect.PostgreSql, null, "integer", false)]
+    [InlineData(DatabaseDialect.PostgreSql, "", "", false)]
+    public void KeySetTypes_OnlyColumnsThatCompareAlikeAtTheSource(DatabaseDialect dialect, string? left, string? right, bool comparable)
+    {
+        TableMetadata Of(string? type) => new()
+        {
+            Identifier = new TableIdentifier("erp", "public", "t"),
+            Table = new Table { TableName = "t", SchemaName = "public", SourceName = "erp", SourceType = dialect.ToString(), DataSourceType = DataSourceType.Sql },
+            Columns = [new TableColumn { ColumnName = "k", DataType = type! }]
+        };
+
+        (KeySetTypes.Common(Of(left), "k", Of(right), "k") != KeySetKind.None).ShouldBe(comparable);
+        (KeySetTypes.Common(Of(right), "k", Of(left), "k") != KeySetKind.None).ShouldBe(comparable);
     }
 
     [Fact]

@@ -51,8 +51,8 @@ internal sealed record TrinoMetadataRelation(
 /// </summary>
 internal static class TrinoJdbcMetadataShapes
 {
-    /// <summary>Longest metadata statement that is read.</summary>
-    internal const int MaxClauseLength = 4096;
+    /// <summary>Longest metadata statement that is read, the length the engine parses: room for an IN list of a few thousand names.</summary>
+    internal const int MaxClauseLength = 64 * 1024;
 
     internal const string NotSupportedMessage = 
         "This metadata statement is not supported. Supported are the columns of one metadata relation with filters on them, ORDER BY and LIMIT.";
@@ -124,6 +124,11 @@ internal static class TrinoJdbcMetadataShapes
     ];
 
     internal static TrinoMetadataNotSupportedException NotSupported() => new(NotSupportedMessage);
+
+    /// <summary>The refusal of a statement above <see cref="MaxClauseLength"/>, which names the limit.</summary>
+    internal static WebSqlStatementShapeException TooLong() => new(
+        TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.LimitExceeded,
+        FormattableString.Invariant($"A statement on information_schema or the system catalog may have at most {MaxClauseLength} characters."));
 
     /// <summary>
     /// The metadata relation a qualified name stands for, with the catalog an <c>information_schema</c> name is limited to. A name without a

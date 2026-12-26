@@ -398,9 +398,8 @@ public sealed partial class DiscoveryService
         {
             var bounded = BoundContainerCandidates(ungrantedCandidates);
             var protections = await ResolveProtectionsAsync(bounded, ct).ConfigureAwait(false);
-            var unmaskSubjects = snapshot.GroupsComplete && !GroupResolutionClaims.IsMarkedDegraded(principal)
-                ? new List<Sid>(principal.GetGroupSids()) { sid }
-                : [];
+            var userSids = new HashSet<Sid> { sid };
+            var groupSids = principal.GetGroupSids();
 
             foreach (var table in bounded)
             {
@@ -411,7 +410,7 @@ public sealed partial class DiscoveryService
                 }
 
                 if (snapshot.IsTableVisible(protection, table.Identifier) ||
-                    await HasUnmaskGrantAsync(principal, unmaskSubjects, snapshot, protection, table, ct).ConfigureAwait(false))
+                    await HasUnmaskGrantAsync(principal, userSids, groupSids, snapshot, protection, table, ct).ConfigureAwait(false))
                 {
                     admitted.Add(table.Identifier);
                 }
@@ -501,13 +500,14 @@ public sealed partial class DiscoveryService
 
     private async ValueTask<bool> HasUnmaskGrantAsync(
         System.Security.Claims.ClaimsPrincipal principal,
-        List<Sid> subjects,
+        IReadOnlySet<Sid> userSids,
+        IReadOnlySet<Sid> groupSids,
         ContainerVisibilitySnapshot snapshot,
         EffectiveProtection protection,
         TableMetadata row,
         CancellationToken ct)
     {
-        if (_unmaskResolver is null || !snapshot.GroupsComplete || GroupResolutionClaims.IsMarkedDegraded(principal) || subjects.Count == 0)
+        if (_unmaskResolver is null || !snapshot.GroupsComplete || GroupResolutionClaims.IsMarkedDegraded(principal))
         {
             return false;
         }
@@ -520,7 +520,7 @@ public sealed partial class DiscoveryService
 
         try
         {
-            var coverage = await _unmaskResolver.ResolveAsync(subjects, snapshot.GroupsComplete, row.Identifier, ct).ConfigureAwait(false);
+            var coverage = await _unmaskResolver.ResolveAsync(userSids, groupSids, snapshot.GroupsComplete, row.Identifier, ct).ConfigureAwait(false);
             return !coverage.IsEmpty;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

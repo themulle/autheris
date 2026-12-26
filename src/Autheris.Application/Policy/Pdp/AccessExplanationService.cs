@@ -7,7 +7,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
@@ -93,8 +92,6 @@ public sealed class AccessExplanationService(
     IDecisionTraceAudienceResolver? audienceResolver = null,
     ILogger<AccessExplanationService>? logger = null) : IAccessExplanationService
 {
-    private const int MaxSubjectLength = 256;
-    private static readonly Regex SubjectIdFormat = new(@"^[A-Za-z0-9._:@\-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public async Task<ExplainResult> ExplainAsync(SecurityPrincipalContext caller, ExplainRequest request, CancellationToken ct = default)
@@ -114,9 +111,9 @@ public sealed class AccessExplanationService(
         if ((string.IsNullOrEmpty(sidText) && string.IsNullOrEmpty(upnText))
             || request.Operation is not { } operation || !Enum.IsDefined(operation)
             || (request.Transport is { } transport && !Enum.IsDefined(transport))
-            || !IsValidSubjectId(sidText) || (upnText?.Length > MaxSubjectLength))
+            || !IsValidSubjectId(sidText) || (upnText?.Length > EffectiveAccessDefaults.MaxSubjectLength))
         {
-            return (ExplainOutcome.BadRequest, null, string.IsNullOrEmpty(sidText) || sidText.Length > MaxSubjectLength ? null : sidText);
+            return (ExplainOutcome.BadRequest, null, string.IsNullOrEmpty(sidText) || sidText.Length > EffectiveAccessDefaults.MaxSubjectLength ? null : sidText);
         }
 
         var (lookup, visibleMetadata, rawMetadata) = await FindObjectAsync(caller, request.ObjectName, ct).ConfigureAwait(false);
@@ -227,7 +224,7 @@ public sealed class AccessExplanationService(
     }
 
     private static bool IsValidSubjectId(string? sid)
-        => string.IsNullOrEmpty(sid) || (sid.Length <= MaxSubjectLength && SubjectIdFormat.IsMatch(sid));
+        => string.IsNullOrEmpty(sid) || EffectiveAccessDefaults.IsSubjectId(sid);
 
     private static bool IsSelf(SecurityPrincipalContext caller, string? sid, string? upn)
     {

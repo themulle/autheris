@@ -128,9 +128,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     /// <summary>Wunsch 4: <c>SUBSTRING(x, start[, length])</c>.</summary>
     protected virtual void FormatSubstring(ref ValueStringBuilder builder, SubstringExpression substring, SqlEmitterContext context)
     {
-        builder.Append(SubstringFunctionName);
-        builder.Append('(');
-        GenerateExpression(substring.Source, ref builder, context);
+        AppendCallOn(ref builder, SubstringFunctionName, substring.Source, context);
         builder.Append(", ");
         GenerateExpression(substring.Start, ref builder, context);
         if (substring.Length != null)
@@ -467,7 +465,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             }
 
             builder.Append(' ');
-            GenerateOrderBy(fn.OrderWithin, ref builder, context);
+            GenerateOrderBy(fn.OrderWithin, selectList: null, ref builder, context);
         }
 
         builder.Append(')');
@@ -503,7 +501,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         if (window.OrderBy != null)
         {
             if (needsSpace) builder.Append(' ');
-            GenerateOrderBy(window.OrderBy, ref builder, context);
+            GenerateOrderBy(window.OrderBy, selectList: null, ref builder, context);
             needsSpace = true;
         }
 

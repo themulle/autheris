@@ -73,6 +73,34 @@ public sealed class ScimDeprovisioningTests
         store.DeprovisionEpoch.ShouldBeGreaterThanOrEqualTo(1L);
     }
 
+    /// <summary>A returning user is recognised again once the lock is removed, also when an earlier version left the deactivation time on the row.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reactivation_by_patch_makes_the_user_known_again(bool staleDeactivationTime)
+    {
+        var store = new SharedDeprovisionStore();
+        store.SeedUser("u-1", OidA, active: true);
+        var svc = new ScimService(store, new IdentityDeprovisioningService(store, Autheris.Tests.Unit.TestSupport.NoOpGrantRevocation.Instance));
+        var correlator = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
+        ScimPatchRequest Active(bool value) => new([ScimSchemaUris.PatchOp], [new ScimPatchOperation("replace", "active", value)]);
+
+        await svc.PatchUserAsync("realm-1", "u-1", Active(false));
+        store.Users["u-1"].DeactivatedAt.ShouldNotBeNull();
+        (await correlator.CorrelateAsync(Principal(), ScimRealm())).Status.ShouldBe(CorrelationStatus.Deprovisioned);
+
+        await svc.PatchUserAsync("realm-1", "u-1", Active(true));
+        store.Users["u-1"].DeactivatedAt.ShouldBeNull();
+        (await correlator.CorrelateAsync(Principal(), ScimRealm())).Status.ShouldBe(CorrelationStatus.Deprovisioned, "the lock is still there");
+        await store.RemoveLockAsync("realm-1", "u-1");
+        if (staleDeactivationTime)
+        {
+            store.Users["u-1"] = store.Users["u-1"] with { DeactivatedAt = DateTimeOffset.UtcNow };
+        }
+
+        (await correlator.CorrelateAsync(Principal(), ScimRealm())).Status.ShouldBe(CorrelationStatus.Matched);
+    }
+
     [Fact]
     public async Task Member_remove_invalidates_other_node()
     {

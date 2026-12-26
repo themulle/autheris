@@ -192,6 +192,35 @@ public sealed class AggregationPrivacyHardeningTests
         result.MinimumGroupSize.ShouldBe(expected);
     }
 
+    /// <summary>A column that is grouped by a time bucket is not published, so it is no group column for the small-group rules.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("date", TimeBucketInterval.Year, false)]
+    [InlineData("timestamp", TimeBucketInterval.Day, false)]
+    [InlineData("date", TimeBucketInterval.Day, true)]
+    [InlineData("date", null, true)]
+    public async Task A_time_bucketed_column_counts_as_grouped_only_when_the_bucket_is_its_value(string dataType, TimeBucketInterval? bucket, bool allowed)
+    {
+        var metadata = CreateOrdersMetadata();
+        metadata = metadata with { Columns = [.. metadata.Columns, new TableColumn { ColumnName = "birth", DataType = dataType }] };
+        AggregationQuery Query(AggregateFunction function, string? where) => new(
+            OrdersTableId,
+            GroupBy: ["birth"],
+            Aggregates: [new AggregateSelection(function, "birth", "x")],
+            Where: where is null ? null : new TableFilterClause(where, new Dictionary<string, object?>(), ["birth"]),
+            PreEvaluatedDecision: TableAccessDecision.Allowed(OrdersTableId, new Dictionary<string, ColumnAccessLevel> { ["birth"] = ColumnAccessLevel.Clear }).AsPdpEvaluated(),
+            TimeBuckets: bucket is { } interval ? [new TimeBucketSpecification("birth", interval)] : null);
+
+        foreach (var query in new[] { Query(AggregateFunction.Min, null), Query(AggregateFunction.Count, "birth <> '1970-01-02'") })
+        {
+            var (service, _, _) = CreateService([], new AnalyticsOptions(), metadata);
+
+            var error = await Record.ExceptionAsync(() => service.ExecuteAggregationAsync(CreatePrincipal(), query));
+
+            (error is ArgumentException or AggregationFilterRejectedException).ShouldBe(!allowed, error?.ToString());
+        }
+    }
+
     [Fact]
     public async Task ExecuteAggregationAsync_MinGroupSizeOverride_DoesNotLowerTableMinimumOrDatasetFloor()
     {

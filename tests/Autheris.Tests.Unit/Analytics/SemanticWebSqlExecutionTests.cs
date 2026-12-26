@@ -103,6 +103,34 @@ public sealed class SemanticWebSqlExecutionTests
         return (catalog, metricService, webSql);
     }
 
+    /// <summary>A name without a value in the result, for example a measure behind a metric, is refused instead of evaluating to NULL.</summary>
+    [Theory]
+    [InlineData("SELECT region, total_revenue, revenue * 2 AS x FROM semantic.metrics GROUP BY region", true)]
+    [InlineData("SELECT region, total_revenue, coalesce(revenue, 0) AS x FROM semantic.metrics GROUP BY region", true)]
+    [InlineData("SELECT region, total_revenue, RANK() OVER (ORDER BY revenue DESC) AS x FROM semantic.metrics GROUP BY region", true)]
+    [InlineData("SELECT region, order_date, total_revenue FROM semantic.metrics GROUP BY region", true)]
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY revenue", true)]
+    [InlineData("SELECT region, total_revenue FROM semantic.metrics GROUP BY region ORDER BY order_count", true)]
+    [InlineData("SELECT * FROM (SELECT region, total_revenue FROM semantic.metrics GROUP BY region) v WHERE revenue > 1", true)]
+    [InlineData("SELECT * FROM (SELECT region, total_revenue FROM semantic.metrics GROUP BY region) v ORDER BY revenue", true)]
+    [InlineData("SELECT region, total_revenue * 2 AS x, CASE WHEN region = 'EU' THEN 1 ELSE 0 END AS y FROM semantic.metrics GROUP BY region ORDER BY x DESC", false)]
+    [InlineData("SELECT total_revenue AS rev FROM semantic.metrics GROUP BY region ORDER BY region", false)]
+    [InlineData("SELECT * FROM (SELECT region, total_revenue AS rev FROM semantic.metrics GROUP BY region) v WHERE rev > @min ORDER BY rev", false)]
+    public async Task ANameWithoutAValueInTheResult_IsRefused(string sql, bool refused)
+    {
+        var (_, _, webSql) = await CreateHarnessAsync();
+        var request = new GovernedSqlQueryRequest(sql, Parameters: sql.Contains('@') ? new Dictionary<string, object?> { ["min"] = 1 } : null);
+
+        if (refused)
+        {
+            (await Should.ThrowAsync<WebSqlPolicyException>(() => webSql.ExecuteQueryBufferedAsync(request, MakeUser()))).Code.ShouldBe("SEMANTIC_EXPRESSION_NOT_SUPPORTED");
+        }
+        else
+        {
+            (await webSql.ExecuteQueryBufferedAsync(request, MakeUser())).RowCount.ShouldBe(3);
+        }
+    }
+
     [Fact]
     public async Task CertifiedSemanticQuery_ReturnsExactMetricsAndCertifiedTrue()
     {

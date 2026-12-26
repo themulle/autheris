@@ -78,7 +78,23 @@ public sealed partial class FederatedStagingService
             return KeySetReadOutcome.NotApplied;
         }
 
-        var distinctKeys = KeyBatcher.ExtractDistinctKeys(drivingSource.GovernedRows, req.KeySetPlan.DrivingKeyColumn);
+        IReadOnlyList<object> distinctKeys;
+        try
+        {
+            distinctKeys = KeyBatcher.ExtractDistinctKeys(drivingSource.GovernedRows, req.KeySetPlan.DrivingKeyColumn);
+        }
+        catch (TrinoSqlEngine.Ast.Emit.SqlNumericNotRepresentableException) when (KeySetGovernanceGuard.ReadSameSource(drivingSource.Metadata, req.Metadata))
+        {
+            // a key that may be rounded is never sent; inside one source the plain read needs no key
+            return KeySetReadOutcome.NotApplied;
+        }
+
+        var kind = KeySetTypes.Common(drivingSource.Metadata, req.KeySetPlan.DrivingKeyColumn, req.Metadata, req.KeySetPlan.DrivenKeyColumn);
+        if (!KeySetTypes.AreOfKind(kind, distinctKeys))
+        {
+            return KeySetReadOutcome.NotApplied;
+        }
+
         var keySetOpts = KeySetOptions;
         int batchSize = KeyBatcher.ResolveBatchSize(req.Metadata.Dialect, keySetOpts.MaxKeySetBatchSize);
         int batchCount = distinctKeys.Count == 0 ? 1 : (distinctKeys.Count + batchSize - 1) / batchSize;
@@ -91,7 +107,8 @@ public sealed partial class FederatedStagingService
         }
 
         var batches = distinctKeys.Count == 0 ? [Array.Empty<object>()] : KeyBatcher.CreateBatches(distinctKeys, batchSize);
-        if (KeyBatcher.ExceedsBatchSize(batches, batchSize) || batches.Count > keySetOpts.MaxKeySetBatches)
+        if (KeyBatcher.ExceedsBatchSize(batches, batchSize) || batches.Count > keySetOpts.MaxKeySetBatches ||
+            (batches.Count > 1 && !KeySetTypes.MayBeSplit(kind, req.Metadata.GetColumn(req.KeySetPlan.DrivenKeyColumn))))
         {
             // keys a tolerant collation treats as equal cannot be separated; the plain read is the safe fallback
             return KeySetReadOutcome.NotApplied;

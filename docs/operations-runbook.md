@@ -407,7 +407,7 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/grants?clamped=true&state=ALL` as an administrator or auditor (paged with `cursor` and `limit`), and plan renewals with the data owners.
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
-- **The queries of 4.ak1 to 4.ak4 and 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
+- **The queries of 4.ak1 to 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
 
 ### 4.ak0 Owner grants of domains and data products
 
@@ -521,6 +521,15 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
 
+### 4.ak5 Staging limits of cross-source queries and data products after the upgrade
+
+Joins between tables of one source are no longer computed by the source in a cross-source query or a data product load. Every table is read on its own, and `CrossSource:MaxStagedRowsPerTable` (default 50,000), `MaxTotalStagedRows` (200,000), `MaxStagedBytesPerTable` and `MaxTotalStagedBytes` apply to the tables, not to the joined result. A statement or product that stayed below the limits because its source returned only the join can fail with `ROW_LIMIT_EXCEEDED` or a byte limit. This also concerns products over a single source.
+
+1. **Before the upgrade**, list the products and saved cross-source statements that join a large table, and compare the rows of each table that pass its own filters and row policies with the limits.
+2. **Give the large table a smaller partner.** A table is read by the keys of a joined table when that one has a filter on its own columns (`WHERE r.name = 'EU'`) or an expected row count (`expected_rows`) of at most a tenth, the join is an inner join on two number columns or two text columns (on SQL Server also two `uniqueidentifier` columns), and there are at most `DynamicKeySet:MaxKeySetKeys` keys (2,000; for text without the `exact_compare` hint at most one batch, `MaxKeySetBatchSize`, 500). A table on the preserved side of a `LEFT` or `RIGHT JOIN` is always read whole.
+3. **Otherwise** filter the large table itself, define a view with the join at the source and use the view, or raise the limits. The rows are held in memory of the replica; raise `DuckDbOlap:MemoryBudgetBytes` with them.
+4. **After the upgrade**, load each product once and check its rows. A failed load keeps the previous result and marks the product stale; it is served while `MaxStaleness` allows it.
+
 ### 4.ak6 Grants created by access plans
 
 An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
@@ -549,6 +558,50 @@ ORDER BY seq;
 ```
 
 Both queries are read-only. Where the rows should have been restricted, revoke the grant and grant the access again with a row scope. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
+
+### 4.ak7 Unmask grants whose effect changed
+
+Two kinds of unmask grants behave differently since this version. Review both before the upgrade; the queries run on PostgreSQL and SQL Server and are read-only.
+
+**1. The grantee type does not fit the grantee.** An unmask grant applies only to the kind of grantee it names, like a data grant: `GROUP` to the members of the group, `USER` and `SERVICE_PRINCIPAL` to that identity. A grant for a group that was stored as `USER`, or the other way round, no longer shows clear text, and renewing it does not change that. The query finds references that are written like a group or a user of a realm, that belong to a group or user of the identity store, or that another grant names with the other type while the identity store does not know them. A Windows SID of a group that neither the identity store nor another grant knows cannot be recognised; compare the remaining `USER` grants with your directory.
+
+```sql
+SELECT u.id, u.grantee_type, u.grantee_sid, t.source_name, t.schema_name, t.table_name, u.target_columns, u.valid_from, u.valid_to
+FROM CONSENTS u
+JOIN TABLES t ON t.id = u.table_id
+WHERE u.grant_kind = 'UNMASK' AND u.effect = 'ALLOW' AND u.is_revoked = 0 AND u.valid_to > CURRENT_TIMESTAMP
+  AND ((u.grantee_type IN ('USER', 'SERVICE_PRINCIPAL')
+        AND (u.grantee_sid LIKE 'realm:%' OR u.grantee_sid LIKE 'group:%'
+             OR EXISTS (SELECT 1 FROM IDENTITY_GROUPS g WHERE g.object_sid = u.grantee_sid)
+             OR (EXISTS (SELECT 1 FROM CONSENTS o WHERE o.grantee_type = 'GROUP' AND o.grantee_sid = u.grantee_sid)
+                 AND NOT EXISTS (SELECT 1 FROM IDENTITY_USERS i WHERE i.object_sid = u.grantee_sid))))
+    OR (u.grantee_type = 'GROUP'
+        AND (u.grantee_sid LIKE '%|%'
+             OR EXISTS (SELECT 1 FROM IDENTITY_USERS i WHERE i.object_sid = u.grantee_sid)
+             OR (EXISTS (SELECT 1 FROM CONSENTS o WHERE o.grantee_type IN ('USER', 'SERVICE_PRINCIPAL') AND o.grantee_sid = u.grantee_sid)
+                 AND NOT EXISTS (SELECT 1 FROM IDENTITY_GROUPS g WHERE g.object_sid = u.grantee_sid)))))
+ORDER BY t.source_name, t.schema_name, t.table_name, u.grantee_sid;
+```
+
+Another grant with the other type is a hint, not a proof: one of the two is stored with the wrong type. Remedy: revoke the grant with the wrong type and request it again with the type of its grantee.
+
+**2. The grant names no columns.** Such a grant covers the whole table. It now shows every column that only a mask override protects, whatever the shape of the data grant; before, only where the data grant named the column. This includes an override that was added after the grant in order to hide the column (`override_after_grant = 1`). Classified columns, denied columns and `CREDENTIALS` behave as before.
+
+```sql
+SELECT u.id, u.grantee_type, u.grantee_sid, t.source_name, t.schema_name, t.table_name, tc.column_name, u.valid_from, u.valid_to, p.protected_since,
+       CASE WHEN p.protected_since > u.valid_from THEN 1 ELSE 0 END AS override_after_grant
+FROM CONSENTS u
+JOIN TABLES t ON t.id = u.table_id
+JOIN TABLE_COLUMNS tc ON tc.table_id = u.table_id
+JOIN (SELECT m.table_column_id, MAX(m.updated_at) AS protected_since FROM COLUMN_MASK_OVERRIDES m WHERE m.code IS NULL GROUP BY m.table_column_id) p
+  ON p.table_column_id = tc.id
+WHERE u.grant_kind = 'UNMASK' AND u.effect = 'ALLOW' AND u.is_revoked = 0 AND u.valid_to > CURRENT_TIMESTAMP
+  AND (u.target_columns IS NULL OR u.target_columns = '[]')
+  AND NOT EXISTS (SELECT 1 FROM COLUMN_CLASSIFICATIONS cc WHERE cc.table_column_id = tc.id)
+ORDER BY t.source_name, t.schema_name, t.table_name, tc.column_name, u.grantee_sid;
+```
+
+`protected_since` is the last edit of the override. Where the column must stay masked for the grantee, revoke the grant and request one that names the intended columns. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
@@ -596,6 +649,8 @@ query CheckBreakingChangeRisk {
   }
 }
 ```
+
+Owners and administrators see the exact numbers. Other callers get the day of the last access, and `activeReadersCount: 0` with `suppressedSmallGroups: true` when one or two readers used the table.
 
 ### 6.3 Risk Response Matrix
 - **`CRITICAL`**: Active dashboards/pipelines + high query volume. **Action:** Enforce minimum 14-day deprecation notice. Coordinate deployment windows with affected data owners. Provide temporary backward-compatibility views.
@@ -892,7 +947,7 @@ Autheris has one governance domain per deployment: there is no tenant dimension 
 
    The former per-tenant limits are now global limits for the whole deployment; size them for all callers together. A workforce realm and a customer realm (Entra External ID, Azure AD B2C, Customer) configured together additionally need `Authentication:Realms:AllowMixedAudiences=true`; both then share the one governance domain.
 2. **Remap roles in the identity provider.** `GatewayAdmin` replaces `ClusterAdmin` and `TenantAdmin`. The names `TenantAdmin`, `PlatformAdmin` and `ClusterAdmin` stay accepted as aliases of `GatewayAdmin`, so existing app roles keep working, but a former tenant administrator now administers the whole deployment: review who holds these roles. `GatewayAdmin` implies neither `GovernanceAdmin` nor the filter, caller-attribute, data-product, deputy-sync or consent-reviewer roles. Prefixed role values (`<tenant>:Role`) grant nothing; issue `DataProductAdmin`, `DataProductSync`, `DeputySync` and every other role unprefixed. Step `0004` rewrites `ClusterAdmin` and `TenantAdmin` entries of `FUNCTIONAL_RIGHT_MAPPINGS` to `GatewayAdmin`.
-3. **Clients.** A request with an `X-Tenant-ID` header is rejected before authentication with 400 `TENANT_HEADER_NOT_SUPPORTED` (only the Envoy ext_authz check route forwards the header of the checked request and is exempt). Remove the header from clients and proxies before the upgrade. Page tokens, list, keyset and change cursors, materialization handles and approval tickets issued by the old version carry a former format version and are rejected with the route's invalid or expired cursor error (never read as a position); clients restart their pagination.
+3. **Clients.** A request with an `X-Tenant-ID` header is rejected with 400 `TENANT_HEADER_NOT_SUPPORTED` (only the Envoy ext_authz check route forwards the header of the checked request and is exempt). Remove the header from clients and proxies before the upgrade. Page tokens, list, keyset and change cursors, materialization handles and approval tickets issued by the old version carry a former format version and are rejected with the route's invalid or expired cursor error (never read as a position); clients restart their pagination.
 4. **Back up the governance database** and, if offline evidence of the audit trail and the grant records is required, export and verify them now: entries written before step `0004` used a layout with a tenant field and cannot be re-verified after the step (section 4.1).
 
 ### 13.2 Governance schema step 0004 and its precondition

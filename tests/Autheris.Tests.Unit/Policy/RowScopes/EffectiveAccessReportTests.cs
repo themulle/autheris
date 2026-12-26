@@ -402,6 +402,9 @@ public sealed class EffectiveAccessReportTests
         var selfResult = await h.Service.GetEffectiveAccessAsync(userCaller, new EffectiveAccessReportQuery(AliceSid.Value, "pg.sales.orders"));
         selfResult.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
 
+        var realmUser = await h.Service.GetEffectiveAccessAsync(BuildContext(new Sid("partners|auth0|5f7c")), new EffectiveAccessReportQuery("partners|auth0|5f7c", "pg.sales.orders"));
+        realmUser.Outcome.ShouldBe(EffectiveAccessOutcome.Ok, "a user without a Windows SID is known by realm and key");
+
         // Owner querying other subject on owned vs unowned object -> OK on owned, Forbidden on unowned
         var ownerOnOwned = await h.Service.GetEffectiveAccessAsync(ownerCaller, new EffectiveAccessReportQuery(BobSid.Value, "pg.sales.orders"));
         ownerOnOwned.Outcome.ShouldBe(EffectiveAccessOutcome.Ok);
