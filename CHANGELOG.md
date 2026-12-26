@@ -40,6 +40,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `autheris.access.class_reads` counts by class, kind of caller and channel. Paths without a usage record of the table (related tables in
   GraphQL, procedures, sample rows, change events and others) are counted too, without a change of quotas or usage figures. Access and the
   answer of `POST /api/v1/authz/explain` do not change.
+- Audit details: `METADATA_SYNTHETIC_SAMPLE` has the field `grants` in the form of table reads, and `PROCEDURE_EXECUTE` the new field `tableGrants`
+  with such a list per table (#2064).
 - `GET /api/v1/admin/authz/migration-report?section=class-reads` lists per table and container who reads by the class and what a grant to the
   employee groups would not cover, for administrators and security auditors. The answer says since when counts exist and what is not counted
   ([runbook 4.ak9](docs/operations-runbook.md#4ak9-reads-that-only-the-protection-class-allows)).

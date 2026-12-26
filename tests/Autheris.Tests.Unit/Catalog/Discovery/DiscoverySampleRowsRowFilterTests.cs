@@ -145,7 +145,10 @@ public sealed class DiscoverySampleRowsRowFilterTests
         (await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER"), table.Identifier.ToString())).Payload!.Available.ShouldBeTrue();
 
         probe.Counted.ShouldBe([$"{table.Identifier} CLASS:PUBLIC:NO_GROUP:REST=1"]);
-        audit.Entries.Single(e => e.EventType == AuditEventTypes.MetadataSampleRead).DetailsJson!.ShouldContain("\"CLASS:PUBLIC:NO_GROUP\"");
+        audit.Entries.Single(e => e.EventType == AuditEventTypes.MetadataSampleRead).DetailsJson!
+            .ShouldContain("""
+                "grants":[{"grantId":"CLASS:PUBLIC:NO_GROUP","grantValidFrom":null,"grantValidUntil":null}]
+                """.Trim());
     }
 
     private static TableAccessDecision Restrict(TableAccessDecision decision, string kind) => kind switch

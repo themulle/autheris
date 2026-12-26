@@ -215,7 +215,11 @@ public class ProcedureRowScopeTests
 
         result.RowCount.ShouldBe(2);
         result.Rows.Select(r => r["serial_number"]).ShouldBe(["200", "300"]);
-        f.AuditEntries.Single(a => a.EventType == "PROCEDURE_EXECUTE").DetailsJson.ShouldContain("\"rowsRemovedByScope\":2");
+        var details = f.AuditEntries.Single(a => a.EventType == "PROCEDURE_EXECUTE").DetailsJson;
+        details.ShouldContain("\"rowsRemovedByScope\":2");
+        // one list of grants per table; "grants" is the list of a table read
+        details.ShouldContain("\"tableGrants\":{\"");
+        details.ShouldNotContain("\"grants\"");
     }
 
     [Fact]

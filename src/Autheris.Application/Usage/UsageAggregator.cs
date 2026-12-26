@@ -341,27 +341,38 @@ public sealed class UsageAggregator : IUsageAggregator
 
     public void RecordClassReads(DataSourceTransportFlags transport, TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants)
     {
-        foreach (var grant in grants ?? [])
+        try
         {
-            if (grant.Source != GrantSourceKind.ProtectionClass)
+            foreach (var grant in grants ?? [])
             {
-                continue;
+                if (grant.Source == GrantSourceKind.ProtectionClass)
+                {
+                    RecordClassRead(transport, table, grant.GrantId);
+                }
             }
+        }
+        catch
+        {
+            // The read has taken place, or the write is committed: a count that fails must not turn it into an error.
+            UsageDiagnostics.RecordErrorsCounter.Add(1);
+        }
+    }
 
-            var counted = Autheris.Application.Policy.Protection.ProtectionClassReads.Count(new GrantRef(grant.GrantId, null, null), transport);
-            var day = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
-            var gen = _currentGeneration;
-            gen.Enter();
-            try
-            {
-                RecordGrantEntry(
-                    gen, day, UsageAttribution.BoundIdentifier(table.Domain), UsageAttribution.BoundIdentifier(table.ToString()), counted,
-                    isInvalid: false, factQueries: 0, factRows: 0, factBytes: 0, factAnalysisCost: 0, computeMs: null, costMicros: null);
-            }
-            finally
-            {
-                gen.Exit();
-            }
+    private void RecordClassRead(DataSourceTransportFlags transport, TableIdentifier table, string mark)
+    {
+        var counted = Autheris.Application.Policy.Protection.ProtectionClassReads.Count(new GrantRef(mark, null, null), transport);
+        var day = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var gen = _currentGeneration;
+        gen.Enter();
+        try
+        {
+            RecordGrantEntry(
+                gen, day, UsageAttribution.BoundIdentifier(table.Domain), UsageAttribution.BoundIdentifier(table.ToString()), counted,
+                isInvalid: false, factQueries: 0, factRows: 0, factBytes: 0, factAnalysisCost: 0, computeMs: null, costMicros: null);
+        }
+        finally
+        {
+            gen.Exit();
         }
     }
 

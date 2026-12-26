@@ -800,7 +800,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 {
                     surface = surface.ToString().ToLowerInvariant(),
                     rowCount,
-                    grants = grants.Select(static g => g.GrantId)
+                    grants = Autheris.Application.Policy.GovernedQueryStages.ToAuditGrants(grants)
                 })
             };
 

@@ -263,12 +263,13 @@ public static class GovernedQueryStages
         return mapped;
     }
 
-    private readonly record struct AuditGrantEntry(
+    /// <summary>One entry of <c>grants</c> in audit details: every event with that field uses this shape.</summary>
+    internal readonly record struct AuditGrantEntry(
         [property: System.Text.Json.Serialization.JsonPropertyName("grantId")] string GrantId,
         [property: System.Text.Json.Serialization.JsonPropertyName("grantValidFrom")] DateTimeOffset? GrantValidFrom,
         [property: System.Text.Json.Serialization.JsonPropertyName("grantValidUntil")] DateTimeOffset? GrantValidUntil);
 
-    private static AuditGrantEntry[] ToAuditGrants(IReadOnlyList<DecisionGrantRef>? grants)
+    internal static AuditGrantEntry[] ToAuditGrants(IReadOnlyList<DecisionGrantRef>? grants)
     {
         if (grants is null || grants.Count == 0)
         {

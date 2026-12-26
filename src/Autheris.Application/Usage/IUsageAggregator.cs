@@ -43,7 +43,7 @@ public interface IUsageAggregator
 
     /// <summary>
     /// Counts the marks of reads by the protection class among <paramref name="grants"/>, for reads without a usage fact of the table. Neither the
-    /// usage series nor the quotas change.
+    /// usage series nor the quotas change. It never throws: a count that fails is counted as a record error.
     /// </summary>
     void RecordClassReads(DataSourceTransportFlags transport, TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants);
 

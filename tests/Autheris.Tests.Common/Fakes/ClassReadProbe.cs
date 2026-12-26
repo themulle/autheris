@@ -14,13 +14,17 @@ public sealed class ClassReadProbe : IDisposable
     private readonly UsageRequestScope _scope;
     private UsageGenerationSnapshot? _usage;
 
-    public ClassReadProbe() =>
+    /// <param name="failing">Every count of the usage accounting fails.</param>
+    public ClassReadProbe(bool failing = false)
+    {
+        Aggregator = new UsageAggregator(timeProvider: failing ? new BrokenClock() : TimeProvider.System);
         _scope = UsageRequestScope.Begin(new UsageIdentity(new Sid("S-1-5-21-PROBE"), new HashSet<Sid>()), DataSourceTransportFlags.Rest, aggregator: Aggregator);
+    }
 
     /// <summary>The grants of a read that only the class PUBLIC allows, as the decision point returns them.</summary>
     public static IReadOnlyList<DecisionGrantRef> Mark { get; } = [new("CLASS:PUBLIC:NO_GROUP", GrantSourceKind.ProtectionClass, DateTimeOffset.MinValue)];
 
-    public UsageAggregator Aggregator { get; } = new();
+    public UsageAggregator Aggregator { get; }
 
     public UsageGenerationSnapshot Usage => _usage ??= Aggregator.Swap();
 
@@ -29,4 +33,9 @@ public sealed class ClassReadProbe : IDisposable
         .Select(static s => $"{s.Key.TableId} {s.Key.GrantId}={s.Value.Accesses}").Order(StringComparer.Ordinal)];
 
     public void Dispose() => _scope.Dispose();
+
+    private sealed class BrokenClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => throw new InvalidOperationException("The clock is broken.");
+    }
 }

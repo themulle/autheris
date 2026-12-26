@@ -343,7 +343,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                     returnedColumns = governed.Columns.Count,
                     droppedColumns = raw.Columns.Count - governed.Columns.Count,
                     parameterHashes = HashParameters(values),
-                    grants = decisions.ToDictionary(d => d.Key, d => d.Value.Decision.Grants.Select(static g => g.GrantId))
+                    tableGrants = decisions.ToDictionary(d => d.Key, d => Autheris.Application.Policy.GovernedQueryStages.ToAuditGrants(d.Value.Decision.Grants))
                 },
                 traceId, ct).ConfigureAwait(false);
 

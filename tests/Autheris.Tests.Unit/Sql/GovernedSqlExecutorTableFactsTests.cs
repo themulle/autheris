@@ -37,11 +37,12 @@ public sealed class GovernedSqlExecutorTableFactsTests
     private const string JoinSql = "SELECT o.id FROM orders o JOIN customers c ON c.id = o.id LIMIT 5";
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public void Source_table_of_a_write_is_counted_as_read_by_its_protection_class(bool failed, int expected)
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public void Source_table_of_a_write_is_counted_as_read_by_its_protection_class(bool failed, bool failingCount, int expected)
     {
-        using var probe = new ClassReadProbe();
+        using var probe = new ClassReadProbe(failingCount);
         var rewrite = new Autheris.Application.Sql.Internal.GovernedRewrite(null!, [new TableIdentifier("crm", "public", "orders")], "crm")
         {
             AccessedTableGrants = new Dictionary<string, IReadOnlyList<Autheris.Domain.Interfaces.DecisionGrantRef>> { ["public.orders"] = ClassReadProbe.Mark }
