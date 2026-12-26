@@ -45,18 +45,42 @@ internal static class SemanticPostProcessorSupport
         return expression;
     }
 
-    /// <summary>HAVING over the selected columns only, and ORDER BY items that are supported expressions and not positions.</summary>
-    internal static void EnsureHavingAndOrderBy(Expression? having, OrderByClause? orderBy, IReadOnlyList<SemanticProjectionColumn> projections)
+    /// <summary>
+    /// Every name that is evaluated over the result has a value there: the select list uses requested metrics and grouped dimensions, HAVING the
+    /// selected columns, ORDER BY either, and the filter and order of an outer view the selected columns. Any other name, for example a measure
+    /// behind a metric, would silently evaluate to NULL and is refused. ORDER BY items are supported expressions and not positions.
+    /// </summary>
+    internal static void EnsureNamesHaveValues(
+        IReadOnlyList<SemanticProjectionColumn> projections,
+        IEnumerable<string> groupedDimensions,
+        IEnumerable<string> requestedMetrics,
+        Expression? having,
+        OrderByClause? orderBy,
+        Expression? outerWhere,
+        OrderByClause? outerOrderBy)
     {
+        List<string> values = [.. groupedDimensions, .. requestedMetrics];
+        List<string> outputs = [.. projections.Select(static p => p.OutputName)];
+        foreach (var projection in projections)
+        {
+            EnsureNamesAreIn(projection.Expression, values, "The select list may use only metrics and grouped dimensions in expressions; request the metric or group by the dimension.");
+        }
+
         if (having is not null)
         {
-            EnsureHavingUsesOutputs(having, projections.Select(static p => p.OutputName).ToList());
+            EnsureHavingUsesOutputs(having, outputs);
         }
 
         foreach (var element in orderBy?.Elements ?? [])
         {
             EnsureSupported(element.Expression, "ORDER BY clause");
             EnsureOrderItemIsNotPosition(element.Expression);
+            EnsureNamesAreIn(element.Expression, [.. outputs, .. values], "ORDER BY may use only selected columns, metrics of the statement and grouped dimensions.");
+        }
+
+        foreach (var expression in (outerOrderBy?.Elements.Select(static e => e.Expression) ?? []).Concat(outerWhere is null ? [] : [outerWhere]))
+        {
+            EnsureNamesAreIn(expression, outputs, "The filter and the order of a view over a semantic query may use only the selected columns.");
         }
     }
 
@@ -79,15 +103,20 @@ internal static class SemanticPostProcessorSupport
     }
 
     /// <summary>HAVING is evaluated over the selected columns, so it may reference only the names the statement selects.</summary>
-    internal static void EnsureHavingUsesOutputs(Expression having, IReadOnlyCollection<string> outputNames)
+    internal static void EnsureHavingUsesOutputs(Expression having, IReadOnlyCollection<string> outputNames) =>
+        EnsureNamesAreIn(having, outputNames, "HAVING may reference only selected columns; select the column or its alias.");
+
+    private static void EnsureNamesAreIn(Expression expression, IReadOnlyCollection<string> names, string message)
     {
         var columns = new ColumnCollector();
-        columns.Visit(having);
+        columns.Visit(expression);
         foreach (var column in columns.Names)
         {
-            if (!column.StartsWith("__param_", StringComparison.OrdinalIgnoreCase) && !Contains(outputNames, column))
+            // the names the evaluation looks up: the column, then the column without its entity prefix
+            if (!column.StartsWith("__param_", StringComparison.OrdinalIgnoreCase) && !Contains(names, column)
+                && !Contains(names, SemanticEntityJoinPlanner.StripEntityPrefix(column)))
             {
-                throw Refusal("HAVING may reference only selected columns; select the column or its alias.");
+                throw Refusal(message);
             }
         }
     }
