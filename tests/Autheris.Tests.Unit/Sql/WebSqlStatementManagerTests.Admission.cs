@@ -170,8 +170,8 @@ public sealed partial class WebSqlStatementManagerTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            if (models is not null) TablePolicySnapshots.ReportModels(() => models);
-            if (snapshots is not null) TablePolicySnapshots.Report(() => snapshots, resolved ?? snapshots.Keys, models?.Select(static m => m.Table));
+            if (models is not null) StoredResultGate.ReportModels(() => models);
+            if (snapshots is not null) StoredResultGate.Report(() => snapshots, resolved ?? snapshots.Keys, models?.Select(static m => m.Table));
             started.TrySetResult();
             return tcs.Task;
         });

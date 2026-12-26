@@ -1,3 +1,4 @@
+using Autheris.Application.Policy.Enforcement;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,6 +12,7 @@ using Autheris.Application.Services;
 using Autheris.Application.Sql.Policy;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -76,47 +78,47 @@ public sealed class InMemoryRowPassesDecisionTests : IDisposable
     public async Task TypedAttributePolicy_IsEvaluatedPerRow()
     {
         var decision = await Decide(["CC100", "CC300"]);
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), decision, Meta()).ShouldBeTrue();
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC300"), decision, Meta()).ShouldBeTrue();
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC200"), decision, Meta()).ShouldBeFalse();
+        EffectiveTablePolicy.Of(decision, Meta()).Admits(Row("CC100")).ShouldBeTrue();
+        EffectiveTablePolicy.Of(decision, Meta()).Admits(Row("CC300")).ShouldBeTrue();
+        EffectiveTablePolicy.Of(decision, Meta()).Admits(Row("CC200")).ShouldBeFalse();
     }
 
     [Fact]
     public async Task MissingAttribute_PassesNoRow_ForAllow_AndBlocksAllRows_ForDeny()
     {
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), await Decide([]), Meta()).ShouldBeFalse();
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), await Decide([], ConsentEffect.Deny), Meta()).ShouldBeFalse();
+        EffectiveTablePolicy.Of(await Decide([]), Meta()).Admits(Row("CC100")).ShouldBeFalse();
+        EffectiveTablePolicy.Of(await Decide([], ConsentEffect.Deny), Meta()).Admits(Row("CC100")).ShouldBeFalse();
     }
 
     [Fact]
     public async Task Deny_WithAnAttribute_ExcludesTheirRowsOnly()
     {
         var decision = await Decide(["CC100"], ConsentEffect.Deny);
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), decision, Meta()).ShouldBeFalse();
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC200"), decision, Meta()).ShouldBeTrue();
+        EffectiveTablePolicy.Of(decision, Meta()).Admits(Row("CC100")).ShouldBeFalse();
+        EffectiveTablePolicy.Of(decision, Meta()).Admits(Row("CC200")).ShouldBeTrue();
     }
 
     [Fact]
-    public async Task ADriftedTextProjection_DeniesTheRow()
+    public async Task ADriftedTextProjection_IsRefused()
     {
         var decision = await Decide(["CC100"]);
         var drifted = decision with { CombinedRowFilterSql = "1 = 1" };
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), drifted, Meta()).ShouldBeFalse();
+        Should.Throw<GatewayForbiddenException>(() => EffectiveTablePolicy.Of(drifted, Meta()).Admits(Row("CC100")));
     }
 
     [Fact]
     public void ADecisionWithoutATypedPolicy_UsesTheTextPath()
     {
         var text = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "cost_center = 'CC100'", hasUnconstrainedColumnAllow: true);
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), text, Meta()).ShouldBeTrue();
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC200"), text, Meta()).ShouldBeFalse();
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC200"), TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true), Meta()).ShouldBeTrue();
+        EffectiveTablePolicy.Of(text, Meta()).Admits(Row("CC100")).ShouldBeTrue();
+        EffectiveTablePolicy.Of(text, Meta()).Admits(Row("CC200")).ShouldBeFalse();
+        EffectiveTablePolicy.Of(TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true), Meta()).Admits(Row("CC200")).ShouldBeTrue();
     }
 
     [Fact]
     public void ATextFilterWithMarkers_DeniesTheRow_NeverMatches()
     {
         var text = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "cost_center = @__gql_caller_cost_center__0", hasUnconstrainedColumnAllow: true);
-        InMemoryRowFilterEvaluator.RowPassesDecision(Row("CC100"), text, Meta()).ShouldBeFalse();
+        EffectiveTablePolicy.Of(text, Meta()).Admits(Row("CC100")).ShouldBeFalse();
     }
 }

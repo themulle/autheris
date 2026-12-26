@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Sql.Catalog;
 using Autheris.Application.Sql.Masking;
 using Autheris.Domain.Common;
@@ -85,10 +86,9 @@ public sealed class GovernancePolicyFactory(
         // A typed row policy can read other tables in a subquery (correlated consent filters, virtual filters with a key source). The
         // compiler resolves those names against the same catalog, so the provider is asked for them too: it verifies them like any
         // other table (an unverifiable table is simply absent, and the policy that needs it denies its own table below).
-        var policyTables = input.Decisions.Values
-            .SelectMany(static d => CollectDecisionSubqueryNames(d))
-            .Distinct()
-            .ToList();
+        var policies = input.Decisions.ToDictionary(
+            static d => d.Key, d => EffectiveTablePolicy.Of(d.Value, input.Metadata is { } all && all.TryGetValue(d.Key, out var known) ? known : null));
+        var policyTables = policies.Values.SelectMany(static p => p.KeySourceTables).Distinct().ToList();
         var requested = new List<TableIdentifier>(tables);
         var records = new Dictionary<TableIdentifier, GovernanceRecord>();
         foreach (var name in policyTables)
@@ -112,7 +112,7 @@ public sealed class GovernancePolicyFactory(
 
         // M-A1: a table that only a policy subquery reads is governed like a primary table: it must be active and have a governance
         // record. The policy that needs a table that violates this denies its own table (below).
-        var unusableDependents = await FindUnusableDependentsAsync(input, catalog, requested, records, ct).ConfigureAwait(false);
+        var unusableDependents = await FindUnusableDependentsAsync(input, policies.Values, catalog, requested, records, ct).ConfigureAwait(false);
 
         var rowPredicates = new Dictionary<TableIdentity, PolicyPredicate?>();
         var masks = new Dictionary<TableIdentity, ColumnMaskPolicy>();
@@ -122,13 +122,14 @@ public sealed class GovernancePolicyFactory(
         TargetSqlDialect? dialect = null;
         var names = new PolicyParameterScope(); // one statement binds the parameters of all its tables
 
-        foreach (var (identity, decision) in input.Decisions)
+        foreach (var (identity, policy) in policies)
         {
-            var metadata = input.Metadata is { } all && all.TryGetValue(identity, out var m) ? m : null;
-            if (!TryAdmit(catalog, unusableDependents, identity, decision, metadata, input.TablesWithoutRls.Contains(identity), input.MetricViewInternalCountColumn, out var rowPolicy, out var tableMasks, out var perCellPolicy))
+            if (!TryAdmit(catalog, unusableDependents, identity, policy, input, out var tableMasks))
             {
                 continue;
             }
+
+            var (rowPolicy, perCellPolicy) = (policy.RowPolicy, policy.Cells?.TypedPolicy);
 
             if (rowPolicy is not null)
             {
@@ -169,11 +170,11 @@ public sealed class GovernancePolicyFactory(
         // The tables that the admitted policies read: resolvable for the compiler's policy subqueries, but never "admitted" (no decision,
         // so a user reference to one is still governed by stage 3 and by the deny-all default of the row policy provider).
         var dependents = new HashSet<TableIdentity>();
-        foreach (var decision in input.Decisions)
+        foreach (var decision in policies)
         {
             if (admitted.Contains(decision.Key))
             {
-                foreach (var name in CollectDecisionSubqueryNames(decision.Value))
+                foreach (var name in decision.Value.KeySourceTables)
                 {
                     if (catalog.Resolve(name) is { } entry)
                     {
@@ -246,19 +247,14 @@ public sealed class GovernancePolicyFactory(
     /// M-A1: the verified tables that the policies read in a subquery and that are inactive or have no governance record. Any failure to load the governance record counts as unusable (fail closed).
     /// </summary>
     private async ValueTask<HashSet<TableIdentity>> FindUnusableDependentsAsync(
-        GovernedPolicyInput input, ITableCatalog catalog, List<TableIdentifier> requested, Dictionary<TableIdentifier, GovernanceRecord> records, CancellationToken ct)
+        GovernedPolicyInput input, IEnumerable<EffectiveTablePolicy> policies, ITableCatalog catalog, List<TableIdentifier> requested, Dictionary<TableIdentifier, GovernanceRecord> records, CancellationToken ct)
     {
         var unusable = new HashSet<TableIdentity>();
         var checkedTables = new HashSet<TableIdentity>();
         var dataSources = _options.Value.DataSources;
-        foreach (var decision in input.Decisions.Values)
+        foreach (var policy in policies)
         {
-            if (decision.RowPolicy is not PolicyPredicateRowPolicy policy)
-            {
-                continue;
-            }
-
-            foreach (var name in PolicySubqueryTables.Names(policy.Predicate))
+            foreach (var name in policy.KeySourceTables)
             {
                 if (catalog.Resolve(name) is not { } entry || !checkedTables.Add(entry.Identity))
                 {
@@ -332,149 +328,29 @@ public sealed class GovernancePolicyFactory(
         return record;
     }
 
+    /// <summary>02 item 3: a text-only (or drifted) row filter and a text-only mask never reach the compiler.</summary>
     private static bool TryAdmit(
         ITableCatalog catalog,
         IReadOnlySet<TableIdentity> unusableDependents,
         TableIdentity identity,
-        TableAccessDecision decision,
-        TableMetadata? metadata,
-        bool declaredWithoutRls,
-        string? metricViewInternalCountColumn,
-        out PolicyPredicateRowPolicy? rowPolicy,
-        out ColumnMaskPolicy? masks,
-        out PerCellTablePolicy? perCell)
+        EffectiveTablePolicy policy,
+        GovernedPolicyInput input,
+        out ColumnMaskPolicy? masks)
     {
-        rowPolicy = null;
         masks = null;
-        perCell = null;
-        if (!decision.IsAllowed)
+
+        // Only a catalog entry that the provider verified can be admitted, under exactly the identity of the decision. A policy must never be
+        // dropped silently: a table with a row policy cannot also be declared without one.
+        if (!input.Decisions[identity].IsAllowed || !policy.IsTyped || catalog.Resolve(identity.ToQualifiedName()) is not { } entry || entry.Identity != identity
+            || (policy.RowPolicy is not null && input.TablesWithoutRls.Contains(identity)))
         {
             return false;
         }
 
-        // 02 item 3: a text-only (or drifted) row filter and a text-only mask never reach the compiler.
-        var typed = decision.RequireTypedRowPolicy().RequireTypedColumnMasks(metadata);
-        if (!typed.IsAllowed)
-        {
-            return false;
-        }
-
-        // Only a catalog entry that the provider verified can be admitted, under exactly the identity of the decision.
-        var entry = catalog.Resolve(identity.ToQualifiedName());
-        if (entry is null || entry.Identity != identity)
-        {
-            return false;
-        }
-
-        if (typed.RowPolicy is not null)
-        {
-            // A policy must never be dropped silently: a table with a row policy cannot also be declared without one.
-            if (typed.RowPolicy is not PolicyPredicateRowPolicy predicateRowPolicy || declaredWithoutRls || !MarkersAgree(typed))
-            {
-                return false;
-            }
-
-            // a policy that reads a table the catalog cannot verify cannot be enforced, so its own table is denied (fail closed,
-            // reported like every other "table not usable" cause) instead of failing inside the compiler with another code.
-            if (PolicySubqueryTables.Names(predicateRowPolicy.Predicate).Any(name =>
-                    catalog.Resolve(name) is not { } dependent || unusableDependents.Contains(dependent.Identity)))
-            {
-                rowPolicy = null;
-                return false;
-            }
-
-            rowPolicy = predicateRowPolicy;
-        }
-
-        if (typed.PerCellColumns is Autheris.Application.Policy.RowScopes.PerCellColumnPolicy perCellPolicy)
-        {
-            foreach (var name in CollectPerCellSubqueryNames(perCellPolicy.TypedPolicy))
-            {
-                if (catalog.Resolve(name) is not { } dependent || unusableDependents.Contains(dependent.Identity))
-                {
-                    rowPolicy = null;
-                    perCell = null;
-                    return false;
-                }
-            }
-
-            perCell = perCellPolicy.TypedPolicy;
-        }
-
-        return TryBuildMasks(entry, typed, metadata, metricViewInternalCountColumn, out masks);
-    }
-
-    private static IEnumerable<TrinoSqlEngine.Ast.Nodes.SqlQualifiedName> CollectDecisionSubqueryNames(TableAccessDecision decision)
-    {
-        if (decision.RowPolicy is PolicyPredicateRowPolicy policy)
-        {
-            foreach (var name in PolicySubqueryTables.Names(policy.Predicate))
-            {
-                yield return name;
-            }
-        }
-
-        if (decision.PerCellColumns is Autheris.Application.Policy.RowScopes.PerCellColumnPolicy perCell)
-        {
-            foreach (var name in CollectPerCellSubqueryNames(perCell.TypedPolicy))
-            {
-                yield return name;
-            }
-        }
-    }
-
-    private static IEnumerable<TrinoSqlEngine.Ast.Nodes.SqlQualifiedName> CollectPerCellSubqueryNames(PerCellTablePolicy policy)
-    {
-        foreach (var sig in policy.Signatures)
-        {
-            foreach (var name in PolicySubqueryTables.Names(sig.Scope))
-            {
-                yield return name;
-            }
-        }
-
-        if (policy.NarrowingPredicate is not null)
-        {
-            foreach (var name in PolicySubqueryTables.Names(policy.NarrowingPredicate))
-            {
-                yield return name;
-            }
-        }
-    }
-
-    /// <summary>
-    /// The string and typed forms of a Virtual Filter decision must come from the same inputs: the text of the mandatory predicate is
-    /// exactly the projection of its typed policy, and every marker value it uses is bound identically in the decision's parameters.
-    /// </summary>
-    private static bool MarkersAgree(TableAccessDecision decision)
-    {
-        if (decision.MandatoryRowPredicateSql is null)
-        {
-            return true;
-        }
-
-        if (decision.MandatoryRowPolicy is null)
-        {
-            return false;
-        }
-
-        var text = decision.MandatoryRowPolicy.Project();
-        if (!string.Equals(text.Sql, decision.MandatoryRowPredicateSql, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        foreach (var (marker, value) in text.Parameters)
-        {
-            if (decision.RowFilterParameters is null ||
-                !decision.RowFilterParameters.TryGetValue(marker, out var bound) ||
-                !(bound is byte[] a && value is byte[] b ? a.AsSpan().SequenceEqual(b) : Equals(bound, value)))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        // a policy that reads a table the catalog cannot verify cannot be enforced, so its own table is denied (fail closed,
+        // reported like every other "table not usable" cause) instead of failing inside the compiler with another code.
+        return !policy.KeySourceTables.Any(name => catalog.Resolve(name) is not { } dependent || unusableDependents.Contains(dependent.Identity))
+            && TryBuildMasks(entry, policy, input.Metadata?.GetValueOrDefault(identity), input.MetricViewInternalCountColumn, out masks);
     }
 
     /// <summary>
@@ -483,7 +359,7 @@ public sealed class GovernancePolicyFactory(
     /// </summary>
     private static bool TryBuildMasks(
         TableCatalogEntry entry,
-        TableAccessDecision decision,
+        EffectiveTablePolicy policy,
         TableMetadata? metadata,
         string? metricViewInternalCountColumn,
         out ColumnMaskPolicy? masks)
@@ -493,7 +369,7 @@ public sealed class GovernancePolicyFactory(
         bool isMetricView = metadata?.Table.ObjectKind == DiscoveryObjectKind.MetricView || entry.IsMetricView;
         foreach (var column in entry.Columns)
         {
-            var access = decision.GetEffectiveColumnAccess(column.Name, metadata);
+            var access = policy.Level(column.Name);
             if (isMetricView &&
                 !string.IsNullOrWhiteSpace(metricViewInternalCountColumn) &&
                 string.Equals(column.Name, metricViewInternalCountColumn, StringComparison.OrdinalIgnoreCase))
@@ -516,7 +392,7 @@ public sealed class GovernancePolicyFactory(
                     specs[column.Name] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
                     break;
                 case ColumnAccessLevel.Mask:
-                    if (decision.ColumnMasks is not ColumnMaskPolicy typedMasks || !typedMasks.TryGetSpec(column.Name, out var spec))
+                    if (policy.MaskOf(column.Name) is not { } spec)
                     {
                         return false;
                     }

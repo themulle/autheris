@@ -286,7 +286,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     private static Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> PolicySnapshotsOf(
         IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions, IReadOnlyDictionary<TableIdentity, TableMetadata> metadata) =>
         () => decisions.Where(d => metadata.ContainsKey(d.Key))
-            .ToDictionary(d => metadata[d.Key].Identifier, d => TablePolicySnapshots.Capture(metadata[d.Key], d.Value));
+            .ToDictionary(d => metadata[d.Key].Identifier, d => StoredResultGate.Capture(metadata[d.Key], d.Value));
 
     internal async Task<GovernedRewrite> RewriteCoreAsync(
         string rawSql,
@@ -730,7 +730,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 decisions[identity] = effectiveDecision;
                 decidedTableMetadata.TryAdd(identity, tableMeta);
                 decidedTargets.TryAdd(identity, target);
-                if (!string.IsNullOrWhiteSpace(effectiveDecision.CombinedRowFilterSql))
+                if (effectiveDecision.HasRowFilter)
                 {
                     tablesWithoutRls.Remove(identity);
                 }
@@ -745,7 +745,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
                 decisions[identity] = decision;
                 decidedTableMetadata[identity] = tableMeta;
                 decidedTargets.TryAdd(identity, target);
-                if (!string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+                if (decision.HasRowFilter)
                 {
                     ValidateRowFilterOrThrowPolicyError(decision, target.FullName);
                 }

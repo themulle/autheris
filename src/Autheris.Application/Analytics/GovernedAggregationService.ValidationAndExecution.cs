@@ -10,6 +10,7 @@ using Autheris.Application.DataSources;
 using Autheris.Application.DataSources.Interfaces;
 using Autheris.Application.DataSources.Services;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Services;
@@ -300,6 +301,14 @@ public sealed partial class GovernedAggregationService
         var executor = usePlanner ? null : _dataSourceExecutors?.FirstOrDefault(e => e.SupportedType == metadata.Table.DataSourceType);
         if (executor != null)
         {
+            // Refused before the read: an aggregate over rows whose policy cannot be evaluated would answer 0.
+            var rowPolicy = EffectiveTablePolicy.Of(decision, metadata);
+            var mayAttest = Autheris.Domain.Connectors.ConnectorSecurityAttestation.MayAttest(metadata);
+            if (!mayAttest)
+            {
+                rowPolicy.EnsureRowsCanBeFiltered();
+            }
+
             var authorizedColumns = metadata.Columns
                 .Where(c => decision.GetColumnAccess(c.ColumnName) != ColumnAccessLevel.Deny)
                 .Select(c => c.ColumnName)
@@ -325,11 +334,7 @@ public sealed partial class GovernedAggregationService
                 throw new AggregationRowCapExceededException();
             }
 
-            bool rlsAlreadyPushedDown = Autheris.Domain.Connectors.ConnectorSecurityAttestation.MayAttest(metadata)
-                && execContext.Attestation.RlsPushdownExecuted;
-            var rlsRows = rlsAlreadyPushedDown
-                ? rawRows.ToList()
-                : InMemoryRowFilterEvaluator.FilterRows(rawRows.ToList(), decision, metadata);
+            var rlsRows = mayAttest && execContext.Attestation.RlsPushdownExecuted ? rawRows.ToList() : rowPolicy.FilterRows(rawRows.ToList());
             var filteredRows = FilterRowsByWhere(rlsRows, query.Where, metadata);
             return new BucketRead(BuildBucketsFromRows(filteredRows, groupByColumns, resolvedAggregates, metadata, query.TimeBuckets));
         }
@@ -411,8 +416,8 @@ public sealed partial class GovernedAggregationService
                 throw new AggregationRowCapExceededException();
             }
 
-            var rlsRows = InMemoryRowFilterEvaluator.FilterRows(sqlResult.Rows.ToList(), decision, metadata);
-            var filteredRows = FilterRowsByWhere(rlsRows, query.Where, metadata);
+            // the governed statement applied the row policy of this decision
+            var filteredRows = FilterRowsByWhere(sqlResult.Rows.ToList(), query.Where, metadata);
             return new BucketRead(BuildBucketsFromRows(filteredRows, groupByColumns, resolvedAggregates, metadata, query.TimeBuckets));
         }
 

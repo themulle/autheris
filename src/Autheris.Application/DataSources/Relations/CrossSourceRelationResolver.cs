@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.DataSources.Services;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
@@ -144,9 +145,10 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
             throw new GatewayForbiddenException($"Access to target table '{relation.ChildTableIdentifier}' is denied.");
         }
 
-        // VF-02: a child with an active Virtual Filter cannot be enforced on this path (the filter is a subquery that the in-memory evaluation
-        // cannot run); the request is refused instead of returning wrong rows.
-        if (childDecision.MandatoryRowPredicateSql != null)
+        // VF-02: a row policy that reads keys from another table (a Virtual Filter, a grant scope with a key source) cannot be evaluated on the
+        // rows of this path; the request is refused instead of returning an empty relation.
+        var childPolicy = EffectiveTablePolicy.Of(childDecision, childMetadata);
+        if (!childPolicy.RowsCanBeFiltered)
         {
             await RecordTargetAuditAsync(
                 request.User,
@@ -156,7 +158,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
                 batchesExecuted: 0,
                 rowsMaterialized: 0,
                 ct).ConfigureAwait(false);
-            Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(childDecision);
+            childPolicy.EnsureRowsCanBeFiltered();
         }
 
         ValidateJoinKeysClear(relation, parentMetadata, parentDecision, childMetadata, childDecision);
@@ -179,7 +181,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
         }
 
         var columnsToProject = ResolveProjectedColumns(request.SelectColumns, childMetadata, childDecision);
-        var readColumns = ResolveReadColumns(columnsToProject, relation.JoinKeysChild, childMetadata, childDecision);
+        var readColumns = ResolveReadColumns(columnsToProject, relation.JoinKeysChild, childMetadata, childPolicy);
         if (HttpEndpointParameterRules.IsOperationTable(childMetadata.Table))
         {
             return await ResolveHttpRelationAsync(
@@ -212,12 +214,12 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
                     relation.JoinKeysChild,
                     readColumns,
                     batch,
-                    UserSidOf(request.User)) { RowPolicy = childDecision.RowPolicy },
+                    UserSidOf(request.User)) { RowPolicy = childPolicy.RowPolicy },
                 ct).ConfigureAwait(false);
 
             foreach (var rawRow in rawRows)
             {
-                if (!PassesTargetGovernance(rawRow, childMetadata, childDecision))
+                if (!childPolicy.Admits(rawRow))
                 {
                     continue;
                 }

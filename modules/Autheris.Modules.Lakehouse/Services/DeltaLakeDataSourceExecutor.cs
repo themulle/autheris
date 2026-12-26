@@ -146,13 +146,9 @@ public sealed class DeltaLakeDataSourceExecutor : IDataSourceExecutor
         // SEC EX-04: Evaluate RLS before column masking
         var candidateRows = rawRows.Cast<IReadOnlyDictionary<string, object?>>().ToList();
         var rlsExecuted = false;
-        if (!string.IsNullOrWhiteSpace(context.AccessDecision.CombinedRowFilterSql))
+        if (context.AccessDecision.HasRowFilter)
         {
-            Autheris.Application.Services.GatewayExecutionService.EnsureInMemoryFilterIsEnforceable(context.AccessDecision);
-            candidateRows = Autheris.Application.Services.GatewayExecutionService.FilterRows(
-                candidateRows,
-                context.AccessDecision,
-                context.Metadata);
+            candidateRows = EffectiveTablePolicy.Of(context.AccessDecision, context.Metadata).FilterRows(candidateRows);
             rlsExecuted = true;
         }
 

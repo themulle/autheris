@@ -124,7 +124,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
         var binding = WebSqlStatementBinding.For(user);
         await binding.BeginAsync(_services, ct).ConfigureAwait(false);
-        TablePolicySnapshots.Collect(binding);
+        StoredResultGate.Collect(binding);
         await _sqlService.ExecuteGovernedQueryAsync(
             execRequest,
             user,

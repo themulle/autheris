@@ -19,10 +19,8 @@ public static class KnownDifferences
     public static readonly IReadOnlyList<KnownDifference> All =
     [
         // rows
-        new("key-source-scope-in-memory", "A grant scope that reads its keys from another table returns no rows on a relation across sources",
-            d => d.Case.Policy.Grants.Any(g => g.Policy) && d is { Channel: "graphql-relation", Aspect: Aspect.MissingRows }),
-        new("key-source-scope-of-event", "A change event is not delivered when a grant scope of the subscriber reads its keys from another table: an event carries one row and no other table",
-            d => d is { Channel: "change-event", Aspect: Aspect.Refused, Subject: "NotEnforceable" } && d.Case.Policy.Grants.Any(g => g.Policy)),
+        new("key-source-scope-in-memory", "A grant scope that reads its keys from another table is refused where rows are not filtered by the database: relations across sources and change events, which carry one row and no other table",
+            d => d.Case.Policy.Grants.Any(g => g.Policy) && d is { Channel: "graphql-relation" or "change-event", Aspect: Aspect.Refused, Subject: "NotEnforceable" }),
         new("hard-policy-in-memory", "A mandatory row policy is refused where rows are not filtered by the database: plugin tables and products on all channels, HTTP tables on some, relations and change events",
             d => d.Case.Policy.Hard != HardPolicy.None && InMemory(d) && d.Aspect is Aspect.Refused or Aspect.RefusalKind),
         new("text-scope-in-memory", "A row scope on text of a SQL Server source compares exactly on relations and change events; the database ignores case and trailing spaces",

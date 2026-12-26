@@ -39,9 +39,9 @@ public sealed class EvaluatorTypeCoercionAndFanOutTests
     {
         var rows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["id"] = 7 } };
 
-        GatewayExecutionService.FilterRows(rows, "[id] = '007'", Meta(("id", "int"))).ShouldBeEmpty();
-        GatewayExecutionService.FilterRows(rows, "[id] IN ('7')", Meta(("id", "int"))).ShouldBeEmpty();
-        GatewayExecutionService.FilterRows(rows, "[id] = 7", Meta(("id", "int"))).Count.ShouldBe(1);
+        InMemoryRowFilterEvaluator.FilterRows(rows, "[id] = '007'", Meta(("id", "int"))).ShouldBeEmpty();
+        InMemoryRowFilterEvaluator.FilterRows(rows, "[id] IN ('7')", Meta(("id", "int"))).ShouldBeEmpty();
+        InMemoryRowFilterEvaluator.FilterRows(rows, "[id] = 7", Meta(("id", "int"))).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class EvaluatorTypeCoercionAndFanOutTests
     {
         var rows = Rows("7", "007");
 
-        GatewayExecutionService.FilterRows(rows, "[code] = 7", Meta(("id", "int"), ("code", "varchar"))).ShouldBeEmpty();
-        GatewayExecutionService.FilterRows(rows, "[code] = '7'", Meta(("id", "int"), ("code", "varchar"))).Count.ShouldBe(1);
+        InMemoryRowFilterEvaluator.FilterRows(rows, "[code] = 7", Meta(("id", "int"), ("code", "varchar"))).ShouldBeEmpty();
+        InMemoryRowFilterEvaluator.FilterRows(rows, "[code] = '7'", Meta(("id", "int"), ("code", "varchar"))).Count.ShouldBe(1);
     }
 
     [Theory]
@@ -58,13 +58,13 @@ public sealed class EvaluatorTypeCoercionAndFanOutTests
     [InlineData("[code] LIKE 'a[b]%'")]
     public void FilterRows_DataTableOnlyLikeWildcards_FailClosed(string filter)
     {
-        GatewayExecutionService.FilterRows(Rows("abc"), filter, Meta(("id", "int"), ("code", "varchar"))).ShouldBeEmpty();
+        InMemoryRowFilterEvaluator.FilterRows(Rows("abc"), filter, Meta(("id", "int"), ("code", "varchar"))).ShouldBeEmpty();
     }
 
     [Fact]
     public void FilterRows_PlainLikePrefix_StillWorks()
     {
-        GatewayExecutionService.FilterRows(Rows("abc", "xyz"), "[code] LIKE 'ab%'", Meta(("id", "int"), ("code", "varchar"))).Count.ShouldBe(1);
+        InMemoryRowFilterEvaluator.FilterRows(Rows("abc", "xyz"), "[code] LIKE 'ab%'", Meta(("id", "int"), ("code", "varchar"))).Count.ShouldBe(1);
     }
 
     // ---------------------------------------------------------------- E-6 streaming evaluator

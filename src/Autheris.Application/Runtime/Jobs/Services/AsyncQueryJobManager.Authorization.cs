@@ -75,39 +75,33 @@ public sealed partial class AsyncQueryJobManager
         if (tables.Count == 0)
             await FailForbiddenAsync(job, userSid, "Async job has no governed target tables for fetch re-authorization.", "Access to async job result is denied.", ct).ConfigureAwait(false);
 
-        var secCtx = SecurityPrincipalContext.FromPrincipal(user);
-        var now = _time.GetUtcNow();
-        if (GroupResolutionClaims.IsMarkedDegraded(user) ||
-            GroupResolutionClaims.IsExpired(user, now) ||
-            (job.SubmittedGroupResolutionComplete && (secCtx.GroupResolutionStatus != GroupResolutionStatus.Complete || (secCtx.GroupsExpireAt is { } exp && exp <= now))))
-            await FailForbiddenAsync(job, userSid, "Async job result download denied: caller group resolution degraded or expired.", "Access to async job result is denied because group resolution is degraded or expired.", ct).ConfigureAwait(false);
-
-        if (!AreSubmittedPrincipalAttributesCompatible(job, user, secCtx))
+        if (!AreSubmittedPrincipalAttributesCompatible(job, user, SecurityPrincipalContext.FromPrincipal(user)))
             await FailForbiddenAsync(job, userSid, "Async job result download denied: caller roles, groups, or scopes changed since submission.", "Access to async job result is denied because caller privileges changed since submission.", ct).ConfigureAwait(false);
 
-        foreach (var tableId in tables)
+        // a job whose policy was not recorded cannot be compared with the policy of now
+        var recorded = job.SubmittedTableSnapshots ?? new Dictionary<string, AsyncJobTablePolicySnapshot>();
+        var reads = tables.Select(t => new StoredResultRead(t, recorded.GetValueOrDefault(t.ToString()) ?? NotRecorded));
+        if (await StoredResultGate.CheckAsync(services, user, job.SubmittedGroupResolutionComplete, reads, decisionPoint, metadataRepository, _time.GetUtcNow(), stepUp: null, ct).ConfigureAwait(false) is not { } refused)
         {
-            var (meta, decision) = await TablePolicySnapshots.TryDecideReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
-            if (meta is null || decision is null)
-                await FailForbiddenAsync(job, userSid, $"Async job result download denied: referenced table '{tableId}' is unavailable.", "Access to async job result is denied.", ct).ConfigureAwait(false);
-
-            if (!decision!.IsAllowed)
-            {
-                var denyReason = decision.Reasons.Count > 0 ? decision.Reasons[0].Code : decision.DeniedReasons.FirstOrDefault() ?? "POLICY_DENIED";
-                await FailForbiddenAsync(job, userSid, $"Async job result download denied by governance policy ({denyReason}).", "Access to async job result is denied by governance policy.", ct).ConfigureAwait(false);
-            }
-
-            // a job whose policy was not recorded cannot be compared with the policy of now
-            if (job.SubmittedTableSnapshots is not { } snapshots || !snapshots.TryGetValue(tableId.ToString(), out var snapshot) ||
-                !TablePolicySnapshots.IsCompatible(snapshot, decision, meta!))
-                await FailForbiddenAsync(job, userSid, $"Async job result download denied: column masking or row-level policy changed for '{tableId}' since execution.", "Access to async job result is denied because column or row protections changed since execution.", ct).ConfigureAwait(false);
-
-            // the stored product takes a mask or class of a base column over only with its next read
-            if (ProductSource.IsProductSource(tableId.Domain) &&
-                (services is null || !await ProductResultBinding.IsCurrentAsync(services, tableId, decision.ProductBinding, ct).ConfigureAwait(false)))
-                await FailForbiddenAsync(job, userSid, $"Async job result download denied: data product '{tableId}' or one of its base columns changed since execution.", "Access to async job result is denied because the data product changed since execution.", ct).ConfigureAwait(false);
+            return;
         }
+
+        var (audit, client) = refused.Refusal switch
+        {
+            StoredResultRefusal.CallerNotResolved => ("Async job result download denied: caller group resolution degraded or expired.", "Access to async job result is denied because group resolution is degraded or expired."),
+            StoredResultRefusal.TableUnavailable => ($"Async job result download denied: referenced table '{refused.Table}' is unavailable.", "Access to async job result is denied."),
+            StoredResultRefusal.Denied => ($"Async job result download denied by governance policy ({DenyReasonOf(refused.Decision!)}).", "Access to async job result is denied by governance policy."),
+            StoredResultRefusal.ProductChanged => ($"Async job result download denied: data product '{refused.Table}' or one of its base columns changed since execution.", "Access to async job result is denied because the data product changed since execution."),
+            _ => ($"Async job result download denied: column masking or row-level policy changed for '{refused.Table}' since execution.", "Access to async job result is denied because column or row protections changed since execution.")
+        };
+        await FailForbiddenAsync(job, userSid, audit, client, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Compatible with no decision.</summary>
+    private static readonly AsyncJobTablePolicySnapshot NotRecorded = new(false, new Dictionary<string, ColumnAccessLevel>());
+
+    private static string DenyReasonOf(TableAccessDecision decision) =>
+        decision.Reasons.Count > 0 ? decision.Reasons[0].Code : decision.DeniedReasons.FirstOrDefault() ?? "POLICY_DENIED";
 
     private async Task FailForbiddenAsync(AsyncJobDescriptor job, string userSid, string auditMessage, string clientMessage, CancellationToken ct)
     {
@@ -127,10 +121,9 @@ public sealed partial class AsyncQueryJobManager
         var snapshots = new Dictionary<string, AsyncJobTablePolicySnapshot>(StringComparer.OrdinalIgnoreCase);
         foreach (var tableId in tables)
         {
-            var (meta, decision) = await TablePolicySnapshots.TryDecideReadAsync(secCtx, tableId, decisionPoint, metadataRepository, ct).ConfigureAwait(false);
-            if (meta is null || decision is null) return null;
-
-            snapshots[tableId.ToString()] = TablePolicySnapshots.Capture(meta, decision);
+            if (await StoredResultGate.TryGetActiveAsync(tableId, metadataRepository, ct).ConfigureAwait(false) is not { } meta) return null;
+            var decision = await decisionPoint.DecideAsync(new AccessRequest(secCtx, meta, AccessOperation.Read, AccessTransport.WebSql), ct).ConfigureAwait(false);
+            snapshots[tableId.ToString()] = StoredResultGate.Capture(meta, decision);
         }
 
         return snapshots;

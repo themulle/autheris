@@ -8,7 +8,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Services;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Streaming.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -175,7 +175,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         }
 
         // A change event cannot evaluate the key source of a virtual filter, so an applying filter drops the event (fail closed).
-        if (decision.MandatoryRowPolicy is not null || !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) || decision.AppliedVirtualFilters is { Count: > 0 })
+        if (decision.HasMandatoryRowPolicy || decision.AppliedVirtualFilters is { Count: > 0 })
         {
             _logger.LogDebug(
                 "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': virtual filters apply.",
@@ -189,8 +189,11 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return StreamSecurityDecision.IdentityDenied("Token expired");
         }
 
-        // 5. Row policy (fail closed, SQL three-valued logic)
-        if (!IsRowPolicyEnforceable(decision, metadata))
+        // 5. Row policy (fail closed, SQL three-valued logic). Like the SQL path, a decision on a SQL source (and every decision with a policy per
+        // cell) must be typed as a whole: a filter that exists as text only would be missed.
+        var policy = EffectiveTablePolicy.Of(decision, metadata);
+        var mustBeTyped = metadata.DataSourceType == DataSourceType.Sql || decision.PerCellColumns is not null;
+        if (!policy.RowsCanBeFiltered || (mustBeTyped && !decision.RequireTypedRowPolicy().IsAllowed))
         {
             _logger.LogDebug(
                 "Streaming event '{EventId}' on table '{Table}' dropped for subscriber '{UserSid}': the row policy cannot be evaluated on a change event.",
@@ -198,7 +201,8 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return StreamSecurityDecision.NotEnforceable("The row policy cannot be enforced on change events");
         }
 
-        if (!MatchesRowPolicy(decision, rawPayload, metadata, out var matchedPerCellSignatures))
+        var rowScopes = policy.ScopesOf(rawPayload);
+        if (!policy.Admits(rawPayload) || rowScopes is { Count: 0 })
         {
             _logger.LogDebug("Streaming event '{EventId}' filtered out by the row policy for subscriber '{UserSid}'", cdcEvent.EventId, userSid.Value);
             return StreamSecurityDecision.Denied("Filtered by row-level security");
@@ -217,12 +221,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 continue;
             }
 
-            var accessLevel = matchedPerCellSignatures is not null &&
-                              decision.PerCellColumns is Autheris.Application.Policy.RowScopes.PerCellColumnPolicy activePerCell
-                ? activePerCell.ResolveColumnForSignatures(catalogColumn.ColumnName, matchedPerCellSignatures)
-                : decision.GetEffectiveColumnAccess(catalogColumn.ColumnName, metadata);
-
-            switch (accessLevel)
+            switch (policy.Level(catalogColumn.ColumnName, rowScopes))
             {
                 case ColumnAccessLevel.Deny:
                     // Completely strip column from streaming payload (zero leakage)
@@ -236,60 +235,13 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                     // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
                     maskedResult[columnName] = rawValue is null || maskingDisabled
                         ? rawValue
-                        : Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(
+                        : InMemoryColumnMask.Apply(
                             decision, metadata, catalogColumn.ColumnName, rawValue, _maskingProvider, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
                     break;
             }
         }
 
         return StreamSecurityDecision.Allowed(maskedResult);
-    }
-
-    /// <summary>
-    /// True when the whole row policy of the decision can be evaluated on one row. Like the SQL path, a decision on a SQL source (and every
-    /// decision with a typed policy or a policy per cell) must be typed as a whole: a filter that exists as text only would be missed.
-    /// </summary>
-    private static bool IsRowPolicyEnforceable(TableAccessDecision decision, TableMetadata metadata)
-    {
-        var mustBeTyped = metadata.DataSourceType == DataSourceType.Sql || decision.RowPolicy is not null || decision.PerCellColumns is not null;
-        if (mustBeTyped && !decision.RequireTypedRowPolicy().IsAllowed)
-        {
-            return false;
-        }
-
-        return decision.RowPolicy is null
-            || (decision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy typed
-                && PolicyPredicateRowEvaluator.TryFilter([], typed.Predicate, metadata, out _) == RowPredicateOutcome.Enforceable);
-    }
-
-    /// <summary>
-    /// True when the decision gives the caller the row of the event. For a decision per cell, <paramref name="signatures"/> are the grant
-    /// signatures whose scope covers the row. Every part applies: the policy of the table and the scopes per cell.
-    /// </summary>
-    private static bool MatchesRowPolicy(
-        TableAccessDecision decision, IReadOnlyDictionary<string, object?> payload, TableMetadata metadata, out List<int>? signatures)
-    {
-        signatures = null;
-        if (decision.RowPolicy is not null &&
-            (decision.RowPolicy is not Autheris.Application.Policy.PolicyPredicateRowPolicy typed || !PolicyPredicateRowEvaluator.Matches(payload, typed.Predicate, metadata)))
-        {
-            return false;
-        }
-
-        if (decision.PerCellColumns is not null)
-        {
-            if (decision.PerCellColumns is not Autheris.Application.Policy.RowScopes.PerCellColumnPolicy cells || !cells.TryEvaluateNarrowing(payload, metadata))
-            {
-                return false;
-            }
-
-            signatures = [.. Enumerable.Range(0, cells.Signatures.Count).Where(i => cells.TryEvaluateRowForSignature(i, payload, metadata))];
-            return signatures.Count > 0;
-        }
-
-        // A filter without a typed form (a source that is not SQL): the text decides.
-        return decision.RowPolicy is not null || string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
-            || StreamingRowFilterAstEvaluator.Matches(payload, decision.CombinedRowFilterSql, metadata.Dialect);
     }
 
     private bool IsTokenExpired(ClaimsPrincipal subscriber)

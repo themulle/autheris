@@ -699,19 +699,24 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         ex.Which.ErrorCode.Should().Be(CrossSourceRelationErrorCodes.CrossSourceRelationKeyNotClear);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Category", "Security")]
-    public async Task ResolveRelation_ChildWithVirtualFilter_Forbidden()
+    public async Task ResolveRelation_ChildWithAPolicyThatReadsAnotherTable_Forbidden(bool mandatory)
     {
-        // VF-02: a Virtual Filter is a subquery; the in-memory evaluation cannot enforce it, so the child read is refused.
+        // VF-02: the policy (a Virtual Filter, a grant scope with a key source) is a subquery; it cannot be evaluated on the rows that were read, so
+        // the relation is refused and not empty.
+        var keySource = Autheris.Tests.Unit.Policy.Enforcement.EffectiveTablePolicyTests.KeySourcePolicy();
         var (resolver, relation, customers, pdp) = CreateCustomerResolver(
         [
             new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }
         ]);
-        pdp.SetDecision(customers.Identifier, TableAccessDecision.Allowed(
+        var allowed = TableAccessDecision.Allowed(
             customers.Identifier,
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear },
-            hasUnconstrainedColumnAllow: true) with { MandatoryRowPredicateSql = "EXISTS (SELECT 1)", AppliedVirtualFilters = ["vf1"] });
+            hasUnconstrainedColumnAllow: true);
+        pdp.SetDecision(customers.Identifier, mandatory ? allowed.WithMandatoryPredicate(keySource, ["vf1"]) : allowed.WithAdditionalRowPolicy(keySource));
         var parentRows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["customer_id"] = 10 } };
 
         var act = () => resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));

@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.DataSources.Relations;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Application.Services;
 using Autheris.Domain.Common;
@@ -203,12 +204,16 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
 
         // VF-11: on a scoped table (row-level filter) a removal is only disclosed with a pre-image proving that the caller could see
         // the row. A provider without pre-images cannot serve it, and it is refused before any change is read (never a silent drop of removals).
-        if (IsScopedTable(metadata, decision) && !_versionProvider.ProvidesPreImages)
+        if (IsScopedTable(decision) && !_versionProvider.ProvidesPreImages)
         {
             throw new GatewaySecurityException(
                 $"Table '{request.Table}' does not support change tracking for scoped tables with this provider.",
                 ChangeDetectionErrorCodes.ChangeTrackingNotSupported);
         }
+
+        // The changes are compared with the rows of the caller here, not in the database.
+        var rowPolicy = EffectiveTablePolicy.Of(decision, metadata);
+        rowPolicy.EnsureRowsCanBeFiltered();
 
         var currentVersion = await _versionProvider.GetCurrentVersionAsync(request.Table, ct).ConfigureAwait(false)
             ?? throw new GatewaySecurityException(
@@ -319,7 +324,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
 
             if (!isPhysicalDelete && currentRowsByKey.TryGetValue(pk, out var activeRow))
             {
-                if (PassesCallerGovernance(activeRow, metadata, decision))
+                if (rowPolicy.Admits(activeRow))
                 {
                     upserted.Add(ProjectAndMaskRow(activeRow, columnsToProject, metadata, decision));
                     continue;

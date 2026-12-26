@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Policy;
 
+using Autheris.Application.Policy.Enforcement;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -117,7 +118,7 @@ public sealed class ColumnTypedRowPoliciesTests
         if (rows is not null)
         {
             List<IReadOnlyDictionary<string, object?>> all = [.. new[] { "5", "005", "15" }.Select(code => new Dictionary<string, object?> { ["code"] = code })];
-            InMemoryRowFilterEvaluator.FilterRows(all, decision, Table).Count.ShouldBe(rows.Value);
+            EffectiveTablePolicy.Of(decision, Table).FilterRows(all).Count.ShouldBe(rows.Value);
         }
     }
 

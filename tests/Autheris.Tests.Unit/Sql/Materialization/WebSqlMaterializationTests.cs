@@ -428,8 +428,8 @@ public sealed class WebSqlMaterializationTests
             request.OnDatasetFacts?.Invoke([new DatasetAccessFacts(OrdersTable, [], [])]);
             if (decide is not null)
             {
-                TablePolicySnapshots.Report(
-                    () => new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [OrdersTable] = TablePolicySnapshots.Capture(OrdersMeta, decide()) }, [OrdersTable]);
+                StoredResultGate.Report(
+                    () => new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [OrdersTable] = StoredResultGate.Capture(OrdersMeta, decide()) }, [OrdersTable]);
             }
 
             var colDescs = new[]

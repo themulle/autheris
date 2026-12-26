@@ -29,7 +29,7 @@ public sealed class CaseSensitiveRowFilterTests
             new Dictionary<string, object?> { ["id"] = 2, ["region"] = "eu" }
         };
 
-        var filtered = GatewayExecutionService.FilterRows(rows, "[region] = 'EU'", Meta("id", "region"));
+        var filtered = InMemoryRowFilterEvaluator.FilterRows(rows, "[region] = 'EU'", Meta("id", "region"));
 
         filtered.Count.ShouldBe(1);
         filtered[0]["id"].ShouldBe(1);
@@ -44,7 +44,7 @@ public sealed class CaseSensitiveRowFilterTests
             new Dictionary<string, object?> { ["id"] = 2, ["region"] = null }
         };
 
-        var filtered = GatewayExecutionService.FilterRows(rows, "[region] IS NULL", Meta("id", "region"));
+        var filtered = InMemoryRowFilterEvaluator.FilterRows(rows, "[region] IS NULL", Meta("id", "region"));
 
         filtered.Count.ShouldBe(1);
         filtered[0]["id"].ShouldBe(2);
