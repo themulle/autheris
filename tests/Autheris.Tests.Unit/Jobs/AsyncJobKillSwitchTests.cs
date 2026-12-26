@@ -53,6 +53,7 @@ public sealed class AsyncJobKillSwitchTests
             Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
             Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+            IServiceProvider? services = null,
             CancellationToken ct = default) =>
             throw new InvalidOperationException("GetResult should not be invoked when disabled.");
 

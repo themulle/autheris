@@ -18,11 +18,13 @@ using Microsoft.Extensions.DependencyInjection;
 /// was decided under. With it the same decision can be asked again before a stored result is handed out.
 /// </summary>
 internal sealed record SemanticModelRead(
-    string Model, TableIdentifier Table, IReadOnlyList<DbtMetric> Metrics, IReadOnlyList<DbtMetric> InputMetrics, AsyncJobTablePolicySnapshot Snapshot)
+    string Model, TableIdentifier Table, IReadOnlyList<DbtMetric> Metrics, IReadOnlyList<DbtMetric> InputMetrics, AsyncJobTablePolicySnapshot Snapshot,
+    SemanticGroupSizeBasis GroupSize)
 {
     /// <summary>
     /// The decision a new query of the same metrics gets (<see cref="SemanticModelAccessDecider"/>): the backing table, the grants on the model
-    /// and the metrics, and an explicit Deny on one of them or on an input metric. Null when it cannot be asked.
+    /// and the metrics, and an explicit Deny on one of them or on an input metric. Null when it cannot be asked, or when a new query would
+    /// apply another minimum group size.
     /// </summary>
     public async Task<TableAccessDecision?> DecideAsync(IServiceProvider services, ClaimsPrincipal user, TableMetadata table, CancellationToken ct)
     {
@@ -34,6 +36,14 @@ internal sealed record SemanticModelRead(
         }
 
         var decider = new SemanticModelAccessDecider(decisionPoint, consents, services.GetService<IIndividualGrantLimits>(), services.GetService<TimeProvider>());
-        return (await decider.DecideAsync(user, userSid, table, Metrics, InputMetrics, Model, ct).ConfigureAwait(false)).Decision;
+        var (decision, byMetricGrant) = await decider.DecideAsync(user, userSid, table, Metrics, InputMetrics, Model, ct).ConfigureAwait(false);
+        return GroupSize == SemanticGroupSizeBasis.Of(table, byMetricGrant) ? decision : null;
     }
+}
+
+/// <summary>What the catalog and the grant of the caller say about the minimum group size of a semantic query over a table.</summary>
+internal readonly record struct SemanticGroupSizeBasis(int? Minimum, bool NonPersonal, bool ByMetricGrant)
+{
+    public static SemanticGroupSizeBasis Of(TableMetadata table, bool byMetricGrant) =>
+        new(table.EffectiveMinGroupSize, table.NonPersonal == true && !ClassificationMetadata.IsTableSensitive(table), byMetricGrant);
 }

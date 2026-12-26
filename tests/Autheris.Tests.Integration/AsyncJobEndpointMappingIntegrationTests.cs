@@ -52,6 +52,7 @@ public sealed class AsyncJobEndpointMappingIntegrationTests
             Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
             Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+            IServiceProvider? services = null,
             CancellationToken ct = default) =>
             Task.FromResult<Stream?>(null);
 

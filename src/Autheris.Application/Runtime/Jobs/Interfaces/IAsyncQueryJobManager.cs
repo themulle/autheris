@@ -23,12 +23,14 @@ public interface IAsyncQueryJobManager
         string userSid,
         CancellationToken ct = default);
 
+    /// <param name="services">Where the state of a data product is read from; without it a result over a product is refused.</param>
     Task<Stream?> GetJobResultStreamAsync(
         string jobId,
         ClaimsPrincipal user,
         IAccessDecisionPoint decisionPoint,
         ITableMetadataRepository metadataRepository,
         TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+        IServiceProvider? services = null,
         CancellationToken ct = default);
 
     /// <summary>The caller's own jobs, newest first (the owner check of <see cref="GetJobAsync"/> applies to each).</summary>

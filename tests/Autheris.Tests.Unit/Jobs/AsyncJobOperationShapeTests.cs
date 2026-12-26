@@ -41,6 +41,7 @@ public sealed class AsyncJobOperationShapeTests
             IAccessDecisionPoint decisionPoint,
             ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+            IServiceProvider? services = null,
             CancellationToken ct = default) => Task.FromResult<Stream?>(null);
 
         public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>

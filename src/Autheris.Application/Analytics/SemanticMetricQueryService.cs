@@ -224,7 +224,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         // Evaluate table consent OR metric/semantic-object consent for every involved model.
         var tableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase);
-        bool anyMetricConsent = false;
+        var metricGranted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in allInvolvedModels)
         {
             var meta = resolvedTables[model.Name];
@@ -258,10 +258,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
 
             tableDecisions[model.Name] = modelDecision;
-            anyMetricConsent |= modelMetricConsent;
+            if (modelMetricConsent) metricGranted.Add(model.Name);
         }
 
-        ReportModelReads(allInvolvedModels, resolvedMetrics.Values.ToList(), inputMetrics, resolvedTables, tableDecisions);
+        ReportModelReads(allInvolvedModels, resolvedMetrics.Values.ToList(), inputMetrics, resolvedTables, tableDecisions, metricGranted);
         if (_hitlStepUpEnforcer is not null && !request.PlanOnly && allInvolvedModels.Count > 0)
         {
             var targets = allInvolvedModels
@@ -306,7 +306,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             allModels,
             resolvedTables,
             tableDecisions,
-            anyMetricConsent,
+            metricGranted.Count > 0,
             metricOrMeasureMinGroupSize,
             catalogVersion,
             executionWhere,
@@ -349,7 +349,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             preparedGroups,
             catalogVersion,
             metricOrMeasureMinGroupSize,
-            anyMetricConsent);
+            metricGranted.Count > 0);
         var (cacheLookup, cachedBackendResult) = await LookupResultCacheAsync(cachePlan, cacheTables, ct).ConfigureAwait(false);
 
         SemanticBackendResult backendResult;
@@ -474,7 +474,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ["min_group_size_source"] = backendResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
             ["suppressed"] = backendResult.Metadata.Suppressed,
             ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount, ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
-            ["metric_scoped_consent"] = anyMetricConsent
+            ["metric_scoped_consent"] = metricGranted.Count > 0
         };
         AddResultCacheAuditFields(auditDetails, cachePlan, cacheLookup, servedFromCache);
         await RecordCachedReadAsync(servedFromCache, userSid, resolvedTables, tableDecisions, backendResult.Groups.Count, ct).ConfigureAwait(false);
@@ -521,14 +521,16 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IReadOnlyList<DbtMetric> metrics,
         IReadOnlyList<DbtMetric> inputMetrics,
         IReadOnlyDictionary<string, TableMetadata> resolvedTables,
-        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions) =>
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
+        HashSet<string> metricGranted) =>
         Autheris.Application.Sql.Services.TablePolicySnapshots.ReportModels(() => models
             .Select(model => new SemanticModelRead(
                 model.Name,
                 resolvedTables[model.Name].Identifier,
                 metrics,
                 inputMetrics,
-                Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(resolvedTables[model.Name], tableDecisions[model.Name])))
+                Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(resolvedTables[model.Name], tableDecisions[model.Name]),
+                SemanticGroupSizeBasis.Of(resolvedTables[model.Name], metricGranted.Contains(model.Name))))
             .ToList());
 
     private static List<AggregateSelection> BuildValueKindSelections(

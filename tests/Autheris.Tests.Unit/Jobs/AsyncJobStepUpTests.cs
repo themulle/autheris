@@ -187,7 +187,7 @@ public sealed class AsyncJobStepUpTests : IDisposable
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository,
-            TrinoSqlEngine.ISqlEngine? sqlEngine = null, CancellationToken ct = default) => throw new NotSupportedException();
+            TrinoSqlEngine.ISqlEngine? sqlEngine = null, IServiceProvider? services = null, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
 

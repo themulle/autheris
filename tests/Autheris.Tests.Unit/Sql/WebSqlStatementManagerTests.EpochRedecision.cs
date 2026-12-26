@@ -538,8 +538,8 @@ public sealed partial class WebSqlStatementManagerTests
     private static readonly Autheris.Domain.Model.DbtMetric Revenue = new("revenue", "simple", null, null, null, null, [], ["amount"], new Dictionary<string, string>());
     private static readonly Autheris.Domain.Model.DbtMetric Cost = new("cost", "simple", null, null, null, null, [], ["cost"], new Dictionary<string, string>());
 
-    private static Autheris.Application.Analytics.SemanticModelRead ModelOver(TableMetadata table) =>
-        new("orders_model", table.Identifier, [Revenue], [Cost], SnapshotOf(table));
+    private static Autheris.Application.Analytics.SemanticModelRead ModelOver(TableMetadata table, bool byMetricGrant = false) =>
+        new("orders_model", table.Identifier, [Revenue], [Cost], SnapshotOf(table), Autheris.Application.Analytics.SemanticGroupSizeBasis.Of(table, byMetricGrant));
 
     private static IReadOnlyList<Autheris.Application.Analytics.SemanticModelRead> BothModels() => [ModelOver(BigTableMeta()), ModelOver(OtherTableMeta())];
 
@@ -602,7 +602,7 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var table = BigTableMeta();
         var tables = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [table.Identifier] = SnapshotOf(table) };
-        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), tables, SemanticSql, models: [ModelOver(table)]);
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), tables, SemanticSql, models: [ModelOver(table, byMetricGrant: true)]);
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint((AccessRequest request) =>
             request.SupplementalConsents is { Count: > 0 }
                 ? AllowOnly(request.Object, NoTable)
@@ -613,6 +613,29 @@ public sealed partial class WebSqlStatementManagerTests
         provider.InvalidateAll();
 
         (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(granted ? "FINISHED" : "FAILED");
+    }
+
+    /// <summary>A new query would leave out more groups, so the finished result with the small groups ends.</summary>
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(20, false, false)]
+    [InlineData(null, true, false)]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_FollowsTheMinimumGroupSize(int? minimumNow, bool onlyAMetricGrantNow, bool served)
+    {
+        var table = BigTableMeta();
+        var tables = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [table.Identifier] = SnapshotOf(table) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), tables, SemanticSql, models: [ModelOver(table)]);
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint((AccessRequest request) =>
+            onlyAMetricGrantNow && request.SupplementalConsents is not { Count: > 0 }
+                ? TableAccessDecision.Denied(request.Object.Identifier, "NO_GRANT") with { DenialKind = TableAccessDenialKind.ConsentMissing }
+                : AllowOnly(request.Object, NoTable)));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(table with { MinGroupSize = minimumNow }));
+        ServeConsents(GrantOn(new TableIdentifier("metric", "default", "metric:revenue"), ConsentEffect.Allow));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(served ? "FINISHED" : "FAILED");
     }
 
     [Fact]

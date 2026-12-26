@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it gets `403 READ_ONLY_TOKEN`. Give the scope to clients that write rows with such a token before the upgrade. Callers without a scope claim
   (Kerberos, ForwardAuth, Basic, Entra application tokens with `AppOnlyTokens=ReadWrite`, agent identities with `AccessMode=ReadWrite`, realm
   tokens without scopes) write as before, with their grants. The refusal is audited as `WEBSQL_DML_REJECTED`.
+  A token without a scope claim writes with its grants alone; whether a realm or AD FS leaves the claim out of a token is decided there.
 - HTTP API sync with a repository compares a commit with the tables of that repository in every domain. Two cases act on more tables than before:
   a repository that syncs the same source name for two domains in separate requests deactivates the tables of the other domain each time (send
   both domains in one request, or use two source names), and `retire` reaches the tables of that repository in every domain, whatever `domain`
@@ -47,7 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its
   result when grants of others are written before it is fetched. It ends when a new query would be decided differently: after a change of the
   definition, the column classes or the source masks of the product, also one of a base column that the product takes over only with its next
-  read, and after a Deny on the semantic model, a metric or an input metric. A caller whose only grant is one on a metric keeps the result too.
+  read, after a Deny on the semantic model, a metric or an input metric, and after a change of the minimum group size of the table. A caller whose
+  only grant is one on a metric keeps the result too.
+- The result of an asynchronous job over a data product can no longer be downloaded once a base column got another class or mask or a base table
+  became inactive, also before the product takes the change over.
 - Semantic SQL applies `NULLS FIRST` and `NULLS LAST`, also in window functions, and accepts the entity prefix of a grouped dimension in `ORDER BY`.
 - Ratio and derived metrics are rounded to six decimals only at the end. A derived metric over a very small ratio no longer returns 0.
 - Cached access decisions are kept per exact subject. Only Windows SIDs and GUIDs are compared without case.
