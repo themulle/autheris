@@ -123,6 +123,23 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData("PostgreSql", "22001", null)]
+    [InlineData("SqlServer", null, 2628)]
+    [Trait("Category", "Security")]
+    public async Task Refused_entry_does_not_keep_the_rest_of_its_batch_out_of_the_chain(string provider, string? sqlState, int? number)
+    {
+        var db = new FakeAuditStore { FailAuditInsert = rows => rows.Any(r => r.TraceId == "bad") ? new FakeSqlDbException("value too long", sqlState, number) : null };
+        db.AddDeadLetter(new DeadLetterRow("batch", AuditDeadLetterSerializer.SerializeBatch([CreateTierBEntry("one"), CreateTierBEntry("bad"), CreateTierBEntry("two")]), "outage", "2026-01-01"));
+        await using var repo = CreateRepository(provider, db);
+
+        (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(2);
+        (await repo.ReplayAuditDeadLettersAsync()).ShouldBe(0);
+
+        db.PersistedTraces.ShouldBe(["one", "two"]);
+        AuditDeadLetterSerializer.DeserializeBatch(db.DeadLetters.ShouldHaveSingleItem().BatchJson).ShouldHaveSingleItem().TraceId.ShouldBe("bad");
+    }
+
     /// <summary>One refused batch in front does not end a run after its first hundred, so nothing waits for the next fault.</summary>
     [Fact]
     [Trait("Category", "Security")]
