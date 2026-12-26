@@ -932,6 +932,18 @@ Autheris accepts read-only SQL in the Trino grammar over HTTP, on its own endpoi
 }
 ```
 
+#### Memory of finished statement results
+
+A finished result of an asynchronous or Trino statement stays in the memory of its replica until it expires (`WebSql:StatementRetentionMinutes`, default 5), so that the client can fetch its pages. The gateway limits this memory; the limits are fixed:
+
+| Limit | Value | Reason |
+| :--- | :--- | :--- |
+| One result | 64 MiB | The limit of every buffered result. |
+| All results of one user | 192 MiB | Three results of the largest size, or the 10 statements of `WebSql:MaxConcurrentSessionsPerUser` with up to 19 MiB each. A BI tool with one service account can run several statements in parallel. |
+| All results of a replica | 256 MiB | Separate from the 512 MiB for running requests. The difference of 64 MiB to one user always remains for others. |
+
+When a limit is reached, or a user has more finished and running statements than `WebSql:MaxConcurrentSessionsPerUser`, older results are released in this order: results the client got to the last page, results nobody fetched within the last minute, and last the results a client is still paging through. The newest result is never released. A client that asks for a released result gets the state `FAILED` with the error `WEBSQL_RESULT_RELEASED` and has to run the statement again. Every release is logged as a warning and counted in `autheris_websql_results_released_total` with the labels `reason` (`memory`, `sessions`) and `paging` (`True` when a client was still fetching). If results are released while a client is paging, lower the row limits of the transport, run fewer statements in parallel, use a service account per tool, or raise `WebSql:MaxConcurrentSessionsPerUser` when the reason is `sessions`.
+
 #### Data-changing statements (DML) checklist
 
 A WebSQL `INSERT`, `UPDATE` or `DELETE` passes these checks in order; each refusal writes a `WEBSQL_DML_REJECTED` audit record whose `denyCode` names the check (the HTTP response keeps its fixed message):

@@ -511,7 +511,7 @@ public sealed class PermissionRequestEngineSubmitTests
             Table = new Table { Id = Guid.NewGuid(), SourceName = "hr", SchemaName = "dbo", TableName = "employees", IsActive = true }
         });
 
-        var engine = CreateEngine(approvals, metadata: metadata);
+        var engine = CreateEngine(approvals, metadata: metadata, notifications: new RecordingNotificationDispatcher { Failure = new InvalidOperationException("webhook down") });
         var items = new[]
         {
             new PermissionRequestSubmission(UserPrincipal(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable), GranteeType.User, "user:alice", "Quarterly sales audit reporting.", ValidTo: Now.AddDays(14)),
@@ -519,13 +519,28 @@ public sealed class PermissionRequestEngineSubmitTests
         };
 
         var result = await engine.SubmitBundleAsync(UserPrincipal(), items);
-        result.BundleRequests!.Count.ShouldBe(2);
+        result.BundleRequests!.Count.ShouldBe(2, "a failing notice about a stored bundle is not an error of the submission");
         result.BundleId.ShouldNotBeNull();
         created.Count.ShouldBe(2);
         created.Select(c => c.BundleId).Distinct().ShouldHaveSingleItem().ShouldBe(result.BundleId);
         created[0].Id.ShouldNotBe(created[1].Id);
         created[0].RequestKind.ShouldBe(ConsentRequestKind.Data);
         created[1].RequestKind.ShouldBe(ConsentRequestKind.Unmask);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(GranteeType.ServicePrincipal, "realm:corp:analysts")]
+    [InlineData(GranteeType.User, "realm:corp:analysts")]
+    [InlineData(GranteeType.ServicePrincipal, "group:S-1-5-21-ANALYSTS")]
+    public async Task A_group_reference_under_a_personal_grantee_type_is_refused(GranteeType type, string reference)
+    {
+        var engine = CreateEngine(CapturingApprovals());
+
+        var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
+            UserPrincipal(), ConsentRequestKind.Unmask, PermissionTarget.ForTable(OrdersTable), type, reference, "Quarterly sales audit reporting.", ValidTo: Now.AddDays(14))));
+
+        ex.Code.ShouldBe("VALIDATION_ERROR");
     }
 
     [Fact]

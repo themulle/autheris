@@ -38,11 +38,13 @@ public sealed class UnmaskCoverage
 public interface IUnmaskGrantResolver
 {
     /// <summary>
-    /// Returns the unmask coverage. Fail-closed: a resolver failure or incomplete group resolution yields
-    /// <see cref="UnmaskCoverage.None"/>, so the columns stay masked.
+    /// Returns the unmask coverage. A grant counts only for the subjects of its grantee type: a user or service principal grant for
+    /// <paramref name="userSids"/>, a group grant for <paramref name="groupSids"/>. Fail-closed: a resolver failure or incomplete group
+    /// resolution yields <see cref="UnmaskCoverage.None"/>, so the columns stay masked.
     /// </summary>
     ValueTask<UnmaskCoverage> ResolveAsync(
-        IReadOnlyCollection<Sid> subjects,
+        IReadOnlySet<Sid> userSids,
+        IReadOnlySet<Sid> groupSids,
         bool groupsComplete,
         TableIdentifier table,
         CancellationToken ct = default);
@@ -101,19 +103,20 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
     }
 
     public async ValueTask<UnmaskCoverage> ResolveAsync(
-        IReadOnlyCollection<Sid> subjects,
+        IReadOnlySet<Sid> userSids,
+        IReadOnlySet<Sid> groupSids,
         bool groupsComplete,
         TableIdentifier table,
         CancellationToken ct = default)
     {
-        if (!groupsComplete || subjects is null || subjects.Count == 0)
+        if (!groupsComplete || userSids is null || groupSids is null || userSids.Count + groupSids.Count == 0)
         {
             return UnmaskCoverage.None;
         }
 
         try
         {
-            var subjectKey = BuildSubjectKey(subjects);
+            var subjectKey = $"{BuildSubjectKey(userSids)}\n{BuildSubjectKey(groupSids)}";
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var startGlobalGen = Volatile.Read(ref _globalGeneration);
@@ -130,7 +133,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
                     _cache.TryRemove(key);
                 }
 
-                var entry = await LoadAsync(subjects, table, ct).ConfigureAwait(false);
+                var entry = await LoadAsync(userSids, groupSids, table, ct).ConfigureAwait(false);
                 if (!IsSameGeneration(startGlobalGen))
                 {
                     if (attempt == 0)
@@ -171,12 +174,13 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
     }
 
     private async Task<CachedCoverage> LoadAsync(
-        IReadOnlyCollection<Sid> subjects,
+        IReadOnlySet<Sid> userSids,
+        IReadOnlySet<Sid> groupSids,
         TableIdentifier table,
         CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        var grants = await _consents.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
+        var grants = await _consents.GetActiveUnmaskGrantsForSubjectsAsync(userSids.Union(groupSids), table, now, ct).ConfigureAwait(false);
 
         var wholeTable = false;
         HashSet<string>? columns = null;
@@ -185,7 +189,8 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
         {
             if (grant.GrantKind != PermissionGrantKind.Unmask
                 || grant.Effect != ConsentEffect.Allow
-                || !grant.IsActive(now, _grantLimits))
+                || !grant.IsActive(now, _grantLimits)
+                || !GranteeMatcher.MatchesGrant(grant.GranteeType, grant.GranteeSid, userSids.FirstOrDefault(), groupSids, userSids))
             {
                 continue;
             }
@@ -232,7 +237,7 @@ public sealed class UnmaskGrantResolver : IUnmaskGrantResolver, IGovernanceCache
     private bool IsSameGeneration(long startGlobalGen) =>
         Volatile.Read(ref _globalGeneration) == startGlobalGen;
 
-    private static string BuildSubjectKey(IReadOnlyCollection<Sid> subjects)
+    private static string BuildSubjectKey(IReadOnlySet<Sid> subjects)
     {
         var values = new string[subjects.Count];
         var i = 0;

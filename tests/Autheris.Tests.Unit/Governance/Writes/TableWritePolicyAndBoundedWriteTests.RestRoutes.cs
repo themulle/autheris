@@ -322,6 +322,40 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         row["small"].ShouldBe(0.5d);
     }
 
+    /// <summary>A number is written with the digits the caller sent, as far as a column type can hold them, and never as zero.</summary>
+    [Theory]
+    [InlineData("6.62607015e-34", 6.62607015e-34)]
+    [InlineData("1.23456789012345e-20", 1.23456789012345e-20)]
+    [InlineData("-4.9e-324", -4.9e-324)]
+    [InlineData("1.5e300", 1.5e300)]
+    public void RowWrite_SmallAndLargeNumbers_StayDoubles(string literal, double expected)
+    {
+        DatasetRowWriteEndpoints.TryParseRow($"{{\"v\":{literal}}}", out var row).ShouldBeTrue();
+
+        row["v"].ShouldBeOfType<double>().ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("0.1", "0.1")]
+    [InlineData("0.0000000000000000000000000001", "0.0000000000000000000000000001")]
+    [InlineData("1.0000000000000000000000000000000000", "1.0000000000000000000000000000")]
+    [InlineData("0.12345678901234567890123456789012345", "0.1234567890123456789012345679")]
+    [InlineData("0.0", "0.0")]
+    [InlineData("12300e-2", "123.00")]
+    public void RowWrite_DecimalsStayDecimals(string literal, string expected)
+    {
+        DatasetRowWriteEndpoints.TryParseRow($"{{\"v\":{literal}}}", out var row).ShouldBeTrue();
+
+        row["v"].ShouldBeOfType<decimal>().ShouldBe(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData("1e-400")]
+    [InlineData("1e400")]
+    [InlineData("1e-99999999999999999999")]
+    public void RowWrite_ANumberNoTypeCanHold_IsRefused(string literal) =>
+        DatasetRowWriteEndpoints.TryParseRow($"{{\"v\":{literal}}}", out _).ShouldBeFalse();
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("""{"param_id":9223372036854775808}""")]

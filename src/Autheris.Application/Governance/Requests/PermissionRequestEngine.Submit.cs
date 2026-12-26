@@ -60,6 +60,11 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentRequestException("VALIDATION_ERROR", "Grantee reference is required.");
         }
 
+        if (NamesAGroupAsPerson(callerCtx, submission.GranteeType, submission.GranteeRef))
+        {
+            throw new ConsentRequestException("VALIDATION_ERROR", GroupNeedsGroupTypeMessage);
+        }
+
         if (submission.RequestKind != ConsentRequestKind.Data && submission.RequestedWriteRules is { Count: > 0 })
         {
             throw new ConsentRequestException("VALIDATION_ERROR", "Write rules are supported for Data requests only.");
@@ -250,7 +255,7 @@ public sealed partial class PermissionRequestEngine
 
         if (_notificationDispatcher is not null)
         {
-            await DispatchBestEffortAsync(
+            await _notificationDispatcher.DispatchBestEffortAsync(
                 new GovernanceNotificationMessage(
                     AuditEventTypes.PermissionRequested,
                     string.Empty,
@@ -259,6 +264,7 @@ public sealed partial class PermissionRequestEngine
                     prepared.CreatedAt,
                     ObjectName: FormatTargetObject(created),
                     Justification: prepared.NormalizedJustification),
+                _logger,
                 ct).ConfigureAwait(false);
         }
 
@@ -851,6 +857,22 @@ public sealed partial class PermissionRequestEngine
                     coveringGrantId: coveringId);
             }
         }
+    }
+
+    private const string GroupNeedsGroupTypeMessage = "A group reference needs the grantee type GROUP.";
+
+    /// <summary>
+    /// True when a user or service principal grantee carries the reference of a group: a realm group key, a <c>group:</c> reference or a group of
+    /// the caller. A grant under the wrong type would never apply, and approvers and the audit log would see a person.
+    /// </summary>
+    private static bool NamesAGroupAsPerson(SecurityPrincipalContext caller, GranteeType granteeType, string granteeRef)
+    {
+        var reference = granteeRef.Trim();
+        return granteeType != GranteeType.Group
+            && !string.Equals(caller.UserSid.Value, reference, StringComparison.OrdinalIgnoreCase)
+            && (SidFormat.IsRealmGroupKey(reference)
+                || reference.StartsWith("group:", StringComparison.OrdinalIgnoreCase)
+                || caller.GroupSids.Any(g => string.Equals(g.Value, reference, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static bool IsGranteeCallerOrOwnGroup(

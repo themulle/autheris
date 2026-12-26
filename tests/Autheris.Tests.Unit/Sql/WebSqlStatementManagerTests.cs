@@ -289,8 +289,8 @@ public sealed partial class WebSqlStatementManagerTests : IDisposable
         var s3 = await smallManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 3"), TestUser, TestOwner, TimeSpan.FromSeconds(1));
         s3.State.ShouldBe("FINISHED");
 
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            smallManager.GetStatusOrWaitAsync(s1.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1)));
+        var p1 = await smallManager.GetStatusOrWaitAsync(s1.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1));
+        (p1.State, p1.Data, p1.ErrorCode).ShouldBe(("FAILED", null, WebSqlStatementManager.ResultReleasedCode));
 
         var p2 = await smallManager.GetStatusOrWaitAsync(s2.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(1));
         p2.State.ShouldBe("FINISHED");

@@ -280,7 +280,7 @@ public static partial class SemanticWebSqlParser
 
         var (innerLimit, innerOffset) = ExtractPagination(innerPagination);
         var reducedHaving = SemanticPostProcessorSupport.Checked(ReduceOptionalFilters(innerSpec.Having, mergedParameters), "HAVING clause");
-        SemanticPostProcessorSupport.EnsureHavingAndOrderBy(reducedHaving, innerOrderBy, projections);
+        SemanticPostProcessorSupport.EnsureNamesHaveValues(projections, groupByDims, requestedMetrics, reducedHaving, innerOrderBy, outerWhere, outerOrderBy);
         var timeGranularity = ValidateAndResolveTimeGrain(
             groupByDims,
             projections,

@@ -69,6 +69,44 @@ public abstract partial class GovernanceUpgradeTestsBase
         await RunAsync(cs, GovernanceMigrationMode.Verify);
     });
 
+    /// <summary>The two queries of runbook section 4.ak7 run on the current schema and list the unmask grants whose effect changed.</summary>
+    [Fact]
+    public Task RunbookQueriesOfUnmaskGrants_ListTheGrantsWhoseEffectChanged() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+        await ExecAsync(cs, "INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active) VALUES ('t-unmask', 'Database', 'src', 'sch', 'tbl', 'tbl', 1)");
+        foreach (var column in new[] { "salary", "region" })
+        {
+            await ExecAsync(cs, $"INSERT INTO TABLE_COLUMNS (id, table_id, column_name, data_type) VALUES ('u-{column}', 't-unmask', '{column}', 'text')");
+        }
+
+        await ExecAsync(cs, "INSERT INTO COLUMN_MASK_OVERRIDES (id, scope, table_column_id, code, mask_function, updated_by, updated_at) " +
+            $"VALUES ('20420000-0000-0000-0000-000000000002', 'local', 'u-salary', NULL, 'NULLIFY', 'steward', {OverrideAt})");
+        await ExecAsync(cs, "INSERT INTO IDENTITY_GROUPS (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid) " +
+            $"VALUES ('corp', 'analysts', 'e1', 'Analysts', {OverrideAt}, {OverrideAt}, 'S-1-5-21-1-1-1-500')");
+
+        async Task UnmaskAsync(string id, string type, string sid, string from, string? columns, string kind = "UNMASK") =>
+            await ExecAsync(cs, "INSERT INTO CONSENTS (id, table_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, grant_kind, target_columns) " +
+                $"VALUES ('{id}', 't-unmask', 'ALLOW', '{type}', '{sid}', '{from}T00:00:00+00:00', '2099-01-01T00:00:00+00:00', 0, '{kind}', {(columns is null ? "NULL" : $"'{columns}'")})");
+
+        await UnmaskAsync("known-group", "USER", "S-1-5-21-1-1-1-500", "2026-05-01", "[\"salary\"]");
+        await UnmaskAsync("realm-group", "SERVICE_PRINCIPAL", "realm:corp:analysts", "2026-05-01", "[\"salary\"]");
+        await UnmaskAsync("user-as-group", "GROUP", "corp|alice", "2026-05-01", "[\"salary\"]");
+        await UnmaskAsync("fits", "GROUP", "S-1-5-21-1-1-1-500", "2026-05-01", "[\"salary\"]");
+        await UnmaskAsync("whole-before", "USER", "corp|bob", "2026-05-01", null);
+        await UnmaskAsync("whole-after", "USER", "corp|carol", "2026-07-01", "[]");
+        await UnmaskAsync("data", "USER", "corp|dave", "2026-07-01", null, kind: "DATA");
+
+        var mismatched = RunbookQuery("4.ak7");
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM ({mismatched}) q")).ShouldBe(3);
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM ({mismatched}) q WHERE q.id IN ('known-group', 'realm-group', 'user-as-group')")).ShouldBe(3);
+
+        var wholeTable = RunbookQuery("4.ak7", index: 1);
+        (await CountAsync(cs, $"SELECT COUNT(*) FROM ({wholeTable}) q WHERE q.column_name = 'salary'")).ShouldBe(2);
+        (await QueryAsync(cs, $"SELECT q.id FROM ({wholeTable}) q WHERE q.override_after_grant = 1")).ShouldBe("whole-before");
+    });
+
     /// <summary>A query of a runbook section without its ORDER BY (SQL Server refuses one in a derived table).</summary>
     private static string RunbookQuery(string sectionNumber, int index = 0)
     {

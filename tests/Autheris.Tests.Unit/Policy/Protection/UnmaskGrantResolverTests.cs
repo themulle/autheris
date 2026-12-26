@@ -55,7 +55,8 @@ public sealed class UnmaskGrantResolverTests
         }
 
         public ValueTask<UnmaskCoverage> Resolve(bool groupsComplete = true, params Sid[] subjects) =>
-            Sut.ResolveAsync(subjects.Length == 0 ? [User] : subjects, groupsComplete, Table);
+            Sut.ResolveAsync(
+                subjects.Where(static s => s != Group).DefaultIfEmpty(User).ToHashSet(), subjects.Where(static s => s == Group).ToHashSet(), groupsComplete, Table);
 
         public void Dispose()
         {
@@ -76,6 +77,23 @@ public sealed class UnmaskGrantResolverTests
         var coverage = await h2.Resolve();
         coverage.Covers("EMAIL").ShouldBeTrue();
         coverage.Covers("salary").ShouldBeFalse();
+    }
+
+    /// <summary>A grant counts only for the subjects of its grantee type, whatever identifier it stores.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(GranteeType.ServicePrincipal, true, false)]
+    [InlineData(GranteeType.User, true, false)]
+    [InlineData(GranteeType.Group, true, true)]
+    [InlineData(GranteeType.Group, false, false)]
+    [InlineData(GranteeType.ServicePrincipal, false, true)]
+    [InlineData(GranteeType.User, false, true)]
+    public async Task A_grant_matches_by_its_grantee_type(GranteeType type, bool groupIdentifier, bool covers)
+    {
+        using var h = new Harness();
+        await h.Consents.CreateConsentAsync(Unmask(groupIdentifier ? Group : User, type));
+
+        (await h.Resolve(true, User, Group)).IsEmpty.ShouldBe(!covers);
     }
 
     [Fact]

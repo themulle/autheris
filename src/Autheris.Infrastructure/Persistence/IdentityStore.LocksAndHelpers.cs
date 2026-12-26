@@ -207,6 +207,7 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
         {
             Id = userKey,
             ExternalId = user.ExternalId ?? userKey,
+            DeactivatedAt = user.Active ? null : user.DeactivatedAt,
             ObjectSid = user.ResolvedObjectSid,
             OnPremisesImmutableId = user.ResolvedOnPremisesImmutableId,
             UserPrincipalName = user.ResolvedUserPrincipalName?.Trim().ToLowerInvariant(),

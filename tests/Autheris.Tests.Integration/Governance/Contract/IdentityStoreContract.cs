@@ -293,6 +293,9 @@ public abstract class IdentityStoreContract : GovernanceContractBase
         var read = (await Repo.GetUserAsync(Realm, key)).ShouldNotBeNull();
         read.Active.ShouldBeFalse();
         read.DeactivatedAt.ShouldNotBeNull();
+
+        await Repo.UpsertUserAsync(read with { Active = true }, Realm);
+        (await Repo.GetUserAsync(Realm, key))!.DeactivatedAt.ShouldBeNull("an active user carries no deactivation time");
     }
 
     [RequiresContainerRuntimeFact]

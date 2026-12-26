@@ -746,7 +746,7 @@ public sealed partial class MaskedCatalogTextTests
     private sealed class WholeTableUnmask : Autheris.Application.Policy.Protection.IUnmaskGrantResolver
     {
         public ValueTask<Autheris.Application.Policy.Protection.UnmaskCoverage> ResolveAsync(
-IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlySet<Sid> userSids, IReadOnlySet<Sid> groupSids, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new Autheris.Application.Policy.Protection.UnmaskCoverage(wholeTable: true, new HashSet<string>()));
     }
 }

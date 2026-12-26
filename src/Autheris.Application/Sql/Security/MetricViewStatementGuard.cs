@@ -59,13 +59,17 @@ public static class MetricViewStatementGuard
             restrictNegatedFilters);
     }
 
+    /// <param name="callerEnforcedGroupSize">
+    /// The minimum group size a gateway-planned read enforces on its result itself; up to that size the groups below the minimum are returned.
+    /// 0 for every other statement: the source removes them.
+    /// </param>
     public static MetricViewGuardResult Enforce(
         string sql,
         IReadOnlyDictionary<TableIdentity, TableMetadata> tables,
         IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions,
         DatabaseDialect dialect,
         int minGroupSize,
-        bool restrictNegatedFilters)
+        bool restrictNegatedFilters, int callerEnforcedGroupSize = 0)
     {
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(decisions);
@@ -255,7 +259,7 @@ public static class MetricViewStatementGuard
             }
         }
 
-        if (countMeasure is not null)
+        if (countMeasure is not null && effectiveK > callerEnforcedGroupSize)
         {
             var augmented = InjectHiddenCountMeasure(sql, tree, countMeasure, HiddenCountAlias, effectiveK);
             return new MetricViewGuardResult(augmented, HiddenCountAlias, effectiveK, countMeasure);

@@ -292,7 +292,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         }
 
         var (keptGroups, suppressedList) = SemanticGroupSizePolicy.SplitSmallGroups(
-            builtGroups, g => effectiveMinGroupSize > 1 && g.Count < effectiveMinGroupSize, g => g.Count, grouped: plan.GroupByDimensions.Count > 0 || plan.TimeGranularity is not null);
+            builtGroups, g => effectiveMinGroupSize > 1 && g.Count < effectiveMinGroupSize, static g => g.Count, static g => g.GroupKey, grouped: plan.GroupByDimensions.Count > 0 || plan.TimeGranularity is not null);
         int suppressedGroups = suppressedList.Count;
         long suppressedRows = suppressedList.Sum(g => g.Count);
 

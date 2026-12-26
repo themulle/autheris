@@ -2,6 +2,7 @@ namespace Autheris.Application.Policy.Pdp;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Paging;
@@ -15,6 +16,16 @@ public static class EffectiveAccessDefaults
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
+
+    internal const int MaxSubjectLength = 256;
+
+    /// <summary>
+    /// The form of a subject identifier in an access report or explanation: a SID, an object id, a user name or the realm-qualified
+    /// identifier (<c>realm|key</c>) of a user or application without a Windows SID.
+    /// </summary>
+    internal static bool IsSubjectId([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? value) =>
+        value is { Length: > 0 and <= MaxSubjectLength }
+        && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '@' or '-' or '|' or '/' or '\\' or '$' or '+' or '=');
 }
 
 /// <summary>Outcome of an effective-access report request.</summary>

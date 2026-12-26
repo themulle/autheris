@@ -27,7 +27,7 @@ public abstract partial class GovernanceUpgradeTestsBase
         ("varchar(20)", "GTE", "1000", "ALLOW"), ("varchar(20)", "NEQ", "5", "ALLOW"), ("varchar(20)", "EQ", "5", "DENY"), ("varchar(20)", "IN", "[\"a\", 5]", "DENY"),
     ];
 
-    /// <summary>The query of runbook section 4.ak7 runs on the schema of 3.4.0 and lists exactly the values that a decision refuses.</summary>
+    /// <summary>The query of runbook section 4.ak8 runs on the schema of 3.4.0 and lists exactly the values that a decision refuses.</summary>
     [Fact]
     public Task RunbookQuery_ListsTheRowFilterValuesThatDoNotFit_OnThePreviousSchema() => WithDbAsync(async db =>
     {
@@ -52,7 +52,7 @@ public abstract partial class GovernanceUpgradeTestsBase
         }
 
         expected.Count.ShouldBe(12);
-        var query = RunbookQuery("4.ak7", string.Equals(Engine, "SqlServer", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+        var query = RunbookQuery("4.ak8", string.Equals(Engine, "SqlServer", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
         (await CountAsync(cs, $"SELECT COUNT(*) FROM ({query}) q")).ShouldBe(expected.Count);
         foreach (var id in expected)
         {

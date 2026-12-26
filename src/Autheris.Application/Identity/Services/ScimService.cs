@@ -86,7 +86,7 @@ public sealed partial class ScimService : IScimService
             DisplayName: user.DisplayName,
             Email: user.Email,
             Active: user.Active,
-            DeactivatedAt: user.DeactivatedAt,
+            DeactivatedAt: user.Active ? null : user.DeactivatedAt,
             CreatedAt: user.CreatedAt ?? now,
             UpdatedAt: now,
             ObjectSid: user.ResolvedObjectSid,
@@ -133,7 +133,7 @@ public sealed partial class ScimService : IScimService
             DisplayName: user.DisplayName,
             Email: user.Email,
             Active: user.Active,
-            DeactivatedAt: user.DeactivatedAt,
+            DeactivatedAt: user.Active ? null : user.DeactivatedAt,
             CreatedAt: existing.CreatedAt,
             UpdatedAt: now,
             ObjectSid: user.ResolvedObjectSid,
@@ -224,7 +224,8 @@ public sealed partial class ScimService : IScimService
 
         var updated = existing with
         {
-            Active = activeStatus,
+            Active = true,
+            DeactivatedAt = null,
             UserName = state.UserName,
             ExternalId = state.ExternalId ?? existing.ExternalId,
             DisplayName = state.DisplayName,

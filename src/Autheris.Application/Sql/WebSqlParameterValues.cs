@@ -38,12 +38,7 @@ public static class WebSqlParameterValues
                     return integer;
                 }
 
-                if (element.TryGetDecimal(out var number))
-                {
-                    return number;
-                }
-
-                return element.GetDouble();
+                return Common.Serialization.JsonNumbers.DecimalOrDouble(element) ?? element.GetDouble();
             default:
                 throw new ArgumentException("SQL parameters must be scalar values (string, number, boolean or null).");
         }

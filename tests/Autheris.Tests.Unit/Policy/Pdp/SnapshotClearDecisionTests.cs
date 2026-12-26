@@ -19,6 +19,7 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Governance;
+using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TrinoSqlEngine.Governance;
@@ -153,6 +154,66 @@ public sealed class SnapshotClearDecisionTests
         (await f.LevelAsync("region")).ShouldBe(ColumnAccessLevel.Mask, "the unmask grant does not cover it");
     }
 
+    public static TheoryData<string, Consent[]> GrantShapes => new()
+    {
+        { "no column rules", [Grant()] },
+        { "no column rules, row filter", [Grant(ConsentGrantSource.ConsentRequest, [Region("EU")])] },
+        { "no column rules, row scope", [Scoped(Grant())] },
+        { "recorded, row scope", [Scoped(Grant(Rule("salary", ColumnRuleOrigin.Snapshot), Rule("region", ColumnRuleOrigin.Snapshot)))] },
+        { "two signatures", [Grant(ConsentGrantSource.ConsentRequest, [Region("EU")]), Grant(ConsentGrantSource.ConsentRequest, [Region("US")], Rule("salary", null), Rule("region", null))] },
+        { "baseline only", [] }
+    };
+
+    /// <summary>An unmask grant lifts a column that only a mask override protects, whatever the data grant looks like, and no other column.</summary>
+    [Theory]
+    [MemberData(nameof(GrantShapes))]
+    public async Task An_unmask_grant_releases_a_column_that_only_an_override_masks_under_every_grant_shape(string shape, Consent[] grants)
+    {
+        foreach (var unmasked in new[] { false, true })
+        {
+            var f = new Fixture { Unmasked = unmasked ? ["salary"] : [], TableClass = grants.Length == 0 ? ProtectionClass.Public : ProtectionClass.Confidential };
+            foreach (var grant in grants)
+            {
+                f.Add(grant);
+            }
+
+            f.AddOverride("salary");
+            f.AddOverride("region");
+
+            var decision = await f.DecideAsync();
+
+            decision.IsAllowed.ShouldBeTrue(shape + string.Join(' ', decision.DeniedReasons));
+            decision.GetEffectiveColumnAccess("salary", f.Table).ShouldBe(unmasked ? ColumnAccessLevel.Clear : ColumnAccessLevel.Mask, shape);
+            decision.GetEffectiveColumnAccess("region", f.Table).ShouldBe(ColumnAccessLevel.Mask, shape);
+            (decision.PerCellColumns?.Signatures.All(s => s.ColumnAccess["region"] == ColumnAccessLevel.Mask) ?? true).ShouldBeTrue(shape);
+        }
+    }
+
+    [Theory]
+    [InlineData("masked by a consent")]
+    [InlineData("credentials")]
+    public async Task An_unmask_grant_never_lifts_another_restriction_of_the_column(string restriction)
+    {
+        var f = new Fixture { Unmasked = ["salary"], SalaryCategory = restriction == "credentials" ? ClassificationScopes.CredentialsCode : null };
+        f.Add(Grant());
+        if (restriction == "masked by a consent")
+        {
+            f.Add(new Consent
+            {
+                TableIdentifier = f.Table.Identifier,
+                Effect = ConsentEffect.Deny,
+                GranteeSid = User,
+                ValidFrom = Now.AddDays(-1),
+                ValidTo = Now.AddDays(30),
+                ColumnRules = [new ConsentColumnRule { ColumnName = "salary", AccessLevel = ColumnAccessLevel.Mask }]
+            });
+        }
+
+        f.AddOverride("salary");
+
+        (await f.LevelAsync("salary")).ShouldNotBe(ColumnAccessLevel.Clear, restriction);
+    }
+
     [Fact]
     public async Task One_releasing_grant_is_enough_among_grants_for_all_rows()
     {
@@ -213,6 +274,29 @@ public sealed class SnapshotClearDecisionTests
         decision.ColumnAccess["salary"].ShouldBe(expected);
     }
 
+    /// <summary>An effective unmasked profile reads a recorded column in clear, so a write may address it as well.</summary>
+    [Theory]
+    [InlineData(MaskingPolicyMode.Unmasked, ProtectionClass.Confidential, ColumnAccessLevel.Clear)]
+    [InlineData(MaskingPolicyMode.Unmasked, ProtectionClass.Secret, ColumnAccessLevel.Mask)]
+    [InlineData(MaskingPolicyMode.Default, ProtectionClass.Confidential, ColumnAccessLevel.Mask)]
+    public async Task A_profile_releases_a_recorded_column_for_a_read_and_for_a_write_alike(MaskingPolicyMode mode, ProtectionClass tableClass, ColumnAccessLevel expected)
+    {
+        foreach (var scope in new[] { WriteRowScope.OwnRows, WriteRowScope.AllRows })
+        {
+            var f = new Fixture { TableClass = tableClass, Profile = mode };
+            var grant = Grant(Rule("salary", ColumnRuleOrigin.Snapshot), Rule("region", ColumnRuleOrigin.Snapshot));
+            grant.WriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["region"], scope, null, null)];
+            f.Add(grant);
+            f.AddOverride("salary");
+
+            (await f.LevelAsync("salary")).ShouldBe(expected);
+            var write = await f.DecideAsync(AccessOperation.Update);
+
+            write.IsAllowed.ShouldBeTrue(string.Join(' ', write.DeniedReasons));
+            write.GetEffectiveColumnAccess("salary", f.Table).ShouldBe(expected, scope.ToString());
+        }
+    }
+
     /// <summary>The cached decision keeps which columns are unreleased, so a mask that is added later applies to a cache hit as well.</summary>
     [Fact]
     public async Task A_cached_decision_is_masked_as_soon_as_the_override_exists()
@@ -267,6 +351,12 @@ public sealed class SnapshotClearDecisionTests
     private static ConsentRowFilter Region(string value) =>
         new() { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = $"\"{value}\"" };
 
+    private static Consent Scoped(Consent consent)
+    {
+        consent.RowScope = [new GrantRowScopeEntry("region_acl", new Dictionary<string, System.Text.Json.JsonElement>())];
+        return consent;
+    }
+
     private static Consent Grant(params ConsentColumnRule[] rules) => Grant(ConsentGrantSource.ConsentRequest, [], rules);
 
     private static Consent Grant(ConsentGrantSource source, IReadOnlyList<ConsentRowFilter> filters, params ConsentColumnRule[] rules) => new()
@@ -288,6 +378,9 @@ public sealed class SnapshotClearDecisionTests
         public CountingClassificationRepository Store { get; } = new();
         public InMemoryConsentCacheService? Cache { get; init; }
         public string[] Unmasked { get; init; } = [];
+        public ProtectionClass? TableClass { get; init; }
+        public string? SalaryCategory { get; init; }
+        public MaskingPolicyMode? Profile { get; init; }
 
         public TableMetadata Table { get; } = new()
         {
@@ -336,6 +429,16 @@ public sealed class SnapshotClearDecisionTests
             var time = new Autheris.Tests.Unit.Governance.Classification.AdjustableClassificationTimeProvider(Now);
             var options = Options.Create(new GatewayOptions { DataMasking = new DataMaskingOptions() });
             var masking = new SqlDataMaskingProvider(options, timeProvider: time);
+            var rows = new RowPolicyFactory(new PolicyPredicateRenderer());
+            var resolver = new ClassificationAccessResolver(masking, Store, time);
+            var regions = new VirtualFilter
+            {
+                Name = "region_acl",
+                Source = "prod",
+                EvaluationMode = RowPolicyEvaluationMode.Live,
+                KeyColumns = ["acl.region"],
+                Structured = new StructuredFilterDefinition { From = new TableIdentifier("prod", "dbo", "acl"), FromAlias = "acl" }
+            };
             return new AccessDecisionPoint(
                 options,
                 resolutionService: new ConsentResolutionService(timeProvider: time),
@@ -343,18 +446,42 @@ public sealed class SnapshotClearDecisionTests
                 cacheService: Cache,
                 mandatoryFilters: NullMandatoryRowFilterResolver.Instance,
                 policyDependencyIndex: NoRowPolicyDependencyIndex.Instance,
-                typedPolicies: new TypedPolicySources(
-                    new RowPolicyFactory(new PolicyPredicateRenderer()),
-                    new ColumnMaskPolicyFactory(masking),
-                    ClassificationResolver: new ClassificationAccessResolver(masking, Store, time)),
+                accessProfileCache: Profile is { } mode
+                    ? new StubAccessProfileCache { Profiles = [new AccessProfile { ProfileId = "p", Name = "p", MaskingMode = mode, TargetTables = ["*.*"] }] }
+                    : null,
+                typedPolicies: new TypedPolicySources(rows, new ColumnMaskPolicyFactory(masking), ClassificationResolver: resolver),
                 timeProvider: time,
+                rowScopeCompiler: new RowScopeCompiler(
+                    new FixedSnapshot(new VirtualFilterSnapshot(1, [regions], [])), new StructuredFilterSqlBuilder(), rowPolicyFactory: rows, classificationResolver: resolver, timeProvider: time),
+                protectionProvider: TableClass is null && SalaryCategory is null ? null : new FixedProtection(TableClass ?? ProtectionClass.Confidential, SalaryCategory),
                 unmaskResolver: new FixedUnmask(Unmasked));
         }
     }
 
     private sealed class FixedUnmask(string[] columns) : IUnmaskGrantResolver
     {
-        public ValueTask<UnmaskCoverage> ResolveAsync(IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<UnmaskCoverage> ResolveAsync(IReadOnlySet<Sid> userSids, IReadOnlySet<Sid> groupSids, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new UnmaskCoverage(wholeTable: false, columns.ToHashSet(StringComparer.OrdinalIgnoreCase)));
+    }
+
+    private sealed class FixedSnapshot(VirtualFilterSnapshot snapshot) : IVirtualFilterSnapshotProvider
+    {
+        public ValueTask<VirtualFilterSnapshot> GetAsync(CancellationToken ct = default) => ValueTask.FromResult(snapshot);
+
+        public void Invalidate()
+        {
+        }
+    }
+
+    private sealed class FixedProtection(ProtectionClass tableClass, string? salaryCategory) : IProtectionSnapshotProvider
+    {
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) => ValueTask.FromResult(new EffectiveProtection(
+            Container: new ContainerRef(ContainerKind.Domain, Guid.Empty),
+            OwnerGroupSid: null,
+            TableClass: tableClass,
+            DeclaredTableClass: tableClass,
+            TableMaskCategory: null,
+            Columns: new Dictionary<string, ColumnProtection>(StringComparer.OrdinalIgnoreCase) { ["salary"] = new(tableClass, salaryCategory) },
+            Visibility: CatalogVisibilityMode.Open));
     }
 }
