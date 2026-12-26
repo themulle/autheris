@@ -290,8 +290,9 @@ public sealed class ClassificationWorkflowStateMachineTests
     [Theory]
     [Trait("Category", "Security")]
     [InlineData(ClassificationScopes.CredentialsCode, true)]
-    [InlineData(ClassificationScopes.FinancialCode, false)]
-    public async Task Approve_AnotherMaskInPlaceOfCredentials_IsADowngrade(string stored, bool downgrade)
+    [InlineData(ClassificationScopes.FinancialCode, true)]
+    [InlineData(null, false)]
+    public async Task Approve_AnotherMaskInPlaceOfAStoredOne_IsADowngrade(string? stored, bool downgrade)
     {
         var f = ColumnClassificationFixture.Create(columnOverride: ProtectionClass.Confidential, columnMask: stored);
         using var epochs = new GovernanceEpochProvider(Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceEpochStore>());

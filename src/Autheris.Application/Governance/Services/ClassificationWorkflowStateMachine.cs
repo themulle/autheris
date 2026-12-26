@@ -640,9 +640,11 @@ public sealed class ClassificationWorkflowStateMachine : IClassificationWorkflow
                     continue;
                 }
 
-                // A column that names no mask keeps the stored one. Another category in place of CREDENTIALS, which no grant ever lifts, weakens it.
+                // A column that names no mask keeps the stored one. Another category may show more of the value, so replacing one counts as a downgrade;
+                // only CREDENTIALS, which no grant ever lifts, never weakens it.
                 isDowngrade |= writtenMask is not null
-                    && string.Equals(existingCol.EffectiveMaskCategory, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(existingCol.EffectiveMaskCategory)
+                    && !string.Equals(writtenMask, existingCol.EffectiveMaskCategory, StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(writtenMask, ClassificationScopes.CredentialsCode, StringComparison.OrdinalIgnoreCase);
                 var prevClass = existingCol.EffectiveClass.NormalizeOrConfidential();
                 if (writtenClass < prevClass)
