@@ -160,12 +160,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The metadata of the Iceberg REST catalog uses the names of the specification.
 - Startup warnings appear in the log, also for settings without effect.
 - An unmask grant applies only to the grantee type it names: a group grant to members, a user or service principal grant to that identity.
-  Grants whose reference and type do not fit together stop having an effect; list them with section 4.ak5 of the runbook before the upgrade.
+  Grants whose reference and type do not fit together stop having an effect; list them with section 4.ak7 of the runbook before the upgrade.
   A request for a user or service principal with a group reference is refused, and a request for a group of the decider counts as the
   decider's own, whatever its grantee type.
 - An unmask grant without columns shows every column of the table that only a mask override protects, also when the data grant names no
   columns or has row conditions, when there is no data grant, and when the override was added after the grant. Review these grants with
-  section 4.ak5 of the runbook.
+  section 4.ak7 of the runbook.
 - Approving a classification proposal keeps the stored mask category of a column that the proposal names no mask for. Replacing
   a stored category by another one, except by `CREDENTIALS`, needs the step-up of a downgrade.
 - Metric queries over REST and MCP return the requested metrics only. The measures behind a metric and the values per physical column

@@ -509,7 +509,36 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
 
-### 4.ak5 Unmask grants whose effect changed
+### 4.ak6 Grants created by access plans
+
+An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
+
+Earlier versions accepted a `rowFilter` in a plan and did not apply it: the grant covers all rows of the table. An empty column map created a grant on all columns. The filter text is not stored with the grant or in the audit entry, so review the grants that came from plans and compare them with the request that led to the plan.
+
+Such a grant has no grant source of its own: it is stored as `CONSENT_REQUEST` without a request id. List the active ones (PostgreSQL and SQL Server; on SQL Server write `SYSUTCDATETIME()` for `CURRENT_TIMESTAMP`, see [4.ak](#4ak-individual-grant-expiry-and-clamped-grants)); `column_rules = 0` means all columns:
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, t.source_name, t.schema_name, t.table_name, c.valid_from, c.valid_to, c.renewal_count,
+       (SELECT COUNT(*) FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id) AS column_rules
+FROM CONSENTS c
+JOIN TABLES t ON t.id = c.table_id
+WHERE c.grant_source = 'CONSENT_REQUEST' AND c.consent_request_id IS NULL AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'
+  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+ORDER BY c.valid_from;
+```
+
+Each applied plan also has one audit event. Its `details_json` names the plan (`planId`), the reason and, per principal, the planned columns; `occurred_at` equals `valid_from` of the grants of that plan (a renewed grant starts at its renewal):
+
+```sql
+SELECT occurred_at, actor_sid, target_table, details_json
+FROM AUDIT_LOG_ENTRIES
+WHERE event_type = 'ADMIN_APPLY_ACCESS'
+ORDER BY seq;
+```
+
+Both queries are read-only. Where the rows should have been restricted, revoke the grant and grant the access again with a row scope. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
+
+### 4.ak7 Unmask grants whose effect changed
 
 Two kinds of unmask grants behave differently since this version. Review both before the upgrade; the queries run on PostgreSQL and SQL Server and are read-only.
 
@@ -552,35 +581,6 @@ ORDER BY t.source_name, t.schema_name, t.table_name, tc.column_name, u.grantee_s
 ```
 
 `protected_since` is the last edit of the override. Where the column must stay masked for the grantee, revoke the grant and request one that names the intended columns. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
-
-### 4.ak6 Grants created by access plans
-
-An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
-
-Earlier versions accepted a `rowFilter` in a plan and did not apply it: the grant covers all rows of the table. An empty column map created a grant on all columns. The filter text is not stored with the grant or in the audit entry, so review the grants that came from plans and compare them with the request that led to the plan.
-
-Such a grant has no grant source of its own: it is stored as `CONSENT_REQUEST` without a request id. List the active ones (PostgreSQL and SQL Server; on SQL Server write `SYSUTCDATETIME()` for `CURRENT_TIMESTAMP`, see [4.ak](#4ak-individual-grant-expiry-and-clamped-grants)); `column_rules = 0` means all columns:
-
-```sql
-SELECT c.id, c.grantee_type, c.grantee_sid, t.source_name, t.schema_name, t.table_name, c.valid_from, c.valid_to, c.renewal_count,
-       (SELECT COUNT(*) FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id) AS column_rules
-FROM CONSENTS c
-JOIN TABLES t ON t.id = c.table_id
-WHERE c.grant_source = 'CONSENT_REQUEST' AND c.consent_request_id IS NULL AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'
-  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
-ORDER BY c.valid_from;
-```
-
-Each applied plan also has one audit event. Its `details_json` names the plan (`planId`), the reason and, per principal, the planned columns; `occurred_at` equals `valid_from` of the grants of that plan (a renewed grant starts at its renewal):
-
-```sql
-SELECT occurred_at, actor_sid, target_table, details_json
-FROM AUDIT_LOG_ENTRIES
-WHERE event_type = 'ADMIN_APPLY_ACCESS'
-ORDER BY seq;
-```
-
-Both queries are read-only. Where the rows should have been restricted, revoke the grant and grant the access again with a row scope. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 

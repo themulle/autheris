@@ -69,7 +69,7 @@ public abstract partial class GovernanceUpgradeTestsBase
         await RunAsync(cs, GovernanceMigrationMode.Verify);
     });
 
-    /// <summary>The two queries of runbook section 4.ak5 run on the current schema and list the unmask grants whose effect changed.</summary>
+    /// <summary>The two queries of runbook section 4.ak7 run on the current schema and list the unmask grants whose effect changed.</summary>
     [Fact]
     public Task RunbookQueriesOfUnmaskGrants_ListTheGrantsWhoseEffectChanged() => WithDbAsync(async db =>
     {
@@ -98,11 +98,11 @@ public abstract partial class GovernanceUpgradeTestsBase
         await UnmaskAsync("whole-after", "USER", "corp|carol", "2026-07-01", "[]");
         await UnmaskAsync("data", "USER", "corp|dave", "2026-07-01", null, kind: "DATA");
 
-        var mismatched = RunbookQuery("4.ak5");
+        var mismatched = RunbookQuery("4.ak7");
         (await CountAsync(cs, $"SELECT COUNT(*) FROM ({mismatched}) q")).ShouldBe(3);
         (await CountAsync(cs, $"SELECT COUNT(*) FROM ({mismatched}) q WHERE q.id IN ('known-group', 'realm-group', 'user-as-group')")).ShouldBe(3);
 
-        var wholeTable = RunbookQuery("4.ak5", index: 1);
+        var wholeTable = RunbookQuery("4.ak7", index: 1);
         (await CountAsync(cs, $"SELECT COUNT(*) FROM ({wholeTable}) q WHERE q.column_name = 'salary'")).ShouldBe(2);
         (await QueryAsync(cs, $"SELECT q.id FROM ({wholeTable}) q WHERE q.override_after_grant = 1")).ShouldBe("whole-before");
     });
