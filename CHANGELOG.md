@@ -22,23 +22,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Upgrade notes
-- Row writes over REST and GraphQL need a token with the scope `Sql.Write`, as DML over `/api/v1/sql` already does. Give the scope to clients that
-  write rows before the upgrade; a token without it gets `403 READ_ONLY_TOKEN`.
-- The class `SECRET` of a table or column can be lowered only through an approved classification proposal. The direct endpoints refuse it with
-  `PROTECTION_SECRET_LOWERING_FORBIDDEN`, also for administrators.
+- Row writes over REST and GraphQL: a token that carries scopes (`scp` or `scope` claim, also an empty one) needs the scope `Sql.Write`, otherwise
+  it gets `403 READ_ONLY_TOKEN`. Give the scope to clients that write rows with such a token before the upgrade. Callers without a scope claim
+  (Kerberos, ForwardAuth, Basic, Entra application tokens with `AppOnlyTokens=ReadWrite`, agent identities with `AccessMode=ReadWrite`, realm
+  tokens without scopes) write as before, with their grants. The refusal is audited as `WEBSQL_DML_REJECTED`.
+- HTTP API sync with a repository compares a commit with the tables of that repository in every domain. Two cases act on more tables than before:
+  a repository that syncs the same source name for two domains in separate requests deactivates the tables of the other domain each time (send
+  both domains in one request, or use two source names), and `retire` reaches the tables of that repository in every domain, whatever `domain`
+  says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
+  deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
+- Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
 
 ### Changed
 - `requireResolvableApprover` of a workflow route is gone from the answers of the admin API. It had no effect, because Data Governance can decide
   every request without another approver. The field is still accepted in requests and ignored.
-- An import of a semantic manifest that is not authorized to change the product of a model keeps the stored definition and metrics of that model.
-  Before, only the product stayed as it was.
+- An import of a semantic manifest that is not authorized to change the product of a model keeps the stored definition of that model and the
+  metrics over its measures. Before, only the product stayed as it was. This covers models that are part of the import. A model that the import
+  leaves out is still removed with its metrics, and a metric whose model was left out can be defined over another model.
 - HTTP API sync with a repository also finds the tables of that repository in domains the commit does not name. When a source moves to another
   domain, its tables in the former domain are deactivated and count for the commit order. Like every deactivation this needs the hash of the plan.
 - When memory for finished statement results is needed, results that nobody fetches any longer are released before those of a large account that is in use.
 
 ### Fixed
 - A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its
-  result when grants of others are written before it is fetched.
+  result when grants of others are written before it is fetched. It ends when a new query would be decided differently: after a change of the
+  definition, the column classes or the source masks of the product, also one of a base column that the product takes over only with its next
+  read, and after a Deny on the semantic model, a metric or an input metric. A caller whose only grant is one on a metric keeps the result too.
 - Semantic SQL applies `NULLS FIRST` and `NULLS LAST`, also in window functions, and accepts the entity prefix of a grouped dimension in `ORDER BY`.
 - Ratio and derived metrics are rounded to six decimals only at the end. A derived metric over a very small ratio no longer returns 0.
 - Cached access decisions are kept per exact subject. Only Windows SIDs and GUIDs are compared without case.
