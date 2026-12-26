@@ -18,7 +18,8 @@ using TrinoSqlEngine.Governance;
 /// parts from it, and code that holds rows without a database lets it filter them.
 /// <para>
 /// Rows are filtered here only when the whole row policy can be evaluated on a row. <see cref="EnsureRowsCanBeFiltered"/> refuses the request
-/// before the source is read, and a filter that cannot be evaluated never gives an empty result: that could not be told from "no data".
+/// before the source is read, and a typed policy that cannot be evaluated never gives an empty result: that could not be told from "no data". A
+/// filter that exists as text only cannot be checked before; rows it cannot decide are left out.
 /// </para>
 /// </summary>
 public sealed class EffectiveTablePolicy
@@ -83,11 +84,13 @@ public sealed class EffectiveTablePolicy
     {
         if (!_rowsCanBeFiltered.Value)
         {
-            throw new GatewayForbiddenException(_decision.HasMandatoryRowPolicy
-                ? $"Virtual filters ({string.Join(", ", _decision.AppliedVirtualFilters ?? [])}) cannot be enforced on this data source; it does not filter in the database."
-                : "The row policy of the table cannot be enforced on this data source; it does not filter in the database.");
+            throw Refusal();
         }
     }
+
+    private GatewayForbiddenException Refusal() => new(_decision.HasMandatoryRowPolicy
+        ? $"Virtual filters ({string.Join(", ", _decision.AppliedVirtualFilters ?? [])}) cannot be enforced on this data source; it does not filter in the database."
+        : "The row policy of the table cannot be enforced on this data source; it does not filter in the database.");
 
     /// <summary>True when the whole row policy can be evaluated on a row that was already read.</summary>
     public bool RowsCanBeFiltered => _rowsCanBeFiltered.Value;
@@ -102,9 +105,13 @@ public sealed class EffectiveTablePolicy
         }
 
         EnsureRowsCanBeFiltered();
-        return RowPolicy is { } policy
-            ? PolicyPredicateRowEvaluator.Filter(rows, policy.Predicate, _metadata!)
-            : InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters);
+        if (RowPolicy is not { } policy)
+        {
+            return InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters);
+        }
+
+        // A value of a row can show only now that the policy has no equal outside of the database.
+        return PolicyPredicateRowEvaluator.TryFilter(rows, policy.Predicate, _metadata!, out var kept) == RowPredicateOutcome.Enforceable ? kept : throw Refusal();
     }
 
     /// <summary><see cref="FilterRows"/> for one row.</summary>

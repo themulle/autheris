@@ -107,6 +107,20 @@ public sealed class EffectiveTablePolicyTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
+    public void A_row_value_the_policy_cannot_compare_refuses_the_rows_instead_of_dropping_all_of_them()
+    {
+        var table = Orders with { Columns = [new TableColumn { ColumnName = "amount", DataType = "double precision" }] };
+        var atLeastOne = PolicyPredicate.Create(
+            new BinaryExpression(new ColumnReference(new SqlQualifiedName("amount")), BinaryOperator.GreaterThanOrEqual, new LiteralExpression(1L, LiteralType.Integer)), new Dictionary<string, PolicyValue>());
+        var policy = EffectiveTablePolicy.Of(Allowed().WithAdditionalRowPolicy(PolicyOf(atLeastOne)), table);
+        static IReadOnlyDictionary<string, object?> Amount(double value) => new Dictionary<string, object?> { ["amount"] = value };
+
+        policy.FilterRows([Amount(0.5), Amount(2)]).Count.ShouldBe(1);
+        Should.Throw<GatewayForbiddenException>(() => policy.FilterRows([Amount(2), Amount(double.NaN)]));
+    }
+
+    [Fact]
     public void A_filter_that_exists_as_text_is_filtered_in_memory_and_is_not_typed()
     {
         var policy = EffectiveTablePolicy.Of(
