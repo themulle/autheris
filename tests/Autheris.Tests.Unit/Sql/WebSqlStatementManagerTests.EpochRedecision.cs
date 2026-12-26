@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Sql.Interfaces;
@@ -461,14 +462,35 @@ public sealed partial class WebSqlStatementManagerTests
         await AssertNoRowsAsync(idB);
     }
 
-    private const string SemanticSql = "SELECT * FROM semantic.dbo.orders_model";
-    private static readonly TableIdentifier SemanticModel = new("semantic", "dbo", "orders_model");
-
-    [Fact]
+    /// <summary>A statement names a product by its short name; its policy is recorded under the catalog identity.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "Security")]
-    public async Task SemanticStatement_WithBackingTablesUnchanged_ServesTheRowsAfterAnEpochChange()
+    public async Task ProductStatement_FollowsTheAccessToTheProductAfterAnEpochChange(bool revoked)
     {
-        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, composedOf: [SemanticModel]);
+        var product = BigTableMeta() with { Identifier = Autheris.Application.Products.ProductSource.ObjectOf("shared", "orders") };
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [product.Identifier] = SnapshotOf(product) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots, "SELECT id FROM products.shared.orders");
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint(meta => AllowOnly(meta, revoked ? product.Identifier : OtherTable)));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(product));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(revoked ? "FAILED" : "FINISHED");
+    }
+
+    private const string SemanticSql = "SELECT * FROM semantic.orders_model";
+    private static readonly TableIdentifier SemanticModel = SemanticVirtualTables.IdentifierFor("orders_model");
+
+    [Theory]
+    [InlineData(SemanticSql)]
+    [InlineData("SELECT * FROM semantic.dbo.orders_model")]
+    [InlineData("SELECT region, revenue FROM semantic.metrics GROUP BY region")]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_WithBackingTablesUnchanged_ServesTheRowsAfterAnEpochChange(string sql)
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), sql, composedOf: [SemanticModel]);
         ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
         store.Epoch = 2;
         provider.InvalidateAll();

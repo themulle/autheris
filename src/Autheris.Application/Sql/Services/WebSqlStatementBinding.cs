@@ -9,6 +9,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TrinoSqlEngine.Analysis;
+using Autheris.Application.Analytics.Semantic;
+using Autheris.Application.Catalog;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.Policy.Pdp;
@@ -214,10 +217,33 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         return true;
     }
 
-    private bool IsCovered(TableAccessTarget target) => _snapshots!.Keys.Concat(_composed ?? Enumerable.Empty<TableIdentifier>()).Any(id =>
-        string.Equals(id.TableName, target.TableName, StringComparison.OrdinalIgnoreCase)
-        && (target.Schema is null || string.Equals(id.Schema, target.Schema, StringComparison.OrdinalIgnoreCase))
-        && (target.Catalog is null || string.Equals(id.Domain, target.Catalog, StringComparison.OrdinalIgnoreCase)));
+    /// <summary>
+    /// A statement names a data product as <c>products.schema.name</c>, a semantic model as <c>semantic.model</c> and all of them as
+    /// <c>semantic.metrics</c>; the policies are recorded under the catalog identities. The semantic layer reports every model it read.
+    /// </summary>
+    private bool IsCovered(TableAccessTarget target)
+    {
+        var (catalog, schema, table) = (target.Catalog, target.Schema, target.TableName);
+        if (_composed is { Count: > 0 } models && (IsSemantic(schema) || IsSemantic(catalog))
+            && (string.Equals(table, SemanticWebSqlParser.UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase)
+                || models.Any(model => string.Equals(model.TableName, table, StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        if (TableIdentifier.TryCreate(catalog, schema, table, out var named))
+        {
+            var identity = CatalogObjectNames.Expand(named);
+            (catalog, schema, table) = (identity.Domain, identity.Schema, identity.TableName);
+        }
+
+        return _snapshots!.Keys.Concat(_composed ?? Enumerable.Empty<TableIdentifier>()).Any(id =>
+            string.Equals(id.TableName, table, StringComparison.OrdinalIgnoreCase)
+            && (schema is null || string.Equals(id.Schema, schema, StringComparison.OrdinalIgnoreCase))
+            && (catalog is null || string.Equals(id.Domain, catalog, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsSemantic(string? name) => string.Equals(name, SemanticVirtualTables.Domain, StringComparison.OrdinalIgnoreCase);
 
     private static string DigestOf(ClaimsPrincipal user)
     {
