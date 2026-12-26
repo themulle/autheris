@@ -163,7 +163,7 @@ Authorization: Bearer <DataOwner-Token>
 }
 ```
 
-`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. `?dryRun=true` computes the result without writing, and `?scope=global` (`GatewayAdmin` only) addresses the global classification (scope `*`) instead of the local one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
+`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. A change that lowers `SECRET` to another class, on a column or through the class of the dataset, is refused with `PROTECTION_SECRET_LOWERING_FORBIDDEN`: only an approved classification proposal may do that, because its approval needs a second person and a step-up. `?dryRun=true` computes the result without writing, and `?scope=global` (`GatewayAdmin` only) addresses the global classification (scope `*`) instead of the local one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
 
 ---
 

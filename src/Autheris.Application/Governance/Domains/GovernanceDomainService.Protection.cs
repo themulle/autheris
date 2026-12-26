@@ -164,7 +164,7 @@ public sealed partial class GovernanceDomainService
 
         // Runs before the store's source-precedence skip on purpose: an ingestion write that precedence would have skipped on a
         // manual Secret table is refused, not skipped (fail closed, same as the column path).
-        if (caller.Kind == ColumnWriterKind.Ingestion && SecretLoweringGuard.LowersTableOrAnyColumn(beforeEffective, candidateEffective))
+        if (SecretLoweringGuard.AppliesTo(caller.Kind) && SecretLoweringGuard.LowersTableOrAnyColumn(beforeEffective, candidateEffective))
         {
             return Invalid<TableProtectionPlan>(SecretLoweringGuard.ErrorCode, SecretLoweringGuard.ErrorMessage);
         }

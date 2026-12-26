@@ -38,7 +38,7 @@ public sealed class TableProtectionPrecedenceServiceTests
 
         result.Status.ShouldBe(DomainServiceStatus.Invalid);
         result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
-        result.ErrorMessage.ShouldBe("An automated sync cannot lower Secret protection.");
+        result.ErrorMessage.ShouldBe("Secret protection can be lowered only through an approved classification proposal.");
         f.Store.TableWrites.ShouldBeEmpty();
         f.Audits.Entries.ShouldBeEmpty();
         f.Invalidator.Calls.ShouldBeEmpty();
@@ -92,15 +92,35 @@ public sealed class TableProtectionPrecedenceServiceTests
     }
 
     [Fact]
-    public async Task Owner_can_lower_a_Secret_table()
+    public async Task Direct_change_cannot_lower_a_Secret_table_but_an_approved_proposal_can()
     {
         var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
 
+        foreach (var direct in new[] { TableCallers.Manual(ColumnClassificationFixture.Owner()), Admin() })
+        {
+            var refused = await f.Domain.SetTableProtectionAsync(direct, Dataset, ProtectionClass.Confidential, null);
+            refused.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
+        }
+
+        f.Store.TableWrites.ShouldBeEmpty();
         var result = await f.Domain.SetTableProtectionAsync(
-            TableCallers.Manual(ColumnClassificationFixture.Owner()), Dataset, ProtectionClass.Confidential, null);
+            ColumnClassificationCaller.ApprovedProposal(ColumnClassificationFixture.Owner()), Dataset, ProtectionClass.Confidential, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.TableWrites.ShouldHaveSingleItem().DeclaredClass.ShouldBe(ProtectionClass.Confidential);
+    }
+
+    [Fact]
+    public async Task Owner_may_change_the_classes_below_Secret_and_the_mask_of_a_Secret_table()
+    {
+        foreach (var (before, after) in new[] { (ProtectionClass.Confidential, ProtectionClass.Internal), (ProtectionClass.Secret, ProtectionClass.Secret), (ProtectionClass.Internal, ProtectionClass.Secret) })
+        {
+            var f = ColumnClassificationFixture.Create(tableClass: before);
+
+            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Manual(ColumnClassificationFixture.Owner()), Dataset, after, "PII");
+
+            result.Status.ShouldBe(DomainServiceStatus.Ok, result.ErrorMessage);
+        }
     }
 
     [Fact]
