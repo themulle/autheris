@@ -210,6 +210,22 @@ public sealed class SemanticSmallGroupRuleTests
             .ShouldBe(KeptOf(g => new Dictionary<string, object?> { ["a_year"] = g.Year, ["region"] = g.Region }));
     }
 
+    /// <summary>The sources return a month as a date, a timestamp or a text; the same group is withheld for each of them.</summary>
+    [Fact]
+    public void AComplementaryGroupAmongEqualSizes_DoesNotDependOnTheTypeOfADate()
+    {
+        static string KeptMonth(Func<DateOnly, object> value)
+        {
+            (DateOnly Month, long Count)[] groups = [(new(2026, 1, 1), 30L), (new(2025, 12, 1), 30L), (new(2025, 11, 1), 1L)];
+            return SemanticGroupSizePolicy.SplitSmallGroups(
+                groups, g => g.Count < 5, g => g.Count, g => new Dictionary<string, object?> { ["month"] = value(g.Month) }, grouped: true).Kept.ShouldHaveSingleItem().Month.ToString("O");
+        }
+
+        KeptMonth(d => d).ShouldBe("2026-01-01");
+        KeptMonth(d => d.ToDateTime(TimeOnly.MinValue)).ShouldBe("2026-01-01");
+        KeptMonth(d => d.ToString("O")).ShouldBe("2026-01-01");
+    }
+
     [Fact]
     public void SmallGroup_WithOneSurvivor_SuppressesEverything()
     {
