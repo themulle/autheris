@@ -87,8 +87,7 @@ public sealed partial class DefaultEnvironmentSecretProvider : IManagedSecretSto
             }
 
             var cipher = Cipher;
-            var kekId = cipher.KekId ?? throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
-            var blob = cipher.Encrypt(canonical, value);
+            var blob = cipher.Encrypt(canonical, value, out var kekId);
             var now = _timeProvider.GetUtcNow();
             var record = new DatasourceSecretRecord(
                 canonical, current.Domain, kekId, blob, now, current.Ciphertext, current.KekId, now + IManagedSecretStore.PreviousVersionRetention);
@@ -214,10 +213,11 @@ public sealed partial class DefaultEnvironmentSecretProvider : IManagedSecretSto
         {
             var canonical = row.SecretRef;
             var ciphertext = row.Ciphertext;
+            var kekId = row.KekId;
             if (!string.Equals(row.KekId, primary, StringComparison.Ordinal))
             {
                 plaintext = cipher.Decrypt(canonical, row.KekId, row.Ciphertext);
-                ciphertext = cipher.Encrypt(canonical, plaintext);
+                ciphertext = cipher.Encrypt(canonical, plaintext, out kekId);
             }
 
             var previousCiphertext = row.PreviousCiphertext;
@@ -225,12 +225,11 @@ public sealed partial class DefaultEnvironmentSecretProvider : IManagedSecretSto
             if (previousCiphertext is not null && previousKekId is not null && !string.Equals(previousKekId, primary, StringComparison.Ordinal))
             {
                 previous = cipher.Decrypt(canonical, previousKekId, previousCiphertext);
-                previousCiphertext = cipher.Encrypt(canonical, previous);
-                previousKekId = primary;
+                previousCiphertext = cipher.Encrypt(canonical, previous, out previousKekId);
             }
 
             // a concurrent write wins; the row is picked up again by the next pass when it is still under another key.
-            store.TryReplace(row with { KekId = primary, Ciphertext = ciphertext, PreviousCiphertext = previousCiphertext, PreviousKekId = previousKekId }, row.Ciphertext);
+            store.TryReplace(row with { KekId = kekId, Ciphertext = ciphertext, PreviousCiphertext = previousCiphertext, PreviousKekId = previousKekId }, row.Ciphertext);
             return true;
         }
         catch (InvalidOperationException)
