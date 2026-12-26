@@ -38,11 +38,11 @@ internal static class HttpPageRows
 
     private static readonly HashSet<string> SuccessFlags = new(StringComparer.OrdinalIgnoreCase) { "success", "ok" };
 
-    private static readonly HashSet<string> ErrorNames = new(StringComparer.OrdinalIgnoreCase) { "error", "errors", "fault" };
+    private static readonly HashSet<string> ErrorNames = new(StringComparer.OrdinalIgnoreCase) { "errors", "error", "fault" };
 
     private static readonly HashSet<string> StatusNames = new(StringComparer.OrdinalIgnoreCase) { "status", "code" };
 
-    private static readonly HashSet<string> FailureTexts = new(StringComparer.OrdinalIgnoreCase) { "error", "fail", "failed", "failure", "fault" };
+    private static readonly HashSet<string> FailureTexts = new(StringComparer.OrdinalIgnoreCase) { "fail", "failed", "failure", "fault", "error" };
 
     /// <summary>
     /// An explicit null or an empty list answers the question: it is the end unless an object on the path, the root included, signals an error. When
