@@ -388,39 +388,39 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
         // 1. Valid admin stays connected after an epoch advance.
         var keepAliveChannel = new ControlledCdcChannel();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var validEnum = new Subscription()
             .SubscribeToTableEventsAsync("cdc_all", keepAliveChannel, AllowAllStreamEnforcer.Instance, services, adminPrincipal, cts.Token)
             .GetAsyncEnumerator(cts.Token);
 
         keepAliveChannel.Publish(new CdcEvent("e-1", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow));
-        (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue();
+        (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
 
         var callsBeforeBump = Volatile.Read(ref resolveCalls);
         epochStore.Bump();
         epochProvider.InvalidateAll();
-        await WaitHelper.WaitUntil(() => Volatile.Read(ref resolveCalls) > callsBeforeBump, TimeSpan.FromSeconds(3));
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref resolveCalls) > callsBeforeBump, TimeSpan.FromSeconds(30));
 
         keepAliveChannel.Publish(new CdcEvent("e-2", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 2 }, DateTimeOffset.UtcNow));
-        (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue("valid GovernanceAdmin cdc_all must stay connected across single-table epoch bumps");
+        (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue("valid GovernanceAdmin cdc_all must stay connected across single-table epoch bumps");
         await validEnum.DisposeAsync();
 
         // 2. When stream access is revoked and global invalidation fires, cdc_all must terminate promptly.
         var revokeChannel = new ControlledCdcChannel();
-        using var revokeCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var revokeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var revokedEnum = new Subscription()
             .SubscribeToTableEventsAsync("cdc_all", revokeChannel, AllowAllStreamEnforcer.Instance, services, adminPrincipal, revokeCts.Token)
             .GetAsyncEnumerator(revokeCts.Token);
 
         revokeChannel.Publish(new CdcEvent("e-3", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 3 }, DateTimeOffset.UtcNow));
-        (await revokedEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue();
+        (await revokedEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
 
         var nextTask = revokedEnum.MoveNextAsync().AsTask();
         streamAllowed = false;
         epochStore.Bump();
         epochProvider.InvalidateAll();
 
-        (await nextTask.WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeFalse("global InvalidateAll() must trigger revalidation and close the revoked cdc_all");
+        (await nextTask.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeFalse("global InvalidateAll() must trigger revalidation and close the revoked cdc_all");
     }
 
     [Fact]

@@ -153,12 +153,12 @@ public sealed class CatalogWriteScopeSecurityTests
         await repo.AdditiveWriteAsync();
 
         var dispose = scope.DisposeAsync().AsTask();
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         dispose.IsCompleted.ShouldBeFalse();
 
         time.Advance(CatalogWriteScopeSettings.FlushTimeout);
 
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5));
+        await dispose.WaitAsync(TimeSpan.FromSeconds(30));
         dirty.IsDirty.ShouldBeTrue();
         repo.FlushCount.ShouldBe(1);
     }

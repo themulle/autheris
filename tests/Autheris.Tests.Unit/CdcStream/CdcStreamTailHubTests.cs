@@ -105,11 +105,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         await using var e = Hub().AttachAsync(Id, null, CancellationToken.None).GetAsyncEnumerator();
         var next = e.MoveNextAsync().AsTask();
         await AppendAsync(1);
-        for (var i = 0; i < 200_000 && !next.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(1000));
-            await Task.Yield();
-        }
+        await AdvanceUntilAsync(() => next.IsCompleted);
 
         (await next).ShouldBeTrue();
         e.Current.Record.Offset.ShouldBe(1);
@@ -289,11 +285,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         (await next.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Record.Offset.ShouldBe(1);
         var blocked = e.MoveNextAsync().AsTask();
-        for (var i = 0; i < 200_000 && Volatile.Read(ref gated.BlockedAttempts) < 2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(1000));
-            await Task.Yield();
-        }
+        await FailUntilAsync(gated, 2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
 
         gated.BlockedAttempts.ShouldBeGreaterThanOrEqualTo(2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
         blocked.IsCompleted.ShouldBeFalse(); // offset 3 was not delivered past the unreadable offset 2
@@ -356,11 +348,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
 
         // Advance time across poll cycles until the bounded decode failure threshold trips and emits the gap marker.
         var second = e.MoveNextAsync().AsTask();
-        for (var i = 0; i < 200_000 && !second.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(1000));
-            await Task.Yield();
-        }
+        await AdvanceUntilAsync(() => second.IsCompleted);
 
         (await second.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Gap);
@@ -393,11 +381,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         e.Current.Record.Offset.ShouldBe(1);
 
         var second = e.MoveNextAsync().AsTask();
-        for (var i = 0; i < 200_000 && !second.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(1000));
-            await Task.Yield();
-        }
+        await AdvanceUntilAsync(() => second.IsCompleted);
 
         (await second.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Gap);
@@ -420,10 +404,28 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
             new CdcProtectedBlob(blob.DekId, tampered), _time.GetUtcNow()));
     }
 
-    // The clock only moves while the hub is parked on a fake timer, so busy-thread-pool time never burns fake time.
-    // The catch-up path holds exactly one timer (its retry delay), so each attempt overshoots by at most 1 s:
-    // 10 attempts need 1+2+4+8+16+30*5 = 181 s of retry delay, plus at most 10 s of overshoot and 30 s for the
-    // release step, i.e. <= 222 s against the 300 s resume window.
+    // The clock moves by exactly the retry delay the hub waits for, and only once it waits for it. The fake time that passes is the sum of the
+    // delays (10 attempts: 1+2+4+8+16+30*4 = 151 s, 30 s more after the release) however slow the machine is, inside the 300 s resume window.
+    private async Task FailUntilAsync(GatedCrypto gated, int attempts)
+    {
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref gated.BlockedAttempts) > 0, WaitHelper.HangGuard, "the first attempt");
+        while (Volatile.Read(ref gated.BlockedAttempts) < attempts)
+        {
+            var delay = await RetryDelayInProgressAsync(gated);
+            var seen = Volatile.Read(ref gated.BlockedAttempts);
+            _time.Advance(delay);
+            await WaitHelper.WaitUntil(() => Volatile.Read(ref gated.BlockedAttempts) > seen, WaitHelper.HangGuard, "the next attempt");
+        }
+    }
+
+    private async Task<TimeSpan> RetryDelayInProgressAsync(GatedCrypto gated)
+    {
+        TimeSpan Delay() => CdcStreamTailHub.RetryDelay(TimeSpan.FromMilliseconds(_opts.CdcStream.TailPollIntervalMilliseconds), Volatile.Read(ref gated.BlockedAttempts));
+        await WaitHelper.WaitUntil(() => _time.IsWaitingFor(Delay()), WaitHelper.HangGuard, "the hub must wait for its retry delay");
+        return Delay();
+    }
+
+    // For conditions without a time window: the clock only moves while the hub is parked on a fake timer.
     private async Task AdvanceUntilAsync(Func<bool> condition)
     {
         for (var i = 0; i < 200_000 && !condition(); i++)
@@ -452,7 +454,7 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
         (await first.WaitAsync(Guard)).ShouldBeTrue();
 
         var second = e.MoveNextAsync().AsTask();
-        await AdvanceUntilAsync(() => Volatile.Read(ref gated.BlockedAttempts) >= 4 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
+        await FailUntilAsync(gated, 4 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
         second.IsCompleted.ShouldBeFalse();
 
         gated.Released = true;
@@ -518,11 +520,12 @@ public sealed class CdcStreamTailHubTests : IAsyncDisposable
 
         (await NextAsync(e)).Record.Offset.ShouldBe(1);
         var blocked = e.MoveNextAsync().AsTask();
-        await AdvanceUntilAsync(() => Volatile.Read(ref gated.BlockedAttempts) >= 2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
+        await FailUntilAsync(gated, 2 * CdcStreamTailHub.MaxConsecutiveDecodeFailures);
         blocked.IsCompleted.ShouldBeFalse();
 
+        var lastDelay = await RetryDelayInProgressAsync(gated);
         gated.Released = true;
-        await AdvanceUntilAsync(() => blocked.IsCompleted);
+        _time.Advance(lastDelay);
         (await blocked.WaitAsync(Guard)).ShouldBeTrue();
         e.Current.Record.Kind.ShouldBe(CdcStreamEventKind.Change);
         e.Current.Record.Offset.ShouldBe(2);

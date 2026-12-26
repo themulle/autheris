@@ -581,11 +581,11 @@ public sealed class DatabricksStatementExecutionClientTests
         var executeTask = client.ExecuteAsync(Request(wait: TimeSpan.FromSeconds(50)), CancellationToken.None);
         for (int i = 0; i < 12 && !executeTask.IsCompleted; i++)
         {
-            (await time.DelayEntered.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+            (await time.DelayEntered.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
             time.Advance(TimeSpan.FromSeconds(5));
         }
 
-        var result = await executeTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await executeTask.WaitAsync(TimeSpan.FromSeconds(30));
 
         polls.ShouldBe(12);
         result.StatementId.ShouldBe(StatementId);
@@ -621,7 +621,8 @@ public sealed class DatabricksStatementExecutionClientTests
         var executeTask = client.ExecuteAsync(Request(wait: TimeSpan.FromSeconds(30)), CancellationToken.None);
         for (int i = 0; i < 3 && !executeTask.IsCompleted; i++)
         {
-            if (await time.DelayEntered.WaitAsync(TimeSpan.FromSeconds(2)))
+            await Autheris.Tests.Common.WaitHelper.WaitUntil(() => executeTask.IsCompleted || time.DelayEntered.CurrentCount > 0, Autheris.Tests.Common.WaitHelper.HangGuard);
+            if (await time.DelayEntered.WaitAsync(TimeSpan.Zero))
             {
                 time.Advance(TimeSpan.FromSeconds(5));
             }
@@ -632,7 +633,7 @@ public sealed class DatabricksStatementExecutionClientTests
             time.Advance(TimeSpan.FromSeconds(1));
         }
 
-        var ex = await CaptureAsync(() => executeTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        var ex = await CaptureAsync(() => executeTask.WaitAsync(TimeSpan.FromSeconds(30)));
 
         ex.ShouldBeOfType<DatabricksProviderException>().Code.ShouldBe(DatabricksErrorCodes.Timeout);
         handler.Requests.Count(r => r.Method == HttpMethod.Post && r.Uri.AbsolutePath == $"/api/2.0/sql/statements/{StatementId}/cancel").ShouldBe(1);

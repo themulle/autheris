@@ -807,7 +807,7 @@ public sealed class StartupWarmupExecutorTests
                 new FakeTimeProvider(),
                 new TestLogger<StartupWarmupService>());
 
-            await service.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+            await service.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
             gate.Set();
             await service.StopAsync(CancellationToken.None);
             gate.Reset();

@@ -184,7 +184,7 @@ public class ParseWorkerPoolTests
         Assert.False(parseTask.IsCompleted);
 
         limiter.Release();
-        var (tree, _) = await parseTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var (tree, _) = await parseTask.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.NotNull(tree);
         Assert.Equal(1, limiter.CurrentCount);
     }

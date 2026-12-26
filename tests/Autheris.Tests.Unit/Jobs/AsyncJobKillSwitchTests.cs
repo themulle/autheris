@@ -221,7 +221,7 @@ public sealed class AsyncJobKillSwitchTests
             await worker.StartAsync(CancellationToken.None);
             if (worker.ExecuteTask is { } task)
             {
-                await task.WaitAsync(TimeSpan.FromSeconds(5));
+                await task.WaitAsync(TimeSpan.FromSeconds(30));
             }
             await worker.StopAsync(CancellationToken.None);
 

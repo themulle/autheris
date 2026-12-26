@@ -421,7 +421,7 @@ public sealed partial class EgressProtectionTests
 
         time.Advance(TimeSpan.FromSeconds(16));
 
-        var hasNext = await moveNextTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var hasNext = await moveNextTask.WaitAsync(TimeSpan.FromSeconds(30));
         hasNext.ShouldBeFalse();
     }
 

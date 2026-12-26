@@ -88,7 +88,7 @@ public sealed class GuardedPluginInvokerSecurityTests
             (errCode, _) => (false, errCode),
             CancellationToken.None).AsTask();
 
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         try
         {
@@ -108,7 +108,7 @@ public sealed class GuardedPluginInvokerSecurityTests
             gate.Set();
         }
 
-        var firstResult = await firstCall.WaitAsync(TimeSpan.FromSeconds(5));
+        var firstResult = await firstCall.WaitAsync(TimeSpan.FromSeconds(30));
         firstResult.Item1.ShouldBeTrue();
     }
 
@@ -150,7 +150,7 @@ public sealed class GuardedPluginInvokerSecurityTests
                 r.Item2.ShouldBe("AUTH_PLUGIN_TIMEOUT");
             }
 
-            await twoEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await twoEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
             var invokedWhileOpen = false;
             var sw = Stopwatch.StartNew();
@@ -227,7 +227,7 @@ public sealed class GuardedPluginInvokerSecurityTests
             // The handler blocks for 5 s; returning well before that proves the timeout fired. A 1 s wall-clock bound flaked on loaded CI runners (1.035 s on main 065c57d27, #1701).
             sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(4));
 
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             var bulkheadResult = await manager.ExecuteActionAsync("slow.action", ctx);
             bulkheadResult.Success.ShouldBeFalse();
             bulkheadResult.ErrorMessage!.ShouldContain("concurrency");

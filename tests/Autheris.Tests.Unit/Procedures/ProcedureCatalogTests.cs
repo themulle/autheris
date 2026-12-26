@@ -159,7 +159,7 @@ public sealed class ProcedureCatalogTests
                 enteredSecond.TrySetResult();
             }
 
-            await release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30));
             Interlocked.Decrement(ref inFlight);
             return true;
         });
@@ -167,7 +167,7 @@ public sealed class ProcedureCatalogTests
         var catalog = new ProcedureCatalog(registry, execution);
         var listTask = catalog.ListVisibleAsync(User, new ProcedureVisibilityQuery(Domain: "sales"), CancellationToken.None);
 
-        await enteredSecond.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await enteredSecond.Task.WaitAsync(TimeSpan.FromSeconds(30));
         release.SetResult();
 
         var visible = await listTask;

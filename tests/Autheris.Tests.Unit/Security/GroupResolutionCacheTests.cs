@@ -41,7 +41,7 @@ public sealed class GroupResolutionCacheTests
     private static RoleResolution Entry(TimeSpan lifetime) => RoleResolution.EmptyWithExpiry(DateTimeOffset.UtcNow.Add(lifetime));
 
     private static Task<bool> EventuallyGoneAsync(RoleResolverCache cache, string realm, string user) =>
-        Eventually.WaitAsync(() => cache.GetAsync(realm, user).AsTask().GetAwaiter().GetResult() is null, TimeSpan.FromSeconds(5));
+        Eventually.WaitAsync(() => cache.GetAsync(realm, user).AsTask().GetAwaiter().GetResult() is null, TimeSpan.FromSeconds(30));
 
     [Fact]
     [Trait("SecurityCondition", "SEC-AUTH-07a")]

@@ -34,6 +34,14 @@ public sealed class CatalogBatchScaleTests
 
         foreach (var tableCount in counts)
         {
+            elapsedMs.Add(await MeasureAsync(tableCount));
+        }
+
+        // 50k is 5x 10k; wall-clock time must stay linear (allow 15x ceiling for CI jitter).
+        await ShouldBecomeAsync(MeasureAsync, elapsedMs, static ms => ms[2] <= Math.Max(ms[1] * 15.0, 2_000.0));
+
+        static async Task<double> MeasureAsync(int tableCount)
+        {
             var repo = new FakeCatalogRepository();
             var dirty = new CatalogDirtyFlag();
             var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
@@ -52,11 +60,23 @@ public sealed class CatalogBatchScaleTests
             repo.EpochIncrements.ShouldBe(tableCount);
             var expectedFlushes = (tableCount + CatalogWriteScopeSettings.ChunkSize - 1) / CatalogWriteScopeSettings.ChunkSize;
             repo.FlushCount.ShouldBe(expectedFlushes);
-            elapsedMs.Add(Math.Max(sw.Elapsed.TotalMilliseconds, 0.1));
+            return Math.Max(sw.Elapsed.TotalMilliseconds, 0.1);
+        }
+    }
+
+    /// <summary>
+    /// Other load on the machine can make one measurement slow. The two larger sizes are measured again, up to three times: an algorithm that is
+    /// not linear misses the limit every time.
+    /// </summary>
+    private static async Task ShouldBecomeAsync(Func<int, Task<double>> measure, List<double> elapsedMs, Func<List<double>, bool> isLinear)
+    {
+        for (var i = 0; i < 3 && !isLinear(elapsedMs); i++)
+        {
+            elapsedMs[1] = await measure(10_000);
+            elapsedMs[2] = await measure(50_000);
         }
 
-        // 50k is 5x 10k; wall-clock time must stay linear (allow 15x ceiling for CI jitter).
-        elapsedMs[2].ShouldBeLessThanOrEqualTo(Math.Max(elapsedMs[1] * 15.0, 2_000.0));
+        isLinear(elapsedMs).ShouldBeTrue($"1k, 10k and 50k took {string.Join(", ", elapsedMs.Select(static ms => $"{ms:F0} ms"))}");
     }
 
     [Fact]
@@ -66,6 +86,14 @@ public sealed class CatalogBatchScaleTests
         var elapsedMs = new List<double>(scales.Length);
 
         foreach (var tableCount in scales)
+        {
+            elapsedMs.Add(await MeasureAsync(tableCount));
+        }
+
+        // 50k is 5x 10k; verify linear growth (no O(n^2) degradation).
+        await ShouldBecomeAsync(MeasureAsync, elapsedMs, static ms => ms[2] <= Math.Max(ms[1] * 12.0, 5_000.0));
+
+        static async Task<double> MeasureAsync(int tableCount)
         {
             var harness = new StubDbHarness();
             var dialect = new StubGovernanceDialect(DatabaseDialect.PostgreSql, harness);
@@ -85,11 +113,8 @@ public sealed class CatalogBatchScaleTests
             avgRoundTripsPerTable.ShouldBeLessThanOrEqualTo(1.0);
             harness.MaxParametersPerCommand.ShouldBeLessThanOrEqualTo(
                 DatabaseParameterBudgetProvider.Instance.GetMaxParameters(DatabaseDialect.PostgreSql));
-            elapsedMs.Add(Math.Max(sw.Elapsed.TotalMilliseconds, 1.0));
+            return Math.Max(sw.Elapsed.TotalMilliseconds, 1.0);
         }
-
-        // 50k is 5x 10k; verify linear growth (no O(n^2) degradation).
-        elapsedMs[2].ShouldBeLessThanOrEqualTo(Math.Max(elapsedMs[1] * 12.0, 5_000.0));
     }
 
     [Fact]

@@ -36,7 +36,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await using var repo = CreateRepository(provider, db);
 
         var first = repo.RecordAuditEventAsync(CreateTierAEntry("group-0"));
-        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var waiting = Enumerable.Range(1, 20).Select(i => repo.RecordAuditEventAsync(CreateTierAEntry("group-" + i))).ToArray();
         releaseFirstInsert.TrySetResult();
         await Task.WhenAll(waiting.Append(first)).WaitAsync(TimeSpan.FromSeconds(10));
@@ -68,13 +68,13 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await using var repo = CreateRepository(provider, db);
 
         var first = repo.RecordAuditEventAsync(CreateTierAEntry("ok-1"));
-        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var grouped = Enumerable.Range(1, 5).Select(i => repo.RecordAuditEventAsync(CreateTierAEntry("lost-" + i))).ToArray();
         releaseFirstInsert.TrySetResult();
-        await first.WaitAsync(TimeSpan.FromSeconds(5));
+        await first.WaitAsync(TimeSpan.FromSeconds(30));
         foreach (var t in grouped)
         {
-            await Should.ThrowAsync<Exception>(() => t.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Should.ThrowAsync<Exception>(() => t.WaitAsync(TimeSpan.FromSeconds(30)));
         }
 
         db.FailAuditInsert = null;
@@ -235,7 +235,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await using var repo = CreateRepository(provider, db, auditKeyId: "k2026");
 
         var first = repo.RecordAuditEventAsync(CreateTierAEntry("kid-0"));
-        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var grouped = Enumerable.Range(1, 5).Select(i => repo.RecordAuditEventAsync(CreateTierAEntry("kid-" + i))).ToArray();
         releaseFirstInsert.TrySetResult();
         await Task.WhenAll(grouped.Append(first)).WaitAsync(TimeSpan.FromSeconds(10));

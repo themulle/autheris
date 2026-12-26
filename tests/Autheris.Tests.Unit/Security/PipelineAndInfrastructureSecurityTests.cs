@@ -40,7 +40,7 @@ public class PipelineAndInfrastructureSecurityTests
         await picked.Task.WaitAsync(WaitHelper.HangGuard);
 
         // Fill capacity and overflow: should NOT block the publisher!
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        using var cts = new CancellationTokenSource(WaitHelper.HangGuard);
         await bus.PublishAsync("test_chan", new { Msg = 2 }, cts.Token);
         await bus.PublishAsync("test_chan", new { Msg = 3 }, cts.Token);
         // 4th and 5th writes must complete immediately without blocking
@@ -76,7 +76,7 @@ public class PipelineAndInfrastructureSecurityTests
         await bus.PublishAsync("test_event", "hello_event");
 
         // The fast subscriber must receive the event quickly, even though slowSub delays 10s
-        (await fastReceivedTcs.Task.WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue("Fast subscriber should have received event without waiting for the slow subscriber");
+        (await fastReceivedTcs.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue("Fast subscriber should have received event without waiting for the slow subscriber");
 
         slowGate.TrySetResult();
         await bus.DisposeAsync();

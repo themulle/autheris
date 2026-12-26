@@ -33,7 +33,7 @@ public sealed class AuthFailureAggregatorFlushServiceTests
     /// <summary>Advances the fake clock by one interval per round until the condition holds: a tick that arrives before the service waits for it is kept, so advancing again never loses an interval.</summary>
     private static async Task AdvanceUntilAsync(FakeTimeProvider time, Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(60);
         while (!condition() && DateTime.UtcNow < deadline)
         {
             time.Advance(AuthFailureAggregatorFlushService.FlushInterval);

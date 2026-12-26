@@ -378,7 +378,7 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
 
         var overflow = manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
         // a full queue must reject instead of blocking the request
-        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() => overflow.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() => overflow.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]

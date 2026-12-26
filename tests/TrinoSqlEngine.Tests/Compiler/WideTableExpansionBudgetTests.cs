@@ -92,6 +92,8 @@ public sealed class WideTableExpansionBudgetTests
 
         return new CompileRequest
         {
+            // The longest allowed time budget: these tests are about text length, and a slow runner must not hit the time limit first.
+            CompileTimeout = CompileLimits.MaxCompileTimeout,
             TargetDialect = dialect,
             SqlServerVersion = dialect == TargetSqlDialect.SqlServer ? SqlServerVersion.Sql2019 : SqlServerVersion.Sql2017,
             TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -201,8 +203,7 @@ public sealed class WideTableExpansionBudgetTests
     [Trait("Category", "Security")]
     public void WideTableReferencedManyTimes_IsBoundedByTheEmittedLengthCap()
     {
-        // The longest allowed time budget, so a slow runner cannot hit the time limit before the length cap.
-        var request = Request(TargetSqlDialect.SqlServer) with { CompileTimeout = CompileLimits.MaxCompileTimeout };
+        var request = Request(TargetSqlDialect.SqlServer);
         var engine = new FastSqlEngine();
 
         Assert.NotNull(engine.Compile(ManyReferences(3).AsMemory(), request, CancellationToken.None));

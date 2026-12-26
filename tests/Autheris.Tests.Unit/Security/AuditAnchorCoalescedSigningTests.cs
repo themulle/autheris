@@ -87,7 +87,7 @@ public sealed class AuditAnchorCoalescedSigningTests
         signer.Fail = true;
         await store.SaveAsync(Anchor(2));
         _time.Advance(Interval);
-        await WaitHelper.WaitUntil(() => !store.Status.IsHealthy, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => !store.Status.IsHealthy, TimeSpan.FromSeconds(30));
 
         store.Status.ConsecutiveFailures.ShouldBe(1);
         await store.SaveAsync(Anchor(3)); // writes continue

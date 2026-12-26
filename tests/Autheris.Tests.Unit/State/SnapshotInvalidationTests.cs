@@ -53,6 +53,7 @@ public sealed class SnapshotInvalidationTests
         var (read, invalidate) = Provider(kind);
         _store.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = read();
+        _store.Loads.ShouldBe(1, "the reload has read the store before the write");
         _store.LoadedBeforeTheGate = 1;
         _store.Generation = 2;
         invalidate();
@@ -138,13 +139,16 @@ public sealed class SnapshotInvalidationTests
         var (read, invalidate) = Provider("data contracts");
         _store.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = read();
+        _store.Loads.ShouldBe(1, "the reload has read the generation before the write");
         _store.Generation = 2;
         invalidate();
         var second = read();
         _store.Gate.SetResult();
 
-        (await first).ShouldBe(1);
+        // The first reader began before the write. It gets the current snapshot when it resumes, and the second one may have replaced it by then.
+        (await first).ShouldBeOneOf(1, 2);
         (await second).ShouldBe(2);
+        _store.Loads.ShouldBe(2);
     }
 
     /// <summary>A store whose generation and snapshot reads can be held open.</summary>

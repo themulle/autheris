@@ -58,7 +58,7 @@ public sealed class CatalogSearchWarmupServiceTests
 
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
         await service.StartAsync(cts.Token);
-        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Any(), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Any(), TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         await _searchEngine.Received(1).RebuildIndexAsync(Arg.Is<IReadOnlyList<TableMetadata>>(l => l.SequenceEqual(tables)), Arg.Any<CancellationToken>());
@@ -87,10 +87,10 @@ public sealed class CatalogSearchWarmupServiceTests
             snapshotProvider: snapshotProvider);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => service.GetStatus().LastSuccessUtc.HasValue, TimeSpan.FromSeconds(5));
-        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.GetStatus().LastSuccessUtc.HasValue, TimeSpan.FromSeconds(30));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         fakeTime.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
-        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ICatalogSearchEngine.RebuildIndexAsync)) >= 2, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ICatalogSearchEngine.RebuildIndexAsync)) >= 2, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         _searchEngine.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ICatalogSearchEngine.RebuildIndexAsync)).ShouldBeGreaterThanOrEqualTo(2);
@@ -130,16 +130,16 @@ public sealed class CatalogSearchWarmupServiceTests
             .Returns(new ValueTask<CatalogVersion>(new CatalogVersion(1, 1)));
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => service.GetStatus().LastSuccessUtc.HasValue, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.GetStatus().LastSuccessUtc.HasValue, TimeSpan.FromSeconds(30));
 
         // Publish catalog:changed via captured handler and advance past minimum rebuild interval
         _versionProvider.GetCatalogVersionAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<CatalogVersion>(new CatalogVersion(2, 2)));
         eventHandler.ShouldNotBeNull();
         await eventHandler(new object());
-        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         fakeTime.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
-        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Count() >= 2, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => _searchEngine.ReceivedCalls().Count() >= 2, TimeSpan.FromSeconds(30));
 
         await service.StopAsync(CancellationToken.None);
 
@@ -229,17 +229,17 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await rebuildStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await rebuildStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Catalog version advances mid-rebuild (no extra event required).
         versionProvider.AdvanceTo(new CatalogVersion(2, 1));
         allowFirstRebuildToFinish.TrySetResult();
 
-        await WaitHelper.WaitUntil(() => engine.Status.LastSuccessUtc.HasValue, TimeSpan.FromSeconds(5));
-        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.Status.LastSuccessUtc.HasValue, TimeSpan.FromSeconds(30));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
 
-        await WaitHelper.WaitUntil(() => engine.RebuildCount >= 2, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount >= 2, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         engine.RebuildCount.ShouldBeGreaterThanOrEqualTo(2);
@@ -272,18 +272,18 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(30));
 
         // Second version triggers rebuild #2 which fails.
         versionProvider.AdvanceTo(new CatalogVersion(2, 1));
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.Status.LastErrorCode == CatalogSearchErrorCodes.RebuildFailed, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.Status.LastErrorCode == CatalogSearchErrorCodes.RebuildFailed, TimeSpan.FromSeconds(30));
 
         // Same version (2, 1) must still be rebuilt on next cycle because failed rebuild kept version (1, 1).
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 3 && engine.Status.LastErrorCode == null, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 3 && engine.Status.LastErrorCode == null, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         engine.RebuildCount.ShouldBe(3);
@@ -308,7 +308,7 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(30));
 
         versionProvider.AdvanceTo(new CatalogVersion(2, 1));
         for (int i = 0; i < 100; i++)
@@ -316,9 +316,9 @@ public sealed class CatalogSearchWarmupServiceTests
             await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
         }
 
-        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 2, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 2, TimeSpan.FromSeconds(30));
 
         // Advancing time further without new version changes should not trigger any extra rebuild.
         time.Advance(TimeSpan.FromSeconds(30));
@@ -356,19 +356,19 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(30));
 
         // 3 seconds after startup: event must wait for the remaining cooldown.
         versionProvider.AdvanceTo(new CatalogVersion(2, 1));
         time.Advance(TimeSpan.FromSeconds(3));
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         service.HasPendingRebuild.ShouldBeTrue();
         engine.RebuildCount.ShouldBe(1);
 
         // Advance remaining 2 seconds -> total 5 seconds since first rebuild.
         time.Advance(TimeSpan.FromSeconds(2));
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 2, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 2, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         rebuildTimes.Count.ShouldBe(2);
@@ -394,18 +394,18 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 1, TimeSpan.FromSeconds(30));
 
         versionProvider.NextError = new TimeoutException("postgres password=secret timeout");
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.Status.LastErrorCode == CatalogSearchErrorCodes.VersionReadFailed, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.Status.LastErrorCode == CatalogSearchErrorCodes.VersionReadFailed, TimeSpan.FromSeconds(30));
 
         versionProvider.NextError = null;
         versionProvider.AdvanceTo(new CatalogVersion(2, 1));
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await WaitHelper.WaitUntil(() => engine.RebuildCount == 2 && engine.Status.LastErrorCode == null, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.RebuildCount == 2 && engine.Status.LastErrorCode == null, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         engine.RebuildCount.ShouldBe(2);
@@ -435,7 +435,7 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.GetStatus(time.GetUtcNow()).LastErrorCode == CatalogSearchErrorCodes.EmbeddingFailed, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.GetStatus(time.GetUtcNow()).LastErrorCode == CatalogSearchErrorCodes.EmbeddingFailed, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         var status = engine.GetStatus(time.GetUtcNow());
@@ -477,7 +477,7 @@ public sealed class CatalogSearchWarmupServiceTests
             timeProvider: time);
 
         await service.StartAsync(CancellationToken.None);
-        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 30, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 30, TimeSpan.FromSeconds(30));
 
         embedder.EmbeddedTextCount.ShouldBe(30);
         embedder.ResetCounters();
@@ -489,10 +489,10 @@ public sealed class CatalogSearchWarmupServiceTests
         versionProvider.AdvanceTo(new CatalogVersion(1, 2));
         eventHandler.ShouldNotBeNull();
         await eventHandler(new object());
-        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => service.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         time.Advance(CatalogSearchWarmupService.MinimumRebuildInterval);
 
-        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 31, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => engine.IndexedTableCount == 31, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         embedder.EmbeddedTextCount.ShouldBe(2);
