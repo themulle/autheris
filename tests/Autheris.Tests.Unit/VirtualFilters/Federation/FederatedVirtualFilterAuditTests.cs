@@ -7,6 +7,8 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Sql;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Exceptions;
@@ -105,6 +107,19 @@ public sealed class FederatedVirtualFilterAuditTests
         read.GetProperty("vfTier").GetString().ShouldBe("PointLookup");
         read.GetProperty("rowsReceived").GetInt32().ShouldBe(0);
         read.GetProperty("rowsKept").GetInt32().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task DescribeOutputOfATrinoClient_IsMarkedInTheStartRecord()
+    {
+        var (_, pipeline, _) = Setup();
+        var request = new GovernedSqlQueryRequest(Scan, Transport: "WebSql") { TrinoSession = new TrinoSession(Source: "cli") { DescribeOutput = true } };
+
+        await pipeline.Service.ExecuteQueryBufferedAsync(request, User(AliceSid));
+
+        var start = Details(Entries(pipeline).Single(e => e.EventType == AuditEventTypes.WebSqlCrossSourceQuery));
+        start.GetProperty("describeOutput").GetBoolean().ShouldBeTrue();
+        start.GetProperty("clientSource").GetString().ShouldBe("cli");
     }
 
     [Fact]
