@@ -37,5 +37,5 @@ cosign verify ghcr.io/themulle/autheris:<version> \
   --certificate-identity-regexp '^https://github\.com/themulle/autheris/\.github/workflows/docker-publish\.yml@refs/(heads/main|tags/v.+)$'
 ```
 
-- **Kubernetes:** [`deploy/policy/kubernetes/kyverno-verify-images.yaml`](deploy/policy/kubernetes/kyverno-verify-images.yaml) is a Kyverno policy that admits only pods whose Autheris images carry this signature.
+- **Kubernetes:** [`deploy/policy/kubernetes/kyverno-verify-images.yaml`](deploy/policy/kubernetes/kyverno-verify-images.yaml) is a Kyverno policy for images whose name starts with `ghcr.io/themulle/autheris`: a pod with such an image is admitted only with this signature. An image under another name, such as a mirror in your registry, is admitted without a check; add its name to `imageReferences` (the signature has to be mirrored too). Images built from `main` carry the same identity as releases; to admit releases only, end the pattern with `@refs/tags/v.+$`.
 - **Podman:** the signature policy of Podman (`policy.json`) can only name an e-mail address as the signer of a keyless signature, not a workflow. Run the command above before you pull, and pull by digest.

@@ -22,9 +22,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Upgrade notes
-- Governance schema: steps 0008-0012. All are additive, but 0008 (origin of clear columns) and 0009 (data contracts) bring rules that an
-  older build does not enforce. Version 3.4.0 does not become ready next to the newer schema, so the upgrade from 3.4.0 needs a short
-  maintenance window ([runbook 4.ac](docs/operations-runbook.md#4ac-governance-schema-upgrades-wp-arc-b-12-issue-388)).
+- Governance schema: steps 0008-0012. All are additive, but 0008 (origin of clear columns) brings a rule that an older build does not
+  enforce. Version 3.4.0 does not become ready next to the newer schema, so the upgrade from 3.4.0 needs a short maintenance window ([runbook 4.ac](docs/operations-runbook.md#4ac-governance-schema-upgrades-wp-arc-b-12-issue-388)).
+- With a runtime login of its own, run `deploy/sql/governance-app-role.postgresql.sql` or `governance-app-role.sqlserver.sql` again after the
+  migration: the steps create twelve tables, and the script grants rights per existing table.
+- An HTTP table that has more pages than `pagination.maxPages` reads no longer returns the first pages but fails with
+  `HTTP_PAGE_LIMIT_EXCEEDED`. Raise `maxPages` of such tables before the upgrade.
+- Product sync refuses a commit with `PROCEDURE_NAME_TAKEN` when one of its procedures has the name of a procedure of another product, also
+  when both were published before the upgrade. Every further commit of that repository is refused then, so rename one of them first.
+- A realm of kind `GenericOidc` with a `metadataAddress` had no scheme of its own, so its tokens were refused. From this version on they are
+  accepted. Check the audiences, `allowedClientIds` and gateway roles of such realms.
+- About 30 seconds after the start, the gateway appends the entries that earlier versions left in `AUDIT_DEAD_LETTER` to the audit chain. They
+  keep their original time.
 - Metrics whose measure is a minimum, maximum or distinct count are refused while the minimum group size is above 1 (the default is 5) and
   the column is not a group column. Queries of the same kind over single tables were refused before. Review the metrics before the upgrade;
   `Analytics:Privacy:SuppressionMode: MergeIntoOther` merges small groups instead of refusing the query.
@@ -34,8 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   filters that use `<server>.public.<table>` to `<server>.<database>.<table>`.
 - While replicas of 3.4.0 and of this version run side by side, both count the hourly write budget of a caller on their own, so a caller
   can use it twice for up to one hour.
-- Persistent table cache: the storage names of tables changed. Every table is loaded again once, and the folders of the former names
-  (`tbl_*`) in the cache directory are no longer used and can be deleted.
+- Persistent table cache: the storage names of tables changed. Every table is loaded again once, and the start removes the folders of the
+  former names (`tbl_` and 16 hexadecimal digits) from the cache directory.
 
 ### Added
 - Governance schema steps state the oldest build that may keep serving next to them (`min_compatible_version` in
@@ -127,7 +136,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   other listed file must exist. A plugin whose types cannot be loaded completely stops the start.
 - The Helm chart fails to render with an unknown key in a realm instead of ignoring it.
 - `POST` of change events answers 503 when the event reached only the replica that received it, so that the sender repeats it.
-- Product sync refuses a write procedure whose name belongs to another product (`PROCEDURE_NAME_TAKEN`).
+- Product sync refuses a procedure whose name belongs to another product (`PROCEDURE_NAME_TAKEN`); the answer names both products.
 - `NATURAL JOIN` is refused on data sources without `USING` (SQL Server). Write the join condition with `ON`.
 - The dbt governance import reads required filter column groups like the manifest and refuses a declaration that it cannot read.
 - A Git sync commit is refused when a `tables:` key declares governance but matches no table, and when it declares tables under a source
@@ -144,8 +153,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A common table expression named like a table is refused in queries across data sources.
 - Scalar parameters of SQL endpoints use the strict number and date grammar of list parameters: no thousands separators, and an instant
   without offset is UTC.
-- A paged HTTP table that still has more pages at the page limit fails on every read path instead of returning a partial result, as does a
-  later page without the declared rows element. The declared timeout applies to each page.
+- A paged HTTP table that has more pages than `maxPages` fails on every read path with `HTTP_PAGE_LIMIT_EXCEEDED`, which names the table and
+  its paging settings, instead of returning a partial result. After a full last page one more page is requested to see whether the table is
+  complete. A later page without the declared rows element fails too, unless it is empty or holds paging figures only. A timeout declared for
+  the table applies to each page; a page that does not answer in time is reported as `HTTP_UPSTREAM_ERROR` with status 504.
 - The query analysis endpoint accepts at most 50 queries per request.
 - Approving a profile assignment needs the profile content that was submitted; after an edit the approval answers `PROFILE_CHANGED`.
 - The maximum duration of a workflow route applies at submission, decision and renewal. A route to a disabled external system acts as an
@@ -192,7 +203,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The compose test stack in `deploy/` starts as shipped: it builds from this checkout, opts in to the Development environment and loads its
   own settings. An existing `.env` needs the new key `ACCESS_PLAN_SIGNING_KEY`, which `deploy/scripts/generate-env.sh` adds.
 - Usage quotas no longer read and add up every stored usage row per request; usage retention deletes in small batches on one replica.
-- Audit entries that could not be stored are appended to the audit chain as soon as the governance store answers, without a restart.
+- Audit entries that wait in the table `AUDIT_DEAD_LETTER` are appended to the audit chain as soon as the governance store accepts them, without
+  a restart.
 - Taking back a failed declarative commit grants the consents again that the commit had replaced.
 - A realm of kind `GenericOidc` with a `metadataAddress` validates tokens with its own scheme.
 - MCP requests above the size limit are refused before the body is read. Large bodies of step-up requests are passed on, not buffered.
