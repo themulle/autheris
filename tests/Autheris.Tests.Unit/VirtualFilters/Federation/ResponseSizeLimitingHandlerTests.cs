@@ -190,7 +190,7 @@ public sealed class ResponseSizeLimitingHandlerTests
 
         if (expectLimitError)
         {
-            await Should.ThrowAsync<Autheris.Domain.Exceptions.HttpPageLimitExceededException>(() => executor.ExecuteAsync(context));
+            await Should.ThrowAsync<Autheris.Domain.Exceptions.HttpTableLimitExceededException>(() => executor.ExecuteAsync(context));
         }
         else
         {

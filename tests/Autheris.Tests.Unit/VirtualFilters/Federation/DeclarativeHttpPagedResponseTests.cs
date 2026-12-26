@@ -91,6 +91,6 @@ public sealed class DeclarativeHttpPagedResponseTests
     public async Task PagedRead_WithoutDeclaredLength_StillEnforcesTheStagedByteCap()
     {
         // Three pages of about 450 bytes each exceed 900 bytes.
-        await Should.ThrowAsync<ConnectorRowLimitExceededException>(() => ReadAsync(maxStagedBytes: 900));
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.HttpTableLimitExceededException>(() => ReadAsync(maxStagedBytes: 900));
     }
 }

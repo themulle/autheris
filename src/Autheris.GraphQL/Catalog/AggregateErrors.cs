@@ -101,7 +101,7 @@ internal static class AggregateFailureMapper
         AggregationPrivacyRestrictedException => AggregateErrors.Create(AggregationErrorCodes.PrivacyRestricted, AggregationPrivacyRestrictedException.FixedMessage),
         AggregationFilterRejectedException => AggregateErrors.Create(AggregationFilterRejectedException.ErrorCodeConst, AggregationFilterRejectedException.FixedMessage),
         AggregationTimeBucketUnsupportedException => AggregateErrors.TimeBucketUnsupported(),
-        HttpPageLimitExceededException => null, // the error filter shows its text
+        HttpTableLimitExceededException => null, // the error filter shows its text
         GatewayInvalidQueryException or ArgumentException => AggregateErrors.ArgumentInvalid(),
         // #333: compiler refusals of planner output are fixed 4xx/UNAVAILABLE answers; no exception text, inner exception or SQL is passed on.
         TrinoSqlEngine.SqlTimeZoneException { Code: TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.TimeZoneUnavailable } => AggregateErrors.Create("UNAVAILABLE", "The database is currently unavailable."),

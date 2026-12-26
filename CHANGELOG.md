@@ -44,11 +44,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - While replicas of 3.4.0 and of this version run side by side, both count the hourly write budget of a caller on their own, so a caller
   can use it twice for up to one hour.
 - Persistent table cache: the storage names of tables changed. Every table is loaded again once, and the start removes the folders of the
-  former names (`tbl_` and 16 hexadecimal digits) from the cache directory.
+  former names (`tbl_` and 16 hexadecimal digits) from the cache directory. Give every replica a cache directory of its own.
 
 ### Added
-- Governance schema steps state the oldest build that may keep serving next to them (`min_compatible_version` in
-  `autheris_schema_migrations`). A replica stays ready next to a newer schema when every newer step allows it.
+- Governance schema steps state the oldest build that may keep serving next to them (`min_compatible_version` and
+  `compatibility_reason` in `autheris_schema_migrations`). A replica stays ready next to a newer schema when every newer step allows it.
 - Helm chart: every option of an identity realm has a key below `gateway.authentication.realms`, and settings for all realms are in
   `gateway.authentication.realmSettings`.
 - Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the `trino-jdbc` driver (DBeaver)
@@ -166,7 +166,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without offset is UTC.
 - A paged HTTP table that has more pages than `maxPages` fails on every read path with `HTTP_PAGE_LIMIT_EXCEEDED`, which names the table and
   its paging settings, instead of returning a partial result. After a full last page one more page is requested to see whether the table is
-  complete. A later page without the declared rows element fails too, unless it is empty or holds paging figures only. A timeout declared for
+  complete. More rows or bytes than `maxStagedRows` or `maxStagedBytes` fail with `HTTP_STAGING_LIMIT_EXCEEDED`. A later page without the
+  declared rows element fails too, unless it holds nothing but paging figures around the missing rows. A timeout declared for
   the table applies to each page; a page that does not answer in time is reported as `HTTP_UPSTREAM_ERROR` with status 504.
 - The query analysis endpoint accepts at most 50 queries per request.
 - Approving a profile assignment needs the profile content that was submitted; after an edit the approval answers `PROFILE_CHANGED`.

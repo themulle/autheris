@@ -138,13 +138,19 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         var client = _httpClientFactory.CreateClient(HttpClientName);
 
+        bool pagesAreLists = false;
         bool countsPages = config.Strategy is HttpPaginationStrategy.OffsetLimit or HttpPaginationStrategy.PageNumber;
         for (int page = 0; ; page++)
         {
-            if (page >= config.MaxPages && !countsPages)
+            if (page >= config.MaxPages)
             {
-                // The last page named a next one.
-                throw new Autheris.Domain.Exceptions.HttpPageLimitExceededException(context.Metadata.Identifier, config.MaxPages, config.DefaultPageSize);
+                // A next link or cursor names a further page; page numbers and offsets do not, so there the source is asked.
+                if (countsPages && !await HasRowsAfterTheLimitAsync(client, descriptor, config, context, pageIndex, pagesAreLists, previousFirstRowFingerprint, ct))
+                {
+                    break;
+                }
+
+                throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Pages(context.Metadata.Identifier, config.MaxPages, config.DefaultPageSize);
             }
 
             ct.ThrowIfCancellationRequested();
@@ -193,21 +199,13 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             totalBytes += rawBytes > 0 ? rawBytes : ResponseSizeLimitingHandler.BytesRead(stream);
             if (totalBytes > config.MaxStagedBytes)
             {
-                throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
-                    context.Metadata.Identifier,
-                    config.MaxStagedRows);
+                throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Bytes(context.Metadata.Identifier, config.MaxStagedBytes);
             }
 
-            if (page > 0 && !TryFindRows(jsonDoc.RootElement, descriptor.JsonRootPath, out var reached))
+            pagesAreLists |= page == 0 && TryFindRows(jsonDoc.RootElement, descriptor.JsonRootPath, out var list) && list.ValueKind == JsonValueKind.Array;
+            if (page > 0 && LeavesTheRowsOut(jsonDoc.RootElement, descriptor, context, page, pagesAreLists))
             {
-                if (countsPages && HoldsPagingFiguresOnly(reached))
-                {
-                    break; // the source leaves an empty list out
-                }
-
-                // The pages before had the rows element, so this is another answer (an error body with status 200), not the end of the data.
-                _logger.LogWarning("Page {Page} of table '{Table}' does not contain the declared rows element.", page + 1, context.Metadata.Identifier);
-                throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.BadGateway);
+                break;
             }
 
             var rows = ExtractRowsFromJson(jsonDoc.RootElement, descriptor.JsonRootPath);
@@ -226,20 +224,13 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 break;
             }
 
-            if (page >= config.MaxPages)
-            {
-                throw new Autheris.Domain.Exceptions.HttpPageLimitExceededException(context.Metadata.Identifier, config.MaxPages, config.DefaultPageSize);
-            }
-
             previousFirstRowFingerprint = firstRowFingerprint;
             previousUrl = url;
 
             allRows.AddRange(rows);
             if (allRows.Count > config.MaxStagedRows)
             {
-                throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
-                    context.Metadata.Identifier,
-                    config.MaxStagedRows);
+                throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Rows(context.Metadata.Identifier, config.MaxStagedRows);
             }
 
             // Extract NextLink or Cursor if applicable
@@ -940,11 +931,10 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return results;
     }
 
-    /// <summary>The element at the declared path; when it does not exist, <paramref name="rows"/> is the last element that does.</summary>
     private static bool TryFindRows(JsonElement root, string? jsonRootPath, out JsonElement rows)
     {
         rows = root;
-        foreach (var segment in (jsonRootPath ?? string.Empty).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var segment in RowsPath(jsonRootPath))
         {
             if (rows.ValueKind != JsonValueKind.Object || !rows.TryGetProperty(segment, out var next))
             {

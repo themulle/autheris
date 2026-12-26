@@ -314,7 +314,7 @@ public sealed class OlapPluginTableStagingTests
     [Fact]
     public async Task PageLimitOfAnHttpTable_NamesTheTableAndItsSettings()
     {
-        var h = Build(onCraneRead: _ => throw new Autheris.Domain.Exceptions.HttpPageLimitExceededException(CraneMeta.Identifier, 50, 100));
+        var h = Build(onCraneRead: _ => throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Pages(CraneMeta.Identifier, 50, 100));
 
         var outcome = await Run(h, JoinSql, Crane, License);
 

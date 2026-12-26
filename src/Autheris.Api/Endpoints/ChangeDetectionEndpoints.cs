@@ -184,7 +184,7 @@ public static class ChangeDetectionEndpoints
             SafeErrorResults.LogFailure(httpContext, ex, ApiErrorCodes.AccessDenied);
             return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "Access denied by data governance policy.", httpContext);
         }
-        catch (GatewayInvalidQueryException ex) when (ex is not HttpPageLimitExceededException) // the exception handler names its cause
+        catch (GatewayInvalidQueryException ex) when (ex is not HttpTableLimitExceededException) // the exception handler names its cause
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
             return SafeErrorResults.BadRequest(ex.ErrorCode, "Invalid change-tracking query request.", httpContext);

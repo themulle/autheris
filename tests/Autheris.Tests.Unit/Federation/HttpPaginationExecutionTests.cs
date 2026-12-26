@@ -230,7 +230,7 @@ public sealed class HttpPaginationExecutionTests
         var executor = new DeclarativeHttpDataSourceExecutor(
             _httpClientFactory, NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, _secretProvider, _environment);
 
-        var error = await Should.ThrowAsync<HttpPageLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context));
+        var error = await Should.ThrowAsync<HttpTableLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context));
 
         error.ErrorCode.ShouldBe("HTTP_PAGE_LIMIT_EXCEEDED");
         error.Message.ShouldContain($"'{context.Metadata.Identifier}'");
@@ -273,7 +273,7 @@ public sealed class HttpPaginationExecutionTests
 
         if (fails)
         {
-            await Should.ThrowAsync<HttpPageLimitExceededException>(() => source.RecordSource.ReadBatchAsync(split, session));
+            await Should.ThrowAsync<HttpTableLimitExceededException>(() => source.RecordSource.ReadBatchAsync(split, session));
         }
         else
         {
@@ -303,6 +303,130 @@ public sealed class HttpPaginationExecutionTests
         {
             (await executor.ExecuteAsync(context)).ShouldHaveSingleItem();
         }
+    }
+
+    public static TheoryData<HttpPaginationStrategy, string, bool> LastPagesWithANestedPath()
+    {
+        var data = new TheoryData<HttpPaginationStrategy, string, bool>();
+        foreach (var strategy in new[] { HttpPaginationStrategy.PageNumber, HttpPaginationStrategy.OffsetLimit, HttpPaginationStrategy.Cursor, HttpPaginationStrategy.NextLinkUrl })
+        {
+            foreach (var end in new[] { "{}", "{\"data\": {}}", "{\"total\": 1, \"data\": {\"page\": 2, \"hasMore\": false}, \"next\": null}", "{\"data\": {\"items\": null}, \"next\": \"\"}", "{\"data\": {\"items\": []}, \"note\": \"end\"}" })
+            {
+                data.Add(strategy, end, false);
+            }
+
+            foreach (var error in new[]
+            {
+                "{\"success\": false, \"error\": \"overloaded\", \"data\": {}}", "{\"error\": \"overloaded\", \"data\": {\"items\": null}}", "{\"data\": {\"message\": \"overloaded\"}}",
+                "{\"data\": null}", "{\"data\": \"overloaded\"}", "{\"code\": 500, \"data\": {}}", "{\"data\": {\"hasMore\": true}}", "{\"next\": \"p3\", \"data\": {}}", "[]"
+            })
+            {
+                data.Add(strategy, error, true);
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>An answer without rows ends the read only when every object around the missing rows is silent about an error.</summary>
+    [Theory]
+    [MemberData(nameof(LastPagesWithANestedPath))]
+    public async Task LastPage_WithoutRowsInANestedPath_IsTheEndOnlyWhenNothingElseIsSaid(HttpPaginationStrategy strategy, string body, bool fails)
+    {
+        var requests = 0;
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://api.example.com",
+            PathTemplate = "/items",
+            JsonRootPath = "data.items",
+            Pagination = new HttpPaginationConfig { Strategy = strategy, DefaultPageSize = 1, MaxPages = 5, NextCursorJsonPath = "next", NextLinkJsonPath = "next" }
+        };
+        var executor = Executor(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(++requests == 1 ? "{\"data\": {\"items\": [{\"val\": 1}]}, \"next\": \"https://api.example.com/items?c=2\"}" : body)
+        }));
+
+        if (fails)
+        {
+            await Should.ThrowAsync<HttpUpstreamException>(() => executor.ExecuteAsync(CreateContext(endpoint)));
+        }
+        else
+        {
+            (await executor.ExecuteAsync(CreateContext(endpoint))).ShouldHaveSingleItem();
+        }
+
+        requests.ShouldBe(2);
+    }
+
+    /// <summary>An object in place of the list is no row: without a path, and at the end of one.</summary>
+    [Theory]
+    [InlineData(null, "[{\"val\": 1}]", "{\"error\": \"overloaded\"}", true)]
+    [InlineData(null, "[{\"val\": 1}]", "{}", false)]
+    [InlineData("items", "{\"items\": [{\"val\": 1}]}", "{\"items\": {\"error\": \"overloaded\"}}", true)]
+    [InlineData("items", "{\"items\": [{\"val\": 1}]}", "{\"items\": \"overloaded\"}", true)]
+    public async Task LastPage_WithAnObjectInPlaceOfTheList_IsNoRow(string? path, string first, string last, bool fails)
+    {
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://api.example.com",
+            PathTemplate = "/items",
+            JsonRootPath = path,
+            Pagination = new HttpPaginationConfig { Strategy = HttpPaginationStrategy.PageNumber, DefaultPageSize = 1, MaxPages = 5 }
+        };
+        var executor = Executor(new FakeHttpMessageHandler(req => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PageOf(req) == 1 ? first : last) }));
+
+        if (fails)
+        {
+            await Should.ThrowAsync<HttpUpstreamException>(() => executor.ExecuteAsync(CreateContext(endpoint)));
+        }
+        else
+        {
+            (await executor.ExecuteAsync(CreateContext(endpoint))).ShouldHaveSingleItem();
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "", false)]
+    [InlineData(HttpStatusCode.OK, "{}", false)]
+    [InlineData(HttpStatusCode.OK, "{\"items\": [{\"val\": 2}]}", false)] // the last page again
+    [InlineData(HttpStatusCode.OK, "{\"items\": [{\"val\": 3}]}", true)]
+    [InlineData(HttpStatusCode.BadRequest, "", true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "", true)]
+    [InlineData(HttpStatusCode.OK, "{\"error\": \"offset too large\"}", true)]
+    [InlineData(HttpStatusCode.OK, "not json", true)]
+    public async Task PageAfterTheLimit_DecidesWhetherTheTableIsComplete(HttpStatusCode status, string body, bool pageLimit)
+    {
+        var executor = Executor(new FakeHttpMessageHandler(req => PageOf(req) <= 2
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"items\": [{{\"val\": {PageOf(req)}}}]}}") }
+            : new HttpResponseMessage(status) { Content = new StringContent(body) }));
+
+        if (pageLimit)
+        {
+            (await Should.ThrowAsync<HttpTableLimitExceededException>(() => executor.ExecuteAsync(CreateContext(Paged(2))))).ErrorCode.ShouldBe("HTTP_PAGE_LIMIT_EXCEEDED");
+        }
+        else
+        {
+            (await executor.ExecuteAsync(CreateContext(Paged(2)))).Count.ShouldBe(2);
+        }
+    }
+
+    [Fact]
+    public async Task MoreRowsThanMaxStagedRows_NameTheSetting()
+    {
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://api.example.com",
+            PathTemplate = "/items",
+            JsonRootPath = "items",
+            Pagination = new HttpPaginationConfig { Strategy = HttpPaginationStrategy.PageNumber, DefaultPageSize = 1, MaxPages = 9, MaxStagedRows = 2 }
+        };
+        var executor = Executor(new FakeHttpMessageHandler(req => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"items\": [{{\"val\": {PageOf(req)}}}]}}") }));
+
+        var error = await Should.ThrowAsync<HttpTableLimitExceededException>(() => executor.ExecuteAsync(CreateContext(endpoint)));
+
+        error.ErrorCode.ShouldBe("HTTP_STAGING_LIMIT_EXCEEDED");
+        error.Hint.ShouldStartWith("Raise maxStagedRows in the pagination settings of the table '");
+        error.Hint.ShouldEndWith("(maxStagedRows 2).");
     }
 
     [Fact]
@@ -345,7 +469,7 @@ public sealed class HttpPaginationExecutionTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"items\": [{{\"val\": {requests}}}], \"next\": \"https://api.example.com/items?c={requests}\"}}") };
         }));
 
-        await Should.ThrowAsync<HttpPageLimitExceededException>(() => executor.ExecuteAsync(CreateContext(endpoint)));
+        await Should.ThrowAsync<HttpTableLimitExceededException>(() => executor.ExecuteAsync(CreateContext(endpoint)));
 
         requests.ShouldBe(2);
     }
@@ -379,7 +503,7 @@ public sealed class HttpPaginationExecutionTests
         var executor = new DeclarativeHttpDataSourceExecutor(
             _httpClientFactory, NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, _secretProvider, _environment);
 
-        await Should.ThrowAsync<ConnectorRowLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context));
+        (await Should.ThrowAsync<HttpTableLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context))).Message.ShouldContain("(maxStagedBytes 50)");
     }
 
     private sealed class FakeHttpMessageHandler : HttpMessageHandler

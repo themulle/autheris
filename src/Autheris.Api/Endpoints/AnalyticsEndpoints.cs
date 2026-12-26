@@ -190,7 +190,7 @@ public static class AnalyticsEndpoints
             ApiProblems.LogRefusal(httpContext, ex.GetType(), ApiErrorCodes.RequiredFilterColumnMissing);
             return SafeErrorResults.BadRequest(ApiErrorCodes.RequiredFilterColumnMissing, RequiredFilterColumnMissingMessage, httpContext);
         }
-        catch (GatewayInvalidQueryException ex) when (ex is not HttpPageLimitExceededException) // the exception handler names its cause
+        catch (GatewayInvalidQueryException ex) when (ex is not HttpTableLimitExceededException) // the exception handler names its cause
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
             return SafeErrorResults.BadRequest(ex.ErrorCode, "The aggregation query parameters are invalid.", httpContext);
@@ -313,7 +313,7 @@ public static class AnalyticsEndpoints
             ApiProblems.LogRefusal(httpContext, ex.GetType(), ApiErrorCodes.RequiredFilterColumnMissing);
             return SafeErrorResults.BadRequest(ApiErrorCodes.RequiredFilterColumnMissing, RequiredFilterColumnMissingMessage, httpContext);
         }
-        catch (GatewayInvalidQueryException ex) when (ex is not HttpPageLimitExceededException) // the exception handler names its cause
+        catch (GatewayInvalidQueryException ex) when (ex is not HttpTableLimitExceededException) // the exception handler names its cause
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
             return SafeErrorResults.BadRequest(ex.ErrorCode, "The semantic metric query parameters are invalid.", httpContext);

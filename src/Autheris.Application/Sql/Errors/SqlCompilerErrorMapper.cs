@@ -270,8 +270,8 @@ public static class SqlCompilerErrorMapper
         e => e is Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException
             ? new SqlErrorMapping(400, Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing, "A required operation argument is missing.")
             : null,
-        e => e is Autheris.Domain.Exceptions.HttpPageLimitExceededException pages
-            ? new SqlErrorMapping(400, pages.ErrorCode, Autheris.Domain.Exceptions.HttpPageLimitExceededException.FixedTitle, Hint: pages.Hint)
+        e => e is Autheris.Domain.Exceptions.HttpTableLimitExceededException pages
+            ? new SqlErrorMapping(400, pages.ErrorCode, Autheris.Domain.Exceptions.HttpTableLimitExceededException.TitleOf(pages.ErrorCode), Hint: pages.Hint)
             : null,
         // #1924: a non-success upstream status of a declarative HTTP table; only the numeric status is exposed.
         e => e is Autheris.Domain.Exceptions.HttpUpstreamException upstream

@@ -37,7 +37,7 @@ public sealed partial class ODataHandler
             case Autheris.Domain.Exceptions.GatewayInvalidQueryException iqEx:
                 // The executor text names properties, columns and tables (an existence oracle); it stays in the log.
                 _logger.LogWarning("OData query for {Table} rejected: {Message}", table, iqEx.Message);
-                return iqEx is Autheris.Domain.Exceptions.HttpPageLimitExceededException ? Error(400, iqEx.ErrorCode, iqEx.Message) : Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
+                return iqEx is Autheris.Domain.Exceptions.HttpTableLimitExceededException ? Error(400, iqEx.ErrorCode, iqEx.Message) : Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
             case Autheris.Domain.Exceptions.GatewayThrottledException thEx:
                 _logger.LogWarning("OData query for {Table} throttled (too many concurrent reads).", table);
                 return Error(429, ODataErrorCodes.TooManyRequests, ODataErrorCodes.TooManyRequestsMessage, thEx.RetryAfterSeconds);

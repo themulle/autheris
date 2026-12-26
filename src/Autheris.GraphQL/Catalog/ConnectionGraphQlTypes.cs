@@ -418,7 +418,7 @@ internal static class ConnectionGraphQlTypes
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage("A required operation argument is missing.").SetCode(HttpEndpointErrorCodes.RequiredArgumentMissing).Build());
         }
-        catch (GatewayInvalidQueryException ex) when (ex is not HttpPageLimitExceededException) // the error filter shows its text
+        catch (GatewayInvalidQueryException ex) when (ex is not HttpTableLimitExceededException) // the error filter shows its text
         {
             throw new GraphQLException(ErrorBuilder.New().SetMessage(ex.Message).SetCode("INVALID_QUERY").Build());
         }

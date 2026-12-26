@@ -32,7 +32,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     {
         Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException => Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing,
         Autheris.Domain.Exceptions.HttpUpstreamException => Autheris.Domain.Exceptions.HttpUpstreamException.Code,
-        Autheris.Domain.Exceptions.HttpPageLimitExceededException pages => pages.ErrorCode,
+        Autheris.Domain.Exceptions.HttpTableLimitExceededException pages => pages.ErrorCode,
         _ => null
     };
 
@@ -91,6 +91,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "HTTP_UPSTREAM_ERROR",
         // A paged HTTP table with more pages than maxPages: the text is built from the table and its paging settings.
         "HTTP_PAGE_LIMIT_EXCEEDED",
+        "HTTP_STAGING_LIMIT_EXCEEDED",
         "AGGREGATION_ON_MASKED_COLUMN",
         // #294/#314: fixed-message codes for engine validation, coercion and request-body errors.
         "GRAPHQL_VALIDATION_FAILED",
@@ -222,7 +223,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["REQUIRED_FILTER_COLUMN_MISSING"] = "A required filter column is missing.",
         ["HTTP_REQUIRED_ARGUMENT_MISSING"] = "A required operation argument is missing.",
         ["HTTP_UPSTREAM_ERROR"] = "The upstream HTTP API answered with a non-success status.",
-        ["HTTP_PAGE_LIMIT_EXCEEDED"] = Autheris.Domain.Exceptions.HttpPageLimitExceededException.FixedTitle,
+        ["HTTP_PAGE_LIMIT_EXCEEDED"] = Autheris.Domain.Exceptions.HttpTableLimitExceededException.TitleOf("HTTP_PAGE_LIMIT_EXCEEDED"),
+        ["HTTP_STAGING_LIMIT_EXCEEDED"] = Autheris.Domain.Exceptions.HttpTableLimitExceededException.TitleOf("HTTP_STAGING_LIMIT_EXCEEDED"),
         ["AGGREGATION_ALIAS_INVALID"] = "The aggregate alias is not valid.",
         ["AGGREGATION_ARGUMENT_INVALID"] = "The aggregation arguments are not valid.",
         ["AGGREGATION_INVALID_FUNCTION_FOR_TYPE"] = "The aggregate function is not valid for the column type.",
@@ -450,7 +452,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         }
         else if (error.Code != null && FixedClientMessages.TryGetValue(error.Code, out var fixedMessage))
         {
-            error = error.WithMessage(error.Exception is Autheris.Domain.Exceptions.HttpPageLimitExceededException pageLimit ? pageLimit.Message : fixedMessage);
+            error = error.WithMessage(error.Exception is Autheris.Domain.Exceptions.HttpTableLimitExceededException pageLimit ? pageLimit.Message : fixedMessage);
         }
 
         // Server-side logging keeps the full exception (never sent to the client).
