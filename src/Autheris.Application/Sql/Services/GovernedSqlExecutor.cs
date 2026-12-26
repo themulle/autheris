@@ -226,7 +226,7 @@ public sealed partial class GovernedSqlExecutor
     private static void NotifyAccessFacts(GovernedSqlQueryRequest request, GovernedRewrite rewrite)
     {
         request.OnDatasetFacts?.Invoke(rewrite.DatasetFacts ?? []);
-        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables);
+        if (rewrite.PolicySnapshots is { } policySnapshots) TablePolicySnapshots.Report(policySnapshots, rewrite.AccessedTables, request.PlannedTableDecisions?.Keys);
     }
 
     public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(

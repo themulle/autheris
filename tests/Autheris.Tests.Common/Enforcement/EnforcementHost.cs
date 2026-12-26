@@ -257,7 +257,7 @@ public sealed class EnforcementHost : IAsyncDisposable
     }
 
     /// <summary>The principal the test authentication creates for <paramref name="caller"/>, for the paths that have no HTTP request.</summary>
-    internal static ClaimsPrincipal Principal(Sid caller, string role = "Reader") => new(new ClaimsIdentity(
+    public static ClaimsPrincipal Principal(Sid caller, string role = "Reader") => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, caller.Value),
             new Claim(ClaimTypes.Name, "CORP\\" + caller.Value),
