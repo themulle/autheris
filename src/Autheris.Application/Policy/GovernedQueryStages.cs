@@ -257,7 +257,7 @@ public static class GovernedQueryStages
         for (int i = 0; i < grants.Count; i++)
         {
             var grant = grants[i];
-            mapped[i] = new Autheris.Application.Usage.GrantRef(grant.GrantId, grant.ValidFrom, grant.ValidUntil);
+            mapped[i] = new Autheris.Application.Usage.GrantRef(grant.GrantId, grant.GrantedFrom, grant.ValidUntil);
         }
 
         return mapped;
@@ -279,7 +279,7 @@ public static class GovernedQueryStages
         for (int i = 0; i < grants.Count; i++)
         {
             var grant = grants[i];
-            mapped[i] = new AuditGrantEntry(grant.GrantId, grant.ValidFrom, grant.ValidUntil);
+            mapped[i] = new AuditGrantEntry(grant.GrantId, grant.GrantedFrom, grant.ValidUntil);
         }
 
         return mapped;

@@ -16,6 +16,9 @@ public sealed class UsageAggregator : IUsageAggregator
 {
     public const int MaxPendingSourceQueries = 50_000;
 
+    /// <summary>The table id of events that are counted without their table because the replica holds too many series.</summary>
+    public const string OtherTable = "*other*";
+
     private readonly UsageAccountingOptions _options;
     private readonly byte[]? _hmacKey;
     private readonly Func<string, string?>? _expectedCostUnitResolver;
@@ -293,7 +296,7 @@ public sealed class UsageAggregator : IUsageAggregator
                                 (grant.ValidUntil.HasValue && grant.ValidUntil.Value < now) ||
                                 (grant.ValidFrom.HasValue && grant.ValidFrom.Value > now);
 
-                            var effectiveGrant = isInvalid ? GrantRef.Invalid : grant;
+                            var effectiveGrant = isInvalid ? GrantRef.Invalid : Autheris.Application.Policy.Protection.ProtectionClassReads.Count(grant, transport);
                             RecordGrantEntry(
                                 gen,
                                 dayUtc,
@@ -639,7 +642,7 @@ public sealed class UsageAggregator : IUsageAggregator
             {
                 var foldedKey = key with
                 {
-                    TableId = "*other*",
+                    TableId = OtherTable,
                     Application = "*other*",
                     ClientId = string.Empty
                 };
@@ -673,7 +676,7 @@ public sealed class UsageAggregator : IUsageAggregator
 
             if (_grantSeries.Count >= _maxSeries)
             {
-                var foldedKey = key with { TableId = "*other*" };
+                var foldedKey = key with { TableId = OtherTable };
                 if (_grantSeries.TryGetValue(foldedKey, out var foldedCounters))
                 {
                     UsageDiagnostics.SeriesOverflowCounter.Add(1);

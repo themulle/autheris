@@ -43,8 +43,8 @@ public sealed class AccessDecisionContractsTests
 
         // GrantSourceKind
         var sources = Enum.GetNames<GrantSourceKind>();
-        sources.Length.ShouldBe(7);
-        sources.ShouldBe(["ConsentRequest", "AccessProfile", "Owner", "Bulk", "Declarative", "AccessPlan", "OpenMetadataSync"]);
+        sources.Length.ShouldBe(8);
+        sources.ShouldBe(["ConsentRequest", "AccessProfile", "Owner", "Bulk", "Declarative", "AccessPlan", "OpenMetadataSync", "ProtectionClass"]);
     }
 
     [Fact]
