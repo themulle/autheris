@@ -92,7 +92,7 @@ public static class ProductSyncReasons
 }
 
 /// <summary>The whole commit is refused; nothing was written. <see cref="Reason"/> and <see cref="FileIndex"/> never echo file content.</summary>
-public sealed class ProductSyncRejectedException(string reason, int fileIndex = -1, string? productCode = null) : Exception(ProductSyncRejectedException.StableCode)
+public sealed class ProductSyncRejectedException(string reason, int fileIndex = -1, string? productCode = null, string? detail = null) : Exception(ProductSyncRejectedException.StableCode)
 {
     public const string StableCode = "PRODUCT_SYNC_REJECTED";
 
@@ -102,6 +102,9 @@ public sealed class ProductSyncRejectedException(string reason, int fileIndex = 
 
     /// <summary>The product error code when the product rules refused a definition (authority, owner, invalid definition).</summary>
     public string? ProductCode { get; } = productCode;
+
+    /// <summary>Which names collide (product names only); null when the reason says all.</summary>
+    public string? Detail { get; } = detail;
 }
 
 /// <summary>A column classification declared by a file; non-masked classes always carry a reason.</summary>

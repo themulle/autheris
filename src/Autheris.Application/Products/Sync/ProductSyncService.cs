@@ -235,7 +235,7 @@ public sealed partial class ProductSyncService(
         }
         catch (ProductSyncRejectedException ex)
         {
-            await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "DENY", new { phase = "validate", reason = ex.Reason, file = ex.FileIndex, code = ex.ProductCode }, ct).ConfigureAwait(false);
+            await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "DENY", new { phase = "validate", reason = ex.Reason, file = ex.FileIndex, code = ex.ProductCode, detail = ex.Detail }, ct).ConfigureAwait(false);
             throw;
         }
     }

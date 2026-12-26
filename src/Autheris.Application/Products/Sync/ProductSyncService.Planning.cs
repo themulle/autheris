@@ -187,7 +187,7 @@ public sealed partial class ProductSyncService
     /// </summary>
     private async Task RequireFreeProcedureNamesAsync(List<Work> work, List<Work> retirements, CancellationToken ct)
     {
-        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var claimed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in work.Where(static w => w.Entry?.Procedure is not null).Select(static w => w.Entry!))
         {
             var holder = await FindProcedureHolderAsync(entry.Name, ct).ConfigureAwait(false);
@@ -195,9 +195,13 @@ public sealed partial class ProductSyncService
                 || string.Equals(holder, entry.Schema, StringComparison.OrdinalIgnoreCase)
                 || retirements.Exists(r => r.IsRetiredProcedure
                     && string.Equals(r.Item.Name, entry.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(r.Item.Schema, holder, StringComparison.OrdinalIgnoreCase));
-            if (!claimed.Add(entry.Name) || !free)
+            if (!claimed.TryAdd(entry.Name, entry.Schema) || !free)
             {
-                throw new ProductSyncRejectedException(ProductSyncReasons.ProcedureNameTaken, entry.FileIndex);
+                var owner = free ? claimed[entry.Name] : holder!;
+                throw new ProductSyncRejectedException(
+                    ProductSyncReasons.ProcedureNameTaken,
+                    entry.FileIndex,
+                    detail: $"the procedure of the product '{entry.Schema}.{entry.Name}' has the name of {(owner.Length == 0 ? "a file of the procedure directory" : $"the product '{owner}.{entry.Name}'")}; rename one of them");
             }
         }
     }

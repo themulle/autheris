@@ -40,6 +40,8 @@ public sealed partial class ProductSyncProcedureTests
 
         refused.Reason.ShouldBe(ProductSyncReasons.ProcedureNameTaken);
         refused.FileIndex.ShouldBe(0);
+        refused.Detail!.ShouldContain("'hr.orders_proc'");
+        refused.Detail!.ShouldContain("'sales.orders_proc'");
         await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(Request("abcdef2", ProcedureFile("hr")) with { Repository = "org/repo-b" }));
         (await _procRepo.GetAsync("orders_proc"))!.ProductSchema.ShouldBe("sales");
         (await _h.Store.GetProductAsync("hr", "orders_proc")).ShouldBeNull();
