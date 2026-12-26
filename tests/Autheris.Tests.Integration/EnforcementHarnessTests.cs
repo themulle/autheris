@@ -125,7 +125,8 @@ public sealed class EnforcementHarnessTests
                     }
                 }
 
-                KnownDifferences.Find(new Difference(masked, source, channel, Aspect.Answered, "MaskedColumn", string.Empty)).ShouldBeNull();
+                // OLAP filters by the shown values: that it answers is listed, what it returns is compared with them.
+                KnownDifferences.Find(new Difference(masked, source, channel, Aspect.Answered, "MaskedColumn", string.Empty)).ShouldBe(channel == "olap" ? KnownDifferences.All.Single(k => k.Id == "masked-column-in-duckdb") : null);
                 KnownDifferences.Find(new Difference(notEqual, source, channel, Aspect.ExtraRows, "3", string.Empty)).ShouldBeNull();
             }
         }

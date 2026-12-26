@@ -144,9 +144,10 @@ public sealed class EnforcementOracle(bool foldText)
 
     /// <summary>
     /// The keys an answer may have when the channel runs the filter of <paramref name="c"/> on what the caller may see of the cells instead of
-    /// refusing it; null when that is not defined (groups, pages, a filter that asks for NULL, and a pseudonym).
+    /// refusing it; null when that is not defined (groups, pages, a filter that asks for NULL, and a pseudonym). <paramref name="exactFilter"/>: the filter runs over staged data,
+    /// which compares text exactly whatever the source does.
     /// </summary>
-    public IReadOnlySet<string>? KeysOverShownValues(EnforcementCase c, IReadOnlyList<FactRow> rows)
+    public IReadOnlySet<string>? KeysOverShownValues(EnforcementCase c, IReadOnlyList<FactRow> rows, bool exactFilter = false)
     {
         var request = c.Request;
         if (request.GroupBy is not null || request.Limit is not null || request.Offset > 0 || request.Filter.Any(a => a.Op == Op.IsNull || Facts.Column(a.Column).Keyed))
@@ -154,11 +155,12 @@ public sealed class EnforcementOracle(bool foldText)
             return null;
         }
 
+        var filter = exactFilter ? new EnforcementOracle(foldText: false) : this;
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows.Where(r => RowVisible(c.Policy, r)))
         {
             var shown = new FactRow(Facts.Columns.ToDictionary(column => column.Name, column => row[column.Name] is null ? null : Cell(c.Policy, row, column.Name, request.Table)));
-            if (request.Filter.All(a => Holds(a, shown)))
+            if (request.Filter.All(a => filter.Holds(a, shown)))
             {
                 keys.Add(row["id"]!);
             }

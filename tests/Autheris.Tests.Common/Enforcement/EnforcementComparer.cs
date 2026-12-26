@@ -116,7 +116,8 @@ public static class EnforcementComparer
     private static IEnumerable<(Aspect Aspect, string Subject, string Detail)> SelectedByClearValue(
         EnforcementOracle oracle, Observation expected, IReadOnlyList<IReadOnlyDictionary<string, string?>> answer, EnforcementCase c, IReadOnlyList<FactRow> rows)
     {
-        if (expected.Refusal is not (RefusalKind.HiddenColumn or RefusalKind.MaskedColumn) || c.Request.Filter.Count == 0 || oracle.KeysOverShownValues(c, rows) is not { } allowed)
+        if (expected.Refusal is not (RefusalKind.HiddenColumn or RefusalKind.MaskedColumn) || c.Request.Filter.Count == 0 || oracle.KeysOverShownValues(c, rows) is not { } allowed
+            || oracle.KeysOverShownValues(c, rows, exactFilter: true) is not { } exact)
         {
             yield break;
         }
@@ -124,7 +125,8 @@ public static class EnforcementComparer
         // A NULL may be shown as the constant of a redaction, so its rows decide nothing.
         var undecided = rows.Where(r => c.Request.Filter.Any(a => r[a.Column] is null)).Select(r => r["id"]!).ToList();
         var selected = answer.Select(r => r.GetValueOrDefault("id")).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        if (selected.Count > 0 && !selected.Except(undecided).ToHashSet(StringComparer.Ordinal).SetEquals(allowed.Except(undecided)))
+        var decided = selected.Except(undecided).ToHashSet(StringComparer.Ordinal);
+        if (selected.Count > 0 && !decided.SetEquals(allowed.Except(undecided)) && !decided.SetEquals(exact.Except(undecided)))
         {
             yield return (Aspect.ClearValue, "filter", $"rows {string.Join(",", selected)}; by the shown values {string.Join(",", allowed)}");
         }

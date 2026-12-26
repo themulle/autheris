@@ -148,7 +148,24 @@ public static class EnforcementChannels
 
     private static Task<Observation> SqlEndpointAsync(ChannelCall c) => GetAsync(c, "/api/v1/queries/facts_" + c.Source.Key, "rows");
 
+    /// <summary>
+    /// A finished statement over a source without a recorded table policy (HTTP, plugin, data product) is taken out of service by any write to the
+    /// grants, and the cases that run at the same time write grants. Such a statement is asked again, a few times: a refusal that stays is the answer.
+    /// </summary>
     private static async Task<Observation> TrinoAsync(ChannelCall c)
+    {
+        const int attempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            var (answer, withdrawn) = await TrinoOnceAsync(c);
+            if (!withdrawn || attempt == attempts || c.Source.Kind == SourceKind.Sql)
+            {
+                return answer;
+            }
+        }
+    }
+
+    private static async Task<(Observation Answer, bool Withdrawn)> TrinoOnceAsync(ChannelCall c)
     {
         using var client = c.Caller.CreateClient();
         using var first = await client.PostAsync("/v1/statement", new StringContent(Sql(c), Encoding.UTF8, "text/plain"));
@@ -160,14 +177,15 @@ public static class EnforcementChannels
             var body = await response.Content.ReadAsStringAsync();
             if (!response.IsSuccessStatusCode)
             {
-                return Refusals.From((int)response.StatusCode, body);
+                return (Refusals.From((int)response.StatusCode, body), false);
             }
 
             using var document = JsonDocument.Parse(body);
             var root = document.RootElement;
             if (root.TryGetProperty("error", out var error))
             {
-                return Refusals.From(error.GetProperty("errorType").GetString() == "INTERNAL_ERROR" ? 500 : 400, error.GetRawText());
+                return (Refusals.From(error.GetProperty("errorType").GetString() == "INTERNAL_ERROR" ? 500 : 400, error.GetRawText()),
+                    error.TryGetProperty("errorName", out var name) && name.GetString() == "STATEMENT_RESULT_FORBIDDEN");
             }
 
             names = root.TryGetProperty("columns", out var columns) ? Names(columns) : names;
@@ -178,7 +196,7 @@ public static class EnforcementChannels
 
             if (!root.TryGetProperty("nextUri", out var next))
             {
-                return Rows(rows);
+                return (Rows(rows), false);
             }
 
             response = await client.GetAsync(next.GetString());

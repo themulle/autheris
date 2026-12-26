@@ -60,11 +60,10 @@ public static class KnownDifferences
             d => d.Aspect == Aspect.Columns && SqlText.Contains(d.Channel) && d.Detail == EnforcementComparer.OnlyNull),
         new("hidden-column-in-duckdb", "A statement that runs over staged data answers a query that names a hidden column with NULL instead of refusing it",
             d => d is { Aspect: Aspect.Answered, Subject: "HiddenColumn" } && Staged(d)),
-        new("masked-column-in-duckdb", "A statement that runs over staged data groups by a masked column instead of refusing it; OLAP over one source also sorts by it",
-            d => d is { Aspect: Aspect.Answered, Subject: "MaskedColumn" } && Staged(d) && (d.Case.Request.GroupBy is not null || (d.Channel == "olap" && d.Case.Request.OrderBy is not null))),
+        new("masked-column-in-duckdb", "A statement that runs over staged data groups by a masked column instead of refusing it; OLAP over one source also sorts and filters by it. It works on the shown values, a filter on the clear value is reported as a leak",
+            d => d is { Aspect: Aspect.Answered, Subject: "MaskedColumn" } && Staged(d) && (d.Case.Request.GroupBy is not null || (d.Channel == "olap" && (d.Case.Request.OrderBy is not null || d.Case.Request.Filter.Count > 0)))),
         new("masked-sum-in-duckdb", "The sum of a masked column over staged data is a server error instead of a refusal",
             d => d is { Aspect: Aspect.RefusalKind, Subject: "MaskedColumn" } && Staged(d) && d.Case.Request.GroupBy is not null),
-
 
         // required filter column
         new("required-filter-ignored", "The required filter column of HTTP and plugin tables is an argument of the request on some channels and not on others",
