@@ -21,7 +21,7 @@ using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>Parameterized PostgreSQL and SQL Server persistence implementation for usage accounting.</summary>
-internal static class UsageStore
+internal static partial class UsageStore
 {
     private const int MaxPageSize = 500;
 

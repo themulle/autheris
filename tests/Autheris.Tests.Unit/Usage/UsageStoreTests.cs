@@ -255,6 +255,27 @@ public sealed class UsageStoreTests
         session.Writes.Count(w => w.Sql.Contains("day < @cutoff", StringComparison.Ordinal)).ShouldBe(5, "three batches of one table and two of the other");
     }
 
+    [Theory]
+    [InlineData("SqlServer")]
+    [InlineData("PostgreSql")]
+    public async Task ClassReads_AreSummedPerSeriesForTheAskedTablesOnly(string dialectName)
+    {
+        IGovernanceSqlDialect dialect = dialectName == "SqlServer"
+            ? new SqlServerGovernanceDialect("Server=unused")
+            : new PostgreSqlGovernanceDialect("Host=unused");
+        var session = new Session(dialect);
+
+        await UsageStore.GetClassReadsAsync(session.Db, ["a.b.c", "a.b.d"], Day, CancellationToken.None);
+        await UsageStore.GetClassReadsAsync(session.Db, tableIds: null, Day, CancellationToken.None);
+        (await UsageStore.GetClassReadsAsync(session.Db, [], Day, CancellationToken.None)).ShouldBeEmpty();
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => UsageStore.GetClassReadsAsync(
+            session.Db, [.. Enumerable.Range(0, 501).Select(static i => $"a.b.{i}")], Day, CancellationToken.None));
+
+        session.ReaderCommands.Count.ShouldBe(2);
+        session.ReaderCommands.ShouldAllBe(static sql => sql.Contains("LIKE 'CLASS:%'", StringComparison.Ordinal) && sql.Contains("gd.day >= @from_day", StringComparison.Ordinal));
+        session.ReaderCommands[0].ShouldContain("LOWER(gd.table_id) IN (@t0,@t1) GROUP BY gd.table_id, gd.grant_id");
+    }
+
     [Fact]
     public async Task QuotaSnapshot_ReadsSumsInsteadOfEveryStoredRow()
     {

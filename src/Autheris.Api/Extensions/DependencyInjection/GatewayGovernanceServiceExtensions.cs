@@ -376,6 +376,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<ICdcWatermarkRepository>(sp => new GovernanceCdcWatermarkRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IConsumerAggregationRepository>(sp => new GovernanceConsumerAggregationRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<Autheris.Application.Policy.Protection.IClassReadStore>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // #112 A-9: persisted semantic manifest.
         services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => new GovernanceSemanticManifestStore(sp.GetRequiredService<IGovernanceDbSession>()));
         // register durable CDC stream store and key store over IGovernanceDbSession
