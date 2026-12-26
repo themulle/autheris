@@ -30,7 +30,7 @@ public sealed class ConsentAdminWriteConditionTests
     private static readonly Guid UnknownSystemId = Guid.Parse("dddddddd-0000-0000-0000-000000001619");
 
     private static readonly ConsentWorkflowRoute StoredRoute = new(
-        WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 30, 14, true, "S-1-5-21-1001", FixedNow);
+        WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 30, 14, "S-1-5-21-1001", FixedNow);
 
     private static IConsentWorkflowAdminRepository AdminRepo(List<string> calls, ConsentWorkflowRoute? stored) =>
         NullFake.Create<IConsentWorkflowAdminRepository>((method, args) =>

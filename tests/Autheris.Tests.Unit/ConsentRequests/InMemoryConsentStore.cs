@@ -145,7 +145,7 @@ internal sealed class InMemoryConsentStore(
     public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
         var sys = Systems.FirstOrDefault(s => s.IsActiveWorkflow);
-        return Task.FromResult<ConsentWorkflowRoute?>(sys is null ? null : new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, sys.Id, 90, 30, false, "admin", clock.GetUtcNow()));
+        return Task.FromResult<ConsentWorkflowRoute?>(sys is null ? null : new ConsentWorkflowRoute(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, sys.Id, 90, 30, "admin", clock.GetUtcNow()));
     }
 
     public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>

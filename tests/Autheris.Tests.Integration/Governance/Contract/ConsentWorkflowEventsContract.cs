@@ -41,10 +41,10 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var globalRoute = new ConsentWorkflowRoute(
             WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal,
-            null, 30, 14, true, "admin-a", FixedNow);
+            null, 30, 14, "admin-a", FixedNow);
         var otherDomainRoute = new ConsentWorkflowRoute(
             WorkflowRouteScopeKind.Domain, "finance", ConsentWorkflowMode.Internal,
-            null, 60, 21, true, "admin-b", FixedNow);
+            null, 60, 21, "admin-b", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(globalRoute, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(otherDomainRoute, null);
 
@@ -79,7 +79,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
             "https://workflow-a.example.com/hook", "protected-a", true, "admin-a", FixedNow, null), null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
             WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.External,
-            systemId, 30, 14, true, "admin-a", FixedNow), null);
+            systemId, 30, 14, "admin-a", FixedNow), null);
 
         (await Store.ConsentWorkflowAdmin.DeleteWorkflowRouteAsync(WorkflowRouteScopeKind.Domain, "finance")).Should().BeFalse();
 
@@ -112,7 +112,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var route = new ConsentWorkflowRoute(
             WorkflowRouteScopeKind.Domain, "sales", ConsentWorkflowMode.Internal,
-            null, 45, 14, true, "admin-a", FixedNow);
+            null, 45, 14, "admin-a", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route with { MaxDurationDays = 30 }, null);
 
@@ -184,7 +184,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
 
         var route = new ConsentWorkflowRoute(
             WorkflowRouteScopeKind.Domain, "owner-soft-delete", ConsentWorkflowMode.Internal,
-            null, 30, 14, true, "admin-a", FixedNow);
+            null, 30, 14, "admin-a", FixedNow);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, null);
 
         var deleted = await Store.ConsentWorkflowAdmin.DeleteWorkflowRouteAsync(
@@ -310,7 +310,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(referenced, null);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(free, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, referenced.Id, 30, 14, true, "admin",
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, referenced.Id, 30, 14, "admin",
             FixedNow), null);
 
         var switchReferenced = () => Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(
@@ -347,7 +347,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         (await Store.ConsentApprovals.GetConsentRequestAsync(requestId))!.ExternalSystemId.Should().BeNull();
 
         var routeToObserver = () => Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, observer.Id, 30, 14, true, "admin",
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, observer.Id, 30, 14, "admin",
             FixedNow), null);
         (await routeToObserver.Should().ThrowAsync<ConsentDecisionException>()).Which.StatusCode.Should().Be(409);
         (await Store.ConsentWorkflowAdmin.GetWorkflowRouteAsync(WorkflowRouteScopeKind.Global, "*")).Should().BeNull();
@@ -428,7 +428,7 @@ public abstract partial class ConsentWorkflowEventsContract : GovernanceContract
         var system = NewSystem("workflow-route-disable-" + byUpdate, ExternalWorkflowSystemRole.Workflow);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(system, null);
         await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(new ConsentWorkflowRoute(
-            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, system.Id, 30, 14, true, "admin", FixedNow), null);
+            WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.External, system.Id, 30, 14, "admin", FixedNow), null);
 
         if (byUpdate)
         {

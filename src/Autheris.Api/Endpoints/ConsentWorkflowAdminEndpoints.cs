@@ -175,7 +175,6 @@ public static partial class ConsentWorkflowAdminEndpoints
             parsedMode == ConsentWorkflowMode.External ? body.ExternalSystemId : null,
             body.MaxDurationDays,
             body.RequestTimeoutDays,
-            body.RequireResolvableApprover ?? true,
             actorSid,
             now);
 
@@ -594,7 +593,6 @@ public static partial class ConsentWorkflowAdminEndpoints
         route.ExternalSystemId?.ToString("D"),
         ContentEntityTag.Format(route.MaxDurationDays),
         ContentEntityTag.Format(route.RequestTimeoutDays),
-        route.RequireResolvableApprover ? "1" : "0",
         route.UpdatedBy);
 
     /// <summary>Entity tag of an external system; the protected webhook secret enters only the one-way hash.</summary>
@@ -627,7 +625,6 @@ public static partial class ConsentWorkflowAdminEndpoints
         externalSystemId = route.ExternalSystemId,
         maxDurationDays = route.MaxDurationDays,
         requestTimeoutDays = route.RequestTimeoutDays,
-        requireResolvableApprover = route.RequireResolvableApprover,
         updatedBy = route.UpdatedBy,
         updatedAt = route.UpdatedAt
     };
@@ -680,8 +677,7 @@ public static partial class ConsentWorkflowAdminEndpoints
         string Mode,
         Guid? ExternalSystemId,
         int MaxDurationDays,
-        int RequestTimeoutDays = 30,
-        bool? RequireResolvableApprover = true);
+        int RequestTimeoutDays = 30);
 
     public sealed record UpsertExternalSystemRequest(
         string Name,

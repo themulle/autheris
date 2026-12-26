@@ -185,8 +185,8 @@ public sealed class ApproverEligibilityTests
 
         var workflowConfig = new RemovedScopeRouteRepo(
         [
-            new ConsentWorkflowRoute(WorkflowRouteScopeKind.Unknown, "owner-x", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, false, "admin", now),
-            new ConsentWorkflowRoute((WorkflowRouteScopeKind)99, "sales", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, false, "admin", now)
+            new ConsentWorkflowRoute(WorkflowRouteScopeKind.Unknown, "owner-x", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, "admin", now),
+            new ConsentWorkflowRoute((WorkflowRouteScopeKind)99, "sales", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, "admin", now)
         ]);
 
         var metadata = NullFake.Create<ITableMetadataRepository>((m, _) =>

@@ -19,7 +19,7 @@ public abstract partial class ConsentWorkflowEventsContract
 
         var route = new ConsentWorkflowRoute(
 WorkflowRouteScopeKind.Domain, "rv-" + Guid.NewGuid().ToString("N")[..8], ConsentWorkflowMode.Internal,
-            null, 30, 14, true, "admin-a", FixedNow);
+            null, 30, 14, "admin-a", FixedNow);
         var created = await Store.ConsentWorkflowAdmin.UpsertWorkflowRouteAsync(route, 0);
         created.RowVersion.Should().Be(1);
 

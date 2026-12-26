@@ -159,9 +159,8 @@ public sealed class GovernanceConsentWorkflowConfigRepository(IGovernanceDbSessi
                 ConsentWorkflowSql.ReadOptionalGuid(reader, 3),
                 Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture),
                 Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
-                Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) == 1,
-                reader.GetString(7),
-                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? TimeProvider.System.GetUtcNow()));
+                reader.GetString(6),
+                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? TimeProvider.System.GetUtcNow()));
         }
 
         // Removed (data owner, data source) and unknown scope kinds are inert; only the global route applies here.

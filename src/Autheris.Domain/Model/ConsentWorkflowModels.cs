@@ -317,7 +317,6 @@ public sealed record ConsentWorkflowRoute(
     Guid? ExternalSystemId,
     int MaxDurationDays,
     int RequestTimeoutDays,
-    bool RequireResolvableApprover,
     string UpdatedBy,
     DateTimeOffset UpdatedAt)
 {

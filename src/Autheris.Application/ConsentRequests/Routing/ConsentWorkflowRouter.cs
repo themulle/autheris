@@ -124,7 +124,6 @@ public sealed class ConsentWorkflowRouter(
             route.Mode == ConsentWorkflowMode.External ? route.ExternalSystemId : null,
             route.MaxDurationDays > 0 ? route.MaxDurationDays : FallbackMaxDurationDays,
             route.RequestTimeoutDays > 0 ? route.RequestTimeoutDays : FallbackRequestTimeoutDays,
-            route.RequireResolvableApprover,
             route.ScopeKind);
 
     private static ConsentWorkflowRouteResolution DefaultInternal() =>
@@ -133,6 +132,5 @@ public sealed class ConsentWorkflowRouter(
             null,
             FallbackMaxDurationDays,
             FallbackRequestTimeoutDays,
-            true,
             MatchedScopeKind: null);
 }
