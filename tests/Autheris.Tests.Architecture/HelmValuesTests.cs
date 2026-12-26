@@ -371,7 +371,7 @@ public sealed class HelmValuesTests
         var values = Path.Combine(Path.GetTempPath(), $"autheris-realms-{Guid.NewGuid():N}.yaml");
         try
         {
-            File.WriteAllText(values, "gateway: {authentication: {realms: {workforce: {kind: EntraWorkforce, admission: null, issuers: null, allowedGatewayRoles: null, scim: null}}}}");
+            File.WriteAllText(values, "gateway: {authentication: {realms: {workforce: {kind: EntraWorkforce, admission: null, issuers: null, allowedGatewayRoles: null, allowedClientIds: [], scim: null}}}}");
             var accepted = RunHelm(helm, ["template", "t", chartRoot, "-f", values]);
             accepted.ExitCode.ShouldBe(0, accepted.Output);
         }
