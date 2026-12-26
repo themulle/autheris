@@ -86,4 +86,33 @@ public partial class GovernanceRepository
 
         return new AuditUnavailableException("The transaction committed without its audit entries; they were appended separately and the change is not acknowledged (fail-closed).");
     }
+
+    private readonly AuditDeadLetterRetry _deadLetterRetry = new();
+
+    /// <summary>The time between two attempts to replay dead letters while the audit pipeline is faulted (test seam).</summary>
+    internal TimeSpan DeadLetterRetryInterval { get => _deadLetterRetry.Interval; set => _deadLetterRetry.Interval = value; }
+
+    /// <summary>Waits for channel entries; <see cref="AuditDeadLetterRetry"/> replays the dead letters meanwhile and clears the fault.</summary>
+    private Task<bool> WaitForAuditEntriesAsync(System.Threading.Channels.ChannelReader<AuditLogEntry> reader) =>
+        _deadLetterRetry.WaitAsync(reader, () => _isAuditPipelineFaulted, () => _isAuditPipelineFaulted = false, ReplayAuditDeadLettersAsync, _logger, _auditCts.Token);
+
+    /// <summary>Appends one replayed batch in the transaction that removes its dead letter, then commits both.</summary>
+    private async Task AppendDeadLetterAsync(DbTransaction tx, IReadOnlyList<AuditLogEntry> batch, CancellationToken ct)
+    {
+        try
+        {
+            var violation = Volatile.Read(ref _auditChainViolation);
+            foreach (var entry in batch)
+            {
+                await EnlistAuditEventAsync(AuditChainViolationGate.Admit(entry, AuditChainViolationGate.IsTierA(entry), violation, ViolationPolicy, _logger), tx, ct).ConfigureAwait(false);
+            }
+
+            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await RollbackTransactionAsync(tx, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
 }

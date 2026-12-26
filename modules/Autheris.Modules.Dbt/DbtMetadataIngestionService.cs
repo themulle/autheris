@@ -1404,7 +1404,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 var storedReqCols = existingMeta.RequiredFilterColumns;
                 var storedReqGroups = existingMeta.RequiredFilterColumnGroups;
                 var reqCols = ParseJsonRequiredFilterColumns(item) ?? (effectiveReplace ? ImmutableArray<string>.Empty : storedReqCols);
-                var reqGroups = ParseJsonRequiredFilterColumnGroups(item) ?? (effectiveReplace ? ImmutableArray<ImmutableArray<string>>.Empty : storedReqGroups);
+                var reqGroups = ParseJsonRequiredFilterColumnGroups(item, tableId, rejections) ?? (effectiveReplace ? ImmutableArray<ImmutableArray<string>>.Empty : storedReqGroups);
                 foreach (var removedCol in RemovedRequiredFilterColumns(storedReqCols, reqCols))
                 {
                     rejections.Add($"Table '{tableId}': removing required filter column '{removedCol}' requires the dbt proposal workflow.");

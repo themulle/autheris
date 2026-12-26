@@ -70,6 +70,29 @@ public sealed class SqlConstructNamingTests
     }
 
     [Fact]
+    public void NaturalJoin_OnSqlServer_NamedAndLocated()
+    {
+        const string sql = "SELECT a.Id FROM dbo.Orders a NATURAL JOIN dbo.Orders b";
+
+        var ex = Assert.Throws<AstBuildException>(() => Compile(sql, TargetSqlDialect.SqlServer));
+
+        Assert.Equal(SqlConstructCatalog.JoinNatural, ex.PublicConstruct);
+        Assert.Equal(31, ex.Column);
+        Assert.Contains("NATURAL JOIN", Compile(sql, TargetSqlDialect.PostgreSql).Sql, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(TargetSqlDialect.SqlServer)]
+    [InlineData(TargetSqlDialect.Oracle)]
+    public void PredicateInGroupBy_HasTheFormOfTheSelectList(TargetSqlDialect dialect)
+    {
+        var sql = Compile("SELECT Id > 5 AS big, COUNT(*) AS n FROM dbo.Orders GROUP BY Id > 5", dialect).Sql;
+
+        var selected = sql[sql.IndexOf("CASE WHEN", StringComparison.Ordinal)..(sql.IndexOf(" END", StringComparison.Ordinal) + 4)];
+        Assert.EndsWith("GROUP BY " + selected, sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Lateral_NamedAndLocated()
     {
         var ex = Assert.Throws<SqlCompileNotSupportedException>(

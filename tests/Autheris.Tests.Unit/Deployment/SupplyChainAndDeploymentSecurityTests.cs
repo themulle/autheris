@@ -192,8 +192,7 @@ public class SupplyChainAndDeploymentSecurityTests
         var root = FindRepoRoot();
         root.ShouldNotBeNull("Repo root not found");
 
-        File.Exists(Path.Combine(root!, "deploy", "policy", "podman", "policy.json")).ShouldBeTrue();
-        File.Exists(Path.Combine(root!, "deploy", "policy", "podman", "registries.d", "ghcr.yaml")).ShouldBeTrue();
+        File.Exists(Path.Combine(root!, "deploy", "policy", "kubernetes", "kyverno-verify-images.yaml")).ShouldBeTrue();
         File.Exists(Path.Combine(root!, ".trivyignore")).ShouldBeTrue();
         File.Exists(Path.Combine(root!, "SECURITY.md")).ShouldBeTrue();
         File.Exists(Path.Combine(root!, ".github", "CODEOWNERS")).ShouldBeTrue();
@@ -201,67 +200,30 @@ public class SupplyChainAndDeploymentSecurityTests
         File.Exists(Path.Combine(root!, "global.json")).ShouldBeTrue();
     }
 
+    /// <summary>The policy checks the identity the publish workflow checks itself, with the fields Kyverno reads for that.</summary>
     [Fact]
     [Trait("Category", "Security")]
-    public void PodmanPolicy_has_no_insecureAcceptAnything_and_a_rekor_key()
+    public void KyvernoPolicy_requires_the_signature_of_the_publish_workflow()
     {
         var root = FindRepoRoot();
         root.ShouldNotBeNull("Repo root not found");
+        var policy = File.ReadAllText(Path.Combine(root!, "deploy", "policy", "kubernetes", "kyverno-verify-images.yaml"));
+        var workflow = File.ReadAllText(Path.Combine(root!, ".github", "workflows", "docker-publish.yml"));
 
-        var policyPath = Path.Combine(root!, "deploy", "policy", "podman", "policy.json");
-        var json = File.ReadAllText(policyPath);
-        json.ShouldNotContain("insecureAcceptAnything");
+        var identity = System.Text.RegularExpressions.Regex.Match(workflow, "--certificate-identity-regexp '(?<re>[^']+)'").Groups["re"].Value;
+        identity.ShouldNotBeEmpty();
+        policy.ShouldContain("subjectRegExp: " + identity);
+        System.Text.RegularExpressions.Regex.IsMatch(policy, @"(?m)^\s*subject:").ShouldBeFalse("subject is compared as text, never as a regular expression");
+        policy.ShouldContain("issuer: https://token.actions.githubusercontent.com");
+        policy.ShouldContain("- type: SigstoreBundle", customMessage: "Cosign 3 stores a bundle, no .sig tag");
+        policy.ShouldContain("failureAction: Enforce");
 
-        using var doc = JsonDocument.Parse(json);
-        var transports = doc.RootElement.GetProperty("transports");
-        transports.TryGetProperty("dir", out _).ShouldBeFalse();
-        transports.TryGetProperty("tarball", out _).ShouldBeFalse();
-
-        var docker = transports.GetProperty("docker");
-        docker.TryGetProperty("", out _).ShouldBeFalse();
-        var autherisScope = docker.GetProperty("ghcr.io/themulle/autheris");
-        autherisScope.GetArrayLength().ShouldBe(1);
-
-        var rule = autherisScope[0];
-        rule.GetProperty("type").GetString().ShouldBe("sigstoreSigned");
-        var fulcio = rule.GetProperty("fulcio");
-        fulcio.GetProperty("oidc-issuer").GetString().ShouldBe("https://token.actions.githubusercontent.com");
-        var subjectRegex = fulcio.GetProperty("subject-regex").GetString();
-        subjectRegex.ShouldNotBeNullOrWhiteSpace();
-        subjectRegex.ShouldContain("docker-publish\\.yml");
-        subjectRegex.ShouldContain("heads/main|tags/v");
-        rule.GetProperty("rekorPublicKeyData").GetString().ShouldNotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void PodmanPolicy_rekor_key_parses_and_default_is_reject()
-    {
-        var root = FindRepoRoot();
-        root.ShouldNotBeNull("Repo root not found");
-
-        var policyPath = Path.Combine(root!, "deploy", "policy", "podman", "policy.json");
-        using var doc = JsonDocument.Parse(File.ReadAllText(policyPath));
-
-        var defaultRules = doc.RootElement.GetProperty("default");
-        defaultRules.GetArrayLength().ShouldBe(1);
-        defaultRules[0].GetProperty("type").GetString().ShouldBe("reject");
-
-        var keyDataBase64 = doc.RootElement
-            .GetProperty("transports")
-            .GetProperty("docker")
-            .GetProperty("ghcr.io/themulle/autheris")[0]
-            .GetProperty("rekorPublicKeyData")
-            .GetString();
-
-        keyDataBase64.ShouldNotBeNullOrWhiteSpace();
-        var pemBytes = Convert.FromBase64String(keyDataBase64!);
-        var pem = Encoding.ASCII.GetString(pemBytes);
-        pem.ShouldContain("-----BEGIN PUBLIC KEY-----");
-
-        using var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(pem);
-        ecdsa.KeySize.ShouldBe(256);
+        var pattern = new System.Text.RegularExpressions.Regex(identity);
+        const string signer = "https://github.com/themulle/autheris/.github/workflows/docker-publish.yml@refs/";
+        pattern.IsMatch(signer + "tags/v3.4.0").ShouldBeTrue();
+        pattern.IsMatch(signer + "heads/main").ShouldBeTrue();
+        pattern.IsMatch(signer + "heads/feature").ShouldBeFalse();
+        pattern.IsMatch("https://github.com/other/autheris/.github/workflows/docker-publish.yml@refs/heads/main").ShouldBeFalse();
     }
 
     [Fact]

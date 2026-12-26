@@ -21,7 +21,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrade notes
+- Governance schema: steps 0008-0012. All are additive, but 0008 (origin of clear columns) brings a rule that an older build does not
+  enforce. Version 3.4.0 does not become ready next to the newer schema, so the upgrade from 3.4.0 needs a short maintenance window ([runbook 4.ac](docs/operations-runbook.md#4ac-governance-schema-upgrades-wp-arc-b-12-issue-388)).
+- With a runtime login of its own, run `deploy/sql/governance-app-role.postgresql.sql` or `governance-app-role.sqlserver.sql` again after the
+  migration: the steps create twelve tables, and the script grants rights per existing table.
+- An HTTP table that has more pages than `pagination.maxPages` reads no longer returns the first pages but fails with
+  `HTTP_PAGE_LIMIT_EXCEEDED`. Raise `maxPages` of such tables before the upgrade.
+- Product sync refuses a commit with `PROCEDURE_NAME_TAKEN` when one of its procedures has the name of a procedure of another product, also
+  when both were published before the upgrade. Every further commit of that repository is refused then, so rename one of them first.
+- A realm of kind `GenericOidc` with a `metadataAddress` had no scheme of its own, so its tokens were refused. From this version on they are
+  accepted. Check the audiences, `allowedClientIds` and gateway roles of such realms.
+- About 30 seconds after the start, the gateway appends the entries that earlier versions left in `AUDIT_DEAD_LETTER` to the audit chain. They
+  keep their original time.
+- Metrics whose measure is a minimum, maximum or distinct count are refused while the minimum group size is above 1 (the default is 5) and
+  the column is not a group column. Queries of the same kind over single tables were refused before. Review the metrics before the upgrade;
+  `Analytics:Privacy:SuppressionMode: MergeIntoOther` merges small groups instead of refusing the query.
+- The gateway does not start with an unknown key below `Authentication:Realms`, `Analytics`, `Docs`, `Semantic` or `Governance`, as before
+  with one below `Gateway`, nor with a value inside a list or map that cannot be converted to its type. The message names the keys.
+- Change events of Debezium for MySQL name the table by its database instead of `public`. Adapt catalog entries, subscriptions and
+  filters that use `<server>.public.<table>` to `<server>.<database>.<table>`.
+- While replicas of 3.4.0 and of this version run side by side, both count the hourly write budget of a caller on their own, so a caller
+  can use it twice for up to one hour.
+- Persistent table cache: the storage names of tables changed. Every table is loaded again once, and the start removes the folders of the
+  former names (`tbl_` and 16 hexadecimal digits) from the cache directory. Give every replica a cache directory of its own.
+
 ### Added
+- Governance schema steps state the oldest build that may keep serving next to them (`min_compatible_version` and
+  `compatibility_reason` in `autheris_schema_migrations`). A replica stays ready next to a newer schema when every newer step allows it.
+- Helm chart: every option of an identity realm has a key below `gateway.authentication.realms`, and settings for all realms are in
+  `gateway.authentication.realmSettings`.
 - Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the `trino-jdbc` driver (DBeaver)
   run in the integration tests (#2065). New are prepared statements (`PREPARE`, `EXECUTE`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`,
   `DESCRIBE INPUT`, `DESCRIBE OUTPUT`) with typed bind parameters, `USE`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW SESSION`,
@@ -132,7 +161,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   replicas, and covers group deletion.
 - A configured list replaces the built-in default instead of extending it. Lists that protect something (for example blocked headers)
   still add to the default. Review such lists before the upgrade.
-- Outside Development, a configured plugin hash list requires its plugins to be present.
+- Outside Development, a configured plugin hash list requires its plugins to be present: a listed assembly must be found as a plugin, any
+  other listed file must exist. A plugin whose types cannot be loaded completely stops the start.
+- The Helm chart fails to render with an unknown key in a realm instead of ignoring it.
+- `POST` of change events answers 503 when the event reached only the replica that received it, so that the sender repeats it.
+- Product sync refuses a procedure whose name belongs to another product (`PROCEDURE_NAME_TAKEN`); the answer names both products.
+- `NATURAL JOIN` is refused on data sources without `USING` (SQL Server). Write the join condition with `ON`.
+- The dbt governance import reads required filter column groups like the manifest and refuses a declaration that it cannot read.
 - A Git sync commit is refused when a `tables:` key declares governance but matches no table, and when it declares tables under a source
   that another repository owns. A plan (dry run) shows both.
 - A Git sync that fails after partial writes answers `HTTP_API_SYNC_PARTIAL_APPLY`, lists what was applied, takes back consents and
@@ -147,7 +182,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A common table expression named like a table is refused in queries across data sources.
 - Scalar parameters of SQL endpoints use the strict number and date grammar of list parameters: no thousands separators, and an instant
   without offset is UTC.
-- A paged HTTP table that still has more pages at the page limit fails instead of returning a partial result.
+- A paged HTTP table that has more pages than `maxPages` fails on every read path with `HTTP_PAGE_LIMIT_EXCEEDED`, which names the table and
+  its paging settings, instead of returning a partial result. After a full last page one more page is requested to see whether the table is
+  complete. More rows or bytes than `maxStagedRows` or `maxStagedBytes` fail with `HTTP_STAGING_LIMIT_EXCEEDED`. A later page without the
+  declared rows element fails too, unless it holds nothing but paging figures around the missing rows, and so does an empty list or `null`
+  beside an error (`success: false`, `error`, a `status` from 400 on). With page numbers and offsets, 404 after a full page ends the table.
+  A timeout declared for the table applies to each page; a page that does not answer in time is reported as `HTTP_UPSTREAM_ERROR` with status 504.
 - The query analysis endpoint accepts at most 50 queries per request.
 - Approving a profile assignment needs the profile content that was submitted; after an edit the approval answers `PROFILE_CHANGED`.
 - The maximum duration of a workflow route applies at submission, decision and renewal. A route to a disabled external system acts as an
@@ -162,7 +202,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Outside Development, the access plan signing key needs at least 32 bytes; otherwise the gateway does not start. A shorter integrity key
   of the consent cache is replaced by a key per process with a warning, and a shorter shared marker key of Basic authentication is not
   used.
-- A start while Redis is unreachable fails when stored token revocations of older versions still have to be read.
+- Stored token revocations of older versions are read as soon as Redis answers. The gateway also starts while Redis is unreachable.
 - Envoy `ext_authz` denies tables that need step-up approval.
 - Required filter columns are satisfied only by conditions that restrict the table: an `ON` condition counts for inner joins and for the
   optional side of an outer join.
@@ -175,7 +215,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - OData `$skip` is limited to 10,000, the limit of the executor. Follow `@odata.nextLink` for larger results.
 - `invoke_api` reads rows only with `GET` on the documented paths.
 - A second, different time bucket on the same column of an aggregation is refused.
-- The metadata of the Iceberg REST catalog uses the names of the specification.
+- The metadata of the Iceberg REST catalog has the names and the structure of the specification.
 - Startup warnings appear in the log, also for settings without effect.
 - An unmask grant applies only to the grantee type it names: a group grant to members, a user or service principal grant to that identity.
   Grants whose reference and type do not fit together stop having an effect; list them with section 4.ak7 of the runbook before the upgrade.
@@ -211,6 +251,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   text with a zero character is refused with status 400.
 
 ### Removed
+- The signature policy for Podman in the `deploy` directory. The policy format of Podman cannot name a workflow as signer; `SECURITY.md` shows
+  the check with `cosign verify`.
 - Documentation: statements about compliance with SEC Rule 17a-4, HIPAA, BaFin and GDPR, and about an export to S3 Object Lock, which the
   product does not have (#2065). The documents describe the hash chain, the signed anchors and the optional WORM directory instead.
 - **Breaking:** the EU AI Act Article 10 certificate: the route `GET /api/v1/governance/eu-ai-act/article-10-certificate`, its response
@@ -219,6 +261,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Sizing and latency figures in the documentation that no measurement backs (#2065).
 
 ### Fixed
+- The Kyverno policy in `deploy/policy/kubernetes` accepts the published images: it reads Sigstore bundles and matches the workflow as a
+  regular expression. Before, it refused every image.
+- The compose test stack in `deploy/` starts as shipped: it builds from this checkout, opts in to the Development environment and loads its
+  own settings. An existing `.env` needs the new key `ACCESS_PLAN_SIGNING_KEY`, which `deploy/scripts/generate-env.sh` adds.
+- Usage quotas no longer read and add up every stored usage row per request; usage retention deletes in small batches on one replica.
+- Audit entries that wait in the table `AUDIT_DEAD_LETTER` are appended to the audit chain as soon as the governance store accepts them, without
+  a restart.
+- Taking back a failed declarative commit grants the consents again that the commit had replaced.
+- A realm of kind `GenericOidc` with a `metadataAddress` validates tokens with its own scheme.
+- MCP requests above the size limit are refused before the body is read. Large bodies of step-up requests are passed on, not buffered.
+- Change cursors of the data API are valid on every replica.
+- Paging by decimal values that may be rounded no longer fails; such a page has no keyset token.
+- SQL Server and PostgreSQL: `substr` with a negative or zero start returns NULL for NULL. SQL Server and Oracle: a predicate in
+  `GROUP BY` compiles.
+- A consent change and a catalog change at the same time no longer lock each other out in the governance store.
 - MCP access plans check self-grants with the groups of the session, like REST; with unknown groups a group grant is refused.
 - Row scopes of grants, access profiles, write rules and hard policies apply together to one table, and to joined tables, also when they
   use different values. Row policies that cannot be combined deny their own table only.
@@ -242,7 +299,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A row policy, caller attribute, trusted document or data contract that was saved applies to the first request after the save, also while the gateway
   still loads the new state.
 - With `GovernanceDb:Migrations:AllowNewerSchema=true` a replica stays ready next to a newer governance schema and reports it as degraded.
-  The runbook (4.ac) describes rolling upgrades; the upgrade from 3.4.0 to a release with schema steps needs a short maintenance window.
+  It is needed only for steps that do not state that the older build may keep serving, and for a replica that starts (runbook 4.ac).
 - Continuation tokens, cursors, materialization handles, change tokens and step-up tickets arrive unchanged in MCP answers and in answers to
   agent tokens. Rarely, the output filter took a part of such a token for an IBAN and replaced it, and the next page failed with
   `SQL_PAGING_TOKEN_INVALID`. A cursor behind a result above the inspection budget is kept as well. Values from data are filtered as before.

@@ -385,7 +385,7 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
                 return MetricDenied();
             case GatewayInvalidQueryException or ArgumentException:
                 _logger.LogWarning("OData metric query for {EntitySet} rejected: {Message}", entitySet.EntitySetName, ex.Message);
-                return Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
+                return ex is HttpTableLimitExceededException pages ? Error(400, pages.ErrorCode, pages.Message) : Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
             case GatewayNotImplementedException:
                 return Error(501, ODataErrorCodes.NotImplemented, ODataErrorCodes.NotImplementedMessage);
         }

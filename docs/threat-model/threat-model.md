@@ -275,7 +275,7 @@ Cursor and page tokens are MAC-protected and bound to the caller and request the
 |---|---|---|
 | T, R | Audit rows are altered or deleted. | Keyed HMAC-SHA256 hash chain; append-only triggers on both governance engines (UPDATE and TRUNCATE rejected, DELETE only inside the purge routine below a signed checkpoint); the runtime role holds INSERT/SELECT and EXECUTE on the purge routine only, and the schema is applied with a separate migration role (`GovernanceDb:MigrationConnectionString`). |
 | T | The chain tail is truncated. | A signed anchor of the tail lives outside the database on persistent storage, optionally mirrored and in a WORM directory (the newest valid copy wins); the chain is verified periodically and on demand. |
-| R | Events are lost. | Required events are written synchronously in group commits and fail their operation when they cannot be written; query events are asynchronous unless `Audit:SynchronousQueryAudit=true`, so a hard crash can lose up to `Audit:QueryAuditChannelCapacity` query events. Login events are not audited. |
+| R | Events are lost. | Required events are written synchronously in group commits and fail their operation when they cannot be written; query events of requests are among them. Query events recorded by background work use an in-memory channel unless `Audit:SynchronousQueryAudit=true`, so a hard crash can lose up to `Audit:QueryAuditChannelCapacity` of those. Login events are not audited. |
 
 ### 10.3 Cluster state and node-local state
 

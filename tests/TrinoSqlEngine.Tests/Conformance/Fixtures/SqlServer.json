@@ -4664,9 +4664,9 @@
       "Id": "source-012",
       "Group": "source",
       "Sql": "SELECT a FROM t1 NATURAL JOIN t2",
-      "Outcome": "ok",
-      "Expected": "SELECT [a] FROM [t1] NATURAL JOIN [t2]",
-      "Parameters": []
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
     },
     {
       "Id": "source-013",

@@ -74,28 +74,23 @@ internal sealed class TrustedPluginDirectory
         }
 
         var assemblyFiles = DiscoverAssemblies(fullDirectoryPath, logger, pluginKind);
-        if (assemblyFiles.Count == 0)
+        if (assemblyFiles.Count == 0 && !requiresListedAssemblies)
         {
-            if (requiresListedAssemblies && Directory.GetFiles(fullDirectoryPath, "*.dll", SearchOption.AllDirectories).Length == 0)
-            {
-                throw new SecurityException(
-                    $"Security error: Plugins:TrustedPluginHashes lists plugins, but the {pluginKind} directory '{fullDirectoryPath}' holds no assembly.");
-            }
-
             return null;
         }
 
         var trustList = SelectTrustAnchor(fullDirectoryPath, plugins, isDevelopment, logger);
+        // A listed file that is absent, or that a module.json next to it hides from discovery, must not end in a start without its hooks.
         // A file that is not on the list is rejected with its own message when it is read, so that rule is checked first.
         if (requiresListedAssemblies && trustList is not null &&
             assemblyFiles.TrueForAll(file => trustList.TryGetExpectedHash(file, out _)) &&
-            trustList.ListedEntriesWithoutAssembly(assemblyFiles) is { Count: > 0 } absent)
+            trustList.ListedEntriesWithoutFile(assemblyFiles) is { Count: > 0 } absent)
         {
             throw new SecurityException(
                 $"Security error: Plugins:TrustedPluginHashes lists {string.Join(", ", absent)}, which {(absent.Count == 1 ? "is" : "are")} not present among the loadable assemblies of '{fullDirectoryPath}'.");
         }
 
-        return new TrustedPluginDirectory(fullDirectoryPath, assemblyFiles, trustList);
+        return assemblyFiles.Count == 0 ? null : new TrustedPluginDirectory(fullDirectoryPath, assemblyFiles, trustList);
     }
 
     /// <summary>Development is recognised only from the registered <see cref="IHostEnvironment"/>; no environment means production rules.</summary>

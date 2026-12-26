@@ -173,9 +173,9 @@ public sealed partial class HttpApiSyncGovernanceTests
         public List<Guid> Created { get; } = [];
         public List<Guid> Revoked { get; } = [];
 
-        public Task<int> RevokeCreatedAsync(IReadOnlyList<Guid> consentIds, ClaimsPrincipal caller, CancellationToken ct = default)
+        public Task<int> UndoAsync(DeclarativeApplyResult applied, ClaimsPrincipal caller, CancellationToken ct = default)
         {
-            Revoked.AddRange(consentIds);
+            Revoked.AddRange(applied.CreatedConsentIds ?? []);
             return Task.FromResult(0);
         }
     }

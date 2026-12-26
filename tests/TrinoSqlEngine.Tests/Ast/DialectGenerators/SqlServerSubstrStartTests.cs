@@ -48,13 +48,29 @@ public sealed class SqlServerSubstrStartTests
     [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, 0) AS r FROM orders")]
     [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, 0, 3) AS r FROM orders")]
     [InlineData(TargetSqlDialect.PostgreSql, "SELECT substring(email FROM 0 FOR 3) AS r FROM orders")]
-    public void Substr_StartZero_EmitsEmptyString(TargetSqlDialect dialect, string sql)
+    public void Substr_StartZero_CutsNothingFromTheString(TargetSqlDialect dialect, string sql)
     {
         var compiled = Compile(sql, dialect);
 
-        Assert.Contains("''", compiled.Sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("SUBSTR", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("CASE", compiled.Sql, StringComparison.Ordinal);
+        Assert.Equal([1L, 0L], compiled.Parameters.Select(p => Convert.ToInt64(p.Value, System.Globalization.CultureInfo.InvariantCulture)));
     }
+
+    /// <summary>The empty text is cut from the string itself, so a NULL string gives NULL as in Trino.</summary>
+    [Theory]
+    [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, 0) AS r FROM orders", "SUBSTRING([email], @p0, @p1)")]
+    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, 0) AS r FROM orders", "SUBSTR(\"email\", $1, $2)")]
+    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(upper(email), 0) AS r FROM orders", "SUBSTR(UPPER(\"email\"), $1, $2)")]
+    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, -2) AS r FROM orders", "ELSE SUBSTR(\"email\", $2, $3) END")]
+    [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, -2) AS r FROM orders", "ELSE SUBSTRING([email], @p2, @p3) END")]
+    public void Substr_EmptyText_IsNullForANullString(TargetSqlDialect dialect, string sql, string expected)
+    {
+        var compiled = Compile(sql, dialect);
+
+        Assert.Contains(expected, compiled.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("''", compiled.Sql, StringComparison.Ordinal);
+    }
+
 
     [Theory]
     [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, 2) AS r FROM orders", "SUBSTRING([email], @p0, @p1)")]
@@ -70,12 +86,12 @@ public sealed class SqlServerSubstrStartTests
     }
 
     [Theory]
-    [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, -2) AS r FROM orders", "CASE WHEN LEN([email]) + @p0 + 1 >= 1 THEN SUBSTRING([email], LEN([email]) + @p0 + 1, @p1) ELSE '' END")]
-    [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, -2, 1) AS r FROM orders", "CASE WHEN LEN([email]) + @p0 + 1 >= 1 THEN SUBSTRING([email], LEN([email]) + @p0 + 1, @p1) ELSE '' END")]
-    [InlineData(TargetSqlDialect.SqlServer, "SELECT substring(email FROM -2 FOR 1) AS r FROM orders", "CASE WHEN LEN([email]) + @p0 + 1 >= 1 THEN SUBSTRING([email], LEN([email]) + @p0 + 1, @p1) ELSE '' END")]
-    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, -2) AS r FROM orders", "CASE WHEN CHAR_LENGTH(\"email\") + $1 + 1 >= 1 THEN SUBSTR(\"email\", CHAR_LENGTH(\"email\") + $1 + 1) ELSE '' END")]
-    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, -2, 1) AS r FROM orders", "CASE WHEN CHAR_LENGTH(\"email\") + $1 + 1 >= 1 THEN SUBSTR(\"email\", CHAR_LENGTH(\"email\") + $1 + 1, $2) ELSE '' END")]
-    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substring(email FROM -2 FOR 1) AS r FROM orders", "CASE WHEN CHAR_LENGTH(\"email\") + $1 + 1 >= 1 THEN SUBSTRING(\"email\", CHAR_LENGTH(\"email\") + $1 + 1, $2) ELSE '' END")]
+    [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, -2) AS r FROM orders", "CASE WHEN LEN([email]) + @p0 + 1 >= 1 THEN SUBSTRING([email], LEN([email]) + @p0 + 1, @p1) ELSE SUBSTRING([email], @p2, @p3) END")]
+    [InlineData(TargetSqlDialect.SqlServer, "SELECT substr(email, -2, 1) AS r FROM orders", "CASE WHEN LEN([email]) + @p0 + 1 >= 1 THEN SUBSTRING([email], LEN([email]) + @p0 + 1, @p1) ELSE SUBSTRING([email], @p1, @p2) END")]
+    [InlineData(TargetSqlDialect.SqlServer, "SELECT substring(email FROM -2 FOR 1) AS r FROM orders", "CASE WHEN LEN([email]) + @p0 + 1 >= 1 THEN SUBSTRING([email], LEN([email]) + @p0 + 1, @p1) ELSE SUBSTRING([email], @p1, @p2) END")]
+    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, -2) AS r FROM orders", "CASE WHEN CHAR_LENGTH(\"email\") + $1 + 1 >= 1 THEN SUBSTR(\"email\", CHAR_LENGTH(\"email\") + $1 + 1) ELSE SUBSTR(\"email\", $2, $3) END")]
+    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substr(email, -2, 1) AS r FROM orders", "CASE WHEN CHAR_LENGTH(\"email\") + $1 + 1 >= 1 THEN SUBSTR(\"email\", CHAR_LENGTH(\"email\") + $1 + 1, $2) ELSE SUBSTR(\"email\", $2, $3) END")]
+    [InlineData(TargetSqlDialect.PostgreSql, "SELECT substring(email FROM -2 FOR 1) AS r FROM orders", "CASE WHEN CHAR_LENGTH(\"email\") + $1 + 1 >= 1 THEN SUBSTRING(\"email\", CHAR_LENGTH(\"email\") + $1 + 1, $2) ELSE SUBSTRING(\"email\", $2, $3) END")]
     public void Substr_NegativeLiteralStart_CountsFromEnd(TargetSqlDialect dialect, string sql, string expected)
     {
         var compiled = Compile(sql, dialect);

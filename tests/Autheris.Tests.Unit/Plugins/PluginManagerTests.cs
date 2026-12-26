@@ -228,10 +228,9 @@ public sealed class PluginManagerTests
                 },
             });
 
+            // The list of trusted plugins names a file that is never loaded as a plugin, so the start fails instead of going on without it.
             using var manager = new PluginManager(NullLogger<PluginManager>.Instance, options: options);
-            var loaded = manager.LoadPluginsFromDirectory(tempPluginDir);
-
-            loaded.ShouldBe(0);
+            Should.Throw<System.Security.SecurityException>(() => manager.LoadPluginsFromDirectory(tempPluginDir)).Message.ShouldContain("Sample.TestModule01.dll");
             manager.GetAllPlugins().ShouldBeEmpty();
         }
         finally

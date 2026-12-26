@@ -196,7 +196,7 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
         return builder.MoveToImmutable();
     }
 
-    private static DatabricksParameter Map(DbParameter parameter)
+    internal static DatabricksParameter Map(DbParameter parameter)
     {
         var name = parameter.ParameterName;
         var value = parameter.Value;
@@ -216,7 +216,8 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
             DbType.Decimal => MapDecimal(name, DecimalConversions.ToDecimal(value)),
             DbType.Date => new DatabricksParameter(name, ToDateTime(value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), "DATE"),
             DbType.DateTime or DbType.DateTime2 => new DatabricksParameter(name, FormatTimestamp(ToDateTime(value)), "TIMESTAMP"),
-            DbType.DateTimeOffset => new DatabricksParameter(name, FormatTimestamp(((DateTimeOffset)value).UtcDateTime), "TIMESTAMP"),
+            // An instant names its zone: without one the time zone of the session or warehouse would decide.
+            DbType.DateTimeOffset => new DatabricksParameter(name, FormatTimestamp(((DateTimeOffset)value).UtcDateTime) + "+00:00", "TIMESTAMP"),
             _ => throw new NotSupportedException($"The parameter type {parameter.DbType} is not supported by the Databricks facade.")
         };
     }

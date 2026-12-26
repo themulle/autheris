@@ -63,6 +63,12 @@ public static class ApiErrorCodes
 
     /// <summary>The upstream of a declarative HTTP table answered with a non-success status (502; the message names the numeric status only).</summary>
     public const string HttpUpstreamError = "HTTP_UPSTREAM_ERROR";
+
+    /// <summary>A paged HTTP table has more pages than its <c>maxPages</c> (400; the text names the table and its paging settings).</summary>
+    public const string HttpPageLimitExceeded = "HTTP_PAGE_LIMIT_EXCEEDED";
+
+    /// <summary>A paged HTTP table is larger than its <c>maxStagedRows</c> or <c>maxStagedBytes</c> (400; the text names the table and the setting).</summary>
+    public const string HttpStagingLimitExceeded = "HTTP_STAGING_LIMIT_EXCEEDED";
     public const string InvalidSecretRef = "INVALID_SECRET_REF";
     public const string DataContractInvalid = "DATA_CONTRACT_INVALID";
     public const string ContractImportRejected = "CONTRACT_IMPORT_REJECTED";

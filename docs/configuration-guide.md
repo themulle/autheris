@@ -212,7 +212,7 @@ Storage for metadata, grants, delegations, four-eyes approvals and audit logs.
 | `Migrations:StepStatementTimeoutSeconds` | `int` | `10 .. 86400` | `900` | Statement timeout of one migration step: PostgreSQL `statement_timeout` and the client command timeout of every step statement (both engines). |
 | `Migrations:RequireLeastPrivilege` | `bool` | `true \| false` | `false` | PostgreSQL / SQL Server: in `Mode=Verify` the runtime login is checked for write access to the migration history and DDL rights. `false` logs `GOVERNANCE_RUNTIME_LOGIN_PRIVILEGED`; `true` fails startup. |
 
-**Schema migrations.** The governance schema is created and evolved by ordered migrations recorded in the table `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`). Repository constructors run no DDL. A hosted service that is registered before every other hosted service runs the migrations once at startup, holding the existing cross-replica lock (PostgreSQL `pg_advisory_lock`, SQL Server `sp_getapplock`), and then initializes the store (audit chain tail and anchor verification, optional demo seed, audit processor start). Migration `0001` (`governance_base_v3`) is the frozen base of the complete governance schema (including `WEBHOOK_OUTBOX`, `autheris_cdc_watermarks`, and `CLOUDEVENT_SUBSCRIPTIONS`); every later schema change is a new ordered, forward-only step (`0002`, `0003`, ...) with a checksum over its SQL. `governance_base_v3` is the only supported base: databases created by an earlier build (base `baseline_governance_schema` or `governance_base_v2`) are not upgraded (they fail with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs, also with `AllowNewerSchema`) and must be recreated. Startup fails closed, with a governed error code, when a migration cannot be applied, when the history or a stored checksum differs from the build, when the database is newer than the build (unless `AllowNewerSchema`), when the schema shape drifts, or when the append-only audit trigger or truncate guard is missing or disabled after a step or the run (PostgreSQL, SQL Server).
+**Schema migrations.** The governance schema is created and evolved by ordered migrations recorded in the table `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`, `min_compatible_version`, `compatibility_reason`). Repository constructors run no DDL. A hosted service that is registered before every other hosted service runs the migrations once at startup, holding the existing cross-replica lock (PostgreSQL `pg_advisory_lock`, SQL Server `sp_getapplock`), and then initializes the store (audit chain tail and anchor verification, optional demo seed, audit processor start). Migration `0001` (`governance_base_v3`) is the frozen base of the complete governance schema (including `WEBHOOK_OUTBOX`, `autheris_cdc_watermarks`, and `CLOUDEVENT_SUBSCRIPTIONS`); every later schema change is a new ordered, forward-only step (`0002`, `0003`, ...) with a checksum over its SQL. `governance_base_v3` is the only supported base: databases created by an earlier build (base `baseline_governance_schema` or `governance_base_v2`) are not upgraded (they fail with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs, also with `AllowNewerSchema`) and must be recreated. Startup fails closed, with a governed error code, when a migration cannot be applied, when the history or a stored checksum differs from the build, when the database is newer than the build (unless `AllowNewerSchema`), when the schema shape drifts, or when the append-only audit trigger or truncate guard is missing or disabled after a step or the run (PostgreSQL, SQL Server).
 
 - `Apply` (default): applies pending migrations automatically at startup. Without `MigrationConnectionString` the runtime login runs the DDL; in `Production` on PostgreSQL / SQL Server this logs `GOVERNANCE_MIGRATION_RUNTIME_DDL` once per start (and records a best-effort audit event after a successful apply). A login without DDL rights fails with `GOVERNANCE_MIGRATION_STEP_FAILED`: set `MigrationConnectionString` or use `--migrate-governance` plus `Mode=Verify`.
 - `Verify`: changes nothing (no DDL, no write, no lock) and fails startup with `GOVERNANCE_SCHEMA_PENDING` while migrations are pending, or when the history, the schema shape or the audit trigger post-conditions do not match the build. Use it for replicas whose schema is migrated by a separate pipeline or init job, and for least-privilege runtime logins.
@@ -866,9 +866,10 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `DuckDbOlap:MaxTotalStagedBytes` | `long` | `1 ..` | `67108864` | Maximum estimated bytes staged by one request (every request). |
 | `DuckDbOlap:MaxConcurrentQueries` | `int` | `1 .. 64` | `2` | Cap on concurrent OLAP requests per replica. |
 | `DuckDbOlap:MaxSqlLength` | `int` | `1 ..` | `32768` | Maximum length of the client SQL text. |
-| `ArrowExport:Enabled` | `bool` | `true \| false` | `false` | Enables the binary zero-copy Apache Arrow export (`F-DATA-04`). |
-| `ArrowExport:BatchSize` | `int` | `100 .. 100000` | `10000` | Row count per streamed Arrow RecordBatch. |
-| `ArrowExport:MaxRowsPerExport` | `int` | `1000 .. 10000000` | `1000000` | Maximum row count per export operation. |
+| `Arrow:BatchSize` | `int` | `1 ..` | `64000` | Row count per streamed Arrow RecordBatch (`F-DATA-04`). |
+| `Arrow:MaxExportRows` | `int` | `1 ..` | `1000000` | Maximum row count per export operation; `RowLimits:ArrowExport` can lower it. |
+
+The Arrow export has no switch of its own: `POST /api/v1/export/arrow` is always mapped, and a statement is refused unless `WebSql:Enabled` is `true`. It passes the same access decision, row filters and masks as WebSQL.
 
 Every DuckDB session of the gateway (cross-source statements, OLAP requests, the table cache) runs in the time zone UTC, independent of the zone of the host or container (`TZ`). In these sessions `current_date`, `LOCALTIMESTAMP`, and casts, `date_trunc` and `EXTRACT` of values with time zone therefore give UTC results.
 
@@ -880,10 +881,9 @@ Every DuckDB session of the gateway (cross-source statements, OLAP requests, the
   "MaxStagedRowsPerTable": 250000,
   "QueryTimeoutSeconds": 30
 },
-"ArrowExport": {
-  "Enabled": true,
-  "BatchSize": 10000,
-  "MaxRowsPerExport": 1000000
+"Arrow": {
+  "BatchSize": 64000,
+  "MaxExportRows": 1000000
 }
 ```
 
@@ -916,7 +916,6 @@ Autheris accepts read-only SQL in the Trino grammar over HTTP, on its own endpoi
 | `WebSql:ExecutionTimeoutSeconds` | `int` | `30` | Maximum timeout for query execution in the backend. |
 | `WebSql:AllowDml` | `bool` | `false` | Allows write operations (`INSERT`, `UPDATE`, `DELETE`) based on explicitly approved write rules (`WriteRules`) in consents/access profiles. Startup fails unless `WebSql:MaxAffectedRows` is greater than 0, and a cluster-wide idempotency store (`Caching:Redis:Enabled = true`) is configured. DML on `/api/v1/sql` requires the `Idempotency-Key` header. |
 | `WebSql:MaxAffectedRows` | `long` | `1000` | Maximum permitted row count for DML; exceeding it triggers an automatic rollback. |
-| `WebSql:RejectUnfilteredDml` | `bool` | `true` | Prevents unfiltered `UPDATE`/`DELETE` statements (`WHERE 1=1`, `WHERE true`). |
 | `WebSql:DataSourceMappings` | `Dictionary<string, string>` | `{}` | Logical data source name (catalog `source_name`) to `DataSources:Connections` key, one hop. A dbt database enabled as `WebSql:DefaultDataSourceName` or in `DataSources:Allowlist` without an entry here takes the connection of its `Dbt:DatabaseMappings` entry (see below). |
 
 ```json
@@ -927,10 +926,11 @@ Autheris accepts read-only SQL in the Trino grammar over HTTP, on its own endpoi
   "MaxAllowedRows": 10000,
   "ExecutionTimeoutSeconds": 30,
   "AllowDml": false,
-  "MaxAffectedRows": 1000,
-  "RejectUnfilteredDml": true
+  "MaxAffectedRows": 1000
 }
 ```
+
+An `UPDATE` or `DELETE` without a filter, or with one that is always true (`WHERE 1=1`, `WHERE true`), is refused; there is no setting for it.
 
 #### Memory of finished statement results
 
@@ -1026,16 +1026,12 @@ Controls the management and cluster synchronization of relation-based row filter
 | :--- | :--- | :--- | :--- |
 | `VirtualFilters:MaxRemovals` | `int` | `10` | Maximum number of bindings a GitOps sync may remove without `?force=true`. Removing widens the grantee's visibility rights; `0` disables the guard. |
 | `VirtualFilters:GenerationCheckSeconds` | `int` | `5` | Interval in seconds at which a gateway instance reconciles the generation with the database. `0` checks on every access. |
-| `RowFilters:SubqueryStrategy` | `enum` | `Exists` | SQL strategy for row-filter subqueries built as SQL text: `Exists` (`EXISTS (SELECT 1 ...)`), `InCorrelated` or `In`. Applies to the REST data API, OLAP and federated staging, governed aggregations, procedures and change detection. **No effect on the governed SQL compiler** (WebSQL, Trino protocol, Arrow IPC over HTTP, async jobs, SQL endpoints, MCP SQL tools), which always emits correlated policy subqueries; a non-default value is reported as a startup warning (`Configuration: Gateway:RowFilters:SubqueryStrategy ... has no effect ...`). |
 | `Logging:LogGeneratedSql` | `bool` | `false` | Diagnostic switch for logging generated target SQL queries including RLS and virtual filter predicates. |
 
 ```json
 "VirtualFilters": {
   "MaxRemovals": 10,
   "GenerationCheckSeconds": 5
-},
-"RowFilters": {
-  "SubqueryStrategy": "Exists"
 },
 "Logging": {
   "LogGeneratedSql": false
@@ -1291,12 +1287,11 @@ spec:
 | `Authentication:ForwardAuth:Enabled` | `false` / `true` for tests | `true` (behind K8s Traefik Ingress) |
 | `Authentication:ForwardAuth:RequireTrustedProxy` | `false` | `true` (validates Traefik pod CIDRs) |
 | `GovernanceDb:Provider` | `PostgreSql` or `SqlServer` (connection string required) | `PostgreSql` or `SqlServer` (TLS with certificate validation) |
-| `Caching:EpochValidation:FailClosed` | `false` | `true` (Zero-Trust Fail-Closed) |
+| `Caching:EpochValidation:FailClosedOnSensitiveTables` | `true` (default) | `true` (default) |
 | `GraphQL:EnableIntrospection` | `true` | `false` |
 | `GraphQL:EnableBananaCakePop` | `true` (Nitro IDE in the browser) | `false` |
 | `GraphQL:PersistedQueriesOnly` | `false` | `true` (recommended) |
 | `DataMasking:HmacSecretKeyVaultRef` | `"DEV_INSECURE_TEST_KEY_ONLY"` | Secret name (**validated**) |
-| `Audit:TierBAggregationWindowSeconds` | `5` seconds | `60` seconds |
 
 ---
 

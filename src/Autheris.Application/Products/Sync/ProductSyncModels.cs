@@ -63,6 +63,9 @@ public static class ProductSyncReasons
 
     /// <summary>A <c>mode: write</c> procedure names a PostgreSQL data source; write procedure products need SQL Server.</summary>
     public const string ProcedureWriteDialectUnsupported = "PROCEDURE_WRITE_DIALECT_UNSUPPORTED";
+
+    /// <summary>The name of the procedure belongs to another product or to a file of the procedure directory; a name exists once.</summary>
+    public const string ProcedureNameTaken = "PROCEDURE_NAME_TAKEN";
     public const string ProcedureContractIncomplete = "PROCEDURE_CONTRACT_INCOMPLETE";
     public const string ProcedureTableNotRegistered = "PROCEDURE_TABLE_NOT_REGISTERED";
     public const string CommitInvalid = "COMMIT_INVALID";
@@ -89,7 +92,7 @@ public static class ProductSyncReasons
 }
 
 /// <summary>The whole commit is refused; nothing was written. <see cref="Reason"/> and <see cref="FileIndex"/> never echo file content.</summary>
-public sealed class ProductSyncRejectedException(string reason, int fileIndex = -1, string? productCode = null) : Exception(ProductSyncRejectedException.StableCode)
+public sealed class ProductSyncRejectedException(string reason, int fileIndex = -1, string? productCode = null, string? detail = null) : Exception(ProductSyncRejectedException.StableCode)
 {
     public const string StableCode = "PRODUCT_SYNC_REJECTED";
 
@@ -99,6 +102,9 @@ public sealed class ProductSyncRejectedException(string reason, int fileIndex = 
 
     /// <summary>The product error code when the product rules refused a definition (authority, owner, invalid definition).</summary>
     public string? ProductCode { get; } = productCode;
+
+    /// <summary>Which names collide (product names only); null when the reason says all.</summary>
+    public string? Detail { get; } = detail;
 }
 
 /// <summary>A column classification declared by a file; non-masked classes always carry a reason.</summary>

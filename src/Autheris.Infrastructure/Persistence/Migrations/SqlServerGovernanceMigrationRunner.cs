@@ -83,14 +83,18 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
     protected override string EngineDisplayName => "SQL Server";
 
     protected override string CreateVersionTableSql =>
-        "IF OBJECT_ID(N'dbo.autheris_schema_migrations', N'U') IS NULL CREATE TABLE dbo.autheris_schema_migrations (version INT NOT NULL PRIMARY KEY, name NVARCHAR(256) NOT NULL, checksum NVARCHAR(128) NOT NULL, applied_at NVARCHAR(64) NOT NULL, applied_by NVARCHAR(256) NOT NULL)";
+        "IF OBJECT_ID(N'dbo.autheris_schema_migrations', N'U') IS NULL CREATE TABLE dbo.autheris_schema_migrations (version INT NOT NULL PRIMARY KEY, name NVARCHAR(256) NOT NULL, checksum NVARCHAR(128) NOT NULL, applied_at NVARCHAR(64) NOT NULL, applied_by NVARCHAR(256) NOT NULL, min_compatible_version INT NULL, compatibility_reason NVARCHAR(512) NULL)";
+
+    protected override string AddCompatibilityColumnSql =>
+        "IF COL_LENGTH(N'dbo.autheris_schema_migrations', N'min_compatible_version') IS NULL ALTER TABLE dbo.autheris_schema_migrations ADD min_compatible_version INT NULL; " +
+        "IF COL_LENGTH(N'dbo.autheris_schema_migrations', N'compatibility_reason') IS NULL ALTER TABLE dbo.autheris_schema_migrations ADD compatibility_reason NVARCHAR(512) NULL";
 
     protected override string SelectVersionsSql => "SELECT version, checksum, name FROM dbo.autheris_schema_migrations ORDER BY version";
 
     protected override string HistoryTableExistsSql => "SELECT CASE WHEN OBJECT_ID(N'dbo.autheris_schema_migrations', N'U') IS NULL THEN 0 ELSE 1 END";
 
     protected override string InsertVersionSql =>
-        "INSERT INTO dbo.autheris_schema_migrations (version, name, checksum, applied_at, applied_by) VALUES (@version, @name, @checksum, @applied_at, @applied_by)";
+        "INSERT INTO dbo.autheris_schema_migrations (version, name, checksum, applied_at, applied_by, min_compatible_version, compatibility_reason) VALUES (@version, @name, @checksum, @applied_at, @applied_by, @min_compatible_version, @compatibility_reason)";
 
     protected override async Task<DbConnection> OpenConnectionAsync(bool verifyOnly, CancellationToken ct)
     {

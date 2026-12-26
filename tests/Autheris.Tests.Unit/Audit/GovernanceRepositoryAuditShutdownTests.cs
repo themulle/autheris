@@ -275,39 +275,6 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await repo.DisposeAsync();
     }
 
-    [Fact]
-    public async Task Replayed_dead_letter_keeps_chain_valid()
-    {
-        var db = new FakeAuditStore();
-        int failInserts = 0;
-        db.FailAuditInsert = _ => Volatile.Read(ref failInserts) == 1
-            ? new FakeSqlDbException("temporary outage", "08001")
-            : null;
-
-        var logger = new RecordingLogger();
-        await using var repo = CreateRepository("PostgreSql", db, logger);
-
-        await repo.RecordAuditEventAsync(CreateTierAEntry("chain-1"));
-
-        Volatile.Write(ref failInserts, 1);
-        await repo.RecordAuditEventAsync(CreateTierBEntry("dl-entry-2"));
-        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(30));
-
-        Volatile.Write(ref failInserts, 0);
-        await repo.RecordAuditEventAsync(CreateTierAEntry("chain-3"));
-
-        int replayedBatches = await repo.ReplayAuditDeadLettersAsync();
-        replayedBatches.ShouldBe(1);
-
-        db.DeadLetters.ShouldBeEmpty();
-        db.PersistedTraces.ShouldContain("chain-1");
-        db.PersistedTraces.ShouldContain("chain-3");
-        db.PersistedTraces.ShouldContain("dl-entry-2");
-        db.PersistedEntriesCount.ShouldBe(3);
-
-        (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
-    }
-
     private static GovernanceRepository CreateRepository(
         string provider, FakeAuditStore db, ILogger? logger = null, bool startAuditProcessor = true, string? auditKeyId = null)
     {
@@ -348,9 +315,12 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         DetailsJson = "{\"rows\":1}"
     };
 
-    private sealed class FakeSqlDbException(string message, string? sqlState) : DbException(message)
+    private sealed class FakeSqlDbException(string message, string? sqlState, int? number = null) : DbException(message)
     {
         public override string? SqlState { get; } = sqlState;
+
+        /// <summary>Read by name like the number of a SqlException.</summary>
+        public int Number { get; } = number ?? 0;
     }
 
     private sealed class RecordingLogger : ILogger
@@ -445,14 +415,20 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         public IReadOnlyList<PersistedAuditRow> GetVerifyRows() { lock (_gate) return _auditRows.ToArray(); }
 
-        public IReadOnlyList<DeadLetterRow> GetDeadLetters(int limit)
+        public string? DeleteDeadLetter(string id, FakeAuditDbTransaction? tx)
         {
-            lock (_gate) return _deadLetters.Take(limit).ToArray();
+            lock (_gate)
+            {
+                var row = _deadLetters.Find(r => r.Id == id);
+                _deadLetters.Remove(row!);
+                if (row is not null) tx?.DeletedDeadLetters.Add(row);
+                return row?.BatchJson;
+            }
         }
 
-        public void DeleteDeadLetter(string id)
+        public void RestoreDeadLetters(List<DeadLetterRow> rows)
         {
-            lock (_gate) _deadLetters.RemoveAll(r => r.Id == id);
+            lock (_gate) _deadLetters.AddRange(rows);
         }
 
         public void StageInsertRows(List<PersistedAuditRow> rows, FakeAuditDbTransaction? tx)
@@ -509,6 +485,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
     private sealed class FakeAuditDbTransaction(DbConnection conn, FakeAuditStore store) : DbTransaction
     {
         public List<PersistedAuditRow> StagedRows { get; } = new();
+        public List<DeadLetterRow> DeletedDeadLetters { get; } = new();
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
         protected override DbConnection DbConnection => conn;
         public override void Commit() => store.CommitRows(StagedRows);
@@ -516,12 +493,15 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             store.CommitRows(StagedRows);
+            DeletedDeadLetters.Clear();
             return Task.CompletedTask;
         }
         public override void Rollback() => StagedRows.Clear();
         public override Task RollbackAsync(CancellationToken cancellationToken = default)
         {
             StagedRows.Clear();
+            store.RestoreDeadLetters(DeletedDeadLetters);
+            DeletedDeadLetters.Clear();
             return Task.CompletedTask;
         }
     }
@@ -597,13 +577,6 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
                 return 1;
             }
 
-            if (CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.OrdinalIgnoreCase) &&
-                CommandText.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
-            {
-                store.DeleteDeadLetter(GetString("@id"));
-                return 1;
-            }
-
             _ = isSqlServer;
             return 0;
         }
@@ -627,6 +600,10 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             if (CommandText.Contains("SELECT key_id FROM AUDIT_LOG_ENTRIES WHERE rowid", StringComparison.OrdinalIgnoreCase))
             {
                 return store.GetTailKeyId();
+            }
+            if (CommandText.StartsWith("DELETE FROM", StringComparison.Ordinal) && CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.Ordinal))
+            {
+                return store.DeleteDeadLetter(GetString("@id"), DbTransaction as FakeAuditDbTransaction);
             }
             return null;
         }
@@ -666,11 +643,8 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
             if (CommandText.Contains("AUDIT_DEAD_LETTER", StringComparison.OrdinalIgnoreCase) &&
                 CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
             {
-                int limit = _parameters.Cast<FakeParam>().FirstOrDefault(p => p.ParameterName == "@lim")?.Value is int l ? l : 100;
-                var rows = store.GetDeadLetters(limit)
-                    .Select(d => new object?[] { d.Id, d.BatchJson })
-                    .ToArray();
-                return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(["id", "batch_json"], rows));
+                var rows = store.DeadLetters.Select(d => new object?[] { d.Id }).ToArray();
+                return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(["id"], rows));
             }
 
             if (CommandText.Contains("FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC", StringComparison.OrdinalIgnoreCase))

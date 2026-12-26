@@ -318,6 +318,86 @@ public sealed class HelmValuesTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Identity_realms_pass_every_option_on_or_refuse_it()
+    {
+        // The chart knows exactly the options of a realm: a new option without a key here would be unreachable for chart users.
+        var define = ExtractDefine(ChartText("templates/_helpers.tpl"), "autheris.realmConfigEntries");
+        foreach (var type in new[]
+        {
+            typeof(Domain.Options.Security.IdentityRealmConfigOptions), typeof(Domain.Options.Security.RealmAdmissionOptions),
+            typeof(Domain.Options.Security.SubjectRoleMapping), typeof(Domain.Options.Security.StaticJwksSource),
+            typeof(Domain.Options.Security.ScimOptions), typeof(Domain.Options.Security.ScimMassChangeProtectionOptions),
+            typeof(Domain.Options.Security.ScimRealmSecretOptions)
+        })
+        {
+            foreach (var property in type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                var key = char.ToLowerInvariant(property.Name[0]) + property.Name[1..];
+                (define.Contains($"\"{key}\"", StringComparison.Ordinal) || define.Contains($"\"{key}Key\"", StringComparison.Ordinal))
+                    .ShouldBeTrue($"{type.Name}.{property.Name} has no key in the chart");
+            }
+        }
+
+        var helm = TryFindHelmBinary();
+        if (helm is null)
+        {
+            return;
+        }
+
+        var chartRoot = Path.Combine(RepositoryScan.RepoRoot, "deploy", "helm", "autheris");
+        const string realm = "gateway.authentication.realms.workforce";
+        var rendered = RunHelm(helm, ["template", "t", chartRoot, "--set", $"{realm}.kind=EntraWorkforce", "--set", $"{realm}.allowedClientIds[0]=portal",
+            "--set", $"{realm}.admission.claimName=tid", "--set", $"{realm}.admission.allowedValues[0]=t1", "--set", $"{realm}.scim.existingSecret=scim-secret",
+            "--set", $"{realm}.scim.requireCorrelation=false"]);
+        rendered.ExitCode.ShouldBe(0, rendered.Output);
+        rendered.Output.ShouldContain("Authentication__Realms__Realms__workforce__AllowedClientIds__0: \"portal\"");
+        rendered.Output.ShouldContain("Authentication__Realms__Realms__workforce__Admission__AllowedValues__0: \"t1\"");
+        rendered.Output.ShouldContain("Authentication__Realms__Realms__workforce__Scim__RequireCorrelation: \"false\"");
+        rendered.Output.ShouldContain("name: Authentication__Realms__Realms__workforce__Scim__PrimarySecret");
+
+        // Empty and null values count as not set.
+        foreach (var setting in new[] { "admission=null", "admission.claimName=", "issuers=null", "allowedGatewayRoles=null", "allowedClientIds=null", "allowedClientIds={}", "allowedClientIds=", "scim=null", "jwks=null" })
+        {
+            var accepted = RunHelm(helm, ["template", "t", chartRoot, "--set", $"{realm}.kind=EntraWorkforce", "--set", $"{realm}.{setting}"]);
+            accepted.ExitCode.ShouldBe(0, setting + ": " + accepted.Output);
+            accepted.Output.ShouldNotContain("Realms__workforce__Admission");
+        }
+
+        var notes = ChartText("templates/NOTES.txt");
+        notes.ShouldContain("allowedClientIds is empty. The realm accepts the tokens of every client");
+        notes.ShouldContain("admission is empty. The realm admits every principal");
+
+        // --set removes a null key, a values file keeps it.
+        var values = Path.Combine(Path.GetTempPath(), $"autheris-realms-{Guid.NewGuid():N}.yaml");
+        try
+        {
+            File.WriteAllText(values, "gateway: {authentication: {realms: {workforce: {kind: EntraWorkforce, admission: null, issuers: null, allowedGatewayRoles: null, allowedClientIds: [], scim: null}}}}");
+            var accepted = RunHelm(helm, ["template", "t", chartRoot, "-f", values]);
+            accepted.ExitCode.ShouldBe(0, accepted.Output);
+        }
+        finally
+        {
+            File.Delete(values);
+        }
+
+        foreach (var (setting, message) in new[]
+        {
+            ("admission.claim=tid", "admission.claim is not a known setting"),
+            ("admission.allowedValues[0]=t1", "admission needs claimName and allowedValues"),
+            ("admission.claimName=tid", "admission needs claimName and allowedValues"),
+            ("allowedClients[0]=portal", "allowedClients is not a known setting"),
+            ("allowedClientIds=portal", "allowedClientIds must be a list"),
+            ("scim.primarySecret=value", "scim.primarySecret is not a known setting")
+        })
+        {
+            var refused = RunHelm(helm, ["template", "t", chartRoot, "--set", $"{realm}.kind=EntraWorkforce", "--set", $"{realm}.{setting}"]);
+            refused.ExitCode.ShouldNotBe(0, setting);
+            refused.Output.ShouldContain(message);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void StickyCookie_IsSecureHttpOnlySameSite_WithFixedGenericName()
     {
         var helpers = ChartText("templates/_helpers.tpl");

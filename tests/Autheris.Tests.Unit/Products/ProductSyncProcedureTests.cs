@@ -25,7 +25,7 @@ using Shouldly;
 using Xunit;
 
 [Trait("Category", "Security")]
-public sealed class ProductSyncProcedureTests : IDisposable
+public sealed partial class ProductSyncProcedureTests : IDisposable
 {
     private const string ValidProcYaml =
         "name: orders_proc\n" +

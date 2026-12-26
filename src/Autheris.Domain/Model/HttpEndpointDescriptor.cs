@@ -86,7 +86,14 @@ public sealed class HttpEndpointDescriptor
     public HttpBatchType BatchType { get; init; } = HttpBatchType.ParallelSingleRequests;
     public string? BatchParamName { get; init; } // e.g. "ids"
     public int MaxConcurrentRequests { get; init; } = 10;
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The time limit of one request. The default applies to single requests. A page of a paged read has a limit of its own only when the value
+    /// differs from the default (it is stored with every table, so only then was it declared); otherwise the limit of the HTTP client (100 s) applies.
+    /// </summary>
+    public TimeSpan Timeout { get; init; } = DefaultTimeout;
+
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     // Response Mapping
     public string? JsonRootPath { get; init; } // e.g. "data.items" or null for root

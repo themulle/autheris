@@ -128,9 +128,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     /// <summary>Wunsch 4: <c>SUBSTRING(x, start[, length])</c>.</summary>
     protected virtual void FormatSubstring(ref ValueStringBuilder builder, SubstringExpression substring, SqlEmitterContext context)
     {
-        builder.Append(SubstringFunctionName);
-        builder.Append('(');
-        GenerateExpression(substring.Source, ref builder, context);
+        AppendCallOn(ref builder, SubstringFunctionName, substring.Source, context);
         builder.Append(", ");
         GenerateExpression(substring.Start, ref builder, context);
         if (substring.Length != null)
@@ -143,8 +141,9 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
 
     /// <summary>
     /// Emits Trino <c>substr(str, start[, length])</c> semantics on dialects whose native substring diverges for <c>start &lt;= 0</c>:
-    /// <c>start == 0</c> yields <c>''</c>, positive <c>start</c> emits the direct call with zero expansion, and negative literal
-    /// <c>start</c> clamps from the end only for simple operands so compound AST subtrees are never duplicated.
+    /// <c>start == 0</c> yields the empty text, positive <c>start</c> emits the direct call with zero expansion, and negative literal
+    /// <c>start</c> clamps from the end only for simple operands so compound AST subtrees are never duplicated. The empty text is an empty part of
+    /// the string (<c>substr(x, 1, 0)</c>), so a NULL string gives NULL.
     /// </summary>
     protected void FormatTrinoSubstring(
         ref ValueStringBuilder builder,
@@ -154,13 +153,12 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         bool requireLength,
         SqlEmitterContext context)
     {
+        var empty = new SubstringExpression(substring.Source, new LiteralExpression(1L, LiteralType.Integer), new LiteralExpression(0L, LiteralType.Integer));
         var effectiveLength = substring.Length ?? (requireLength ? new LiteralExpression(2147483647L, LiteralType.Integer) : null);
 
         if (!TryGetIntegerLiteral(substring.Start, out long start) || start >= 1)
         {
-            builder.Append(functionName);
-            builder.Append('(');
-            GenerateExpression(substring.Source, ref builder, context);
+            AppendCallOn(ref builder, functionName, substring.Source, context);
             builder.Append(", ");
             GenerateExpression(substring.Start, ref builder, context);
             if (effectiveLength != null)
@@ -174,7 +172,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
 
         if (start == 0)
         {
-            AppendConstantFragment(ref builder, context, "''");
+            FormatTrinoSubstring(ref builder, empty, functionName, lengthFunctionName, requireLength, context);
             return;
         }
 
@@ -190,9 +188,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         builder.Append(" >= ");
         AppendInlineInteger(ref builder, 1, context);
         builder.Append(" THEN ");
-        builder.Append(functionName);
-        builder.Append('(');
-        GenerateExpression(substring.Source, ref builder, context);
+        AppendCallOn(ref builder, functionName, substring.Source, context);
         builder.Append(", ");
         AppendNegativeSubstringOffset(ref builder, substring.Source, start, lengthFunctionName, context);
         if (effectiveLength != null)
@@ -201,8 +197,15 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             GenerateExpression(effectiveLength, ref builder, context);
         }
         builder.Append(") ELSE ");
-        AppendConstantFragment(ref builder, context, "''");
+        FormatTrinoSubstring(ref builder, empty, functionName, lengthFunctionName, requireLength, context);
         builder.Append(" END");
+    }
+
+    private void AppendCallOn(ref ValueStringBuilder builder, string functionName, Expression argument, SqlEmitterContext context)
+    {
+        builder.Append(functionName);
+        builder.Append('(');
+        GenerateExpression(argument, ref builder, context);
     }
 
     private void AppendNegativeSubstringOffset(
@@ -212,9 +215,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         string lengthFunctionName,
         SqlEmitterContext context)
     {
-        builder.Append(lengthFunctionName);
-        builder.Append('(');
-        GenerateExpression(source, ref builder, context);
+        AppendCallOn(ref builder, lengthFunctionName, source, context);
         builder.Append(") + ");
         if (context.IsBound && BindLiterals)
         {
@@ -321,6 +322,9 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             builder.Append("DISTINCT ");
         }
 
+        // A grouping expression has the form it has in the select list: a dialect without a boolean value type emits a predicate as CASE in both.
+        bool previousProjection = context.InProjectionContext;
+        context.InProjectionContext = true;
         bool first = true;
         foreach (var expr in groupBy.GroupingExpressions)
         {
@@ -360,6 +364,8 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             }
             builder.Append(')');
         }
+
+        context.InProjectionContext = previousProjection;
     }
 
     /// <summary>Wunsch 4: <c>GROUPING(a, b)</c>; several columns give a bitmask in Trino, PostgreSQL and Oracle.</summary>

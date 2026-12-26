@@ -20,6 +20,7 @@ public sealed class SubjectRoleOptionsValidatorTests
             Kind = IdentityRealmKind.GenericOidc,
             Issuers = ["https://issuer.example"],
             Audiences = ["autheris"],
+            MetadataAddress = "https://issuer.example/.well-known/openid-configuration",
             UserKeyClaim = "sub",
             GroupSource = RealmGroupSource.Resolver,
             ResolverChain = ["subject-roles"],
@@ -168,5 +169,15 @@ public sealed class SubjectRoleOptionsValidatorTests
             r.ReadOnlyScopes = [];
         })).Succeeded.ShouldBeTrue();
         noWarnLogger.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void GenericOidcRealm_WithoutMetadataAddress_Warns()
+    {
+        var logger = new CapturingLogger<SubjectRoleOptionsValidator>();
+
+        new SubjectRoleOptionsValidator(logger).Validate(null, Options(r => r.MetadataAddress = null)).Succeeded.ShouldBeTrue();
+
+        logger.Warnings.ShouldContain(w => w.Contains("MetadataAddress", StringComparison.Ordinal) && w.Contains("workload", StringComparison.Ordinal));
     }
 }

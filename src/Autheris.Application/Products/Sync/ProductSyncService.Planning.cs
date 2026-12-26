@@ -6,6 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Common;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -176,5 +179,75 @@ public sealed partial class ProductSyncService
         }
 
         return Convert.ToHexStringLower(SHA256.HashData(ms.ToArray()));
+    }
+
+    /// <summary>
+    /// A procedure is stored, registered and called by its name alone, so a name is bound to one product: a commit that would take the name of
+    /// another product is refused as a whole. The name is free when its product is retired, also by the same commit.
+    /// </summary>
+    private async Task RequireFreeProcedureNamesAsync(List<Work> work, List<Work> retirements, CancellationToken ct)
+    {
+        var claimed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in work.Where(static w => w.Entry?.Procedure is not null).Select(static w => w.Entry!))
+        {
+            var holder = await FindProcedureHolderAsync(entry.Name, ct).ConfigureAwait(false);
+            var free = holder is null
+                || string.Equals(holder, entry.Schema, StringComparison.OrdinalIgnoreCase)
+                || retirements.Exists(r => r.IsRetiredProcedure
+                    && string.Equals(r.Item.Name, entry.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(r.Item.Schema, holder, StringComparison.OrdinalIgnoreCase));
+            if (!claimed.TryAdd(entry.Name, entry.Schema) || !free)
+            {
+                var owner = free ? claimed[entry.Name] : holder!;
+                throw new ProductSyncRejectedException(
+                    ProductSyncReasons.ProcedureNameTaken,
+                    entry.FileIndex,
+                    detail: $"the procedure of the product '{entry.Schema}.{entry.Name}' has the name of {(owner.Length == 0 ? "a file of the procedure directory" : $"the product '{owner}.{entry.Name}'")}; rename one of them");
+            }
+        }
+    }
+
+    private static bool IsStoredAs(SyncedProcedureDefinition stored, string schema, string? yamlHash) =>
+        string.Equals(stored.ProductSchema, schema, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(stored.State, SyncedProcedureStates.Active, StringComparison.Ordinal) &&
+        string.Equals(stored.YamlHash, yamlHash, StringComparison.Ordinal);
+
+    /// <summary>The product schema that holds a procedure name, empty for a procedure of the directory without a product, null when the name is free.</summary>
+    private async Task<string?> FindProcedureHolderAsync(string name, CancellationToken ct)
+    {
+        string? holder;
+        if (_procedureRepository is null || _procedureLoader?.IsDirectoryManaged(name) == true)
+        {
+            holder = _procedures is not null && _procedures.TryGet(name, out var registered) ? registered!.Definition.ProductSchema ?? string.Empty : null;
+        }
+        else
+        {
+            var row = await _procedureRepository.GetAsync(name, ct).ConfigureAwait(false);
+            holder = row is not null && string.Equals(row.State, SyncedProcedureStates.Active, StringComparison.Ordinal) ? row.ProductSchema : null;
+        }
+
+        // A product that is gone does not keep the name.
+        return string.IsNullOrEmpty(holder) || await _repository.GetProductAsync(holder, name, ct).ConfigureAwait(false) is { Status: not DataProductStatus.Retired }
+            ? holder
+            : null;
+    }
+
+    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, string name, RegisteredProcedure? previous)
+    {
+        if (previous is null)
+        {
+            registry.Unregister(name);
+            return;
+        }
+
+        var restoredDef = previous.Definition with { };
+        registry.Register(restoredDef);
+        if (previous.State == ProcedureState.Active && previous.Validation is not null)
+        {
+            registry.TryMarkActive(restoredDef, previous.Validation);
+        }
+        else if (previous.State == ProcedureState.Disabled && previous.DisabledReason is not null)
+        {
+            registry.TryMarkDisabled(restoredDef, previous.DisabledReason);
+        }
     }
 }

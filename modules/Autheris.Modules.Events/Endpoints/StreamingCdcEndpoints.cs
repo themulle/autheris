@@ -71,6 +71,10 @@ public static class StreamingCdcEndpoints
             {
                 throw;
             }
+            catch (CdcBroadcastFailedException)
+            {
+                return requestContext.ServiceUnavailable("The event did not reach every replica. Send it again.", request.HttpContext);
+            }
             catch (Exception ex)
             {
                 var logger = loggerFactory.CreateLogger("Autheris.CdcEndpoint");

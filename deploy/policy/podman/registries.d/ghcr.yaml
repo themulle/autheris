@@ -1,3 +1,0 @@
-docker:
-  ghcr.io/themulle/autheris:
-    use-sigstore-attachments: true

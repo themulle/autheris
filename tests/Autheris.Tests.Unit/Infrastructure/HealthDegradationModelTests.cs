@@ -148,6 +148,66 @@ public sealed class HealthDegradationModelTests
         duringOutage.Description!.ShouldNotContain("gov-db-internal");
     }
 
+    [Theory]
+    [InlineData(0, StatusCodes.Status200OK, "every newer step states")] // every newer step states that this build may keep serving
+    [InlineData(1, StatusCodes.Status503ServiceUnavailable, "(brings_a_rule) states that only builds from schema version")] // one of them needs a build that knows it
+    [InlineData(null, StatusCodes.Status503ServiceUnavailable, "does not state which older builds")] // the history does not say
+    public async Task Ready_endpoint_follows_the_stated_compatibility_of_a_newer_schema(int? requiredAboveKnown, int expected, string detail)
+    {
+        var dialect = new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused");
+        var known = GovernanceSchemaVersionReadinessCheck.ResolveHighestKnownVersion(dialect);
+        var store = new NewerCompatibleSchemaStore(dialect, known + 2, requiredAboveKnown is { } above ? known + above : null);
+        var service = SharedOutageService(new GovernanceSchemaVersionReadinessCheck(store, dialect, Options.Create(new GatewayOptions())));
+
+        var (status, _) = await ExecuteReadyAsync(new ReadinessProbe(service, NullLogger<ReadinessProbe>.Instance));
+
+        status.ShouldBe(expected);
+        store.AskedFor.ShouldBe(known);
+        var component = (await service.CheckReadinessAsync()).Components.Single(c => c.Name == GovernanceSchemaVersionReadinessCheck.ComponentName);
+        component.Description!.StartsWith("degraded:", StringComparison.Ordinal).ShouldBe(expected == StatusCodes.Status200OK);
+        component.Description!.ShouldContain(detail);
+    }
+
+    [Theory]
+    [InlineData(13, true)] // the step says that this build is too old: the operator decides, the replica says so
+    [InlineData(null, false)] // the step says nothing: nothing to contradict
+    public async Task AllowNewerSchema_next_to_a_step_that_refuses_this_build_names_the_step_and_logs_an_error_once(int? stated, bool logsError)
+    {
+        var logger = new RecordingLogger<GovernanceSchemaVersionReadinessCheck>();
+        var schema = new GovernanceSchemaVersionReadinessCheck(_ => Task.FromResult(14), highestKnownVersion: 12, logger)
+        {
+            AllowNewerSchema = true,
+            ReadNewerStepsAsync = (_, _) => Task.FromResult<IReadOnlyList<NewerSchemaStep>>([new(13, "brings_a_rule", stated, stated is null ? null : "older builds do not mask it"), new(14, "adds_a_table", stated, "adds a table")])
+        };
+
+        var first = await schema.EvaluateAsync();
+        await schema.EvaluateAsync();
+
+        first.IsHealthy.ShouldBeTrue();
+        first.Description!.ShouldStartWith("degraded:");
+        first.Description!.ShouldContain("step 0013 (brings_a_rule)");
+        first.Description!.Contains("older builds do not mask it", StringComparison.Ordinal).ShouldBe(logsError);
+        logger.Entries.Count(e => e.Level == LogLevel.Error && e.Message.Contains("step 0013 (brings_a_rule)", StringComparison.Ordinal)).ShouldBe(logsError ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Unreadable_compatibility_of_a_newer_schema_keeps_the_last_verdict_and_is_not_ready_before_one()
+    {
+        var applied = 6;
+        GovernanceSchemaVersionReadinessCheck Create() => new(_ => Task.FromResult(applied), highestKnownVersion: 5)
+        {
+            ReadNewerStepsAsync = (_, _) => throw new InvalidOperationException(Secret)
+        };
+
+        (await Create().EvaluateAsync()).IsHealthy.ShouldBeFalse();
+
+        applied = 5;
+        var verified = Create();
+        (await verified.EvaluateAsync()).IsHealthy.ShouldBeTrue();
+        applied = 6;
+        (await verified.EvaluateAsync()).IsHealthy.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Schema_read_that_hangs_is_bounded_and_keeps_the_last_verdict()
     {
@@ -356,11 +416,29 @@ public sealed class HealthDegradationModelTests
         public WarmupPhase Phase => WarmupPhase.Ready;
     }
 
+    /// <summary>A database two steps ahead of this build; both steps state <paramref name="oldest"/>.</summary>
+    private sealed class NewerCompatibleSchemaStore(Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect dialect, int applied, int? oldest)
+        : MigrationPurgeStore(dialect)
+    {
+        public int AskedFor { get; private set; }
+
+        public override Task<int> GetAppliedSchemaMaxVersionAsync(CancellationToken ct = default) => Task.FromResult(applied);
+
+        public override Task<IReadOnlyList<NewerSchemaStep>> GetNewerSchemaStepsAsync(int knownVersion, CancellationToken ct = default)
+        {
+            AskedFor = knownVersion;
+            return Task.FromResult<IReadOnlyList<NewerSchemaStep>>([new(applied - 1, "brings_a_rule", oldest, "why"), new(applied, "adds_a_table", oldest, "why")]);
+        }
+    }
+
     /// <summary>A database one step ahead of this build.</summary>
     private sealed class NewerSchemaStore(Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect dialect) : MigrationPurgeStore(dialect)
     {
         private readonly int _version = GovernanceSchemaVersionReadinessCheck.ResolveHighestKnownVersion(dialect) + 1;
 
         public override Task<int> GetAppliedSchemaMaxVersionAsync(CancellationToken ct = default) => Task.FromResult(_version);
+
+        public override Task<IReadOnlyList<NewerSchemaStep>> GetNewerSchemaStepsAsync(int knownVersion, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<NewerSchemaStep>>([new(_version, "newer", null, null)]);
     }
 }

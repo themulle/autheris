@@ -92,4 +92,38 @@ public sealed class DbtGovernanceImportStrictnessTests
 
         ex.Message.ShouldContain("unknown condition operator");
     }
+
+    [Theory]
+    [InlineData("""["region", "tenant"]""", "region,tenant")]
+    [InlineData("\"region, tenant\"", "region,tenant")]
+    [InlineData("""[["region"], ["tenant"]]""", "region|tenant")]
+    [InlineData("[]", "")]
+    public async Task RequiredFilterColumnGroups_AreReadLikeTheOnesOfTheManifest(string declared, string expected)
+    {
+        var (service, repo) = Create();
+        using var stream = Json("""{ "classifications": [ { "database": "postgres", "schema": "analytics", "table": "customers", "required_filter_column_groups": __GROUPS__ } ] }"""
+            .Replace("__GROUPS__", declared, StringComparison.Ordinal));
+
+        (await service.IngestGovernanceStreamAsync(stream, Caller, dryRun: false)).Success.ShouldBeTrue();
+
+        string.Join('|', (await repo.GetTableMetadataAsync(Customers))!.RequiredFilterColumnGroups.Select(g => string.Join(',', g))).ShouldBe(expected);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("""{ "region": true }""")]
+    [InlineData("5")]
+    [InlineData("""["region", 5]""")]
+    [InlineData("""[["region", null]]""")]
+    [InlineData("\"[region\"")]
+    public async Task RequiredFilterColumnGroups_ThatCannotBeRead_RejectTheImport(string declared)
+    {
+        var (service, repo) = Create();
+        using var stream = Json("""{ "classifications": [ { "database": "postgres", "schema": "analytics", "table": "customers", "required_filter_column_groups": __GROUPS__ } ] }"""
+            .Replace("__GROUPS__", declared, StringComparison.Ordinal));
+
+        (await service.IngestGovernanceStreamAsync(stream, Caller, dryRun: false)).Success.ShouldBeFalse();
+
+        repo.UpsertCalls.ShouldBe(0);
+    }
 }

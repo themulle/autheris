@@ -2,6 +2,9 @@ namespace Autheris.Api.Security;
 
 using System;
 using System.Collections.Generic;
+using Autheris.Domain.Identity;
+using Autheris.Domain.Options;
+using Autheris.Domain.Options.Security;
 
 /// <summary>
 /// Maps the exact issuers of the configured GenericOidc realms to their JwtBearer scheme names. Built once at startup from configuration;
@@ -11,9 +14,32 @@ public sealed class GenericOidcSchemeMap
 {
     public const string SchemePrefix = "Bearer:realm:";
 
+    private readonly Autheris.Domain.Options.AuthenticationOptions? _providers;
+
+    /// <summary>The map of a host without realm schemes.</summary>
+    public GenericOidcSchemeMap()
+    {
+    }
+
+    internal GenericOidcSchemeMap(Autheris.Domain.Options.AuthenticationOptions providers) => _providers = providers;
+
     private readonly Dictionary<string, string> _schemeByIssuer = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, Autheris.Domain.Options.Security.IdentityRealmConfigOptions> _realmByScheme = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a realm authenticates through a scheme of its own: it lists issuers and has subject roles, a static key file, or audiences with a
+    /// metadata address. A realm that only refines tokens of the enabled Entra ID or AD FS provider (same issuer) stays with the provider's
+    /// scheme, whose client and scope rules keep applying.
+    /// </summary>
+    internal bool RequiresScheme(IdentityRealmConfigOptions realm) =>
+        realm.Kind == IdentityRealmKind.GenericOidc && realm.Issuers is { Count: > 0 }
+        && (realm.SubjectRoles is { Count: > 0 } || realm.Jwks is not null
+            || (realm.Audiences is { Count: > 0 } && !string.IsNullOrWhiteSpace(realm.MetadataAddress) && !realm.Issuers.Exists(IsProviderIssuer)));
+
+    private bool IsProviderIssuer(string issuer) =>
+        (_providers?.EntraId is { Enabled: true } entra && TokenPolicySelector.EntraIssuers(entra).Contains(issuer))
+        || (_providers?.Adfs is { Enabled: true } adfs && TokenPolicySelector.AdfsIssuers(adfs).Contains(issuer));
 
     public bool IsEmpty => _schemeByIssuer.Count == 0;
 

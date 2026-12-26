@@ -27,12 +27,14 @@ if [ ! -f certs/sqlserver.crt ] || [ ! -f certs/sqlserver.key ]; then
     echo "Created deploy/certs/ with a benchmark CA and SQL Server certificate (SAN DNS:sqlserver)."
 fi
 
+rnd() { openssl rand -hex "${1:-24}"; }
+umask 077
 if [ -f .env ]; then
+    # Keep the existing values; only add a key that an older .env does not have.
+    grep -q '^ACCESS_PLAN_SIGNING_KEY=' .env || printf '\nACCESS_PLAN_SIGNING_KEY=%s\n' "$(rnd 32)" >> .env
     echo ".env already exists - not overwriting."
     exit 0
 fi
-rnd() { openssl rand -hex "${1:-24}"; }
-umask 077
 cat > .env <<ENVEOF
 GQL_PG_PASSWORD=$(rnd)
 MSSQL_SA_PASSWORD=Aa1!$(rnd 16)
@@ -44,5 +46,6 @@ REDIS_PASSWORD=$(rnd)
 GATEWAY_HMAC_SECRET=$(rnd 32)
 FORWARD_AUTH_SHARED_SECRET=$(rnd 32)
 BENCHMARK_SECRET_KEY=$(rnd 32)
+ACCESS_PLAN_SIGNING_KEY=$(rnd 32)
 ENVEOF
 echo "Created deploy/.env with random secrets."

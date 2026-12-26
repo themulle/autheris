@@ -1,5 +1,6 @@
 using Autheris.Domain.Options;
 using System.Globalization;
+using System.Linq;
 using System.Security.Claims;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -122,25 +123,93 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
     internal const string LegacyTenantScopedPrefix = "TENANT:";
 
     /// <summary>
-    /// One-time conversion at startup: every legacy tenant-scoped revocation becomes the non-admin key of the same subject with the same
+    /// Set for a day after a complete scan that found no legacy key; starts within that time skip the scan. A replica of the old version that still
+    /// runs can write such a key after the scan, so the marker does not stay for good.
+    /// </summary>
+    internal string LegacyConversionDoneKey => _prefix[..^"revoked:".Length] + "revocation-keys:converted";
+
+    internal static readonly TimeSpan ConversionMarkerLifetime = TimeSpan.FromDays(1);
+    private static readonly TimeSpan ConversionRetryInterval = TimeSpan.FromSeconds(5);
+    private int _converting;
+    private volatile Exception? _conversionFailure;
+    private long _nextConversionAt;
+
+    /// <summary>
+    /// Whether the legacy keys could be read at startup is not known: until a later attempt succeeds, a token without a known revocation is treated
+    /// as if the lookup had failed. Redis cannot tell during an outage whether legacy keys exist, so the gateway starts and stays fail closed.
+    /// </summary>
+    internal void DeferLegacyConversion(Exception failure) => _conversionFailure = failure;
+
+    /// <summary>Repeats a deferred conversion; returns the failure while it is not done. One caller tries at a time, the others do not wait.</summary>
+    private async Task<Exception?> SettleLegacyConversionAsync(CancellationToken ct)
+    {
+        if (_conversionFailure is not { } failure || Interlocked.CompareExchange(ref _converting, 1, 0) != 0)
+        {
+            return _conversionFailure;
+        }
+
+        try
+        {
+            if (_timeProvider.GetTimestamp() < _nextConversionAt)
+            {
+                return failure;
+            }
+
+            await ConvertLegacyTenantScopedKeysAsync(ct).ConfigureAwait(false);
+            _conversionFailure = null;
+            _logger.LogInformation("The legacy token revocations were read after Redis became reachable.");
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _nextConversionAt = _timeProvider.GetTimestamp() + (long)(ConversionRetryInterval.TotalSeconds * _timeProvider.TimestampFrequency);
+            _conversionFailure = ex;
+            return ex;
+        }
+        finally
+        {
+            Volatile.Write(ref _converting, 0);
+        }
+    }
+
+    /// <summary>
+    /// The connected servers that hold every key: one primary without a cluster, all primaries that own slots in a cluster. Fails closed when one of
+    /// them is not connected: a legacy revocation that was not read would be lost.
+    /// </summary>
+    private List<IServer> RequireAllPrimaries()
+    {
+        var connected = _multiplexer.GetEndPoints().Select(e => _multiplexer.GetServer(e)).Where(static s => s.IsConnected && !s.IsReplica).ToList();
+        if (connected.Find(static s => s.ServerType == ServerType.Cluster) is { } member)
+        {
+            var owners = member.ClusterConfiguration?.Nodes.Where(static n => !n.IsReplica && n.Slots.Count > 0).ToList() ?? [];
+            connected = owners.ConvertAll(n => n.EndPoint is { } endpoint ? _multiplexer.GetServer(endpoint) : null!);
+            if (connected.Exists(static s => s is null || !s.IsConnected))
+            {
+                connected = [];
+            }
+        }
+
+        return connected.Count > 0
+            ? connected
+            : throw new InvalidOperationException("Legacy token revocations could not be converted: not every Redis primary was reachable.");
+    }
+
+    /// <summary>
+    /// One-time conversion: every legacy tenant-scoped revocation becomes the non-admin key of the same subject with the same
     /// revocation time and the remaining expiry, so a token revoked before the upgrade stays revoked. Idempotent; a later revocation time
     /// of an existing non-admin key wins. Returns the number of converted keys.
     /// </summary>
     public async Task<int> ConvertLegacyTenantScopedKeysAsync(CancellationToken ct = default)
     {
         var converted = 0;
-        var scanned = 0;
         var db = _multiplexer.GetDatabase();
-        foreach (var endpoint in _multiplexer.GetEndPoints())
+        if (!(await db.StringGetAsync(LegacyConversionDoneKey).ConfigureAwait(false)).IsNullOrEmpty)
         {
-            var server = _multiplexer.GetServer(endpoint);
-            if (!server.IsConnected || server.IsReplica)
-            {
-                continue;
-            }
+            return 0;
+        }
 
-            scanned++;
-
+        foreach (var server in RequireAllPrimaries())
+        {
             await foreach (var key in server.KeysAsync(pattern: _prefix + LegacyTenantScopedPrefix + "*").WithCancellation(ct).ConfigureAwait(false))
             {
                 var name = key.ToString();
@@ -172,10 +241,13 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
             }
         }
 
-        // Fail closed: without a scanned primary the legacy revocations could not be read, and they would be lost.
-        return scanned > 0
-            ? converted
-            : throw new InvalidOperationException("Legacy token revocations could not be converted: no connected Redis primary was reachable.");
+        // A replica of the old version may still write such keys, so only a scan that found none sets the marker.
+        if (converted == 0)
+        {
+            await db.StringSetAsync(LegacyConversionDoneKey, "1", ConversionMarkerLifetime).ConfigureAwait(false);
+        }
+
+        return converted;
     }
 
     public async ValueTask<bool> IsRevokedAsync(ClaimsPrincipal principal, CancellationToken ct = default)
@@ -194,8 +266,8 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
         }
 
         var issuedAt = TokenRevocationKeys.GetIssuedAt(principal);
-        var lookupFailed = false;
-        Exception? lookupFailure = null;
+        var lookupFailure = await SettleLegacyConversionAsync(ct).ConfigureAwait(false);
+        var lookupFailed = lookupFailure is not null;
         try
         {
             var db = _multiplexer.GetDatabase();

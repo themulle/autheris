@@ -58,6 +58,35 @@ public sealed class DuckDbPersistentTableCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void StorageNames_OfTablesWhoseJoinedNamesAreEqual_Differ()
+    {
+        var first = new TableIdentifier("sales_eu", "core", "orders");
+        var second = new TableIdentifier("sales", "eu_core", "orders");
+
+        InMemoryTableCacheStore.GetActiveViewName(first).ShouldNotBe(InMemoryTableCacheStore.GetActiveViewName(second));
+        _store.GetTableDirectory(first).ShouldNotBe(_store.GetTableDirectory(second));
+        InMemoryTableCacheStore.GetActiveViewName(new TableIdentifier("SALES", "eu_core", "Orders")).ShouldBe(InMemoryTableCacheStore.GetActiveViewName(second), "names are case-insensitive");
+    }
+
+    [Fact]
+    public void Start_RemovesOnlyFoldersOfTheFormerNaming()
+    {
+        var current = _store.GetTableDirectory(new TableIdentifier("crm", "public", "customers"));
+        string[] kept = [current, .. new[] { "tbl_0123456789abcde", "tbl_0123456789ABCDEF", "tbl_0123456789abcdef0", "tbl_backup", "other/tbl_0123456789abcdef" }.Select(n => Path.Combine(_testDir, n))];
+        var former = Path.Combine(_testDir, "tbl_0123456789abcdef");
+        foreach (var folder in kept.Append(former))
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "generation_1.data"), "x");
+        }
+
+        using var restarted = new DuckDbPersistentTableCacheStore(Options.Create(_options), customEncryptionKey: _masterKey);
+
+        Directory.Exists(former).ShouldBeFalse();
+        kept.ShouldAllBe(folder => File.Exists(Path.Combine(folder, "generation_1.data")));
+    }
+
+    [Fact]
     public async Task Store_StageShadowGeneration_WritesRowsCorrectly()
     {
         // Arrange

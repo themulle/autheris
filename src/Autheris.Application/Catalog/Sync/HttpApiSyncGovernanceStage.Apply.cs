@@ -163,7 +163,7 @@ public sealed partial class HttpApiSyncGovernanceStage
 
     /// <summary>
     /// Reverts what <see cref="ApplyAsync"/> wrote beyond the table metadata when the commit is not applied completely: the consents it
-    /// created are revoked and the tables it assigned to an owner container return to the unassigned container (which removes the owner
+    /// created are revoked, the ones they had replaced are granted again, and the tables it assigned to an owner container return to the unassigned container (which removes the owner
     /// grants). Protection classes stay: they only tighten. Returns the number of reverts that failed.
     /// </summary>
     internal static async Task<int> UndoAsync(HttpApiSyncGovernanceStage? stage, HttpApiSyncRequest request, HttpApiSyncGovernancePlan? plan)
@@ -179,17 +179,18 @@ public sealed partial class HttpApiSyncGovernanceStage
         plan.Undo.Consents.Clear();
         plan.Undo.Assigned.Clear();
         var failed = 0;
-        if (consents.Count > 0)
+        foreach (var applied in consents)
         {
+            var created = applied.CreatedConsentIds?.Count ?? 0;
             try
             {
                 failed += security?.Principal is { } principal
-                    ? await stage._consentPlanner.RevokeCreatedAsync(consents, principal, CancellationToken.None).ConfigureAwait(false)
-                    : consents.Count;
+                    ? await stage._consentPlanner.UndoAsync(applied, principal, CancellationToken.None).ConfigureAwait(false)
+                    : created;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                failed += consents.Count;
+                failed += created;
             }
         }
 
@@ -268,7 +269,7 @@ public sealed partial class HttpApiSyncGovernanceStage
 
             var applied = await RunConsentAsync(() => _consentPlanner.ApplyAsync(consentPlan, principal, ct)).ConfigureAwait(false);
             consent = applied.Applied + applied.Updated;
-            plan.Undo.Consents.AddRange(applied.CreatedConsentIds ?? []);
+            plan.Undo.Consents.Add(applied);
         }
         else if (plan.Manifest is not null)
         {

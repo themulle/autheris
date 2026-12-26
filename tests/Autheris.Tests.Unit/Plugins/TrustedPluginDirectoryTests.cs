@@ -88,6 +88,82 @@ public sealed class TrustedPluginDirectoryTests : IDisposable
         TrustedPluginDirectory.Open(Path.Combine(_dir, "absent"), TrustAll("Plugin.dll"), isDevelopment: true, NullLogger.Instance, "plugin").ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("module.json", "Plugin.dll")]
+    [InlineData("acme/module.json", "acme/Plugin.dll")]
+    [Trait("Category", "Security")]
+    public void Listed_plugins_that_a_module_file_hides_are_fatal_outside_development(string moduleFile, string plugin)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_dir, plugin))!);
+        File.WriteAllBytes(Path.Combine(_dir, plugin), PluginBytes);
+        TrustedPluginDirectory.Open(_dir, TrustAll("Plugin.dll"), isDevelopment: false, NullLogger.Instance, "plugin").ShouldNotBeNull();
+
+        File.WriteAllText(Path.Combine(_dir, moduleFile), string.Empty);
+
+        Should.Throw<SecurityException>(() =>
+            TrustedPluginDirectory.Open(_dir, TrustAll("Plugin.dll"), isDevelopment: false, NullLogger.Instance, "plugin"))
+            .Message.ShouldContain("Plugin.dll");
+        TrustedPluginDirectory.Open(_dir, new PluginsOptions(), isDevelopment: false, NullLogger.Instance, "plugin").ShouldBeNull("a directory with modules only needs no list");
+    }
+
+    [Theory]
+    [InlineData("libacme.so", "libacme.so")]
+    [InlineData("runtimes/linux-x64/native/libacme.so.1", "runtimes/linux-x64/native/libacme.so.1")]
+    [InlineData("runtimes/osx/native/libacme.dylib", "libacme.dylib")]
+    [Trait("Category", "Security")]
+    public void Listed_native_libraries_only_have_to_exist(string file, string entry)
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "Plugin.dll"), PluginBytes);
+        var options = TrustAll("Plugin.dll", entry);
+        Should.Throw<SecurityException>(() => TrustedPluginDirectory.Open(_dir, options, isDevelopment: false, NullLogger.Instance, "plugin"))
+            .Message.ShouldContain(entry);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_dir, file))!);
+        File.WriteAllBytes(Path.Combine(_dir, file), PluginBytes);
+
+        var directory = TrustedPluginDirectory.Open(_dir, options, isDevelopment: false, NullLogger.Instance, "plugin")!;
+        directory.AssemblyFiles.Select(Path.GetFileName).ShouldBe(["Plugin.dll"]);
+        directory.TrustList!.TryGetExpectedHash(Path.Combine(_dir, file), out _).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [Trait("Category", "Security")]
+    public void Types_that_cannot_be_loaded_are_fatal_for_an_assembly_with_plugin_contracts(bool usesContracts, bool fatal)
+    {
+        var path = Path.Combine(_dir, "Plugin.dll");
+        WriteAssemblyWithAMissingDependency(path, usesContracts ? typeof(Autheris.Application.Plugins.Auth.IPluginAuthorizationHook) : typeof(IDisposable));
+        var plugins = new PluginsOptions { TrustedPluginHashes = new Dictionary<string, string> { ["Plugin.dll"] = Sha256(File.ReadAllBytes(path)) } };
+        using var host = new AuthPluginHost(Options.Create(new GatewayOptions { Plugins = plugins }), new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
+
+        if (fatal)
+        {
+            Should.Throw<SecurityException>(() => host.LoadPluginsFromDirectory(_dir)).Message.ShouldContain("Plugin.dll");
+        }
+        else
+        {
+            host.LoadPluginsFromDirectory(_dir).ShouldBe(0);
+        }
+
+        using var development = new AuthPluginHost(
+            Options.Create(new GatewayOptions { Plugins = plugins }), new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), serviceProvider: DevelopmentServices());
+        development.LoadPluginsFromDirectory(_dir).ShouldBe(0);
+    }
+
+    /// <summary>One abstract type that implements <paramref name="contract"/> and derives from a class of an assembly that does not exist.</summary>
+    private static void WriteAssemblyWithAMissingDependency(string path, Type contract)
+    {
+        var missing = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("Contoso.Missing"), typeof(object).Assembly);
+        var missingBase = missing.DefineDynamicModule("Contoso.Missing").DefineType("Contoso.Base", System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Abstract);
+        missingBase.CreateType();
+        var plugin = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("Contoso.Plugin" + Guid.NewGuid().ToString("N")), typeof(object).Assembly);
+        var hook = plugin.DefineDynamicModule("Contoso.Plugin").DefineType(
+            "Contoso.Hook", System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Abstract, missingBase, [contract]);
+        hook.CreateType();
+        plugin.Save(path);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void No_trust_anchor_outside_development_is_fatal_even_with_a_local_manifest()

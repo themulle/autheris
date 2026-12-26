@@ -235,7 +235,7 @@ public sealed partial class ProductSyncService(
         }
         catch (ProductSyncRejectedException ex)
         {
-            await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "DENY", new { phase = "validate", reason = ex.Reason, file = ex.FileIndex, code = ex.ProductCode }, ct).ConfigureAwait(false);
+            await AuditAsync(AuditEventTypes.ProductSyncRejected, request, "DENY", new { phase = "validate", reason = ex.Reason, file = ex.FileIndex, code = ex.ProductCode, detail = ex.Detail }, ct).ConfigureAwait(false);
             throw;
         }
     }
@@ -414,10 +414,10 @@ public sealed partial class ProductSyncService(
             }
         }
 
+        await RequireFreeProcedureNamesAsync(work, retirements, ct).ConfigureAwait(false);
         work.AddRange(retirements);
         var planHash = ComputePlanHash(request.Commit, normalizedRepo, request.AllowEmpty, request.RemoveAll, retireTokens, work);
-        var hasExplicitRemovals = retireTokens.Count > 0 || request.RemoveAll;
-        return new BuildOutcome(work, warnings, planHash, retirements.Count, hasExplicitRemovals, commitScope, persistedByScope);
+        return new BuildOutcome(work, warnings, planHash, retirements.Count, retireTokens.Count > 0 || request.RemoveAll, commitScope, persistedByScope);
     }
 
     private async Task<Work> PlanEntryAsync(
@@ -442,9 +442,7 @@ public sealed partial class ProductSyncService(
             if (_procedureRepository is not null)
             {
                 var persisted = await _procedureRepository.GetAsync(entry.Name, ct).ConfigureAwait(false);
-                procedureChanged = persisted is null ||
-                                   !string.Equals(persisted.State, SyncedProcedureStates.Active, StringComparison.Ordinal) ||
-                                   !string.Equals(persisted.YamlHash, entry.RawYamlHash, StringComparison.Ordinal);
+                procedureChanged = persisted is null || !IsStoredAs(persisted, entry.Schema, entry.RawYamlHash);
             }
             else if (_procedures is not null)
             {
@@ -802,6 +800,14 @@ public sealed partial class ProductSyncService(
             {
                 _procedures!.TryGet(w.Item.Name, out previousRegistered);
             }
+
+            // The same commit can move the name to another product, which is written first: the entry then belongs to that product and stays.
+            var holder = _procedureRepository is not null ? previousProcRow?.ProductSchema : previousRegistered?.Definition.ProductSchema;
+            if (holder is not null && !string.Equals(holder, w.Item.Schema, StringComparison.OrdinalIgnoreCase))
+            {
+                managesRegistry = false;
+                previousProcRow = null;
+            }
         }
 
         var retired = await _products.RetireAsync(caller, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
@@ -852,26 +858,6 @@ w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false)
         }
 
         return failed;
-    }
-
-    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, string name, RegisteredProcedure? previous)
-    {
-        if (previous is null)
-        {
-            registry.Unregister(name);
-            return;
-        }
-
-        var restoredDef = previous.Definition with { };
-        registry.Register(restoredDef);
-        if (previous.State == ProcedureState.Active && previous.Validation is not null)
-        {
-            registry.TryMarkActive(restoredDef, previous.Validation);
-        }
-        else if (previous.State == ProcedureState.Disabled && previous.DisabledReason is not null)
-        {
-            registry.TryMarkDisabled(restoredDef, previous.DisabledReason);
-        }
     }
 
     /// <summary>

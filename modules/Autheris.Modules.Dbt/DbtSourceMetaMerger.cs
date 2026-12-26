@@ -19,6 +19,13 @@ internal static class DbtSourceMetaMerger
 {
     private const int MaxNestedAutherisJsonBytes = 16 * 1024;
 
+    /// <summary>True for null, a text, and a list of column names or of lists of column names.</summary>
+    public static bool IsColumnGroupDeclaration(JsonElement value) =>
+        value.ValueKind is JsonValueKind.Null or JsonValueKind.String
+        || (value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(static group =>
+            group.ValueKind == JsonValueKind.String
+            || (group.ValueKind == JsonValueKind.Array && group.EnumerateArray().All(static column => column.ValueKind == JsonValueKind.String))));
+
     public static string? SanitizeSourceDescription(string? sourceDescription) =>
         DiscoveryTextSanitizer.SanitizeSourceDescription(sourceDescription);
 
