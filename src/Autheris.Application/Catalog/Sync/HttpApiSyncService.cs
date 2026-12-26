@@ -391,6 +391,15 @@ public sealed partial class HttpApiSyncService(
             }
         }
 
+        if (normalizedRepo is not null)
+        {
+            // A source can move to another domain: its tables in the former one belong to this commit as well.
+            foreach (var t in await ScanRepositoryTablesAsync(normalizedRepo, ct).ConfigureAwait(false))
+            {
+                existingById.TryAdd(t.Identifier, t);
+            }
+        }
+
         var persistedByScope = CollectPersistedCommitByScope(existingById.Values);
         var initialCommitScopes = ResolveCommitScopes(normalizedRepo, declaredEntriesBySource);
         ValidateCommitOrderOrThrow(initialCommitScopes, request, persistedByScope);
@@ -662,6 +671,22 @@ public sealed partial class HttpApiSyncService(
         {
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.TooManyTables);
         }
+
+        return results;
+    }
+
+    /// <summary>The active tables of a repository in every domain. The catalog is read one page at a time; only the tables of the repository are held.</summary>
+    private async Task<List<TableMetadata>> ScanRepositoryTablesAsync(string repository, CancellationToken ct)
+    {
+        var results = new List<TableMetadata>();
+        string? after = null;
+        do
+        {
+            var batch = await _metadataRepository.QueryTablesAsync(new CatalogTableQuery(Limit: ScanPageSize, After: after), ct).ConfigureAwait(false);
+            results.AddRange(batch.Items.Where(t => IsGitManaged(t) && string.Equals(TryGetMetaValue(t, GitRepositoryMetaKey), repository, StringComparison.OrdinalIgnoreCase)));
+            after = batch.NextAfter;
+        }
+        while (!string.IsNullOrEmpty(after));
 
         return results;
     }
