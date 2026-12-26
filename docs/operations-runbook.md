@@ -420,9 +420,9 @@ Every table of a governance domain, and every data product, carries one automati
 - **After an upgrade:** the first run repairs grants that an interrupted owner change left with a former owner, and domain owner grants on products. Check the ledger entries of the actor above, and the job metrics `autheris_scheduled_job_*` (job `OwnerGrantReconcileJob`).
 - **Who may name an owner group:** a caller acting as `DataProductAdmin`, and the synchronisation identity, must not name an owner group of a data product that the caller belongs to, judged on the complete group resolution of the caller; an incomplete resolution refuses (`PRODUCT_OWNER_MUST_DIFFER`). Members of Data Governance are not restricted: a governance team may own a domain or a product through its own group. An owner of all base objects of a product keeps the product in its own group.
 
-### 4.ak1 Grants approved from access profile requests before 3.4.1
+### 4.ak1 Grants approved from access profile requests before 3.5.0
 
-Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server; [on SQL Server replace `CURRENT_TIMESTAMP`](#4ak-individual-grant-expiry-and-clamped-grants)):
+Since 3.5.0 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server; [on SQL Server replace `CURRENT_TIMESTAMP`](#4ak-individual-grant-expiry-and-clamped-grants)):
 
 ```sql
 SELECT c.id, c.grantee_type, c.grantee_sid, c.table_id, c.object_pattern, c.valid_to, p.profile_id

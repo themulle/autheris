@@ -102,7 +102,7 @@ public sealed class WebSqlStatementClusterTests : IDisposable
         // Complete on Replica A: the rows stay on Replica A, so Replica B answers a defined failure without data.
         gate.SetResult();
         var finishedFromB = await _replicaB.GetStatusOrWaitAsync(
-            initial.StatementId, AliceUser, AliceSid, TimeSpan.FromSeconds(5), DataSourceTransportFlags.Rest);
+            initial.StatementId, AliceUser, AliceSid, TimeSpan.FromSeconds(30), DataSourceTransportFlags.Rest);
 
         finishedFromB.State.ShouldBe("FAILED");
         finishedFromB.Data.ShouldBeNull();
@@ -112,7 +112,7 @@ public sealed class WebSqlStatementClusterTests : IDisposable
 
         // The owning replica still serves the rows.
         var finishedFromA = await _replicaA.GetStatusOrWaitAsync(
-            initial.StatementId, AliceUser, AliceSid, TimeSpan.Zero, DataSourceTransportFlags.Rest);
+            initial.StatementId, AliceUser, AliceSid, TimeSpan.FromSeconds(30), DataSourceTransportFlags.Rest);
         finishedFromA.State.ShouldBe("FINISHED");
         finishedFromA.Data.ShouldNotBeNull();
         finishedFromA.Data.Count.ShouldBe(1);

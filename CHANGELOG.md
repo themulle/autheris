@@ -21,7 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-26
+
 ### Upgrade notes
+- **Work through the [upgrade checklist from 3.4.0](docs/operations/upgrade-3.4-to-3.5.md).** It lists what to check before and after.
 - Governance schema: steps 0008-0012. All are additive, but 0008 (origin of clear columns) brings a rule that an older build does not
   enforce. Version 3.4.0 does not become ready next to the newer schema, so the upgrade from 3.4.0 needs a short maintenance window ([runbook 4.ac](docs/operations-runbook.md#4ac-governance-schema-upgrades-wp-arc-b-12-issue-388)).
 - With a runtime login of its own, run `deploy/sql/governance-app-role.postgresql.sql` or `governance-app-role.sqlserver.sql` again after the
@@ -209,7 +212,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Grants can be renewed only after they have started, and applications can neither renew grants nor create self-grants.
 - A dbt sync without administrator rights keeps stored categories that it no longer names. Git sync rejects `enforceSameHost: false`.
 - TOTP enrollment returns no recovery codes, because no sign-in accepts them.
-- The EU AI Act certificate answers 503 when no verified audit anchor exists.
 - Dates without an offset are read as UTC in SQL and OData parameters.
 - Arrow exports write decimals beyond the Arrow precision of the gateway as exact text.
 - OData `$skip` is limited to 10,000, the limit of the executor. Follow `@odata.nextLink` for larger results.

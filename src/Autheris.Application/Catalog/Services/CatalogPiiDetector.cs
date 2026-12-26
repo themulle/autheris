@@ -37,6 +37,7 @@ public static partial class CatalogPiiDetector
         return false;
     }
 
+    /// <summary>True when the value looks like personal data, also when a pattern reaches its time limit: an undecided value is not shown.</summary>
     public static bool HasSuspectedPiiValue(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -44,6 +45,18 @@ public static partial class CatalogPiiDetector
             return false;
         }
 
+        try
+        {
+            return MatchesPersonalData(value);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return true;
+        }
+    }
+
+    private static bool MatchesPersonalData(string value)
+    {
         if (EmailPattern().IsMatch(value))
         {
             return true;
