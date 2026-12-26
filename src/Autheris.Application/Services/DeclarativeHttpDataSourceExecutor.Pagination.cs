@@ -3,7 +3,9 @@ namespace Autheris.Application.Services;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
 using Autheris.Domain.Model;
 
 public sealed partial class DeclarativeHttpDataSourceExecutor
@@ -162,4 +164,18 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
         sb.Append(':');
         sb.Append(text);
     }
+
+    /// <summary>The time limit a page has of its own; null when none was declared (<see cref="HttpEndpointDescriptor.Timeout"/>).</summary>
+    internal static TimeSpan? DeclaredPageTimeout(HttpEndpointDescriptor descriptor) =>
+        descriptor.Timeout > TimeSpan.Zero && descriptor.Timeout != HttpEndpointDescriptor.DefaultTimeout ? descriptor.Timeout : null;
+
+    private static readonly HashSet<string> PagingFigures = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "total", "totalCount", "total_count", "totalPages", "total_pages", "count", "page", "pageNumber", "page_number", "pageSize", "page_size", "limit", "offset", "size"
+    };
+
+    /// <summary>An answer without a rows element that says nothing else, such as <c>{}</c> or <c>{"total": 200, "page": 3}</c>.</summary>
+    private static bool HoldsPagingFiguresOnly(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.EnumerateObject().All(static p => PagingFigures.Contains(p.Name) && p.Value.ValueKind is JsonValueKind.Number or JsonValueKind.Null);
 }

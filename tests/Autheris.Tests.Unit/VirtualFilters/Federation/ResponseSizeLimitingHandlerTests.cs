@@ -155,10 +155,11 @@ public sealed class ResponseSizeLimitingHandlerTests
     [InlineData(1, false)]
     public async Task PagedExecutor_EndingAtThePageLimitWhileMorePagesFollow_FailsInsteadOfReturningAPrefix(int rowsPerPage, bool expectLimitError)
     {
+        var first = 1 - rowsPerPage;
         using var client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
-                "[" + string.Join(",", Enumerable.Range(1, rowsPerPage).Select(i => "{\"id\":" + i + "}")) + "]", Encoding.UTF8, "application/json")
+                "[" + string.Join(",", Enumerable.Range(first += rowsPerPage, rowsPerPage).Select(i => "{\"id\":" + i + "}")) + "]", Encoding.UTF8, "application/json")
         });
         var factory = new SingleClientFactory(client);
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
@@ -189,7 +190,7 @@ public sealed class ResponseSizeLimitingHandlerTests
 
         if (expectLimitError)
         {
-            await Should.ThrowAsync<Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException>(() => executor.ExecuteAsync(context));
+            await Should.ThrowAsync<Autheris.Domain.Exceptions.HttpPageLimitExceededException>(() => executor.ExecuteAsync(context));
         }
         else
         {

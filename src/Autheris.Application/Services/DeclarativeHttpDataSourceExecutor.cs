@@ -69,6 +69,19 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         DataSourceExecutionContext context,
         CancellationToken ct = default)
     {
+        try
+        {
+            return await ExecuteCoreAsync(context, ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "The upstream of table '{Table}' did not answer in time.", context.Metadata.Identifier);
+            throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.GatewayTimeout);
+        }
+    }
+
+    private async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteCoreAsync(DataSourceExecutionContext context, CancellationToken ct)
+    {
         var descriptor = context.Metadata.HttpEndpoint;
         if (descriptor == null)
         {
@@ -100,8 +113,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
     }
 
     /// <summary>
-    /// Reads all pages. A read that the page limit ends while the upstream still has pages fails: a prefix of a table answers counts, joins and
-    /// filters wrongly, and no caller could tell it from the whole table.
+    /// Reads all pages. A read that the page limit ends while the upstream still has rows fails: a prefix of a table answers counts, joins and
+    /// filters wrongly, and no caller could tell it from the whole table. Page numbers and offsets do not tell whether a page follows a full
+    /// one, so after a full last page one more page is requested: when it has no new rows, the table is complete.
     /// </summary>
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecutePagedRequestsAsync(
         HttpEndpointDescriptor descriptor,
@@ -124,11 +138,15 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         var client = _httpClientFactory.CreateClient(HttpClientName);
 
-        // True when the last page read signalled that more pages follow; the page limit then ends the read with data missing.
-        bool morePagesSignalled = false;
-        for (int page = 0; page < config.MaxPages; page++)
+        bool countsPages = config.Strategy is HttpPaginationStrategy.OffsetLimit or HttpPaginationStrategy.PageNumber;
+        for (int page = 0; ; page++)
         {
-            morePagesSignalled = false;
+            if (page >= config.MaxPages && !countsPages)
+            {
+                // The last page named a next one.
+                throw new Autheris.Domain.Exceptions.HttpPageLimitExceededException(context.Metadata.Identifier, config.MaxPages, config.DefaultPageSize);
+            }
+
             ct.ThrowIfCancellationRequested();
 
             string url;
@@ -149,11 +167,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 url = BuildPageUrl(descriptor, config, context, pageIndex, currentCursor);
             }
 
-            // The declared timeout covers one request, so it applies to each page.
+            // A declared timeout covers one request, so it applies to each page.
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            if (descriptor.Timeout > TimeSpan.Zero)
+            if (DeclaredPageTimeout(descriptor) is { } limit)
             {
-                timeoutCts.CancelAfter(descriptor.Timeout);
+                timeoutCts.CancelAfter(limit);
             }
 
             var pageCt = timeoutCts.Token;
@@ -180,8 +198,13 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     config.MaxStagedRows);
             }
 
-            if (page > 0 && !TryFindRows(jsonDoc.RootElement, descriptor.JsonRootPath, out _))
+            if (page > 0 && !TryFindRows(jsonDoc.RootElement, descriptor.JsonRootPath, out var reached))
             {
+                if (countsPages && HoldsPagingFiguresOnly(reached))
+                {
+                    break; // the source leaves an empty list out
+                }
+
                 // The pages before had the rows element, so this is another answer (an error body with status 200), not the end of the data.
                 _logger.LogWarning("Page {Page} of table '{Table}' does not contain the declared rows element.", page + 1, context.Metadata.Identifier);
                 throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.BadGateway);
@@ -201,6 +224,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     context.Metadata.Identifier,
                     page + 1);
                 break;
+            }
+
+            if (page >= config.MaxPages)
+            {
+                throw new Autheris.Domain.Exceptions.HttpPageLimitExceededException(context.Metadata.Identifier, config.MaxPages, config.DefaultPageSize);
             }
 
             previousFirstRowFingerprint = firstRowFingerprint;
@@ -223,8 +251,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 {
                     break;
                 }
-
-                morePagesSignalled = true;
             }
             else if (config.Strategy == HttpPaginationStrategy.Cursor)
             {
@@ -235,22 +261,15 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     break;
                 }
                 currentCursor = nextCursor;
-                morePagesSignalled = true;
             }
-            else if (config.Strategy == HttpPaginationStrategy.OffsetLimit || config.Strategy == HttpPaginationStrategy.PageNumber)
+            else if (countsPages)
             {
                 if (rows.Count < config.DefaultPageSize)
                 {
                     break; // Last page reached
                 }
                 pageIndex++;
-                morePagesSignalled = true;
             }
-        }
-
-        if (morePagesSignalled)
-        {
-            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(context.Metadata.Identifier, allRows.Count);
         }
 
         return allRows;
@@ -921,6 +940,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return results;
     }
 
+    /// <summary>The element at the declared path; when it does not exist, <paramref name="rows"/> is the last element that does.</summary>
     private static bool TryFindRows(JsonElement root, string? jsonRootPath, out JsonElement rows)
     {
         rows = root;

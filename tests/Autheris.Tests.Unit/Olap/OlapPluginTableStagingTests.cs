@@ -104,7 +104,8 @@ public sealed class OlapPluginTableStagingTests
         IReadOnlyList<string>? allowedPlugins = null,
         IReadOnlyList<string>? transports = null,
         DuckDbOlapOptions? olap = null,
-        IQueryCostQuota? costQuota = null)
+        IQueryCostQuota? costQuota = null,
+        Action<Autheris.Domain.Connectors.ConnectorSessionContext>? onCraneRead = null)
     {
         license ??= LicenseMeta();
         plugin ??= new RecordingPlugin();
@@ -136,7 +137,7 @@ public sealed class OlapPluginTableStagingTests
             .Returns(ci => decisions[ci.Arg<TableIdentifier>()]);
 
         var repo = new InMemoryTableMetadataRepository(CraneMeta, license);
-        var registry = StubRegistry.For((CraneMeta, new StubTableConnector("md", CraneRows)));
+        var registry = StubRegistry.For((CraneMeta, new StubTableConnector("md", CraneRows, onCraneRead)));
         var manager = Substitute.For<IPluginManager>();
         manager.GetPlugin(PluginName).Returns(plugin);
         var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
@@ -308,6 +309,17 @@ public sealed class OlapPluginTableStagingTests
         outcome.StatusCode.ShouldBe(502);
         outcome.ErrorCode.ShouldBe("HTTP_UPSTREAM_ERROR");
         outcome.Error!.ShouldNotContain("secret");
+    }
+
+    [Fact]
+    public async Task PageLimitOfAnHttpTable_NamesTheTableAndItsSettings()
+    {
+        var h = Build(onCraneRead: _ => throw new Autheris.Domain.Exceptions.HttpPageLimitExceededException(CraneMeta.Identifier, 50, 100));
+
+        var outcome = await Run(h, JoinSql, Crane, License);
+
+        (outcome.StatusCode, outcome.ErrorCode).ShouldBe((400, "HTTP_PAGE_LIMIT_EXCEEDED"));
+        outcome.Error!.ShouldContain($"'{CraneMeta.Identifier}' (maxPages 50, defaultPageSize 100)");
     }
 
     [Fact]

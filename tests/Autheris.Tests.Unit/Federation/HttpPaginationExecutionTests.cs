@@ -230,10 +230,12 @@ public sealed class HttpPaginationExecutionTests
         var executor = new DeclarativeHttpDataSourceExecutor(
             _httpClientFactory, NullLogger<DeclarativeHttpDataSourceExecutor>.Instance, _secretProvider, _environment);
 
-        await Should.ThrowAsync<ConnectorRowLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context));
+        var error = await Should.ThrowAsync<HttpPageLimitExceededException>(() => executor.ExecutePagedRequestsAsync(endpoint, context));
 
-        // Should stop at MaxPages = 3
-        requests.ShouldBe(3);
+        error.ErrorCode.ShouldBe("HTTP_PAGE_LIMIT_EXCEEDED");
+        error.Message.ShouldContain($"'{context.Metadata.Identifier}'");
+        error.Message.ShouldContain("maxPages 3, defaultPageSize 1");
+        requests.ShouldBe(4, "the page after the limit shows that rows are missing");
     }
 
     private DeclarativeHttpDataSourceExecutor Executor(HttpMessageHandler handler)
@@ -256,6 +258,7 @@ public sealed class HttpPaginationExecutionTests
 
     [Theory]
     [InlineData(2, true)]
+    [InlineData(3, false)] // exactly maxPages full pages: the next one is empty
     [InlineData(4, false)]
     public async Task StagingRead_OfATableLongerThanThePageLimit_Fails(int maxPages, bool fails)
     {
@@ -270,7 +273,7 @@ public sealed class HttpPaginationExecutionTests
 
         if (fails)
         {
-            await Should.ThrowAsync<ConnectorRowLimitExceededException>(() => source.RecordSource.ReadBatchAsync(split, session));
+            await Should.ThrowAsync<HttpPageLimitExceededException>(() => source.RecordSource.ReadBatchAsync(split, session));
         }
         else
         {
@@ -280,6 +283,10 @@ public sealed class HttpPaginationExecutionTests
 
     [Theory]
     [InlineData("{\"error\": \"internal\"}", true)]
+    [InlineData("{\"total\": 1, \"message\": \"overloaded\"}", true)]
+    [InlineData("{\"success\": false}", true)]
+    [InlineData("{}", false)]
+    [InlineData("{\"total\": 1, \"page\": 2, \"limit\": null}", false)]
     [InlineData("{\"items\": []}", false)]
     [InlineData("{\"items\": null}", false)]
     public async Task LaterPage_WithoutTheRowsElement_IsAnUpstreamFailure(string body, bool fails)
@@ -304,7 +311,43 @@ public sealed class HttpPaginationExecutionTests
         var context = CreateContext(Paged(5, TimeSpan.FromMilliseconds(100)));
         var executor = Executor(new HangingFromPageTwoHandler());
 
-        await Should.ThrowAsync<OperationCanceledException>(() => executor.ExecuteAsync(context).WaitAsync(TimeSpan.FromSeconds(20)));
+        (await Should.ThrowAsync<HttpUpstreamException>(() => executor.ExecuteAsync(context).WaitAsync(TimeSpan.FromSeconds(20)))).UpstreamStatus.ShouldBe(504);
+    }
+
+    /// <summary>The value every table has when nothing was declared does not limit the pages; there the limit of the HTTP client applies.</summary>
+    [Theory]
+    [InlineData(10, null)]
+    [InlineData(0, null)]
+    [InlineData(12, 12)]
+    [InlineData(5, 5)]
+    public void PageTimeout_IsOnlyADeclaredOne(int seconds, int? expected)
+    {
+        new HttpEndpointDescriptor().Timeout.ShouldBe(HttpEndpointDescriptor.DefaultTimeout);
+
+        DeclarativeHttpDataSourceExecutor.DeclaredPageTimeout(Paged(5, TimeSpan.FromSeconds(seconds)))
+            .ShouldBe(expected is { } limit ? TimeSpan.FromSeconds(limit) : null);
+    }
+
+    [Fact]
+    public async Task PageLimit_WithANextLink_FailsWithoutAnotherRequest()
+    {
+        var requests = 0;
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://api.example.com",
+            PathTemplate = "/items",
+            JsonRootPath = "items",
+            Pagination = new HttpPaginationConfig { Strategy = HttpPaginationStrategy.NextLinkUrl, NextLinkJsonPath = "next", MaxPages = 2 }
+        };
+        var executor = Executor(new FakeHttpMessageHandler(_ =>
+        {
+            requests++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"items\": [{{\"val\": {requests}}}], \"next\": \"https://api.example.com/items?c={requests}\"}}") };
+        }));
+
+        await Should.ThrowAsync<HttpPageLimitExceededException>(() => executor.ExecuteAsync(CreateContext(endpoint)));
+
+        requests.ShouldBe(2);
     }
 
     [Fact]

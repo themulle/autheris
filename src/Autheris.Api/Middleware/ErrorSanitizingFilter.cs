@@ -32,6 +32,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     {
         Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException => Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing,
         Autheris.Domain.Exceptions.HttpUpstreamException => Autheris.Domain.Exceptions.HttpUpstreamException.Code,
+        Autheris.Domain.Exceptions.HttpPageLimitExceededException pages => pages.ErrorCode,
         _ => null
     };
 
@@ -88,6 +89,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "HTTP_REQUIRED_ARGUMENT_MISSING",
         // #1924: a non-success upstream status of a declarative HTTP table (fixed message, no upstream text).
         "HTTP_UPSTREAM_ERROR",
+        // A paged HTTP table with more pages than maxPages: the text is built from the table and its paging settings.
+        "HTTP_PAGE_LIMIT_EXCEEDED",
         "AGGREGATION_ON_MASKED_COLUMN",
         // #294/#314: fixed-message codes for engine validation, coercion and request-body errors.
         "GRAPHQL_VALIDATION_FAILED",
@@ -218,6 +221,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["REQUIRED_FILTER_COLUMN_MISSING"] = "A required filter column is missing.",
         ["HTTP_REQUIRED_ARGUMENT_MISSING"] = "A required operation argument is missing.",
         ["HTTP_UPSTREAM_ERROR"] = "The upstream HTTP API answered with a non-success status.",
+        ["HTTP_PAGE_LIMIT_EXCEEDED"] = Autheris.Domain.Exceptions.HttpPageLimitExceededException.FixedTitle,
         ["AGGREGATION_ALIAS_INVALID"] = "The aggregate alias is not valid.",
         ["AGGREGATION_ARGUMENT_INVALID"] = "The aggregation arguments are not valid.",
         ["AGGREGATION_INVALID_FUNCTION_FOR_TYPE"] = "The aggregate function is not valid for the column type.",
@@ -422,7 +426,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         else if (HttpTableOutcome(error.Exception) is { } httpOutcome)
         {
             gatewayOutcome = true;
-            error = MapGatewayOutcome(error, FixedClientMessage(httpOutcome)!, httpOutcome);
+            var text = error.Exception is Autheris.Domain.Exceptions.HttpPageLimitExceededException ? error.Exception.Message : FixedClientMessage(httpOutcome)!;
+            error = MapGatewayOutcome(error, text, httpOutcome);
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewayInvalidQueryException)
         {

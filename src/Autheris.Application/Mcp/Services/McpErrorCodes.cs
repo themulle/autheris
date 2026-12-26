@@ -60,6 +60,7 @@ public static class McpErrorCodes
     public const string RequiredFilterColumnMissing = "REQUIRED_FILTER_COLUMN_MISSING";
     public const string HttpRequiredArgumentMissing = "HTTP_REQUIRED_ARGUMENT_MISSING";
     public const string HttpUpstreamError = "HTTP_UPSTREAM_ERROR";
+    public const string HttpPageLimitExceeded = Autheris.Domain.Exceptions.HttpEndpointErrorCodes.PageLimitExceeded;
 
     /// <summary>The metric is unknown or not visible (one answer for both).</summary>
     public const string MetricNotFound = "METRIC_NOT_FOUND";
@@ -177,6 +178,7 @@ public static class McpErrorCodes
         RequiredFilterColumnMissing => "A required filter column was not constrained by the query.",
         HttpRequiredArgumentMissing => "A required operation argument for this HTTP dataset is missing.",
         HttpUpstreamError => "The upstream HTTP API of this dataset answered with a non-success status.",
+        HttpPageLimitExceeded => Autheris.Domain.Exceptions.HttpPageLimitExceededException.FixedTitle,
         MetricNotFound => "One or more requested metrics were not found in the semantic catalog.",
         InvalidMetricQuery => "The semantic metric query parameters are invalid.",
         ResourceNotFound => "Procedure endpoint not found.",

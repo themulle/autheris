@@ -1,11 +1,14 @@
 namespace Autheris.Domain.Exceptions;
 
+using Autheris.Domain.Common;
+
 /// <summary>
 /// Stable error codes for declarative HTTP endpoint operation argument validation.
 /// </summary>
 public static class HttpEndpointErrorCodes
 {
     public const string RequiredArgumentMissing = "HTTP_REQUIRED_ARGUMENT_MISSING";
+    public const string PageLimitExceeded = "HTTP_PAGE_LIMIT_EXCEEDED";
 }
 
 /// <summary>
@@ -23,6 +26,23 @@ public sealed class HttpRequiredArgumentMissingException : GatewayInvalidQueryEx
         : base(message, HttpEndpointErrorCodes.RequiredArgumentMissing, innerException)
     {
     }
+}
+
+/// <summary>
+/// A paged read of an HTTP table ended at <c>pagination.maxPages</c> while the source still had rows. The read fails, because a prefix of the table
+/// would answer counts, joins and filters wrongly. The text is built from the table and its two paging settings only, so every channel shows it.
+/// </summary>
+public sealed class HttpPageLimitExceededException(TableIdentifier table, int maxPages, int defaultPageSize)
+    : GatewayInvalidQueryException(FixedTitle + " " + HintFor(table, maxPages, defaultPageSize), HttpEndpointErrorCodes.PageLimitExceeded)
+{
+    public const string FixedTitle = "An HTTP table has more rows than its pagination settings read.";
+
+    /// <summary>What to change; names the table and the two settings.</summary>
+    public string Hint { get; } = HintFor(table, maxPages, defaultPageSize);
+
+    private static string HintFor(TableIdentifier table, int maxPages, int defaultPageSize) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Raise maxPages in the pagination settings of the table '{table}' (maxPages {maxPages}, defaultPageSize {defaultPageSize}).");
 }
 
 /// <summary>

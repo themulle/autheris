@@ -193,7 +193,7 @@ public static class AnalyticsEndpoints
         catch (GatewayInvalidQueryException ex)
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
-            return SafeErrorResults.BadRequest(ex.ErrorCode, "The aggregation query parameters are invalid.", httpContext);
+            return SafeErrorResults.BadRequest(ex.ErrorCode, ex is HttpPageLimitExceededException ? ex.Message : "The aggregation query parameters are invalid.", httpContext);
         }
         catch (TableNotFoundException ex)
         {
@@ -316,7 +316,7 @@ public static class AnalyticsEndpoints
         catch (GatewayInvalidQueryException ex)
         {
             SafeErrorResults.LogFailure(httpContext, ex, ex.ErrorCode);
-            return SafeErrorResults.BadRequest(ex.ErrorCode, "The semantic metric query parameters are invalid.", httpContext);
+            return SafeErrorResults.BadRequest(ex.ErrorCode, ex is HttpPageLimitExceededException ? ex.Message : "The semantic metric query parameters are invalid.", httpContext);
         }
         catch (HitLStepUpRequiredException ex)
         {

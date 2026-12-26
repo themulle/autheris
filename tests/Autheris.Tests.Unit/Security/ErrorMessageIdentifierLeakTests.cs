@@ -137,4 +137,24 @@ public sealed class ErrorMessageIdentifierLeakTests
             payload.ShouldNotContain(identifier, Case.Insensitive);
         }
     }
+
+    /// <summary>The one executor text that is shown: it names the table the caller reads and its two paging settings, nothing else.</summary>
+    [Fact]
+    public async Task PageLimitOfAnHttpTable_NamesItsSettingsOnEveryChannel()
+    {
+        var table = new TableIdentifier("crm", "api", "customers");
+        var failure = new HttpPageLimitExceededException(table, 50, 100);
+        const string cause = "table 'crm.api.customers' (maxPages 50, defaultPageSize 100)";
+
+        var graphQl = Filter(Environments.Production).OnError(ErrorBuilder.New().SetMessage("x").SetException(failure).Build());
+        (graphQl.Code, graphQl.Message.Contains(cause, StringComparison.Ordinal)).ShouldBe(("HTTP_PAGE_LIMIT_EXCEEDED", true));
+
+        var odata = await ODataHandlerTestFactory.Create(new InMemoryTableMetadataRepository(), StubGatewayExecutionService.Throwing(failure), environment: new TestHostEnvironment(Environments.Production))
+            .ExecuteEntitySetQueryAsync(null, "https://gateway/odata/v4", table, 10, 0, null, false, null);
+        (odata.StatusCode, odata.ErrorCode, odata.ErrorMessage!.Contains(cause, StringComparison.Ordinal)).ShouldBe((400, "HTTP_PAGE_LIMIT_EXCEEDED", true));
+
+        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(failure, out var sql).ShouldBeTrue();
+        (sql.Status, sql.Code, sql.Hint!.Contains(cause, StringComparison.Ordinal)).ShouldBe((400, "HTTP_PAGE_LIMIT_EXCEEDED", true));
+        Autheris.Application.Mcp.Services.McpErrorCodes.IsCatalogueCode(sql.Code).ShouldBeTrue();
+    }
 }

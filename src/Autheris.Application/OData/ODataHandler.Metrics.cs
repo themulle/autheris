@@ -383,6 +383,9 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
                 // Denied, removed and unknown metrics are one answer; the reason stays in the log and the service's audit entry.
                 _logger.LogWarning("OData metric query for {EntitySet} denied: {ExceptionType}", entitySet.EntitySetName, ex.GetType().Name);
                 return MetricDenied();
+            case HttpPageLimitExceededException pages:
+                _logger.LogWarning("OData metric query for {EntitySet} rejected: {Message}", entitySet.EntitySetName, pages.Message);
+                return Error(400, pages.ErrorCode, pages.Message);
             case GatewayInvalidQueryException or ArgumentException:
                 _logger.LogWarning("OData metric query for {EntitySet} rejected: {Message}", entitySet.EntitySetName, ex.Message);
                 return Error(400, ODataErrorCodes.InvalidQueryOption, ODataErrorCodes.InvalidQueryMessage);
