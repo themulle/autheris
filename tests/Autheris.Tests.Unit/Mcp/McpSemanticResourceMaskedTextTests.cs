@@ -150,6 +150,30 @@ public sealed class McpSemanticResourceMaskedTextTests
         (await compiler.ReadSemanticResourceAsync(User(), "dbt://models/sales/public/orders/columns/secret/docs")).ShouldBeNull();
     }
 
+    /// <summary>The examples follow the rule of describe_dataset and get_golden_queries: an entry that names a column whose text is withheld is left out, and a table without a decision has none.</summary>
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    public async Task Examples_LeaveOutAColumnWhoseTextIsWithheld(bool decided, bool hideForRestrictedScopes, bool named)
+    {
+        var clearance = new RestrictedScopeClearance(
+            new HashSet<string>(["Agent.Read"], StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        var golden = new GoldenQueryService(Options.Create(new GatewayOptions()), NullLogger<GoldenQueryService>.Instance);
+        golden.RegisterGoldenQuery(new GoldenQuery("q-secret", "sales", "orders", "Lookup by secret", "d", "SELECT id, secret FROM sales.public.orders", null, [], DateTimeOffset.UnixEpoch));
+        golden.RegisterGoldenQuery(new GoldenQuery("q-id", "sales", "orders", "List ids", "d", "SELECT id FROM sales.public.orders", null, [], DateTimeOffset.UnixEpoch));
+        var compiler = McpSemanticResourceSecurityTests.Compiler(
+            [Table(Orders)], visibility: null, golden,
+            new FakeDecisionPoint(t => decided ? t.Select(x => Decision(x.Identifier, hideText: false, clearance)).ToList() : []),
+            Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { HideMaskedColumnCatalogTextForRestrictedScopes = hideForRestrictedScopes } }));
+
+        var text = (await compiler.ReadSemanticResourceAsync(User(), "examples://sales/public/orders"))?.Text ?? string.Empty;
+
+        text.Contains("List ids", StringComparison.Ordinal).ShouldBe(decided);
+        text.Contains("Lookup by secret", StringComparison.Ordinal).ShouldBe(named);
+    }
+
     [Fact]
     public async Task ClearColumn_KeepsItsDescription()
     {
