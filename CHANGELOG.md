@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-26
+
 ### Upgrade notes
 - **Work through the [upgrade checklist from 3.4.0](docs/operations/upgrade-3.4-to-3.5.md).** It lists what to check before and after.
 - Governance schema: steps 0008-0012. All are additive, but 0008 (origin of clear columns) brings a rule that an older build does not
