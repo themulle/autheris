@@ -193,7 +193,6 @@ public sealed class RestrictedScopeResolveAccessArchitectureTests
         foreach (var known in new[]
                  {
                      "Autheris.Application.Policy.TableAccessPolicy",
-                     "Autheris.Application.Streaming.Services.StreamRlsPolicyEnforcer",
                      "Autheris.Application.Governance.Services.EffectiveAccessExplanationService"
                  })
         {

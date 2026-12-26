@@ -26,10 +26,9 @@ public sealed partial class TableAccessPolicy
                resolver.HasRepository;
     }
 
-    private async Task<List<Consent>> LoadClassificationConsentsAsync(TableAccessQuery query, DateTimeOffset now, CancellationToken ct)
+    private async Task<IReadOnlyList<Consent>> LoadClassificationConsentsAsync(TableAccessQuery query, DateTimeOffset now, CancellationToken ct)
     {
         var subjects = query.GetEffectiveSubjectSids();
-
         // Issue #1043: from the batch prefetch when it covers this decision, otherwise from the repository.
         IReadOnlyList<Consent> loaded = query.ConsentPrefetch is { } consentPrefetch &&
             consentPrefetch.TryGetActiveConsents(subjects, query.Metadata.Identifier, now, out var prefetchedLoaded)
@@ -58,7 +57,8 @@ public sealed partial class TableAccessPolicy
                             c, query.Metadata.Identifier, now, query.UserSid, query.GroupSids, query.Roles, query.AllUserSids, _grantLimits) &&
                         !(isHidden && c.IsPatternGrant && c.Effect == ConsentEffect.Allow))
             .ToList();
-        return await FilterApplicablePatternConsentsAsync(applicable, query.Metadata, query.Protection, now, query.ConsentPrefetch, ct).ConfigureAwait(false);
+        IReadOnlyList<Consent> matching = await FilterApplicablePatternConsentsAsync(applicable, query.Metadata, query.Protection, now, query.ConsentPrefetch, ct).ConfigureAwait(false);
+        return _rowScopeCompiler is null ? matching : await _rowScopeCompiler.WithoutUncoveredAsync(matching, query, ct).ConfigureAwait(false);
     }
 
     [Explain.TracesMechanism(DecisionTraceMechanism.ColumnMasking)]

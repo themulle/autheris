@@ -44,7 +44,7 @@ Architecture and design rationale are specified in [ADR-018: Governed Stored Pro
                                       |    - Fail-Closed Column Pruning (undeclared)|
                                       |    - Column-Level Masking (HMAC / Redaction)|
                                       |    - Secondary Row Scope Filtering (RLS key)|
-                                      |    - Immutable HMAC-SHA256 WORM Audit Log   |
+                                      |    - Append-Only HMAC-SHA256 Audit Log      |
                                       +---------------------------------------------+
                                                              │
                                                              ▼
@@ -300,7 +300,7 @@ To enforce row-level security and cross-channel policy parity on procedure outpu
      AND (<Virtual Filter Predicates>)
      AND order_id IN (@k0, @k1, ...)
    ```
-6. Result rows whose keys do not appear in the authoritative filtered set are stripped from the response. Any applied virtual filters are logged to the cryptographic WORM audit trail.
+6. Result rows whose keys do not appear in the authoritative filtered set are stripped from the response. Any applied virtual filters are logged to the hash-chained audit log.
 
 ### 7. Uniform Not-Found Answer and Cost (No Existence Oracle)
 

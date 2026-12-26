@@ -118,36 +118,11 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        WriteGrantDecision grantDecision;
-        try
-        {
-            grantDecision = await _writeGrantEvaluator.EvaluateAsync(
-                new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(principal, metadata, writeOp, writtenColumns) { ConsentPrefetch = request.ConsentPrefetch },
-                ct).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            grantDecision = WriteGrantDecision.Denied("evaluator_error");
-        }
-
+        var writeQuery = new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(principal, metadata, writeOp, writtenColumns) { ConsentPrefetch = request.ConsentPrefetch };
+        var grantDecision = await EvaluateWriteGrantsAsync(_writeGrantEvaluator, writeQuery, ct).ConfigureAwait(false);
         if (!grantDecision.IsAllowed)
         {
-            var denyKind = string.Equals(grantDecision.DenyCode, "no_write_grant", StringComparison.Ordinal)
-                ? TableAccessDenialKind.ConsentMissing
-                : TableAccessDenialKind.Policy;
-            return TableAccessDecision.Denied(table, $"Write access to table '{table.ToQualifiedName()}' is not permitted ({grantDecision.DenyCode ?? "no_write_grant"}).") with
-            {
-                DenialKind = denyKind,
-                Reasons = [new DecisionReason(DecisionStep.DefaultDeny, grantDecision.DenyCode ?? "no_write_grant", "WriteGrant", null)],
-                WriteGrant = new TableWriteDecision(
-                    grantDecision.RowScope,
-                    grantDecision.WritableColumns,
-                    grantDecision.MaxRowsPerStatement,
-                    grantDecision.GrantIds,
-                    grantDecision.DenyCode,
-                    grantDecision.Policy),
-                EvaluatedByPdp = true
-            };
+            return WriteGrantCoverage.Denied(table, grantDecision);
         }
 
         // The typed row-write transports (GraphQL row mutations and the REST row routes) only write tables with an explicit write policy.
@@ -179,10 +154,22 @@ public sealed partial class AccessDecisionPoint
             return WrittenColumnDenied(table);
         }
 
+        // A grant whose row scope does not cover the table contributes neither columns nor write rules. Only the own-rows scope below sees all
+        // grants: it skips the same ones and denies when none is left, instead of leaving the statement without a row filter.
+        var contributing = await WriteGrantCoverage.SelectAsync(_rowScopeCompiler, matchingConsents, query, ct).ConfigureAwait(false);
+        if (contributing.Uncovered.Count > 0)
+        {
+            grantDecision = await EvaluateWriteGrantsAsync(_writeGrantEvaluator, writeQuery with { UncoveredGrants = contributing.Uncovered }, ct).ConfigureAwait(false);
+            if (!grantDecision.IsAllowed)
+            {
+                return WriteGrantCoverage.Denied(table, grantDecision);
+            }
+        }
+
         var grantIdSet = grantDecision.GrantIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var (readAccess, readUnconstrained, unreleased) = ResolveReadColumnAccessForWrite(principal, subject, metadata, roles, matchingConsents);
-        var hasReadSide = HasReadSideConsents(matchingConsents);
+        var (readAccess, readUnconstrained, unreleased) = ResolveReadColumnAccessForWrite(principal, subject, metadata, roles, contributing.Consents);
+        var hasReadSide = HasReadSideConsents(contributing.Consents);
         var columnAccess = AddFilterableColumnsForWriteOnlyCaller(readAccess, metadata, hasReadSide, ClassifiedColumnsAreResolved ? request.ColumnPolicy : null);
         var decision = TableAccessDecision.Allowed(
             table,
@@ -195,7 +182,7 @@ public sealed partial class AccessDecisionPoint
             : await TableAccessPolicy.ApplyWriteClassificationCoreAsync(
                 decision,
                 query,
-                matchingConsents.MatchingAllows.Concat(matchingConsents.AllMatchingDenies).ToList(),
+                contributing.Consents.MatchingAllows.Concat(matchingConsents.AllMatchingDenies).ToList(),
                 hasReadSide,
                 _typedPolicies?.ClassificationResolver,
                 ct).ConfigureAwait(false);
@@ -226,7 +213,7 @@ public sealed partial class AccessDecisionPoint
         }
 
         decision = decision.IsAllowed
-            ? await WriteRuleRowFilters.ApplyAsync(decision, query, metadata, writeOp, writtenColumns, grantIdSet, matchingConsents.MatchingAllows, _rowScopeCompiler, _typedPolicies?.CallerAttributes, ct).ConfigureAwait(false)
+            ? await WriteRuleRowFilters.ApplyAsync(decision, query, metadata, writeOp, writtenColumns, grantIdSet, contributing.Consents.MatchingAllows, _rowScopeCompiler, _typedPolicies?.CallerAttributes, ct).ConfigureAwait(false)
             : decision;
         if (!decision.IsAllowed)
         {
@@ -282,7 +269,7 @@ public sealed partial class AccessDecisionPoint
             }
         }
 
-        var grantRefs = BuildWriteGrantRefs(grantDecision.GrantIds, matchingConsents.MatchingAllows);
+        var grantRefs = BuildWriteGrantRefs(grantDecision.GrantIds, contributing.Consents.MatchingAllows);
         var grantReasons = grantDecision.GrantIds
             .Select(id => new DecisionReason(DecisionStep.Grant, "WRITE_GRANT_ALLOW", "WriteGrant", id))
             .ToList();
@@ -326,6 +313,20 @@ public sealed partial class AccessDecisionPoint
             Reasons = grantReasons,
             EvaluatedByPdp = true
         };
+    }
+
+    /// <summary>The decision of the write grants; a failing evaluator denies.</summary>
+    private static async Task<WriteGrantDecision> EvaluateWriteGrantsAsync(
+        IWriteGrantEvaluator evaluator, Autheris.Application.Policy.WriteGrants.WriteGrantQuery query, CancellationToken ct)
+    {
+        try
+        {
+            return await evaluator.EvaluateAsync(query, ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return WriteGrantDecision.Denied("evaluator_error");
+        }
     }
 
     private static TableAccessDecision WrittenColumnDenied(TableIdentifier table) =>
@@ -753,10 +754,4 @@ public sealed partial class AccessDecisionPoint
             .Where(c => !protectedCols.Contains(c))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
-
-    private sealed record LoadedWriteConsents(
-        bool HasUnconditionalDeny,
-        IReadOnlyList<Consent> MatchingAllows,
-        IReadOnlyList<Consent> DenyRowFilters,
-        IReadOnlyList<Consent> AllMatchingDenies);
 }

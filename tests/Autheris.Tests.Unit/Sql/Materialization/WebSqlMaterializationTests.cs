@@ -21,6 +21,7 @@ using Autheris.Application.Sql.Services;
 using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
@@ -80,7 +81,9 @@ public sealed class WebSqlMaterializationTests
         CreateHarness(
             GatewayOptions? options = null,
             IReadOnlyList<IReadOnlyDictionary<string, object?>>? rows = null,
-            Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null)
+            Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
+            IServiceProvider? services = null,
+            Func<TableAccessDecision>? decide = null)
     {
         var opts = Options.Create(options ?? EnabledOptions());
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
@@ -92,9 +95,9 @@ public sealed class WebSqlMaterializationTests
         var digester = new CompiledSqlAuditDigester(opts);
         var codec = new WebSqlMaterializationHandleCodec(digester);
         var duckDb = new DuckDbOlapEngine(new DuckDbOlapOptions { MaxMemory = "128MB", MaxThreads = 2, QueryTimeoutSeconds = 15 });
-        var sqlService = new StubGovernedSqlExecutionService(rows ?? DefaultRows());
+        var sqlService = new StubGovernedSqlExecutionService(rows ?? DefaultRows(), decide);
         var service = new WebSqlMaterializationService(
-            sqlService, duckDb, store, codec, audit, opts, scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance, govProvider, tableEpochs, time, nodeId: "node-01");
+            sqlService, duckDb, store, codec, audit, opts, scopeGuard ?? Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance, services ?? Autheris.Tests.Unit.Security.NullFake.Create<IServiceProvider>(), govProvider, tableEpochs, time, nodeId: "node-01");
         return (service, audit, govStore, tableEpochs, time, store);
     }
 
@@ -104,6 +107,47 @@ public sealed class WebSqlMaterializationTests
         new Dictionary<string, object?> { ["id"] = 2, ["region"] = "US", ["amount"] = 250 },
         new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU", ["amount"] = 300 },
     ];
+
+    private static readonly TableMetadata OrdersMeta = new()
+    {
+        Identifier = OrdersTable,
+        Table = new Table { SourceName = OrdersTable.Domain, SchemaName = OrdersTable.Schema, TableName = OrdersTable.TableName, IsActive = true },
+        Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "region" }, new TableColumn { ColumnName = "amount" }]
+    };
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Copy_is_used_only_while_the_caller_still_has_the_access_it_was_made_with(bool grantEnds)
+    {
+        // A grant that ends by its date changes no epoch.
+        static TableAccessDecision Allowed() =>
+            TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+        var map = new Dictionary<Type, object>();
+        var services = Autheris.Tests.Unit.Security.NullFake.Create<IServiceProvider>((_, args) => map.GetValueOrDefault((Type)args![0]!));
+        var (service, _, gov, tables, time, _) = CreateHarness(services: services, decide: Allowed);
+        var current = Allowed();
+        map[typeof(GovernanceEpochProvider)] = new GovernanceEpochProvider(gov, timeProvider: time);
+        map[typeof(IEpochValidationService)] = tables;
+        map[typeof(TimeProvider)] = time;
+        map[typeof(Autheris.Application.Policy.Pdp.IAccessDecisionPoint)] = TestSupport.PdpTestDoubles.From(_ => current);
+        map[typeof(ITableMetadataRepository)] = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(OrdersMeta);
+        var user = Caller("S-1-5-21-1001");
+        var created = await service.MaterializeAsync(new GovernedSqlQueryRequest("SELECT id, region, amount FROM sales.orders", DataSourceName: "erp"), user);
+
+        current = grantEnds ? TableAccessDecision.Denied(OrdersTable, "NO_GRANT") : current;
+        time.Advance(TimeSpan.FromSeconds(6));
+
+        if (grantEnds)
+        {
+            await Should.ThrowAsync<WebSqlMaterializationExpiredException>(() => service.GetStatusAsync(created.Handle, user));
+        }
+        else
+        {
+            (await service.GetStatusAsync(created.Handle, user)).RowCount.ShouldBe(3);
+        }
+    }
 
     [Fact]
     public async Task Materialize_AndFollowUpFilterSortGroup_ExecutesInDuckDb_AndAudits()
@@ -373,7 +417,7 @@ public sealed class WebSqlMaterializationTests
         doc.RootElement.GetProperty("reason").GetString().ShouldBe("governance_changed");
     }
 
-    private sealed class StubGovernedSqlExecutionService(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) : IGovernedSqlExecutionService
+    private sealed class StubGovernedSqlExecutionService(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Func<TableAccessDecision>? decide = null) : IGovernedSqlExecutionService
     {
         public async Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
@@ -382,6 +426,12 @@ public sealed class WebSqlMaterializationTests
             CancellationToken ct = default)
         {
             request.OnDatasetFacts?.Invoke([new DatasetAccessFacts(OrdersTable, [], [])]);
+            if (decide is not null)
+            {
+                TablePolicySnapshots.Report(
+                    () => new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [OrdersTable] = TablePolicySnapshots.Capture(OrdersMeta, decide()) }, [OrdersTable]);
+            }
+
             var colDescs = new[]
             {
                 new SqlResultColumn("id", typeof(int), DataTypeName: "integer"),

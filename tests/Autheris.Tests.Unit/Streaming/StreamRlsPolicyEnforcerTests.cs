@@ -23,36 +23,18 @@ public sealed class StreamRlsPolicyEnforcerTests
     private readonly IAccessDecisionPoint _policyEnforcement = TestSupport.PdpTestDoubles.AllowAll();
     private readonly ITableMetadataRepository _metadataRepo = Substitute.For<ITableMetadataRepository>();
     private readonly IColumnMaskingProvider _maskingProvider = Substitute.For<IColumnMaskingProvider>();
-    private readonly IEpochValidationService _epochService = Substitute.For<IEpochValidationService>();
-    private readonly IConsentRepository _consentRepo = Substitute.For<IConsentRepository>();
-    private readonly IConsentResolutionService _resolution = Substitute.For<IConsentResolutionService>();
-    private readonly IConsentCacheService _cache = Substitute.For<IConsentCacheService>();
     private readonly StreamRlsPolicyEnforcer _sut;
 
     public StreamRlsPolicyEnforcerTests()
     {
-        _consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
-
         _sut = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
             _policyEnforcement,
             _metadataRepo,
-            _maskingProvider,
-            _epochService,
-            _consentRepo,
-            _resolution,
-            _cache);
+            _maskingProvider);
     }
 
-    // SEC H-09: The consent decision (IConsentResolutionService) is the primary source; Casbin is an additional gate.
-    private void SetupConsentDecision(TableAccessDecision decision)
-    {
-        _resolution.ResolveAccess(
-                Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(),
-                Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
-            .Returns(decision);
-    }
+    private void SetupDecision(TableAccessDecision decision) =>
+        _policyEnforcement.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(decision));
 
     private void SetupMetadata(TableIdentifier table, string[] columns, IReadOnlyDictionary<string, MaskingRule>? maskingRules = null)
     {
@@ -92,7 +74,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "name"]);
-        SetupConsentDecision(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+        SetupDecision(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         _policyEnforcement.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(TableAccessDecision.Denied(table, "deny")));
 
@@ -136,7 +118,7 @@ public sealed class StreamRlsPolicyEnforcerTests
             ["ssn"] = ColumnAccessLevel.Deny
         };
 
-        SetupConsentDecision(new TableAccessDecision(
+        SetupDecision(new TableAccessDecision(
             Table: table,
             IsAllowed: true,
             ColumnAccess: columnAccess,
@@ -169,36 +151,23 @@ public sealed class StreamRlsPolicyEnforcerTests
     [Trait("Category", "Security")]
     public async Task EvaluateAndMaskAsync_DecisionPointDeniesColumnTheConsentMasks_StripsColumn()
     {
-        // An access profile (strict masking) is applied by the decision point only; the stricter column level must win.
+        // An access profile (strict masking) is applied by the decision point only; the enforcer delivers what that one decision says.
         var table = new TableIdentifier("sales", "crm", "customers");
         var cdcEvent = new CdcEvent(
             "evt-strict", table, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 1, ["ssn"] = "123-45-6789" }, DateTimeOffset.UtcNow);
-        var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
-        {
-            new Claim("tenant_id", "tenant-a"),
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-CHARLIE")
-        }));
-
-        SetupConsentDecision(new TableAccessDecision(
-            table, true,
-            new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["ssn"] = ColumnAccessLevel.Mask },
-            null, Array.Empty<string>()));
+        var subscriber = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-CHARLIE")]));
         SetupMetadata(table, ["id", "ssn"]);
         _maskingProvider.MaskValue("ssn", Arg.Any<object?>(), Arg.Any<MaskingRule>()).Returns("[REDACTED]");
-
-        var pdp = TestSupport.PdpTestDoubles.From(_ => new TableAccessDecision(
+        SetupDecision(new TableAccessDecision(
             table, true,
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["ssn"] = ColumnAccessLevel.Deny },
             null, Array.Empty<string>()));
-        var sut = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
-            pdp, _metadataRepo, _maskingProvider, _epochService, _consentRepo, _resolution, _cache);
 
-        var result = await sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
+        var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
         result.IsAllowed.ShouldBeTrue();
-        result.MaskedPayload.ShouldNotBeNull();
-        result.MaskedPayload["id"].ShouldBe(1);
+        result.MaskedPayload!["id"].ShouldBe(1);
         result.MaskedPayload.ContainsKey("ssn").ShouldBeFalse();
     }
 
@@ -222,7 +191,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["invoice_id", "amount"]);
-        SetupConsentDecision(new TableAccessDecision(
+        SetupDecision(new TableAccessDecision(
             Table: table,
             IsAllowed: true,
             ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
@@ -259,14 +228,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "status", "amount"]);
-        SetupConsentDecision(new TableAccessDecision(
-            Table: table,
-            IsAllowed: true,
-            ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
-            CombinedRowFilterSql: "status IN ('PENDING', 'PROCESSING') AND amount >= 100",
-            DeniedReasons: Array.Empty<string>(),
-            HasUnconstrainedColumnAllow: true
-        ));
+        SetupDecision(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "status IN ('PENDING', 'PROCESSING') AND amount >= 100"));
 
         var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
@@ -295,14 +257,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "status", "amount"]);
-        SetupConsentDecision(new TableAccessDecision(
-            Table: table,
-            IsAllowed: true,
-            ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
-            CombinedRowFilterSql: "amount >= 100",
-            DeniedReasons: Array.Empty<string>(),
-            HasUnconstrainedColumnAllow: true
-        ));
+        SetupDecision(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "amount >= 100"));
 
         var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
@@ -330,14 +285,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         }));
 
         SetupMetadata(table, ["id", "email", "level"]);
-        SetupConsentDecision(new TableAccessDecision(
-            Table: table,
-            IsAllowed: true,
-            ColumnAccess: new Dictionary<string, ColumnAccessLevel>(),
-            CombinedRowFilterSql: "(level = 'GOLD' OR level = 'PLATINUM') AND email LIKE '%.client@%'",
-            DeniedReasons: Array.Empty<string>(),
-            HasUnconstrainedColumnAllow: true
-        ));
+        SetupDecision(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "(level = 'GOLD' OR level = 'PLATINUM') AND email LIKE '%.client@%'"));
 
         var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
 
@@ -381,7 +329,7 @@ public sealed class StreamRlsPolicyEnforcerTests
     private (CdcEvent Event, ClaimsPrincipal Subscriber) PdpScenario()
     {
         SetupMetadata(PdpTable, ["id", "name"]);
-        SetupConsentDecision(TableAccessDecision.Allowed(PdpTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
+        SetupDecision(TableAccessDecision.Allowed(PdpTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var cdcEvent = new CdcEvent(
             "evt-pdp", PdpTable, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" }, DateTimeOffset.UtcNow);

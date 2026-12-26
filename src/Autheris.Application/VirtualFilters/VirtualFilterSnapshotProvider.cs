@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Ownership;
+using Autheris.Application.State.Caching;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -17,9 +18,9 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
     private readonly TimeSpan _checkInterval;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _reload = new(1, 1);
-    private VirtualFilterSnapshot? _snapshot;
+    private volatile VirtualFilterSnapshot? _snapshot;
     private long _checkedAtTicks;
-    private volatile bool _invalidated = true;
+    private readonly ReloadMark _mark = new();
     private readonly IContainerOwnership _ownership;
     private volatile EnforceableSnapshot? _enforceable;
 
@@ -36,7 +37,7 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
         _time = time ?? TimeProvider.System;
     }
 
-    public void Invalidate() => _invalidated = true;
+    public void Invalidate() => _mark.Invalidate();
 
     public async ValueTask<VirtualFilterSnapshot> GetEnforceableAsync(CancellationToken ct = default)
     {
@@ -57,9 +58,7 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
 
     public async ValueTask<VirtualFilterSnapshot> GetAsync(CancellationToken ct = default)
     {
-        var current = _snapshot;
-        long now = _time.GetTimestamp();
-        if (current != null && !_invalidated && _time.GetElapsedTime(Interlocked.Read(ref _checkedAtTicks), now) < _checkInterval)
+        if (Current() is { } current)
         {
             return current;
         }
@@ -67,7 +66,12 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
         await _reload.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _invalidated = false;
+            if (Current() is { } loaded)
+            {
+                return loaded; // by the request that held the lock
+            }
+
+            var begun = _mark.Begin();
             long generation = await _repository.GetGenerationAsync(ct).ConfigureAwait(false);
             if (_snapshot == null || _snapshot.Generation != generation)
             {
@@ -75,12 +79,13 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
             }
 
             Interlocked.Exchange(ref _checkedAtTicks, _time.GetTimestamp());
+            _mark.Loaded(begun);
             return _snapshot;
         }
         catch
         {
             // A failed check leaves the invalidation pending: the next request checks again instead of serving the previous snapshot.
-            _invalidated = true;
+            _mark.Invalidate();
             throw;
         }
         finally
@@ -88,4 +93,8 @@ public sealed class VirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvid
             _reload.Release();
         }
     }
+
+    /// <summary>The snapshot, unless it is older than an invalidation or due for a check.</summary>
+    private VirtualFilterSnapshot? Current() =>
+        _mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAtTicks)) < _checkInterval ? current : null;
 }

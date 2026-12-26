@@ -127,6 +127,7 @@ public static class AsyncJobEndpoints
             httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
         }
 
+        Autheris.Application.Products.StaleReads.Report(job.StaleAsOf);
         AsyncOperationPolling.SetRetryAfterWhileActive(httpContext, IsActive(job.State));
         return Results.Ok(ToResponse(job));
     }
@@ -207,8 +208,8 @@ public static class AsyncJobEndpoints
             ErrorMessage: job.ErrorMessage,
             ErrorCode: job.State == AsyncJobState.Failed ? job.ErrorCode : null,
             // The job is resolved for its owner only: the step-up ticket never reaches another caller.
-            TicketId: job.State == AsyncJobState.Failed ? job.StepUpTicketId : null,
-            Truncated: job.Truncated);
+            TicketId: job is { State: AsyncJobState.Failed, StepUpTicketId: { } ticket } ? Autheris.Application.Security.GatewayMintedValues.Mark(ticket) : null,
+            Truncated: job.Truncated) { StaleAsOf = job.StaleAsOf };
     }
 
     private const string JobsRoute = "/api/v1/jobs";
@@ -344,6 +345,7 @@ public static class AsyncJobEndpoints
             httpContext.Response.Headers["X-Autheris-Truncated"] = "true";
         }
 
+        Autheris.Application.Products.StaleReads.Report(job?.StaleAsOf);
         return Results.File(stream!, contentType, fileDownloadName: fileName);
     }
 

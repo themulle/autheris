@@ -55,6 +55,9 @@ public sealed class ErrorCodeRegistryCoverageTests
         new(@"\b(?:Error|ODataError)\(\s*(?:\d{3}|StatusCodes\.\w+)\s*,\s*""(?<code>[^""]+)""", RegexOptions.CultureInvariant),
         new(@"McpToolError\.Serialize\(\s*""(?<code>[^""]+)""", RegexOptions.CultureInvariant),
         new(@"\berrorName\s*=\s*""(?<code>[^""]+)""", RegexOptions.CultureInvariant),
+        // the constructor call and the target-typed form of an expression body (new("INVALID_LITERAL", ...))
+        new(@"\bnew\s+TrinoStatementException\(\s*""(?<code>[^""]+)""", RegexOptions.CultureInvariant),
+        new(@"\bTrinoStatementException\s+\w+\([^)]*\)\s*=>\s*new\(\s*""(?<code>[^""]+)""", RegexOptions.CultureInvariant),
         new(@"error\s*=\s*new\s*\{\s*code\s*=\s*""(?<code>[^""]+)""", RegexOptions.CultureInvariant),
         new(@"(?:ApiProblems|SafeErrorResults)\.\w+\([^;""()]*?,\s*""(?<code>[A-Z][A-Z0-9_]{2,63})""", RegexOptions.CultureInvariant)
     ];

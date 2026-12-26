@@ -223,6 +223,7 @@ public static partial class GatewayServiceCollectionExtensions
             .UseRequest<Autheris.GraphQL.Interceptors.SlowListsMiddleware>()
             .UseRequest<Autheris.GraphQL.Interceptors.DatasetFactsMiddleware>()
             .UseRequest<Autheris.GraphQL.Interceptors.PaginationTruncationMiddleware>()
+            .UseRequest<Autheris.GraphQL.Interceptors.StaleReadsMiddleware>()
             .TryAddTypeInterceptor<Autheris.GraphQL.Catalog.CatalogSchemaBuildProgressTypeInterceptor>()
             .TryAddTypeInterceptor<Autheris.GraphQL.Federation.SubgraphFieldMaskingTypeInterceptor>()
             .TryAddTypeInterceptor<Autheris.GraphQL.Catalog.ProductIntrospectionTypeInterceptor>()

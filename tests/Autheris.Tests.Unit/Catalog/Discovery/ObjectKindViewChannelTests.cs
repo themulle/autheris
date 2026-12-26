@@ -186,13 +186,13 @@ public sealed class ObjectKindViewChannelTests
         desc.Columns.Single().Role.ShouldBe("DIMENSION");
 
         var allowedCols = new HashSet<string>(["region", "revenue"], StringComparer.OrdinalIgnoreCase);
-        var jdbcRows = Autheris.Application.Sql.Services.TrinoJdbcMetadataShapes.BuildForTest(
-            Autheris.Application.Sql.Services.TrinoJdbcView.Tables,
+        var jdbcRows = Autheris.Application.Sql.Services.TrinoJdbcMetadataShapes.BuildRows(
+            Autheris.Application.Sql.Services.TrinoMetadataSource.JdbcTables,
             [new Autheris.Application.Sql.Services.TrinoJdbcEntry(restObj, Accessible: true, allowedCols)]);
         jdbcRows.Single()[3].ShouldBe("VIEW");
 
-        var jdbcCols = Autheris.Application.Sql.Services.TrinoJdbcMetadataShapes.BuildForTest(
-            Autheris.Application.Sql.Services.TrinoJdbcView.Columns,
+        var jdbcCols = Autheris.Application.Sql.Services.TrinoJdbcMetadataShapes.BuildRows(
+            Autheris.Application.Sql.Services.TrinoMetadataSource.JdbcColumns,
             [new Autheris.Application.Sql.Services.TrinoJdbcEntry(restObj, Accessible: true, allowedCols)]);
         jdbcCols.Select(r => (string?)r[3]).ShouldBe(["region"]);
     }

@@ -131,7 +131,4 @@ public interface IAuditChainExportSource
 
     /// <summary>Returns up to <paramref name="pageSize"/> records with rowid in (<paramref name="afterRowId"/>, <paramref name="lastRowIdInclusive"/>] ordered by rowid.</summary>
     Task<IReadOnlyList<AuditChainRecord>> GetAuditChainPageAsync(long afterRowId, long lastRowIdInclusive, int pageSize, CancellationToken ct = default);
-
-    /// <summary>The current end anchor if it exists and its signature is valid; otherwise <c>null</c>.</summary>
-    AuditChainAnchor? GetVerifiedChainAnchor();
 }

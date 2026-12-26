@@ -535,10 +535,6 @@ public sealed class PerCellColumnStateTests
             new PolicyBackedPdp(policy),
             new FakeTableMetadataRepository([OrdersMetadata(), AclMetadata()]),
             new ColumnMaskingProvider(opts),
-            new AlwaysValidEpochService(),
-            CreateConsentRepo(consents),
-            new ConsentResolutionService(),
-            NullConsentCacheService.Instance,
             options: opts);
     }
 

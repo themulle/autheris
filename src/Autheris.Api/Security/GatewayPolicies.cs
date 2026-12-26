@@ -63,7 +63,6 @@ public static class GatewayPolicies
     public const string SqlEndpointRegister = "SqlEndpointRegister";
     public const string SunsettingRead = "SunsettingRead";
     public const string SunsettingEvaluate = "SunsettingEvaluate";
-    public const string ComplianceCertificateRead = "ComplianceCertificateRead";
 
     /// <summary>
     /// Security review: SCIM provisioning endpoints. Authenticates only with the SCIM secret scheme and requires the
@@ -99,7 +98,6 @@ public static class GatewayPolicies
     public static readonly string[] ProfileReadRoles = ["GatewayAdmin", "GovernanceAdmin", "SecurityAuditor"];
     public static readonly string[] SunsettingReadRoles = ["GovernanceAdmin", "SchemaPublisher", "GatewayAdmin"];
     public static readonly string[] SunsettingEvaluateRoles = ["GovernanceAdmin", "SchemaPublisher", "Consumer", "GatewayAdmin"];
-    public static readonly string[] ComplianceCertificateReadRoles = ["GovernanceAdmin", "GatewayAdmin", "SecurityAuditor"];
 
     /// <summary>
     /// Checks whether the principal satisfies the strongly-typed GatewayRole requirement with the role hierarchy (for example GatewayAdmin
@@ -358,8 +356,6 @@ public static class GatewayPolicies
             [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.GatewayAdmin]);
         AddSecurityRolePolicy(options, SunsettingEvaluate,
             [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.Consumer, GatewayRole.GatewayAdmin]);
-        AddSecurityRolePolicy(options, ComplianceCertificateRead,
-            [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
 
         options.AddPolicy(SqlEndpointRegister, policy => policy
             .RequireAuthenticatedUser()
@@ -423,7 +419,6 @@ public static class GatewayPolicies
             SqlEndpointRegister => ItAdminRoles,
             SunsettingRead => SunsettingReadRoles,
             SunsettingEvaluate => SunsettingEvaluateRoles,
-            ComplianceCertificateRead => ComplianceCertificateReadRoles,
             _ => []
         };
         return roles.Length > 0;

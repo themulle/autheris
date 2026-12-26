@@ -157,6 +157,10 @@ public sealed record GovernedSqlQueryRequest(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? StepUpTicketId { get; init; }
 
+    /// <summary>The session of a Trino client: defaults of the metadata statements and the client name for the audit. Null on every other channel.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TrinoSession? TrinoSession { get; init; }
+
     /// <summary>
     /// The form the result is delivered in (for example <c>parquet</c> or <c>materialization</c>); null is the plain row result. It is part of
     /// the step-up binding because the forms have different row limits.

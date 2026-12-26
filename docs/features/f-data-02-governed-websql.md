@@ -6,20 +6,20 @@
 
 ## 1. Overview & Problem Statement
 
-Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) fully compatible with the Trino/Presto query language and REST client protocol.
+Direct database connections over proprietary ports (1433 for MSSQL, 5432 for Postgres) require broad firewall access and expose databases to uncontrolled connection exhaustion. F-DATA-02 introduces a governed HTTP-based WebSQL engine (`POST /api/v1/sql` and `POST /v1/statement`) that parses the Trino SQL grammar and speaks the Trino client protocol.
 
 Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-dialect-02-ast-sql-compiler.md)): parsed with an ANTLR4 parser, checked against AST security rules, secured with typed consent and row filters and column masks, emitted for the target dialect (PostgreSQL, SQL Server, Oracle) with every value bound as a parameter, and executed over standard HTTPS.
 
 ---
 
-## 2. Business Value & Trino Ecosystem Compatibility
+## 2. Business Value
 
 - **Zero Exposed Database Ports**: Operational databases remain isolated within private subnets; all analytics traffic passes through standard HTTPS (port 443).
-- **100% Trino Protocol & Client Compatibility**: Works out-of-the-box with standard Trino clients (Trino CLI, Python `trino-python-client`, DBeaver Trino driver, Apache Superset) via `POST /v1/statement`.
-- **Synchronous & Asynchronous Long-Polling (`wait_timeout`)**:
-  - **Synchronous Fast-Path**: When queries finish within `X-Trino-Wait-Timeout` (or `?wait_timeout=...`), the server responds immediately with HTTP 200 and status `FINISHED` including all rows.
-  - **Asynchronous Continuation**: Queries exceeding the timeout respond immediately with status `RUNNING` and a continuation `nextUri` (`GET /v1/statement/queued/{id}`), preventing gateway/proxy timeouts on long-running queries.
-  - **Cancellation**: Running queries can be aborted via `DELETE /v1/statement/{id}`.
+- **Trino Client Protocol**: `POST /v1/statement` accepts Trino clients. Section 4.1 lists the tested clients, the supported statements and the known differences from Trino.
+- **Synchronous & Asynchronous Long-Polling**:
+  - **Synchronous Fast-Path**: a statement that finishes within the wait time (`X-Trino-Wait-Timeout` or `?maxWait=` on `/v1/statement`, `?wait_timeout=` on `/api/v1/sql`) answers HTTP 200 with the state `FINISHED` and the rows.
+  - **Asynchronous Continuation**: a statement that needs longer answers with the state `RUNNING` and a `nextUri`, which the client polls.
+  - **Cancellation**: `DELETE` on the `nextUri` cancels a running statement.
 - **Canonical 3-Part Table Names (`<catalog>.<schema>.<table>`)**:
   - Queries can reference tables as `finance.dbo.invoices` or `schema.table`.
   - The `catalog` part selects or validates against the target data source.
@@ -100,12 +100,53 @@ The federated planner (`CrossSourcePlanner`) pushes eligible work down to the so
 
 ## 4. Usage Examples
 
-### 4.1 Native Trino Protocol (`POST /v1/statement`)
+### 4.1 Trino Client Protocol (`POST /v1/statement`)
+
+**Tested clients.** `TrinoClientCompatibilityTests` runs these clients against the gateway on every full CI run. Other clients that speak the protocol may work but are not tested.
+
+| Client | Version | Tested |
+| :--- | :--- | :--- |
+| `trino-python-client` with SQLAlchemy (the dialect Apache Superset uses) | 0.341.0 with SQLAlchemy 2.1.10 | connect, version, catalogs, schemas, tables, views, columns, comments, queries with bound parameters (immediate and prepared), typed values, paging, describe, cancel, errors |
+| `trino-jdbc` driver (used by DBeaver) | 484 | connect, `DatabaseMetaData` (catalogs, schemas, tables, columns, keys, procedures, types), queries, `PreparedStatement` with and without `explicitPrepare`, result and parameter metadata, `USE`, paging, cancel, errors |
+| Trino CLI | 484 | `SHOW`, `DESCRIBE`, `USE`, `PREPARE`, `EXECUTE`, queries, cancel, errors |
+
+**Connection settings.** Use HTTPS and a login the gateway accepts: a bearer token (`access_token` / `accessToken` / `--access-token`) or, where basic authentication is enabled, user and password.
+
+```python
+from sqlalchemy import create_engine, text
+engine = create_engine("trino://ada:secret@gateway.corp.example:443/sales/dbo")
+with engine.connect() as connection:
+    rows = connection.execute(text("SELECT id FROM orders WHERE id = :id"), {"id": 7}).fetchall()
+```
+
+**Supported statements.**
+
+- `SELECT` through the governed pipeline: the same grants, row filters, masks, limits, prices and audit records as `POST /api/v1/sql`.
+- `PREPARE`, `EXECUTE ... USING`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`, `DESCRIBE INPUT` and `DESCRIBE OUTPUT`. An `EXECUTE` runs as the statement it stands for. `USING` values must be literals (numbers, text, boolean, `NULL`, `DATE`, `TIME`, `TIMESTAMP` with or without a zone, `DECIMAL`, `UUID`, binary); they are sent to the source as typed bind parameters. The grammar allows no expression after `LIMIT` and `OFFSET`, so a parameter there must be a whole number and is written as that number.
+- `USE`, `SHOW CATALOGS`, `SHOW SCHEMAS`, `SHOW TABLES`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW FUNCTIONS`, `SHOW SESSION` (always empty).
+- Queries over one relation of `information_schema` (`schemata`, `tables`, `views`, `columns`), `system.jdbc` or `system.metadata.table_comments`, limited to what the tested clients send: columns with aliases, `upper` of a column, constants and `CAST(NULL AS ...)` in the select list; `WHERE` with comparisons, `IN`, `LIKE` and `IS NULL` on columns and constants, joined by `AND`, `OR` and `NOT`; `ORDER BY` columns; `LIMIT`.
+- `SELECT` without a table for constants, parameters, `version()`, `current_user`, `current_catalog` and `current_schema`.
+
+**Metadata shows only what the caller may see.** A table that does not exist, a hidden table and a table without a readable column give the same error (`TABLE_NOT_FOUND`) in `DESCRIBE`, `SHOW COLUMNS` and `SHOW CREATE TABLE`; `USE` answers a missing and a hidden schema with the same `SCHEMA_NOT_FOUND`.
+
+**Known differences from Trino.**
+
+- Write statements, DDL, `CALL`, `EXPLAIN`, `SHOW STATS`, `SHOW GRANTS`, `SHOW ROLES` and `SHOW CREATE VIEW` are refused.
+- There are no transactions and no session properties: `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `SET SESSION`, `SET ROLE` and `SET TIME ZONE` answer `NOT_SUPPORTED`. Clients must stay in autocommit mode, which is the default of all three clients. The time zone of the client has no effect.
+- A query on a missing or forbidden table answers `PERMISSION_DENIED`, never `TABLE_NOT_FOUND`, so the answer does not tell the two apart.
+- `USING` accepts no expressions, arrays, maps, rows, `infinity()` or `nan()`. `DESCRIBE INPUT` reports every parameter type as `unknown`. `DESCRIBE OUTPUT` runs the statement with `NULL` parameters and one row at most, and leaves catalog, schema, table and `Aliased` empty. Its audit entry has `describeOutput: true`, and on a table with step-up approval it needs its own approval.
+- `DECIMAL` values with more than 28 digits are refused (Trino: 38), and a parameter is not accepted where the grammar needs a literal, for example `INTERVAL ? DAY`.
+- A column may repeat the schema of its table (`dbo.orders.id`). It is refused with `AMBIGUOUS_NAME` when another relation anywhere in the statement has the same last name (`hr.orders`, an alias, a derived table or a common table expression `orders`); use an alias.
+- Everything else over metadata relations is refused with `NOT_SUPPORTED`: joins, subqueries, grouping, aggregates, `DISTINCT`, `OFFSET` and other functions and expressions. A metadata statement has at most 4,096 characters, 32 nested levels of parentheses and `NOT`, and as many sort keys as the relation has columns. Its result is limited to 64 MiB and its run time to `WebSql:ExecutionTimeoutSeconds`. Metadata filters ignore upper and lower case. `information_schema.tables` does not list the metadata relations themselves, and view definitions are not published.
+- `SHOW SCHEMAS`, `SHOW TABLES` and `information_schema` without a session catalog list all visible catalogs instead of failing. `SHOW TABLES` of a missing or hidden schema returns an empty list.
+- Character types are reported as `varchar` without a length, and times with three fractional digits.
+- `version()` returns the version of the gateway. Results are sent directly; the spooled protocol is not offered. The option `validateConnection` of the `trino-jdbc` driver needs a route the gateway does not have; leave it off. Session defaults are written into the statement before it is compiled, so error positions of semantic errors can be shifted.
 
 ```bash
-# Execute query using Trino CLI or curl with synchronous wait_timeout:
+# The protocol without a client library:
 curl -X POST http://localhost:8080/v1/statement \
   -H "Authorization: Bearer <user-token>" \
+  -H "X-Trino-User: ada" \
   -H "X-Trino-Wait-Timeout: 5s" \
   -H "X-Trino-Catalog: sales" \
   -H "Content-Type: text/plain" \
@@ -131,24 +172,24 @@ curl -X POST http://localhost:8080/v1/statement \
 # }
 ```
 
-### 4.2 Asynchronous Continuation (`wait_timeout` Exceeded)
+### 4.2 Asynchronous Continuation (Wait Time Exceeded)
 
 ```bash
 # Initial request with short timeout (e.g. 50ms):
 # Response (HTTP 200 OK):
 # {
 #   "id": "20261008_080000_00002_def456",
-#   "nextUri": "/v1/statement/queued/20261008_080000_00002_def456",
+#   "nextUri": "http://localhost:8080/v1/statement/executing/20261008_080000_00002_def456/0",
 #   "stats": { "state": "RUNNING", "elapsedTimeMillis": 50 }
 # }
 
 # Poll continuation URI:
-curl -X GET http://localhost:8080/v1/statement/queued/20261008_080000_00002_def456 \
+curl -X GET http://localhost:8080/v1/statement/executing/20261008_080000_00002_def456/0 \
   -H "Authorization: Bearer <user-token>" \
   -H "X-Trino-Wait-Timeout: 5s"
 
 # Cancel running statement:
-curl -X DELETE http://localhost:8080/v1/statement/20261008_080000_00002_def456 \
+curl -X DELETE http://localhost:8080/v1/statement/executing/20261008_080000_00002_def456/0 \
   -H "Authorization: Bearer <user-token>"
 # Response: HTTP 204 No Content
 ```
@@ -283,6 +324,7 @@ WHERE e.ts >= convert_timezone('Europe/Berlin', 'UTC', CAST(@day AS timestamp))
 
 - Statements up to `MaxQueryLength` characters (64000 by default); request bodies up to 2 MB. Execution stops after `ExecutionTimeoutSeconds` (30 by default; 504 `SQL_TIMEOUT`).
 - Without `LIMIT` at most `DefaultMaxRows` rows (1000 by default); a `LIMIT` above `MaxAllowedRows` (10000 by default) is capped. `truncated: true` (and the header `X-Autheris-Truncated: true`) means that more rows existed.
+- `staleAsOf` (and the header `X-Autheris-Stale-As-Of`) is present when the result contains rows of a data product that could not be refreshed: the UTC load time of the oldest of them ([configuration guide](../configuration-guide.md)).
 - A single cell is limited to 64 MiB (UTF-16 bytes for text, bytes for binary), the same per-value limit as buffered results. Text and binary cells are read through the provider's text reader or stream, which PostgreSQL and SQL Server stream, so a larger cell fails as soon as it passes the limit (providers without a stream are read whole and then checked). The request then fails with 422 `SQL_LIMIT_EXCEEDED` (`ResultBytes`); if part of the response was already sent, the response ends early and is not valid JSON. The limit also applies to the Parquet export.
 - Response: `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects by column name; arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `page`, `next`, `pagingUnavailable`, `resultCache` (`{ "status": "hit" | "miss" | "store" | "bypass" | "ineligible", "ageSeconds"?: <int>, "reason"?: <string> }`, see section 4.5.12) and `indexHints`. `indexHints` lists tables read without a usable index and the columns an index would help with: `reason: NO_USABLE_INDEX` when the declared indexes do not fit, `INDEXES_UNKNOWN` when the catalog declares no index beyond the key.
 
@@ -349,7 +391,7 @@ For interactive filter/sort/group/page follow-up queries (for example AG-Grid se
 - **Opt-in & budgets**: Reuses per-source `DataSources:Connections:<name>:ResultCacheTtlSeconds > 0` (ceiling 1 h, `AutherisEnforced` only; delegated sources and per-user credential sources are refused) and `Gateway:WebSql:ResultCacheMaxMegabytes > 0`. Per-copy caps follow `CrossSource:MaxStagedRowsPerTable` (default 50,000 rows) and `CrossSource:MaxStagedBytesPerTable` (default 32 MiB); per-user and global memory caps use LRU eviction.
 - **Materialize**: `POST /api/v1/sql/materializations` (or `POST /api/v1/sql` with `"materialize": true`) executes the governed statement once (applying RLS, column masking and denied-column checks), captures authoritative governance and table epochs, and returns `{ handle, kind: "MATERIALIZATION", expiresAt, rowCount, truncated, nodeId, columns, links: { self } }` with `Cache-Control: no-store`. `POST /api/v1/sql/materializations` accepts the optional `Idempotency-Key` header: a retry with the same key and body replays the first answer (same handle) instead of materializing again. Lifetimes enforce both an idle TTL (15 min) and the absolute TTL ceiling (up to 1 h).
 - **Follow-up queries**: Reference the opaque signed handle in `POST /api/v1/sql` via `SELECT ... FROM materialized."<handle>" WHERE ... ORDER BY ... LIMIT ...`. Follow-up statements are read-only `SELECT` queries executed in a sandboxed DuckDB session (`enable_external_access=false`, `SqlFunctionAllowlists.DuckDb`, no DML/DDL) and audited with `served_from=materialization`, `materialization_id`, and `source_statement_digest`.
-- **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, and live governance epochs without returning row data (`200` with `{ kind, expiresAt, rowCount, truncated, nodeId, links: { self } }`, or `410`).
+- **Status probe**: `GET /api/v1/sql/materializations/{handle}` validates caller binding, TTL, live governance epochs and the current access decision of the tables without returning row data (`200` with `{ kind, expiresAt, rowCount, truncated, nodeId, links: { self } }`, or `410`).
 - **Missing or invalid handles (`410 MATERIALIZATION_EXPIRED`)**: Any expired, evicted, governance-invalidated, unknown, tampered, or foreign handle returns `410 Gone` with `{ status: 410, code: "MATERIALIZATION_EXPIRED", reason: "ttl | evicted | governance_changed | unavailable", title: "..." }` and `Cache-Control: no-store` (audited). Foreign, tampered, or unknown handles always receive the same `reason: "unavailable"` response so handle existence cannot be probed across identities.
 - **Client pattern**: On `410 MATERIALIZATION_EXPIRED`, re-materialize the source query **once** and retry the follow-up query **once**; never loop.
 

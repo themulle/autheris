@@ -20,7 +20,7 @@ public sealed class DataProtectionProductCursorProtector : IProductCursorProtect
     public string Protect(string payload)
     {
         ArgumentException.ThrowIfNullOrEmpty(payload);
-        return _protector.Protect(payload);
+        return Autheris.Application.Security.GatewayMintedValues.Mark(_protector.Protect(payload));
     }
 
     public bool TryUnprotect(string cursor, out string payload)

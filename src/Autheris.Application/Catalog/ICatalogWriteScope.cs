@@ -61,19 +61,26 @@ public interface ICatalogDirtyFlag
 
     void MarkDirty();
 
-    void Clear();
+    /// <summary>How often the flag was set. A repair reads it before it begins and hands it to <see cref="Clear"/>.</summary>
+    long Marks { get; }
+
+    /// <summary>Clears the flag as it was at <paramref name="marks"/>; a failure that was marked during the repair stays set.</summary>
+    void Clear(long marks);
 }
 
 /// <summary>Default <see cref="ICatalogDirtyFlag"/>.</summary>
 public sealed class CatalogDirtyFlag : ICatalogDirtyFlag
 {
-    private int _dirty;
+    private long _marks;
+    private long _cleared;
 
-    public bool IsDirty => Volatile.Read(ref _dirty) != 0;
+    public bool IsDirty => Interlocked.Read(ref _cleared) != Marks;
 
-    public void MarkDirty() => Volatile.Write(ref _dirty, 1);
+    public long Marks => Interlocked.Read(ref _marks);
 
-    public void Clear() => Volatile.Write(ref _dirty, 0);
+    public void MarkDirty() => Interlocked.Increment(ref _marks);
+
+    public void Clear(long marks) => Interlocked.Exchange(ref _cleared, marks);
 }
 
 /// <summary>Constants of the catalog write scope.</summary>

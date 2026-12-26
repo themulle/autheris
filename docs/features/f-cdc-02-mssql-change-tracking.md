@@ -13,7 +13,7 @@ Enterprises with high-volume Microsoft SQL Server workloads require real-time no
 ## 2. Business Value
 
 - **Zero-Infrastructure CDC**: No need to deploy, maintain, or monitor Kafka/Zookeeper clusters for database change streaming.
-- **Low Overhead on Production Databases**: MSSQL Change Tracking operates synchronously with database transactions at negligible CPU/disk overhead compared to CDC table replication.
+- **No Separate Change Tables of the Row Data**: MSSQL Change Tracking runs synchronously with the database transactions and stores the changed keys, not a copy of the changed rows.
 - **Governed Real-Time Data**: Changes are scrubbed of unconsented rows and PII columns before being emitted to subscribers.
 
 ---

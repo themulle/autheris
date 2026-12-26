@@ -115,10 +115,6 @@ public sealed partial class EgressProtectionTests
             pdp,
             tables,
             new ColumnMaskingProvider(gatewayOptions),
-            new AlwaysValidEpochService(),
-            consents,
-            new ConsentResolutionService(),
-            NullConsentCacheService.Instance,
             options: gatewayOptions);
 
         var principal = CallerPrincipal();

@@ -128,7 +128,7 @@ internal static class ExternalCatalogCursor
 
         var macPart = ComputeMac(hmacKey, lastKey, countPart, binding);
 
-        return PageCursor.Encode($"{CursorVersion}|{lastKey}|{countPart}|{binding}|{macPart}");
+        return GatewayMintedValues.Mark(PageCursor.Encode($"{CursorVersion}|{lastKey}|{countPart}|{binding}|{macPart}"));
     }
 
     public static bool TryDecode(

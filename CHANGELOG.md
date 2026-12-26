@@ -22,12 +22,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Trino clients work against `/v1/statement`: the Trino CLI, the Python client with SQLAlchemy (Apache Superset) and the `trino-jdbc` driver (DBeaver)
+  run in the integration tests (#2065). New are prepared statements (`PREPARE`, `EXECUTE`, `EXECUTE IMMEDIATE`, `DEALLOCATE PREPARE`,
+  `DESCRIBE INPUT`, `DESCRIBE OUTPUT`) with typed bind parameters, `USE`, `SHOW COLUMNS`, `DESCRIBE`, `SHOW CREATE TABLE`, `SHOW SESSION`,
+  constant queries such as `SELECT 1` and `SELECT version()`, and quoted names and aliases in metadata queries. The
+  documentation lists the tested versions and the known differences from Trino.
+- `X-Trino-Schema` sets the default schema, and `X-Trino-Source` is recorded as `clientSource` in the audit entries of a Trino statement (#2065).
 - Data contract import (#1971): the id of a quality rule comes from its column and its id or name, never from its position. Every change of a
   critical rule is a proposal that carries both definitions. `autheris_nonPersonal` requires a reason. The proposals of the last import
   replace pending ones of the same field. A contract that somebody else creates during an import is a conflict and is not replaced.
 - Review of metadata proposals (#1971): one bulk approval covers any number of tables and takes the latest proposal of a text. A record of
   approvals counts only when the review wrote it. In a rolling upgrade, approve proposals only after every replica runs this version.
 - Data contract export (#1971): the texts and rules of a column whose catalog text is withheld from the caller are left out.
+- Answers with rows of a data product that could not be refreshed say so: the header `X-Autheris-Stale-As-Of`, `staleAsOf` in WebSQL, REST
+  data, job and MCP results, `extensions.staleAsOf` in GraphQL and the Trino warning `AUTHERIS_STALE_DATA` carry the load time.
 - The access explanation names the reason `SNAPSHOT_CLEAR_MASKED`, and `GET /api/v1/grants` shows owners, reviewers, auditors and
   administrators the clear columns of a grant with their origin (#2042).
 - A periodic job (`governance:owner-grant-reconcile`) finds owner grants that differ from the stored owner with one query per container
@@ -42,6 +50,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not start without them when the provider is enabled; the chart prints a warning) and `gateway.reverseProxy.knownNetworks`.
 
 ### Changed
+- Change events are delivered by the same access decision as queries, and by nothing else. A table of a delegated data source delivers no
+  change events, because the row rules of its source cannot be applied to an event. Events of a table with a mandatory row policy, or whose
+  row policy reads keys from another table, stay undelivered, and so do events with a filter of an authorization hook that queries refuse.
+  A subscription on one such table ends with `CHANGE_EVENTS_NOT_ENFORCEABLE` instead of staying silent.
+- An access plan with a `rowFilter`, or with a grant that names no column, is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`,
+  `ACCESS_PLAN_COLUMNS_REQUIRED`), when it is made and when a stored plan is applied. Earlier versions accepted the filter without applying
+  it: list the grants that access plans created and review them (runbook, section 4.ak6).
+- `POST /api/v1/governance/plans` answers a refused grant with the code of the violated rule and a refused self-grant with 403 instead
+  of 500.
+- Trino protocol (#2065): with `X-Trino-Catalog`, `SHOW SCHEMAS`, `SHOW TABLES` and `information_schema` list only that catalog. A statement
+  may name another catalog than the session. Metadata reports Trino type names instead of the type names of the source and typed numbers
+  instead of text, and `information_schema.columns` has the column `column_default`. The error codes of `QUERY_QUEUE_FULL` and
+  `EXCEEDED_TIME_LIMIT` are the numbers of Trino (131074 and 131075).
+- The "GDPR Art. 15" report is called what it is in all texts: a table access report that lists who queried a table through the gateway
+  (#2065). The PDF title and file name (`Table_Access_Report_...`), the text in `legalBasisNotice` and two error messages change. The
+  route, the GraphQL fields and the options keep their names.
 - A mask override or classification that is added after a grant was approved also masks columns that the grant only recorded as clear
   because they were unprotected (#2042). Filters, sorting, grouping and aggregates on such a column are then refused as on any masked
   column. A column released on purpose stays in clear. Existing grants count as recorded unless the stored data proves a release: run the
@@ -81,6 +105,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Free-text filters of the aggregate and metric endpoints and of `query_metrics` are exactly one predicate without comments or
   subqueries; stored metric filters follow the same rule.
 - Same-source tables of SQL Server, Oracle and Databricks are staged separately in cross-source queries instead of as one joined read.
+- Metadata statements on `information_schema` over the Trino protocol are limited to 4,096 characters, 32 nested levels of parentheses and
+  `NOT`, and as many sort keys as the view has columns.
 - SCIM: `PATCH` applies the supported operations of a request and skips valid attributes that are not stored; an unknown path or an
   invalid value answers 400 with its `scimType`. `POST` on an existing id answers 409. Lists report the real `totalResults` and return
   at most 1000 entries. Ids must not contain the realm separator, and a user `objectSid` is accepted only in workforce realms.
@@ -133,7 +159,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A second, different time bucket on the same column of an aggregation is refused.
 - The metadata of the Iceberg REST catalog uses the names of the specification.
 - Startup warnings appear in the log, also for settings without effect.
-
 - An unmask grant applies only to the grantee type it names: a group grant to members, a user or service principal grant to that identity.
   Grants whose reference and type do not fit together stop having an effect; request them again. A request for a user or service principal
   with a group reference is refused, and a request for a group of the decider counts as the decider's own, whatever its grantee type.
@@ -150,7 +175,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Finished statement results have their own memory budget: half of the in-flight byte budget, an eighth of it per user. The oldest results
   give way to newer ones; fetching such a statement answers like an expired one.
 
+### Removed
+- Documentation: statements about compliance with SEC Rule 17a-4, HIPAA, BaFin and GDPR, and about an export to S3 Object Lock, which the
+  product does not have (#2065). The documents describe the hash chain, the signed anchors and the optional WORM directory instead.
+- **Breaking:** the EU AI Act Article 10 certificate: the route `GET /api/v1/governance/eu-ai-act/article-10-certificate`, its response
+  headers and the policy `ComplianceCertificateRead` (#2065). Its seal was a plain hash without a key and did not prove anything. The audit
+  chain, its signed anchors, the audit listing and the other exports are unchanged; use them as evidence.
+- Sizing and latency figures in the documentation that no measurement backs (#2065).
+
 ### Fixed
+- MCP access plans check self-grants with the groups of the session, like REST; with unknown groups a group grant is refused.
+- Row scopes of grants, access profiles, write rules and hard policies apply together to one table, and to joined tables, also when they
+  use different values. Row policies that cannot be combined deny their own table only.
+- A grant whose row scope does not cover a table no longer removes the access that other grants give there.
+- Catalog and profile requests can be decided and time out when a workflow route for a domain exists. A request that cannot be handled, or
+  whose own call times out, no longer stops the timeout sweep.
+- `live` and `onDemand` data products recover from a failed load: a later read loads them again. The pause between two attempts starts at 10
+  seconds and grows with every failure up to 5 minutes; it is 1 to 15 minutes when waiting does not repair the cause (a definition the source
+  refuses, missing rights, a load limit). A changed definition, limit or load setting ends the pause. A product whose base object was inactive for a while is readable again within about a minute after
+  the base object is active.
+- The last result of a `live` or `onDemand` product stays available as the fallback of a failed reload until `maxStaleness`; without one for
+  1 minute (`live`) or 15 minutes after its ttl (`onDemand`). A data product whose new result is empty no longer keeps serving the previous rows.
+- A read of a data product returns only rows of the definition and the column classes it was authorized with. When a base column was
+  classified or the definition changed in the meantime, the request answers 409 `PRODUCT_DEFINITION_CHANGED` and the next one is decided anew.
+- Writes follow the coverage rule of reads: a grant whose row scope does not cover the table neither removes nor adds writable columns.
+- Joined tables with columns of the same name and different masks can be queried together; every column keeps its own mask.
+- The rows of a finished statement and of an async job are handed out only while the values of row scopes, column rules per row and masks are
+  the ones the result was produced with. Job results from before this version have to be requested again.
+- A finished statement and a materialized copy are checked again after every change of a grant, a row policy or the rules of their tables,
+  and at the latest every 5 seconds, so a grant that ended by its date ends them too. When the access changed, run the statement again.
+- A row policy, caller attribute, trusted document or data contract that was saved applies to the first request after the save, also while the gateway
+  still loads the new state.
+- With `GovernanceDb:Migrations:AllowNewerSchema=true` a replica stays ready next to a newer governance schema and reports it as degraded.
+  The runbook (4.ac) describes rolling upgrades; the upgrade from 3.4.0 to a release with schema steps needs a short maintenance window.
+- Continuation tokens, cursors, materialization handles, change tokens and step-up tickets arrive unchanged in MCP answers and in answers to
+  agent tokens. Rarely, the output filter took a part of such a token for an IBAN and replaced it, and the next page failed with
+  `SQL_PAGING_TOKEN_INVALID`. A cursor behind a result above the inspection budget is kept as well. Values from data are filtered as before.
+- WebSQL paging tokens and materialization handles use the audit key that was read first, like every other digest: they stay valid while the
+  key source is unavailable. A rotated audit key applies to them after a restart.
+- PostgreSQL: a timestamp value with an offset other than UTC no longer fails when it is bound (SQL parameters, GraphQL filters, row writes,
+  relations across data sources), and a UUID parameter can be compared with a `uuid` column (#2065).
 - An approved unmask grant shows a column that only a mask override protects in clear also when the data grant names no columns or has row
   conditions, and on tables without a data grant.
 - An effective `Unmasked` profile releases a recorded clear column for the conditions of a write as it does for reads.

@@ -231,7 +231,7 @@ Readiness answers one question: can **this replica** serve while other replicas 
 | Endpoint | Meaning | Fails when |
 |---|---|---|
 | `/health/live` | The process answers. Cheap, no I/O. | Never while the process serves HTTP; the kubelet restarts the pod only when it stops answering. |
-| `/health/ready` (anonymous) | This replica can serve. | Draining after SIGTERM; GraphQL executor not built yet or failed; MCP schema discovery pending or failed; warm-up pending; governance store not initialized in this process (schema verification and initialization pending); governance schema newer than this binary, or never verified since start; DANGER switches active outside Development; the local checks do not finish within 5 s (starved or hung process); opt-in: a detected audit chain violation (`Audit:FailReadinessOnChainViolation=true`). |
+| `/health/ready` (anonymous) | This replica can serve. | Draining after SIGTERM; GraphQL executor not built yet or failed; MCP schema discovery pending or failed; warm-up pending; governance store not initialized in this process (schema verification and initialization pending); governance schema newer than this binary without `Migrations:AllowNewerSchema=true` ([4.ac](#4ac-governance-schema-upgrades-wp-arc-b-12-issue-388)), or never verified since start; DANGER switches active outside Development; the local checks do not finish within 5 s (starved or hung process); opt-in: a detected audit chain violation (`Audit:FailReadinessOnChainViolation=true`). |
 | `/api/v1/governance/system/health` (authenticated, `SystemMetrics` roles) | Full report: the readiness components plus the shared dependencies. Status `Unhealthy` for a failing pod-local component, `Degraded` for a shared one. | Answers `503` with `"status":"Degraded"` while any component is not healthy; it is not a probe endpoint. |
 
 The governance schema version is re-read on every readiness evaluation with a 2 s limit. A failed or timed-out re-read keeps the last verdict (detail `degraded: governance schema version could not be re-read ...`). Before the first successful read the replica is not ready.
@@ -297,7 +297,11 @@ A retired key cannot authenticate entries after the rotation point, but whoever 
 - WebSQL `504` (`urn:autheris:problem:websql-execution-timeout`): usually a user `ORDER BY` on an unindexed column of a large table. Add an index on the ordering column in the source or raise `WebSql:ExecutionTimeoutSeconds` ([F-DATA-02](features/f-data-02-governed-websql.md#44-execution-timeouts)).
 - Separate pipelines: set `GovernanceDb:Migrations:Mode=Verify` on the application and run `Autheris.Api --migrate-governance` as a pre-deployment job (with `GovernanceDb:MigrationConnectionString` for a DDL-capable role that owns the governance objects). The command exits `0` on success and `1` on failure; it applies whatever `Mode` is set to.
 - Helm: `governanceMigrationJob.enabled=true` renders this as a `pre-install,pre-upgrade` hook Job (`<release>-autheris-migrate`, `Migrations:Mode=Apply`) and sets the application to `Migrations:Mode=Verify`. The job runs with the same configuration and secrets as the application (governance connection string, audit and masking keys, Redis); set `governanceMigrationJob.migrationConnectionStringSecretKey` to a key of `gateway.governanceDb.existingSecret` that holds a DDL-capable connection string. A failed job (`backoffLimit: 0`) aborts the release before any application pod is replaced; read the job pod log for the migration error.
-- Migrations are forward-only. Rolling back to an older build means restoring a database backup taken before the upgrade. An older build refuses to start against a newer schema (`GOVERNANCE_SCHEMA_NEWER_THAN_BUILD`) unless `GovernanceDb:Migrations:AllowNewerSchema=true`, which is only safe after purely additive steps: it logs `GOVERNANCE_SCHEMA_NEWER_ALLOWED` per start, runs no DDL and still verifies the history, checksums and shape of every step the older build knows.
+- Migrations are forward-only. Rolling back to an older build means restoring a database backup taken before the upgrade. An older build refuses to start against a newer schema (`GOVERNANCE_SCHEMA_NEWER_THAN_BUILD`) unless `GovernanceDb:Migrations:AllowNewerSchema=true`, which is only safe after steps that are purely additive and bring no access rule that the older build would not enforce: it logs `GOVERNANCE_SCHEMA_NEWER_ALLOWED` per start, runs no DDL and still verifies the history, checksums and shape of every step the older build knows.
+- **Running replicas during an upgrade with schema steps.** A replica whose build does not know the newest applied step is not ready (component `GovernanceSchemaVersion`), because it cannot tell whether the step is additive. Without further settings all replicas of the old build therefore leave the load balancer as soon as the first step commits, and the service is interrupted until the first replica of the new build is ready. With `governanceMigrationJob.enabled=true` the job commits the steps before the first new pod is scheduled, so the interruption is longer. Two ways to upgrade:
+  - *Every step of the release is additive and brings no new access rule* (the release notes flag a step that is not; a step that only adds a table or a column can still store a rule, for example a block or a restriction, that the old replicas read past): set `GovernanceDb:Migrations:AllowNewerSchema=true` on the running release and wait until its rollout has finished, then upgrade. The old replicas stay ready beside the newer schema and report `degraded: ...` for the component. Remove the setting after the upgrade: while it is set, a build that is too old for the schema starts and serves too.
+  - *A step is not additive or brings an access rule that the running release does not enforce, or the running release is 3.4.0 or older:* plan a short maintenance window. Stop the old replicas, or accept that they stop receiving traffic, apply the steps and start the new build. **Version 3.4.0 does not take the setting into account for readiness**, so the upgrade from 3.4.0 to a release with schema steps always needs this window.
+- **Rolling back to a build that does not know the newest step.** After steps that are additive and bring no new access rule set `AllowNewerSchema=true` with the rollback: the older build starts and becomes ready (from the first release after 3.4.0 on; 3.4.0 itself starts but never becomes ready). In every other case restore the database backup taken before the upgrade.
 
 ### 4.ad State directory (WP-ARC-B-13)
 
@@ -391,6 +395,7 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/grants?clamped=true&state=ALL` as an administrator or auditor (paged with `cursor` and `limit`), and plan renewals with the data owners.
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
+- **The queries of 4.ak1 to 4.ak4 and 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
 
 ### 4.ak0 Owner grants of domains and data products
 
@@ -405,7 +410,7 @@ Every table of a governance domain, and every data product, carries one automati
 
 ### 4.ak1 Grants approved from access profile requests before 3.4.1
 
-Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server):
+Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server; [on SQL Server replace `CURRENT_TIMESTAMP`](#4ak-individual-grant-expiry-and-clamped-grants)):
 
 ```sql
 SELECT c.id, c.grantee_type, c.grantee_sid, c.table_id, c.object_pattern, c.valid_to, p.profile_id
@@ -504,6 +509,35 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
 
+### 4.ak6 Grants created by access plans
+
+An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
+
+Earlier versions accepted a `rowFilter` in a plan and did not apply it: the grant covers all rows of the table. An empty column map created a grant on all columns. The filter text is not stored with the grant or in the audit entry, so review the grants that came from plans and compare them with the request that led to the plan.
+
+Such a grant has no grant source of its own: it is stored as `CONSENT_REQUEST` without a request id. List the active ones (PostgreSQL and SQL Server; on SQL Server write `SYSUTCDATETIME()` for `CURRENT_TIMESTAMP`, see [4.ak](#4ak-individual-grant-expiry-and-clamped-grants)); `column_rules = 0` means all columns:
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, t.source_name, t.schema_name, t.table_name, c.valid_from, c.valid_to, c.renewal_count,
+       (SELECT COUNT(*) FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id) AS column_rules
+FROM CONSENTS c
+JOIN TABLES t ON t.id = c.table_id
+WHERE c.grant_source = 'CONSENT_REQUEST' AND c.consent_request_id IS NULL AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'
+  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+ORDER BY c.valid_from;
+```
+
+Each applied plan also has one audit event. Its `details_json` names the plan (`planId`), the reason and, per principal, the planned columns; `occurred_at` equals `valid_from` of the grants of that plan (a renewed grant starts at its renewal):
+
+```sql
+SELECT occurred_at, actor_sid, target_table, details_json
+FROM AUDIT_LOG_ENTRIES
+WHERE event_type = 'ADMIN_APPLY_ACCESS'
+ORDER BY seq;
+```
+
+Both queries are read-only. Where the rows should have been restricted, revoke the grant and grant the access again with a row scope. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
+
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
 A governed aggregation that groups by a column whose type cannot be grouped is refused with the fixed `AGGREGATION_NOT_SUPPORTED` answer. Every refusal writes one Required-tier audit entry with event type `AGGREGATE_QUERY` and decision `DENY`. The details of that entry carry, in this order, `is_allowed`, `reasons`, `group_by`, `filter`, `refusal_reason` and `group_key_type_family`.
@@ -561,15 +595,15 @@ Owners and administrators see the exact numbers. Other callers get the day of th
 
 ---
 
-## 7. GDPR Art. 15 Right of Access Disclosures (DSGVO-Auskunft)
+## 7. Table Access Report (who queried a table)
 
 ### 7.1 Objective
-Respond to data subject access requests (DSGVO Art. 15 Abs. 1 Bst. c) or compliance audits regarding who has accessed sensitive or special category (Art. 9) data.
+Show which callers queried a table through the gateway in a time window, for example as one input for an audit or for the answer to a GDPR Art. 15 request. The report covers only accesses through this gateway. It is not a complete answer to such a request and makes no legal statement. The GraphQL field, the route and the option section keep their names (`gdprDataDisclosureReport`, `/api/v1/governance/gdpr/export-pdf`, `Gateway:GdprReport`).
 
 ### 7.2 Procedure
-Execute the `gdprDataDisclosureReport` query specifying the table or subject SID:
+Execute the `gdprDataDisclosureReport` query for the table:
 ```graphql
-query GetGdprDisclosureReport {
+query GetTableAccessReport {
   gdprDataDisclosureReport(
     domain: "healthcare"
     schema: "dbo"
@@ -593,7 +627,7 @@ query GetGdprDisclosureReport {
   }
 }
 ```
-Export results to CSV/PDF for compliance documentation.
+`GET /api/v1/governance/gdpr/export-pdf` returns the same report as PDF.
 
 The report lists the table-level audit entries of the table. SQL reads (WebSQL, Trino, REST data, Arrow, Parquet, async jobs, saved queries, MCP `query_sql`, metrics) write one `TABLE_QUERY` entry per accessed table next to their statement entry; cross-source statements write one source-read entry per table. Statement entries written before table-level entries existed name only their data source: when the evaluated window contains one, the report is marked incomplete (`isComplete: false`) with the reason in `incompletenessReasons`. A caller without authority over the table receives a partial report of their own accesses without sensitivity categories (also marked incomplete). An unknown table and a table the caller may not see answer with the same `NOT_FOUND` error.
 
@@ -616,30 +650,19 @@ If any pod logs `INSECURE GETTING-STARTED CONFIGURATION DETECTED` (the banner al
 
 ---
 
-## 9. Performance Benchmarks, Sizing & Capacity Planning
+## 9. Sizing & Capacity Planning
 
-### 9.1 Sizing Guidelines & Node Baselines
+### 9.1 Before you size a deployment
 
-Based on production load tests (Hetzner Dedicated AX-series, AMD EPYC / Ryzen 9, NVMe, 10 Gbps uplinks), the following profiles represent recommended production baselines:
+The project publishes no throughput or latency figures for governed queries. Measure your own workload with the scripts in `benchmarks/load` (method: [Benchmark Protocol](../benchmarks/protocol/README.md)) on the hardware and data sources you will run, and size from that result.
 
-| Workload Tier | Concurrent Clients | Target RPS | Recommended Pod Resources | Replica Count |
-| :--- | :--- | :--- | :--- | :--- |
-| **Small / Edge** | 50 – 200 | 1,000 – 3,000 | 1 vCPU, 1 GB RAM | 2 (HA) |
-| **Standard Enterprise** | 500 – 2,000 | 5,000 – 15,000 | 2 – 4 vCPU, 2 – 4 GB RAM | 3 – 5 |
-| **High-Throughput Analytics** | 2,000 – 10,000 | 20,000 – 50,000+ | 8 vCPU, 8 – 16 GB RAM | 5 – 10 (HPA) |
+### 9.2 Requirements for more than one replica
 
-> **Replica count:** more than one replica requires `GovernanceDb:Provider = PostgreSql` (any other provider than PostgreSql or SqlServer fails startup) and, outside Development, `Caching:Redis:Enabled = true` for cluster-wide cache/epoch and token-revocation propagation. The PostgreSQL connection must use TLS with certificate verification (`SSL Mode=VerifyFull` or `VerifyCA`; DEP-7) and a dedicated account; apply the schema with `GovernanceDb:MigrationConnectionString` and give the runtime role only the rights it needs (INSERT/SELECT on `AUDIT_LOG_ENTRIES` plus `USAGE` on its sequence; no UPDATE/DELETE/TRUNCATE).
-
-### 9.2 Latency Budgets & SLA Targets
-
-* **L1 Cache Hit (In-Memory Policy):** P50 < 0.2 ms, P99 < 1.0 ms
-* **L2 Cache Hit (Redis Roundtrip):** P50 < 1.5 ms, P99 < 4.0 ms
-* **End-to-End GraphQL Request (with RLS Pushdown):** P50 < 4.0 ms, P95 < 9.0 ms, P99 < 15.0 ms
-* **Arrow IPC Stream (Chunk Egress):** 250 MB/s per core sustained zero-copy throughput
+More than one replica requires `GovernanceDb:Provider = PostgreSql` (any other provider than PostgreSql or SqlServer fails startup) and, outside Development, `Caching:Redis:Enabled = true` for cluster-wide cache/epoch and token-revocation propagation. The PostgreSQL connection must use TLS with certificate verification (`SSL Mode=VerifyFull` or `VerifyCA`; DEP-7) and a dedicated account; apply the schema with `GovernanceDb:MigrationConnectionString` and give the runtime role only the rights it needs (INSERT/SELECT on `AUDIT_LOG_ENTRIES` plus `USAGE` on its sequence; no UPDATE/DELETE/TRUNCATE).
 
 ### 9.3 Runtime & Kestrel Concurrency Configuration
 
-For high-throughput environments, configure ASP.NET Core Kestrel limits in `appsettings.json` under `Gateway:Hosting`:
+Configure ASP.NET Core Kestrel limits in `appsettings.json` under `Gateway:Hosting`:
 ```json
 "Gateway": {
   "Hosting": {
@@ -653,19 +676,19 @@ For high-throughput environments, configure ASP.NET Core Kestrel limits in `apps
 * **Host allow-list (`Gateway:Hosting:AllowedHosts`):** Required outside Development; the gateway refuses to start when the list is empty or contains the bare wildcard `*`. Entries are an exact host (`gateway.corp.example`), `host:port` (that port only) or `*.suffix` (sub-domains only). The `Host` header (the forwarded host when `Gateway:ReverseProxy:Enabled` is true) must match an entry, otherwise the request is answered with `400`. `/health*` is exempt so probes that send the pod IP as `Host` keep working. The CSRF `Origin`/`Referer` check uses the same list (in addition to `Gateway:GraphQL:TrustedOrigins`); `Origin == Host` alone is not trusted. In Development an empty list accepts loopback names only (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`); other host names such as a compose service name must be listed. Helm: `gateway.allowedHosts` (defaults to the ingress hosts); environment variable form: `Gateway__Hosting__AllowedHosts__0`.
 * **Garbage Collection:** Ensure Server GC is enabled in container runtime (`DOTNET_gcServer=1`).
 * **Connection Pooling:** Set upstream database `MaxPoolSize` according to pod replica count to avoid exhausting database connection pools (`MaxPoolSize=100` per pod on typical setups); see section 9.5 for the source settings.
-* **Redis Sizing:** Maintain an active connection pool with `abortConnect=false` and keep-alive pings enabled; L2 policy cache size rarely exceeds 200 MB even with 50,000 active consents.
+* **Redis Sizing:** Maintain an active connection pool with `abortConnect=false` and keep-alive pings enabled.
 
 
 ### 9.4 Sizing for 5,000 Named Users
 
-Reference workload: 5,000 named users (plus about 50 service principals), 10% concurrently active, 1 request per 10 seconds per active user (about 50 rps steady), a peak factor of 10 plus about 100 rps of agents, ETL and MCP, giving a **design peak of about 600 rps cluster-wide** with about 2.5 tables per request; 20 to 50 group SIDs per token; 2,000 to 10,000 governed tables.
+Reference workload for planning: 5,000 named users (plus about 50 service principals), 10% concurrently active, 1 request per 10 seconds per active user (about 50 rps steady), a peak factor of 10 plus about 100 rps of agents, ETL and MCP, so a design peak of about 600 rps cluster-wide with about 2.5 tables per request; 20 to 50 group SIDs per token; 2,000 to 10,000 governed tables. This is the load to test for, not a measured capacity.
 
-| Resource | Recommendation |
+| Resource | Setting |
 | :--- | :--- |
-| Gateway replicas | **3 × 4 vCPU / 8 GB** (2 would carry the load; 3 for HA). Expected hot-path CPU about 1.5 to 3 cores cluster-wide. |
-| Gateway memory | About 1.5 to 2.5 GB steady per replica with the bounded caches. Keep `Caching:L1MemoryCache:SizeLimitMb` at 512 (it bounds the shared memory cache and the consent decision cache separately); leave headroom for buffered exports. |
-| Governance database | PostgreSQL (or SQL Server) with the consent indexes of the baseline ([F-GOV-12](features/f-gov-12-multi-engine-governance-storage.md)). Default pool of 100 connections per replica; verify `replicas × pool ≤ max_connections − headroom`. Audit load is about 5 to 10 batch commits per second at peak instead of one round trip per row. |
-| Redis | Standalone or Redis Cluster (epoch reads are single-key and Cluster-safe). About 2,000 ops/s at peak; the 150 ms staleness budget saves one round trip per request for non-sensitive tables. Enable AOF persistence (F-OPS-02). |
+| Gateway replicas | At least 2 for availability, 3 to keep capacity during a rolling update. Start the load test with 4 vCPU / 8 GB per replica and adjust to the result. |
+| Gateway memory | Keep `Caching:L1MemoryCache:SizeLimitMb` at 512 (it bounds the shared memory cache and the consent decision cache separately); leave headroom for buffered exports. |
+| Governance database | PostgreSQL (or SQL Server) with the consent indexes of the baseline ([F-GOV-12](features/f-gov-12-multi-engine-governance-storage.md)). Default pool of 100 connections per replica; verify `replicas × pool ≤ max_connections − headroom`. Audit entries are written in batch commits instead of one round trip per row; measure the ceiling as described in section 4.aj.1. |
+| Redis | Standalone or Redis Cluster (epoch reads are single-key and Cluster-safe). The staleness budget of epoch reads saves one round trip per request for non-sensitive tables. Enable AOF persistence (F-OPS-02). |
 | Basic-auth clients | Set `Authentication:BasicAuth:MarkerKeyRef` so BI tools pay the password hash once per cluster, not once per replica. |
 | Source databases | Size `Max Pool Size` per source as source capacity divided by the replica count; concurrency per node is bounded by the Interactive resource group (50). |
 | Async jobs | Per-node limits apply (`MaxConcurrentJobs` etc., section 4.ag); raise them per node size and use a shared scratch volume when exports are common. |

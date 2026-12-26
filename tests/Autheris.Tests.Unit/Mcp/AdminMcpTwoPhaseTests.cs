@@ -106,7 +106,6 @@ public sealed class AdminMcpTwoPhaseTests
                         ["customer_email"] = "mask",   // Sensitive PII masked
                         ["total_amount"] = "clear"
                     },
-                    RowFilter: "country = 'DE'",
                     ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
             },
             Reason: "Q4 financial audit");

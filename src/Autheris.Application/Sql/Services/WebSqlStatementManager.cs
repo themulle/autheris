@@ -390,21 +390,23 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             // the body always starts (no token on Task.Run), so the reservation is settled on every path: success, failure and a
             // cancellation that arrives before or during the work. Settling twice is a no-op.
             using var scope = _scopeFactory.CreateScope();
+            using var staleReads = Autheris.Application.Products.StaleReads.Collect();
             try
             {
                 sessionToken.ThrowIfCancellationRequested();
-                await binding.CaptureEpochAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
+                await binding.BeginAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
                 TablePolicySnapshots.Collect(binding);
                 binding.SetReferenced(scope.ServiceProvider.GetService<ISqlEngine>() is { } engine
                     ? (await AnalyzeForCostAsync(scope.ServiceProvider, engine, request, sessionToken).ConfigureAwait(false))?.ReferencedTables
                     : null);
                 var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, binding, sessionToken).ConfigureAwait(false);
+                prepared = prepared with { StaleAsOf = staleReads.AsOf };
                 if (_clusterStore is not null)
                 {
                     var finishedStatus = new StatementExecutionStatus(
                         statementId, "FINISHED", prepared.Columns, prepared.Data, sw.ElapsedMilliseconds,
                         Failure: null, Truncated: prepared.Truncated, ColumnTypes: prepared.ColumnTypes,
-                        CreatedAt: createdAt);
+                        CreatedAt: createdAt) { StaleAsOf = prepared.StaleAsOf };
                     await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, finishedStatus, _clusterStore.UtcNow).ConfigureAwait(false);
                 }
 
@@ -524,7 +526,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 session.StatementId, "FINISHED", prepared.Columns, prepared.Data, elapsedMillis,
                 Failure: null,
                 Truncated: prepared.Truncated,
-                ColumnTypes: prepared.ColumnTypes);
+                ColumnTypes: prepared.ColumnTypes) { StaleAsOf = prepared.StaleAsOf };
         }
 
         return new StatementExecutionStatus(session.StatementId, "RUNNING", null, null, elapsedMillis);
@@ -555,7 +557,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         if (await TryExecuteMetadataAsync(scope.ServiceProvider, request, user, sessionToken).ConfigureAwait(false) is { } metadataAnswer)
         {
             binding.SetRepeat(MetadataRepeat(request, metadataAnswer));
-            return PrepareStatementResult(metadataAnswer);
+            return PrepareStatementResult(TrinoDescribeOutput.Apply(request, metadataAnswer));
         }
 
         var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
@@ -564,7 +566,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
             var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             budget.EnsureWithinBudget(result);
-            return PrepareStatementResult(result);
+            return PrepareStatementResult(TrinoDescribeOutput.Apply(request, result));
         }
         finally
         {
@@ -591,7 +593,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(services));
             metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
                 request.Sql, user, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
-                services.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);
+                services.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), request.TrinoSession, request.Parameters, sessionToken).ConfigureAwait(false);
         }
         if (metadataResult != null)
         {
@@ -935,7 +937,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         IReadOnlyList<string> Columns,
         IReadOnlyList<IReadOnlyList<object?>> Data,
         IReadOnlyList<TrinoColumnType> ColumnTypes,
-        bool Truncated);
+        bool Truncated,
+        DateTimeOffset? StaleAsOf = null);
 
     private sealed class StatementSession(
         string statementId,

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Autheris.Application.Security;
 using Autheris.Application.Sql.Services;
 
 internal sealed record WebSqlMaterializationHandlePayload(
@@ -40,7 +41,7 @@ public sealed class WebSqlMaterializationHandleCodec
         var payloadEncoded = Base64Url.EncodeToString(payloadBytes);
         var mac = ComputeMac(payloadBytes, userSid);
         var macEncoded = Base64Url.EncodeToString(mac);
-        return payloadEncoded + "." + macEncoded;
+        return GatewayMintedValues.Mark(payloadEncoded + "." + macEncoded);
     }
 
     public bool TryDecode(
@@ -103,6 +104,8 @@ public sealed class WebSqlMaterializationHandleCodec
             return false;
         }
 
+        // The signature proves that the gateway minted the handle: the status answer links back to it.
+        GatewayMintedValues.Mark(handle);
         materializationId = payload.Id;
         absoluteExpiresAt = DateTimeOffset.FromUnixTimeSeconds(payload.AbsoluteExpiresUnixSeconds);
         return true;

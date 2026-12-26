@@ -29,7 +29,20 @@ public sealed class ErrorCodeRegistry : IErrorCodeRegistry
         "EXCEEDED_TIME_LIMIT",
         "QUERY_QUEUE_FULL",
         "GENERIC_INTERNAL_ERROR",
-        "AUTHERIS_ROW_LIMIT"
+        "AUTHERIS_ROW_LIMIT",
+        "AUTHERIS_STALE_DATA",
+        "NOT_FOUND",
+        "SCHEMA_NOT_FOUND",
+        "TABLE_NOT_FOUND",
+        "MISSING_CATALOG_NAME",
+        "MISSING_SCHEMA_NAME",
+        "TYPE_MISMATCH",
+        "INVALID_LITERAL",
+        "AMBIGUOUS_NAME",
+        "INVALID_ARGUMENTS",
+        "TOO_MANY_ARGUMENTS",
+        "INVALID_PARAMETER_USAGE",
+        "STACK_OVERFLOW"
     ];
 
     private static readonly Dictionary<string, string> TrinoEquivalents = new(StringComparer.Ordinal)
@@ -45,7 +58,8 @@ public sealed class ErrorCodeRegistry : IErrorCodeRegistry
     private static readonly Dictionary<string, string> TrinoMessages = new(StringComparer.Ordinal)
     {
         ["USER_CANCELED"] = "The query was canceled.",
-        ["AUTHERIS_ROW_LIMIT"] = "The result was truncated at the gateway row limit."
+        ["AUTHERIS_ROW_LIMIT"] = "The result was truncated at the gateway row limit.",
+        ["AUTHERIS_STALE_DATA"] = "A data product could not be refreshed; its rows are older than its load mode allows."
     };
 
     public static ErrorCodeRegistry Instance { get; } = new();

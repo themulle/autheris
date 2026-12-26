@@ -62,43 +62,23 @@ public sealed class LayerSecurityAuditRemediationTests
         var policyMock = Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>();
         var metadataMock = Substitute.For<ITableMetadataRepository>();
         var maskingMock = Substitute.For<IColumnMaskingProvider>();
-        var epochMock = Substitute.For<IEpochValidationService>();
 
         var table = new TableIdentifier("corp", "sales", "orders");
 
         // Policy allows read but with RLS filter: department = 'HR'
         policyMock.DecideAsync(Arg.Any<Autheris.Application.Policy.Pdp.AccessRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TableAccessDecision>(TableAccessDecision.Allowed(
-                table,
-                new Dictionary<string, ColumnAccessLevel>(),
-                rowFilterSql: "department = 'HR'",
-                hasUnconstrainedColumnAllow: true)));
+            .Returns(new ValueTask<TableAccessDecision>(Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Filtered(table, "department = 'HR'")));
 
-        // SEC H-09: Consent decision first (allowed, unconstrained), Casbin RLS filter as additional gate.
         metadataMock.GetTableMetadataAsync(table, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableMetadata?>(new TableMetadata
             {
                 Identifier = table,
                 Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "department" }]
             }));
-        var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
-        var resolution = Substitute.For<IConsentResolutionService>();
-        resolution.ResolveAccess(
-                Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(),
-                Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
-            .Returns(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
-
         var enforcer = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
             policyMock,
             metadataMock,
-            maskingMock,
-            epochMock,
-            consentRepo,
-            resolution,
-            Substitute.For<IConsentCacheService>());
+            maskingMock);
 
         // SEC H-09: A subscriber without subject identifier is denied, therefore the principal carries a SID.
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "TestAuth"));

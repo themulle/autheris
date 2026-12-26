@@ -39,20 +39,6 @@ public static partial class GovernanceEndpoints
     private const string PlatformScope = "platform";
     internal const string AuditRouteId = "governance.audit";
 
-    internal static async Task<IResult> GetArticle10CertificateAsync(IEuAiActAuditExporter exporter, HttpContext context)
-    {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
-        if (!isPrivileged)
-        {
-            return ApiProblems.Forbidden(httpContext: context);
-        }
-
-        var cert = await exporter.GenerateCertificateAsync(context.RequestAborted).ConfigureAwait(false);
-        context.Response.Headers["X-Certificate-Id"] = cert.CertificateId;
-        context.Response.Headers["X-Integrity-Seal"] = cert.IntegritySealSha256;
-        return Results.Ok(cert);
-    }
-
     internal static async Task<IResult> ListAuditPageAsync(
         HttpContext context,
         IAuditLogRepository auditRepository,
@@ -193,13 +179,7 @@ public static partial class GovernanceEndpoints
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
-        // F-AI-12-B: EU AI Act Article 10 Compliance Certificate Endpoint
-        app.MapGet("/api/v1/governance/eu-ai-act/article-10-certificate", (
-            IEuAiActAuditExporter exporter,
-            HttpContext context) => GetArticle10CertificateAsync(exporter, context)).RequireAuthorization(GatewayPolicies.ComplianceCertificateRead)
-          .WithAudit(AuditLevel.Full, AuditEventTypes.MetadataExport);
-
-        // GDPR Article 15 PDF Export for Data Protection Officers (DSB)
+        // The table access report (who queried a table) as PDF.
         app.MapGet("/api/v1/governance/gdpr/export-pdf", (
             string? domain,
             string? schema,
@@ -272,7 +252,7 @@ public static partial class GovernanceEndpoints
             // MISC-11: no table scope means no honest report; never a report that implies completeness.
             return ApiProblems.Unprocessable(
                 GdprSubjectScopeUnresolvedException.ErrorCode,
-                "The GDPR report scope cannot be resolved: name the table that holds the data subject's data.",
+                "The report scope cannot be resolved: name the table that holds the data subject's data.",
                 context);
         }
 

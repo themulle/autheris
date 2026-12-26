@@ -94,8 +94,9 @@ public sealed partial class AsyncQueryJobManager
                 await FailForbiddenAsync(job, userSid, $"Async job result download denied by governance policy ({denyReason}).", "Access to async job result is denied by governance policy.", ct).ConfigureAwait(false);
             }
 
-            if (job.SubmittedTableSnapshots is { Count: > 0 } snapshots &&
-                (!snapshots.TryGetValue(tableId.ToString(), out var snapshot) || !TablePolicySnapshots.IsCompatible(snapshot, decision, meta!)))
+            // a job whose policy was not recorded cannot be compared with the policy of now
+            if (job.SubmittedTableSnapshots is not { } snapshots || !snapshots.TryGetValue(tableId.ToString(), out var snapshot) ||
+                !TablePolicySnapshots.IsCompatible(snapshot, decision, meta!))
                 await FailForbiddenAsync(job, userSid, $"Async job result download denied: column masking or row-level policy changed for '{tableId}' since execution.", "Access to async job result is denied because column or row protections changed since execution.", ct).ConfigureAwait(false);
         }
     }

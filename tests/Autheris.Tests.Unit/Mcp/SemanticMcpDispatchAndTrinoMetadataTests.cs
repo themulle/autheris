@@ -275,7 +275,7 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
         var colsResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
             "SELECT * FROM information_schema.columns", user, tableRepo, consentRepo, null, null, visibility);
         colsResult.Should().NotBeNull();
-        colsResult!.Columns.Should().BeEquivalentTo(["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"]);
+        colsResult!.Columns.Should().BeEquivalentTo(["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "column_default", "is_nullable", "data_type"]);
         colsResult.Rows.Select(r => r["column_name"]?.ToString()).Should().BeEquivalentTo(["id", "amount"]);
         colsResult.Rows.Select(r => r["table_name"]?.ToString()).Should().NotContain("salaries");
     }
