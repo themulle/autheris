@@ -108,8 +108,8 @@ public sealed class EnforcementEngineTests : IDisposable
 
     private Observation RunMemory(TableAccessDecision decision, EnforcementCase c)
     {
-        var rows = InMemoryDecisionApplier.FilterRows(
-            [.. _rows.Select(r => (IReadOnlyDictionary<string, object?>)Columns.ToDictionary(column => column, column => EnforcementHost.Typed(Facts.Column(column), r[column])))], decision, Metadata);
+        var rows = EffectiveTablePolicy.Of(decision, Metadata).FilterRows(
+            [.. _rows.Select(r => (IReadOnlyDictionary<string, object?>)Columns.ToDictionary(column => column, column => EnforcementHost.Typed(Facts.Column(column), r[column])))]);
         var masking = new ColumnMaskingProvider(Options);
         return new Observation([.. rows.Select(r => Canon.Row(InMemoryDecisionApplier.ApplyColumnPolicy(r, decision, Metadata, masking, [.. c.Request.Columns!])))]);
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Services;
 using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Common;
@@ -110,9 +111,9 @@ public static class GovernedConnectorReader
         // CR-10 (D-12): a table that cannot attest and carries a Virtual Filter predicate without an enforcement (OData, REST
         // and the other channels, which do not federate) is denied before the upstream is read: no egress for nothing and
         // no unauthorized row in gateway memory. After the read the same check would deny, too late.
-        if (!mayAttest && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+        if (!mayAttest)
         {
-            GatewayExecutionService.EnsureInMemoryFilterIsEnforceable(decision);
+            EffectiveTablePolicy.Of(decision, metadata).EnsureRowsCanBeFiltered();
         }
 
         var rawRows = policy.SkipUpstream
@@ -234,9 +235,10 @@ public static class GovernedConnectorReader
             effectiveDecision = effectiveDecision.WithoutEnforcedVirtualFilters(enforcement.Bindings);
         }
 
-        if (!mayAttest && !string.IsNullOrWhiteSpace(effectiveDecision.CombinedRowFilterSql))
+        var effectivePolicy = EffectiveTablePolicy.Of(effectiveDecision, metadata);
+        if (!mayAttest)
         {
-            GatewayExecutionService.EnsureInMemoryFilterIsEnforceable(effectiveDecision);
+            effectivePolicy.EnsureRowsCanBeFiltered();
         }
 
         long cumulativeEstimatedBytes = 0;
@@ -254,13 +256,7 @@ public static class GovernedConnectorReader
 
             // Re-read attestation after splits/batches execute so attestations stamped during GetSplitsAsync or ReadBatchAsync take effect.
             var attestation = mayAttest ? session.Attestation : default;
-            if (!attestation.RlsPushdownExecuted && !string.IsNullOrWhiteSpace(effectiveDecision.CombinedRowFilterSql))
-            {
-                var singleList = new List<IReadOnlyDictionary<string, object?>>(1) { row };
-                var filtered = GatewayExecutionService.FilterRows(singleList, effectiveDecision, metadata);
-                if (filtered.Count == 0) continue;
-                row = filtered[0];
-            }
+            if (!attestation.RlsPushdownExecuted && !effectivePolicy.Admits(row)) continue;
 
             var projected = ProjectRow(row, metadata, effectiveDecision, policy, attestation.InDbColumnMaskingExecuted);
 
@@ -295,10 +291,11 @@ public static class GovernedConnectorReader
         ArgumentNullException.ThrowIfNull(policy);
 
         var filtered = rawRows as List<IReadOnlyDictionary<string, object?>> ?? new List<IReadOnlyDictionary<string, object?>>(rawRows);
-        if (!rlsPushdownExecuted && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+        if (!rlsPushdownExecuted)
         {
-            GatewayExecutionService.EnsureInMemoryFilterIsEnforceable(decision);
-            filtered = GatewayExecutionService.FilterRows(filtered, decision, metadata);
+            var rowPolicy = EffectiveTablePolicy.Of(decision, metadata);
+            rowPolicy.EnsureRowsCanBeFiltered();
+            filtered = rowPolicy.FilterRows(filtered);
         }
 
         var projected = new List<IReadOnlyDictionary<string, object?>>(filtered.Count);

@@ -398,6 +398,24 @@ public sealed class GovernancePolicyFactoryTests
         policy.Catalog.Resolve(Orders.ToQualifiedName()).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Security")]
+    public async Task DependentTable_OfAScopePerCell_IsCheckedLikeTheOneOfARowPolicy(bool active)
+    {
+        var scope = ((PolicyPredicateRowPolicy)CorrelatedPolicy()).Predicate;
+        var typed = new PerCellTablePolicy(
+            [new PerCellSignatureSpec(scope, false), new PerCellSignatureSpec(PolicyPredicate.DenyAll, true)], new Dictionary<string, PerCellColumnRule>(), null);
+        var cells = new Autheris.Application.Policy.RowScopes.PerCellColumnPolicy(typed, [], new HashSet<string>());
+        var factory = Factory(Catalog(Entry(Orders), Entry(Invoices)), out _, null, id => DependentMetadata(id, id.TableName != "invoices" || active));
+
+        var policy = await factory.CreateAsync(
+            Input(new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = Allowed(OrdersId) with { PerCellColumns = cells } }), CancellationToken.None);
+
+        (policy.Catalog.Resolve(Orders.ToQualifiedName()) is not null).ShouldBe(active);
+    }
+
     [Fact]
     public async Task DependentTable_WithoutGovernanceRecord_DeniesTheTableOfThePolicy()
     {

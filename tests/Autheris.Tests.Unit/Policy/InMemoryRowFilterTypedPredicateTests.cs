@@ -1,9 +1,11 @@
+using Autheris.Application.Policy.Enforcement;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Policy;
 using Autheris.Application.Services;
 using Autheris.Application.Sql.Policy;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Shouldly;
@@ -55,6 +57,10 @@ public sealed class InMemoryRowFilterTypedPredicateTests
 
     private static BinaryExpression Binary(Expression left, BinaryOperator op, Expression right) => new(left, op, right);
 
+    private static List<IReadOnlyDictionary<string, object?>> Filter(List<IReadOnlyDictionary<string, object?>> rows, IRowPolicy policy, TableMetadata table) =>
+        EffectiveTablePolicy.Of(TableAccessDecision.Allowed(Table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true).WithAdditionalRowPolicy(policy), table)
+            .FilterRows(rows);
+
     private static object?[] Ids(IEnumerable<IReadOnlyDictionary<string, object?>> rows) => rows.Select(r => r["id"]).ToArray();
 
     [Fact]
@@ -62,7 +68,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(Binary(Col("region"), BinaryOperator.Equal, Param("p1")), ("p1", "EU", SqlParameterType.String)));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 1 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 1 });
     }
 
     [Fact]
@@ -71,7 +77,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
         var unsupported = new FunctionCallExpression(new SqlQualifiedName("upper"), [Col("region")]);
         var policy = Policy(Predicate(Binary(unsupported, BinaryOperator.Equal, Str("EU"))));
 
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta).ShouldBeEmpty();
+        Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), policy, Meta));
     }
 
     [Fact]
@@ -83,7 +89,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
             BinaryOperator.Or,
             Binary(unsupported, BinaryOperator.Equal, Str("EU")));
 
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(Predicate(expression)), Meta).ShouldBeEmpty();
+        Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), Policy(Predicate(expression)), Meta));
     }
 
     [Fact]
@@ -91,7 +97,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(Binary(Col("secret"), BinaryOperator.Equal, Str("x"))));
 
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta).ShouldBeEmpty();
+        Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), policy, Meta));
     }
 
     [Fact]
@@ -99,7 +105,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var notEu = Policy(Predicate(Binary(Col("region"), BinaryOperator.NotEqual, Str("EU"))));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), notEu, Meta)).ShouldBe(new object?[] { 2, 4 });
+        Ids(Filter(Rows(), notEu, Meta)).ShouldBe(new object?[] { 2, 4 });
     }
 
     [Fact]
@@ -107,7 +113,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(new UnaryExpression(UnaryOperator.IsNull, Col("region"))));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 3 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 3 });
     }
 
     [Fact]
@@ -115,7 +121,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(new UnaryExpression(UnaryOperator.Not, Binary(Col("region"), BinaryOperator.Equal, Str("EU")))));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 2, 4 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 2, 4 });
     }
 
     [Fact]
@@ -126,16 +132,14 @@ public sealed class InMemoryRowFilterTypedPredicateTests
             BinaryOperator.Or,
             Binary(Col("id"), BinaryOperator.Equal, Int(3)));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(Predicate(expression)), Meta)).ShouldBe(new object?[] { 2, 3 });
+        Ids(Filter(Rows(), Policy(Predicate(expression)), Meta)).ShouldBe(new object?[] { 2, 3 });
     }
 
     [Fact]
     public void ComparisonOfDifferentKinds_DeniesAllRows_NoImplicitCoercion()
     {
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(Predicate(Binary(Col("id"), BinaryOperator.Equal, Str("1")))), Meta))
-            .ShouldBeEmpty();
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(Predicate(Binary(Col("region"), BinaryOperator.Equal, Int(1)))), Meta))
-            .ShouldBeEmpty();
+        Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), Policy(Predicate(Binary(Col("id"), BinaryOperator.Equal, Str("1")))), Meta));
+        Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), Policy(Predicate(Binary(Col("region"), BinaryOperator.Equal, Int(1)))), Meta));
     }
 
     [Fact]
@@ -143,7 +147,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(Binary(Col("id"), BinaryOperator.Equal, Param("p1", SqlParameterType.Int64)), ("p1", 2L, SqlParameterType.Int64)));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 2 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 2 });
     }
 
     [Fact]
@@ -152,8 +156,8 @@ public sealed class InMemoryRowFilterTypedPredicateTests
         var inList = new InListExpression(Col("region"), [Str("EU"), Str("US")], false);
         var notIn = new InListExpression(Col("region"), [Str("EU"), Str("US")], true);
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(Predicate(inList)), Meta)).ShouldBe(new object?[] { 1, 2 });
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(Predicate(notIn)), Meta)).ShouldBe(new object?[] { 4 });
+        Ids(Filter(Rows(), Policy(Predicate(inList)), Meta)).ShouldBe(new object?[] { 1, 2 });
+        Ids(Filter(Rows(), Policy(Predicate(notIn)), Meta)).ShouldBe(new object?[] { 4 });
     }
 
     [Fact]
@@ -161,7 +165,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(new BetweenExpression(Col("id"), Int(2), Int(3), false)));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 2, 3 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 2, 3 });
     }
 
     [Fact]
@@ -169,7 +173,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(new LikeExpression(Col("region"), Str("EU%"))));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 1, 4 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 1, 4 });
     }
 
     [Fact]
@@ -177,7 +181,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(new LikeExpression(Col("region"), Param("p1")), ("p1", "%", SqlParameterType.String)));
 
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta).ShouldBeEmpty();
+        Filter(Rows(), policy, Meta).ShouldBeEmpty();
     }
 
     [Fact]
@@ -185,7 +189,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var policy = Policy(Predicate(new LikeExpression(Col("region"), Param("p1", like: true)), ("p1", "EU%", SqlParameterType.String)));
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), policy, Meta)).ShouldBe(new object?[] { 1, 4 });
+        Ids(Filter(Rows(), policy, Meta)).ShouldBe(new object?[] { 1, 4 });
     }
 
     [Fact]
@@ -198,13 +202,13 @@ public sealed class InMemoryRowFilterTypedPredicateTests
         };
         var policy = Policy(Predicate(new UnaryExpression(UnaryOperator.IsNull, Col("region"))));
 
-        InMemoryRowFilterEvaluator.FilterRows(rows, policy, Meta).ShouldBeEmpty();
+        Filter(rows, policy, Meta).ShouldBeEmpty();
     }
 
     [Fact]
     public void DenyAllPolicy_ReturnsNoRows()
     {
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), Policy(PolicyPredicate.DenyAll), Meta).ShouldBeEmpty();
+        Filter(Rows(), Policy(PolicyPredicate.DenyAll), Meta).ShouldBeEmpty();
     }
 
     [Fact]
@@ -215,7 +219,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
             .WithAdditionalRowPolicy(policy);
 
         decision.RowPolicy.ShouldNotBeNull();
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), decision, Meta)).ShouldBe(new object?[] { 2 });
+        Ids(EffectiveTablePolicy.Of(decision, Meta).FilterRows(Rows())).ShouldBe(new object?[] { 2 });
     }
 
     [Fact]
@@ -228,7 +232,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
             CombinedRowFilterSql = "1 = 1"
         };
 
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), decision, Meta).ShouldBeEmpty();
+        Should.Throw<GatewayForbiddenException>(() => EffectiveTablePolicy.Of(decision, Meta).FilterRows(Rows()));
     }
 
     [Fact]
@@ -236,7 +240,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var decision = TableAccessDecision.Allowed(Table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
 
-        InMemoryRowFilterEvaluator.FilterRows(Rows(), decision, Meta).Count.ShouldBe(4);
+        EffectiveTablePolicy.Of(decision, Meta).FilterRows(Rows()).Count.ShouldBe(4);
     }
 
     [Fact]
@@ -244,6 +248,6 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     {
         var decision = TableAccessDecision.Allowed(Table, new Dictionary<string, ColumnAccessLevel>(), "region = 'EU'", true);
 
-        Ids(InMemoryRowFilterEvaluator.FilterRows(Rows(), decision, Meta)).ShouldBe(new object?[] { 1 });
+        Ids(EffectiveTablePolicy.Of(decision, Meta).FilterRows(Rows())).ShouldBe(new object?[] { 1 });
     }
 }

@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Policy;
 
+using Autheris.Application.Policy.Enforcement;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -123,7 +124,7 @@ public sealed class TypedRowPolicyLiftTests
             new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU", ["amount"] = 5 },
             new Dictionary<string, object?> { ["id"] = 3, ["region"] = "US", ["amount"] = 20 }
         };
-        InMemoryRowFilterEvaluator.FilterRows(rows, decision, OrdersMeta)
+        EffectiveTablePolicy.Of(decision, OrdersMeta).FilterRows(rows)
             .Select(r => r["id"])
             .ShouldBe(new object?[] { 1 });
     }
@@ -183,12 +184,12 @@ public sealed class TypedRowPolicyLiftTests
         };
 
         var canonical = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "region = 'EU'", hasUnconstrainedColumnAllow: true);
-        InMemoryRowFilterEvaluator.FilterRows(rows, canonical, OrdersMeta)
+        EffectiveTablePolicy.Of(canonical, OrdersMeta).FilterRows(rows)
             .Select(r => r["id"])
             .ShouldBe(new object?[] { 1 });
 
         var bracketed = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "[region] = 'EU'", hasUnconstrainedColumnAllow: true);
-        InMemoryRowFilterEvaluator.FilterRows(rows, bracketed, OrdersMeta)
+        EffectiveTablePolicy.Of(bracketed, OrdersMeta).FilterRows(rows)
             .Select(r => r["id"])
             .ShouldBe(new object?[] { 1 });
 
@@ -196,14 +197,14 @@ public sealed class TypedRowPolicyLiftTests
         {
             RowFilterParameters = new Dictionary<string, object?> { ["@__gql_rls_0"] = "US" }
         };
-        InMemoryRowFilterEvaluator.FilterRows(rows, parameterized, OrdersMeta)
+        EffectiveTablePolicy.Of(parameterized, OrdersMeta).FilterRows(rows)
             .Select(r => r["id"])
             .ShouldBe(new object?[] { 3 });
 
         var unbound = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "\"region\" = @__gql_rls_0", hasUnconstrainedColumnAllow: true);
-        InMemoryRowFilterEvaluator.FilterRows(rows, unbound, OrdersMeta).ShouldBeEmpty();
+        EffectiveTablePolicy.Of(unbound, OrdersMeta).FilterRows(rows).ShouldBeEmpty();
 
         var invalid = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "EXISTS (SELECT 1 FROM other)", hasUnconstrainedColumnAllow: true);
-        InMemoryRowFilterEvaluator.FilterRows(rows, invalid, OrdersMeta).ShouldBeEmpty();
+        EffectiveTablePolicy.Of(invalid, OrdersMeta).FilterRows(rows).ShouldBeEmpty();
     }
 }

@@ -176,6 +176,22 @@ public sealed class AggregationPlannerRoutingTests
         await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Security")]
+    public async Task Aggregation_NonSqlSource_WithARowPolicyThatNeedsADatabase_IsRefusedBeforeTheRead(bool mandatory)
+    {
+        var executor = new CountingExecutor(3, DataSourceType.HttpDeclarative);
+        var keySource = Policy.Enforcement.EffectiveTablePolicyTests.KeySourcePolicy();
+        var decision = mandatory ? Decision().WithMandatoryPredicate(keySource, ["vf_keys"]) : Decision().WithAdditionalRowPolicy(keySource);
+        var (service, _, _) = Create([], executor, type: DataSourceType.HttpDeclarative);
+
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayForbiddenException>(() => service.ExecuteAggregationAsync(Principal(), Query() with { PreEvaluatedDecision = decision.AsPdpEvaluated() }));
+
+        executor.Calls.ShouldBe(0);
+    }
+
     [Fact]
     public async Task Aggregation_PlannerCutsGroups_SetsTruncated()
     {

@@ -81,13 +81,9 @@ public sealed class LakehouseDataSourceExecutor : ILakehouseDataSourceExecutor, 
         // SEC EX-04: Evaluate RLS row-filter BEFORE column masking so that comparison predicates
         // (such as "region <> 'US'") evaluate against raw, unmasked values instead of "REDACTED" / "0".
         var rlsExecuted = false;
-        if (!string.IsNullOrWhiteSpace(context.AccessDecision.CombinedRowFilterSql))
+        if (context.AccessDecision.HasRowFilter)
         {
-            Autheris.Application.Services.GatewayExecutionService.EnsureInMemoryFilterIsEnforceable(context.AccessDecision);
-            rawRows = Autheris.Application.Services.GatewayExecutionService.FilterRows(
-                rawRows,
-                context.AccessDecision,
-                context.Metadata);
+            rawRows = EffectiveTablePolicy.Of(context.AccessDecision, context.Metadata).FilterRows(rawRows);
             rlsExecuted = true;
         }
 

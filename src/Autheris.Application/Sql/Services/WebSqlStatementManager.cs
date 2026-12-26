@@ -400,7 +400,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             {
                 sessionToken.ThrowIfCancellationRequested();
                 await binding.BeginAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
-                TablePolicySnapshots.Collect(binding);
+                StoredResultGate.Collect(binding);
                 binding.SetReferenced(scope.ServiceProvider.GetService<ISqlEngine>() is { } engine
                     ? (await AnalyzeForCostAsync(scope.ServiceProvider, engine, request, sessionToken).ConfigureAwait(false))?.ReferencedTables
                     : null);

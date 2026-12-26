@@ -2,6 +2,7 @@ namespace Autheris.Domain.Interfaces;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 
@@ -37,9 +38,13 @@ public sealed record TableAccessDecision(
     public IRowPolicy? RowPolicy { get; internal init; }
 
     /// <summary>
-    /// True when the decision carries any row-level restriction (typed <see cref="RowPolicy"/> or text <see cref="CombinedRowFilterSql"/>).
+    /// The one answer to "does the caller see only a part of the rows": true for a typed <see cref="RowPolicy"/>, a filter that exists as text
+    /// and a mandatory policy. Scopes that decide about cells only (<see cref="PerCellColumns"/>) do not count.
     /// </summary>
-    public bool HasRowFilter => RowPolicy is not null || !string.IsNullOrWhiteSpace(CombinedRowFilterSql);
+    public bool HasRowFilter => RowPolicy is not null || !string.IsNullOrWhiteSpace(CombinedRowFilterSql) || HasMandatoryRowPolicy;
+
+    /// <summary>True when a mandatory row policy (Virtual Filter) applies, typed or as text.</summary>
+    public bool HasMandatoryRowPolicy => MandatoryRowPolicy is not null || !string.IsNullOrWhiteSpace(MandatoryRowPredicateSql);
 
     /// <summary>
     /// The inputs of the consent row filter (WP-X0l). The decision cache keeps them, so a cached decision can be turned into a typed
@@ -250,9 +255,23 @@ public sealed record TableAccessDecision(
                 : Denied(Table, TypedRowPolicyRequiredReason);
         }
 
-        return string.Equals(CombinedRowFilterSql, RowPolicy.Project().Sql, StringComparison.Ordinal)
+        return string.Equals(CombinedRowFilterSql, RowPolicy.Project().Sql, StringComparison.Ordinal) && MandatoryFormsAgree()
             ? this
             : Denied(Table, TypedRowPolicyRequiredReason);
+    }
+
+    /// <summary>The text of the mandatory policy is the projection of its typed form, and the decision binds every parameter to the same value.</summary>
+    private bool MandatoryFormsAgree()
+    {
+        if (MandatoryRowPredicateSql is null)
+        {
+            return true;
+        }
+
+        var text = MandatoryRowPolicy?.Project();
+        return text is not null && string.Equals(text.Sql, MandatoryRowPredicateSql, StringComparison.Ordinal)
+            && text.Parameters.All(p => RowFilterParameters is not null && RowFilterParameters.TryGetValue(p.Key, out var bound)
+                && (bound is byte[] a && p.Value is byte[] b ? a.AsSpan().SequenceEqual(b) : Equals(bound, p.Value)));
     }
 
     /// <summary>
@@ -743,9 +762,7 @@ public sealed record TableAccessDecision(
     public bool RestrictsRawAccess(TableMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        return !string.IsNullOrWhiteSpace(CombinedRowFilterSql)
-            || !string.IsNullOrWhiteSpace(MandatoryRowPredicateSql)
-            || RowPolicy is not null
+        return HasRowFilter
             || PerCellColumns is not null
             || ColumnAccess.Values.Any(static level => level != ColumnAccessLevel.Clear)
             || !HasUnconstrainedColumnAllow
