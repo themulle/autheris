@@ -429,8 +429,7 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         else if (HttpTableOutcome(error.Exception) is { } httpOutcome)
         {
             gatewayOutcome = true;
-            var text = error.Exception is Autheris.Domain.Exceptions.HttpPageLimitExceededException ? error.Exception.Message : FixedClientMessage(httpOutcome)!;
-            error = MapGatewayOutcome(error, text, httpOutcome);
+            error = MapGatewayOutcome(error, FixedClientMessage(httpOutcome)!, httpOutcome);
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewayInvalidQueryException)
         {
@@ -451,7 +450,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         }
         else if (error.Code != null && FixedClientMessages.TryGetValue(error.Code, out var fixedMessage))
         {
-            error = error.WithMessage(fixedMessage);
+            // The page limit text is built from the table and its paging settings only.
+            error = error.WithMessage(error.Exception is Autheris.Domain.Exceptions.HttpPageLimitExceededException pageLimit ? pageLimit.Message : fixedMessage);
         }
 
         // Server-side logging keeps the full exception (never sent to the client).

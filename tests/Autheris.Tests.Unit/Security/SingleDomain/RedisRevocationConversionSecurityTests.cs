@@ -158,7 +158,7 @@ public sealed class RedisRevocationConversionSecurityTests
         (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(0);
         redis.ApplyRecordedWrites();
         redis.Contains(service.LegacyConversionDoneKey).ShouldBeTrue();
-        redis.RecordedExpiries.ShouldContain(RedisTokenRevocationService.ConversionMarkerLifetime, "a replica of the old version can write a key after the scan");
+        redis.RecordedExpirations.ShouldContain((Expiration)RedisTokenRevocationService.ConversionMarkerLifetime, "a replica of the old version can write a key after the scan");
 
         redis.Server.IsConnected.Returns(false);
         (await service.ConvertLegacyTenantScopedKeysAsync()).ShouldBe(0, "a finished conversion needs no scan");
@@ -227,6 +227,8 @@ public sealed class RedisRevocationConversionSecurityTests
 
         public List<TimeSpan> RecordedExpiries { get; } = [];
 
+        public List<Expiration> RecordedExpirations { get; } = [];
+
         public void Set(string key, DateTimeOffset revokedAt, TimeSpan? ttl) =>
             _store[key] = (ToMs(revokedAt), ttl);
 
@@ -244,6 +246,11 @@ public sealed class RedisRevocationConversionSecurityTests
                 var args = call.GetArguments();
                 if (name == nameof(IDatabaseAsync.StringSetAsync) && args.Length >= 2 && args[0] is RedisKey setKey && args[1] is RedisValue value)
                 {
+                    if (args.Length >= 3 && args[2] is Expiration expiration)
+                    {
+                        RecordedExpirations.Add(expiration);
+                    }
+
                     TimeSpan? ttl = args.Length >= 3 && args[2] is TimeSpan expiry ? expiry : null;
                     if (ttl is { } recorded)
                     {
