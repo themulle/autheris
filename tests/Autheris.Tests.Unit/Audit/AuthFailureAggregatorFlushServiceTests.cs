@@ -54,7 +54,7 @@ public sealed class AuthFailureAggregatorFlushServiceTests
 
         public Task RecordRateLimitAsync(string sourceIp, string? sid = null, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task RecordForbiddenAsync(AuditLogEntry entry, string path, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RecordForbiddenAsync(AuditLogEntry entry, string path, int statusCode, string? sourceIp, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task FlushAsync(CancellationToken ct = default)
         {

@@ -374,7 +374,6 @@ Autheris.Application.Sql.ResultCache.WebSqlResultCacheKeyInput|1
 Autheris.Application.Sql.Security.TableQualificationValidator|1
 Autheris.Application.Sql.Services.CompiledSqlAuditDigester|2
 Autheris.Application.Sql.Services.CrossSourcePlanner|1
-Autheris.Application.Sql.Services.CrossSourcePlanner.FederationAstRewriter|2
 Autheris.Application.Sql.Services.FederatedDuckDbExecutionService|17
 Autheris.Application.Sql.Services.GovernedSqlExecutionDependencies|12
 Autheris.Application.Sql.Services.GovernedSqlExecutionService|1

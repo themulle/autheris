@@ -154,20 +154,6 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "The row limit argument must be a positive integer.");
         }
 
-        // Pre-Flight Query Simulator Tool (F-AI-04)
-        if (tool.Name.Equals("simulate_query", StringComparison.OrdinalIgnoreCase))
-        {
-            string queryString = variables.TryGetValue("query", out var qObj) ? qObj?.ToString() ?? "" : "";
-            if (_querySimulator != null)
-            {
-                var simResult = await _querySimulator.SimulateQueryAsync(queryString, tool.TargetTable, cancellationToken).ConfigureAwait(false);
-                return JsonSerializer.Serialize(simResult, CamelCaseJsonOptions);
-            }
-
-            // M-17: Never return a fabricated approval ("isAllowed":true) when the simulator is absent.
-            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Query simulator is not available.");
-        }
-
         try
         {
             return await _scopeGuard.RunAsync(principal, apiKey: null, sessionContext.ClientIp, (_, scopedCt) =>
@@ -198,6 +184,12 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         string argumentsJson,
         CancellationToken cancellationToken)
     {
+        // Pre-Flight Query Simulator Tool (F-AI-04)
+        if (tool.Name.Equals("simulate_query", StringComparison.OrdinalIgnoreCase))
+        {
+            return await SimulateQueryAsync(tool, variables, cancellationToken).ConfigureAwait(false);
+        }
+
         // Hybrid tools: SQL, dataset REST, catalog discovery, permissions, datasources, lineage, dynamic API
         // search_catalog without a query browses the catalog (dataset path below); describe_dataset in the compact format is the
         // multi-dataset schema of the handler.
@@ -320,6 +312,19 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         // SEC M-17: Kein Mock-/Beispieldaten-Fallback im Produktionspfad.
         _logger.LogWarning("MCP tool '{ToolName}' has no executable target operation.", tool.Name);
         return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Tool has no executable target operation.");
+    }
+
+    private async Task<string> SimulateQueryAsync(McpToolDefinition tool, Dictionary<string, object?> variables, CancellationToken cancellationToken)
+    {
+        if (_querySimulator is null)
+        {
+            // M-17: Never return a fabricated approval ("isAllowed":true) when the simulator is absent.
+            return CreateErrorResult(tool.Name, McpErrorCodes.NotAvailable, "Query simulator is not available.");
+        }
+
+        var query = variables.GetValueOrDefault("query")?.ToString() ?? string.Empty;
+        var result = await _querySimulator.SimulateQueryAsync(query, tool.TargetTable, cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.Serialize(result, CamelCaseJsonOptions);
     }
 
     private async Task<string> ExecuteDatasetToolAsync(

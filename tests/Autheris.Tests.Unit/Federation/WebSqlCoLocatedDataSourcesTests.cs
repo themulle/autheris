@@ -193,7 +193,7 @@ public sealed class WebSqlCoLocatedDataSourcesTests
 
         var groupPlan = result.Federation.CoLocatedGroups[0];
         groupPlan.GroupName.ShouldBe("finance");
-        groupPlan.SingleStatementExecuted.ShouldBeTrue();
+        groupPlan.SingleStatementExecuted.ShouldBeFalse("every table is read on its own");
         groupPlan.Databases.ShouldBe(["DB_Sales", "DB_CRM"], ignoreOrder: true);
         groupPlan.MemberTables.Count.ShouldBe(2);
     }

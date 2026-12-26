@@ -46,14 +46,12 @@ public sealed class OuterJoinSides
     public bool IsNullSupplying(TableSource leaf) => NullSupplying.Contains(leaf);
 
     /// <summary>
-    /// Finds the leaf of <paramref name="target"/>: the named table with that table name and alias. Returns null when there is no such leaf or
+    /// Finds the leaf of <paramref name="target"/>: the named table with that name as written and that alias. Returns null when there is no such leaf or
     /// more than one (callers fail closed).
     /// </summary>
     public NamedTableSource? FindLeaf(TableAccessTarget target)
     {
-        var matches = Leaves.OfType<NamedTableSource>().Where(l =>
-            string.Equals(l.Name.Parts[^1].Value, target.TableName, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(l.Alias?.Value ?? string.Empty, target.Alias ?? string.Empty, StringComparison.OrdinalIgnoreCase)).ToList();
+        var matches = Leaves.OfType<NamedTableSource>().Where(l => TableReferenceNames.IsSameReference(l, target)).ToList();
         return matches.Count == 1 ? matches[0] : null;
     }
 

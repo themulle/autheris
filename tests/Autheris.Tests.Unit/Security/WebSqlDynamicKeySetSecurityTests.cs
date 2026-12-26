@@ -36,7 +36,9 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         string table,
         IReadOnlyList<string> columns,
         DatabaseDialect dialect = DatabaseDialect.PostgreSql,
-        IReadOnlyList<string>? pkColumns = null)
+        IReadOnlyList<string>? pkColumns = null,
+        string dataType = "varchar",
+        bool exactCompare = false)
     {
         return new TableMetadata
         {
@@ -54,7 +56,8 @@ public sealed class WebSqlDynamicKeySetSecurityTests
             Columns = columns.Select(c => new TableColumn
             {
                 ColumnName = c,
-                DataType = "varchar"
+                DataType = dataType,
+                Meta = exactCompare ? new Dictionary<string, string> { ["exact_compare"] = "true" } : new Dictionary<string, string>()
             }).ToList()
         };
     }
@@ -238,6 +241,89 @@ public sealed class WebSqlDynamicKeySetSecurityTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Keys of one source go back to that source: no consent is needed, while a masked or possibly rounded key is never sent there either.</summary>
+    [Theory]
+    [InlineData(false, 102.0, true)]
+    [InlineData(true, 102.0, false)]
+    [InlineData(false, null, false)]
+    public async Task KeysOfTheSameSource_AreUsedWithoutConsent_AndOnlyWhenClearAndExact(bool maskedKey, double? secondKey, bool reduced)
+    {
+        var customers = CreateSqlTable("erp", "public", "customers", ["id", "name"], dataType: "numeric");
+        var orders = CreateSqlTable("erp", "public", "orders", ["id", "customer_id", "total"], dataType: "numeric");
+
+        // Without a second key the row carries a number with 28 digits, which a driver may have rounded.
+        object key = secondKey is { } number ? (decimal)number : 1234567890123456789012345678m;
+        var registry = StubRegistry.For(
+            (customers, new StubTableConnector("erp", [Row(("id", 101m), ("name", "Alice")), Row(("id", key), ("name", "Bob"))])),
+            (orders, new StubTableConnector("erp", [Row(("id", "1"), ("customer_id", 101m), ("total", "50"))])));
+        var customerDecision = maskedKey
+            ? TableAccessDecision.Allowed(
+                customers.Identifier,
+                new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Mask, ["name"] = ColumnAccessLevel.Clear },
+                hasUnconstrainedColumnAllow: false)
+            : Unrestricted(customers);
+        var audit = new Autheris.Tests.Common.Fakes.InMemoryAuditLogRepository();
+        var options = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["erp"] } };
+
+        await Staging(registry, options, audit).StageAsync(
+            [
+                new StagingTableRequest(Target("erp", "public", "customers", "c"), customers, customerDecision, "s0", ["id", "name"]),
+                new StagingTableRequest(
+                    Target("erp", "public", "orders", "o"), orders, Unrestricted(orders), "s1", ["id", "customer_id", "total"],
+                    KeySetPlan: new KeySetPlanInfo("s0", customers.Identifier, "id", "customer_id"))
+            ],
+            User(),
+            Budget());
+
+        audit.Entries.Last(e => e.TargetTable == orders.Identifier.ToString()).DetailsJson.ShouldNotBeNull()
+            .ShouldContain(reduced ? "\"keySetFilter\":true" : "\"keySetFilter\":false");
+    }
+
+    /// <summary>A collation may treat two texts as equal, so text keys that need more than one batch are not sent unless the column compares exactly.</summary>
+    [Theory]
+    [InlineData(DatabaseDialect.SqlServer, 500, false, true)]
+    [InlineData(DatabaseDialect.SqlServer, 501, false, false)]
+    [InlineData(DatabaseDialect.PostgreSql, 501, false, false)]
+    [InlineData(DatabaseDialect.SqlServer, 501, true, true)]
+    public async Task TextKeys_InMoreThanOneBatch_NeedAColumnThatComparesExactly(DatabaseDialect dialect, int keys, bool exactCompare, bool reduced) =>
+        (await SameSourceKeySetAppliedAsync(dialect, "varchar", exactCompare, Enumerable.Range(0, keys).Select(static i => (object)$"k{i}"))).ShouldBe(reduced);
+
+    [Fact]
+    public async Task NumberKeys_AreSplitIntoBatches() =>
+        (await SameSourceKeySetAppliedAsync(DatabaseDialect.SqlServer, "int", exactCompare: false, Enumerable.Range(0, 900).Select(static i => (object)i))).ShouldBeTrue();
+
+    /// <summary>A column whose values are not of the declared kind is read whole: the catalog type may be wrong or a default.</summary>
+    [Fact]
+    public async Task KeysThatAreNotOfTheDeclaredKind_AreNotSent()
+    {
+        (await SameSourceKeySetAppliedAsync(DatabaseDialect.PostgreSql, "varchar", exactCompare: false, [Guid.Empty])).ShouldBeFalse();
+        (await SameSourceKeySetAppliedAsync(DatabaseDialect.PostgreSql, "varchar", exactCompare: false, [5])).ShouldBeFalse();
+        (await SameSourceKeySetAppliedAsync(DatabaseDialect.PostgreSql, "integer", exactCompare: false, ["5"])).ShouldBeFalse();
+        (await SameSourceKeySetAppliedAsync(DatabaseDialect.SqlServer, "uniqueidentifier", exactCompare: false, [Guid.Empty])).ShouldBeTrue();
+    }
+
+    private static async Task<bool> SameSourceKeySetAppliedAsync(DatabaseDialect dialect, string dataType, bool exactCompare, IEnumerable<object> keys)
+    {
+        var customers = CreateSqlTable("erp", "public", "customers", ["id"], dialect, dataType: dataType);
+        var orders = CreateSqlTable("erp", "public", "orders", ["customer_id"], dialect, dataType: dataType, exactCompare: exactCompare);
+        var registry = StubRegistry.For(
+            (customers, new StubTableConnector("erp", keys.Select(static k => Row(("id", k))).ToArray())),
+            (orders, new StubTableConnector("erp", [])));
+        var audit = new Autheris.Tests.Common.Fakes.InMemoryAuditLogRepository();
+
+        await Staging(registry, new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["erp"] } }, audit).StageAsync(
+            [
+                new StagingTableRequest(Target("erp", "public", "customers", "c"), customers, Unrestricted(customers), "s0", ["id"]),
+                new StagingTableRequest(
+                    Target("erp", "public", "orders", "o"), orders, Unrestricted(orders), "s1", ["customer_id"],
+                    KeySetPlan: new KeySetPlanInfo("s0", customers.Identifier, "id", "customer_id"))
+            ],
+            User(),
+            Budget());
+
+        return audit.Entries.Last(e => e.TargetTable == orders.Identifier.ToString()).DetailsJson!.Contains("\"keySetFilter\":true", StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Category", "Security")] // SEC-DATA124-03
     public async Task T_SEC_DATA124_03_KeyBounds_Exceeded_Fallback()
@@ -337,7 +423,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
     public async Task T_SEC_DATA124_05_DisjointKeyBatches_PreserveDuplicateRows()
     {
         var customers = CreateSqlTable("crm", "public", "customers", ["id", "code"]);
-        var orders = CreateSqlTable("erp", "public", "orders", ["id", "customer_code", "total"], pkColumns: ["id"]);
+        var orders = CreateSqlTable("erp", "public", "orders", ["id", "customer_code", "total"], pkColumns: ["id"], exactCompare: true);
 
         var customerRows = new[]
         {

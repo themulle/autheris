@@ -251,7 +251,7 @@ flowchart LR
 ```
 
 - **Main path.** Client SQL (WebSQL, Trino protocol, SQL endpoints, async jobs) and planned table reads (`GovernedTableReadPlanner` for REST, OData, flat GraphQL fields, analytics, Arrow export, streaming and MCP `query_dataset`) go through the five `GovernedSqlRewriter` stages. Stage 3 asks the decision point; stage 5 compiles with `ISqlEngine.Compile`, which injects row filters, virtual filters and masks as typed AST nodes and binds every value. `GovernedSqlExecutor` opens the connection with `ISqlConnectionFactory.CreateOpenConnectionAsync(DataSourceConnectionOptions, CancellationToken)`; DML runs only on the data source's write connection.
-- **Cross-source.** A statement that spans data sources is handed to `FederatedDuckDbExecutionService`: `CrossSourcePlanner` compiles each source subtree with the engine and joins the governed results in DuckDB.
+- **Cross-source.** A statement that spans data sources is handed to `FederatedDuckDbExecutionService`: `CrossSourcePlanner` reads each table through the engine and joins the governed results in DuckDB.
 - **GraphQL selection tree.** `GovernedTreeQueryService` compiles a nested selection into one statement per source with `TreeSqlCompiler` (JSON aggregation per dialect) after deciding every table of the tree.
 - **Procedures.** `GovernedProcedureExecutionService` decides the procedure and its result table, `ProcedureInvoker` calls it on the EXECUTE login, and a consent row scope is enforced afterwards by a key lookup on the governed read connection.
 - **Bounded writes.** `BoundedRowWriteService` checks the write grant and builds parameterized INSERT/UPSERT statements with `BoundedWriteSqlBuilder`.

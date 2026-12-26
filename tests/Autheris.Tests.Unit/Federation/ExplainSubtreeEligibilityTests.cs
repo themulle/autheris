@@ -143,7 +143,7 @@ public sealed class ExplainSubtreeEligibilityTests
     }
 
     [Fact]
-    public async Task Explain_AllClearMembers_ShownAsSubtree()
+    public async Task Explain_AllClearMembers_ShowNoSubtree()
     {
         const string sql =
             "SELECT o.id, oi.item_name, s.status " +
@@ -162,12 +162,9 @@ public sealed class ExplainSubtreeEligibilityTests
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "all_clear")], Caller());
 
         result.Federation.ShouldNotBeNull();
-        result.Federation.Subtrees.ShouldNotBeNull();
-        result.Federation.Subtrees.Count.ShouldBe(1);
-        result.Federation.Subtrees[0].SourceName.ShouldBe("sales");
-        result.Federation.Subtrees[0].MemberTables.ShouldBe(
-            [orders.Identifier.ToString(), items.Identifier.ToString()],
-            ignoreOrder: true);
+        (result.Federation.Subtrees ?? []).ShouldBeEmpty();
+        result.Federation.Tables.ShouldNotBeNull();
+        result.Federation.Tables.Count.ShouldBe(3);
     }
 
     [Trait("Category", "Security")]
@@ -216,64 +213,6 @@ public sealed class ExplainSubtreeEligibilityTests
 
         result.Federation.ShouldNotBeNull();
         (result.Federation.Subtrees ?? []).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Explain_UsesConfiguredMaxTablesPerSubtree()
-    {
-        const string sql =
-            "SELECT a.id, b.name, c.label, d.status " +
-            "FROM sales.public.t_a a " +
-            "JOIN sales.public.t_b b ON a.id = b.a_id " +
-            "JOIN sales.public.t_c c ON b.id = c.b_id " +
-            "JOIN inventory.dbo.t_d d ON a.id = d.id";
-
-        var ta = CreateTable("sales", "public", "t_a", ["id"]);
-        var tb = CreateTable("sales", "public", "t_b", ["id", "a_id", "name"]);
-        var tc = CreateTable("sales", "public", "t_c", ["id", "b_id", "label"]);
-        var td = CreateTable("inventory", "dbo", "t_d", ["id", "status"], DatabaseDialect.SqlServer);
-
-        var cappedOptions = new GatewayOptions
-        {
-            WebSql = new WebSqlOptions
-            {
-                CrossSource = new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 2 }
-            }
-        };
-
-        var cappedService = CreateService(
-            [ta, tb, tc, td],
-            [AllowConsent(ta), AllowConsent(tb), AllowConsent(tc), AllowConsent(td)],
-            cappedOptions);
-
-        var cappedResult = await cappedService.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "capped")], Caller());
-
-        cappedResult.Federation.ShouldNotBeNull();
-        cappedResult.Federation.Subtrees.ShouldNotBeNull();
-        cappedResult.Federation.Subtrees.Count.ShouldBe(1);
-        cappedResult.Federation.Subtrees[0].MemberTables.Count.ShouldBe(2);
-        cappedResult.Federation.Subtrees[0].MemberTables.ShouldNotContain(tc.Identifier.ToString());
-
-        // Non-positive option normalizes identically to execution's DefaultMaxTablesPerSubtree (12) instead of blocking subtrees.
-        var nonPositiveOptions = new GatewayOptions
-        {
-            WebSql = new WebSqlOptions
-            {
-                CrossSource = new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 0 }
-            }
-        };
-
-        var normalizedService = CreateService(
-            [ta, tb, tc, td],
-            [AllowConsent(ta), AllowConsent(tb), AllowConsent(tc), AllowConsent(td)],
-            nonPositiveOptions);
-
-        var normalizedResult = await normalizedService.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "normalized")], Caller());
-
-        normalizedResult.Federation.ShouldNotBeNull();
-        normalizedResult.Federation.Subtrees.ShouldNotBeNull();
-        normalizedResult.Federation.Subtrees.Count.ShouldBe(1);
-        normalizedResult.Federation.Subtrees[0].MemberTables.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -352,6 +291,8 @@ public sealed class ExplainSubtreeEligibilityTests
             .ToList();
 
         explainSubtreeMembers.ShouldBe(plannerSubtreeMembers);
+        plannerSubtreeMembers.ShouldBeEmpty();
+        plan.StagingRequests.Count.ShouldBe(4);
     }
 
     [Trait("Category", "Security")]

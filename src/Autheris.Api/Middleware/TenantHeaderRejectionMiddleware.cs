@@ -4,11 +4,12 @@ using System;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Errors;
+using Autheris.Domain.Audit;
 using Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Autheris has a single governance domain, so the former tenant selectors are refused instead of being ignored. Runs before authentication,
-/// so an anonymous request is refused too, and never echoes the rejected value.
+/// Autheris has a single governance domain, so the former tenant selectors are refused instead of being ignored. Runs before
+/// authorization, so an anonymous request is refused too, and after the rate limits. Never echoes the rejected value.
 /// <list type="number">
 /// <item>Any <c>X-Tenant-ID</c> request header (any casing, also empty or repeated) answers 400 <c>TENANT_HEADER_NOT_SUPPORTED</c>. The
 /// Envoy ext_authz check route is exempt: it forwards the headers of the checked upstream request, which are not addressed to Autheris.</item>
@@ -18,6 +19,8 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 public sealed class TenantHeaderRejectionMiddleware(RequestDelegate next)
 {
+    internal const string AuditReason = "TENANT_SELECTOR_REJECTED";
+
     public const string TenantHeaderName = "X-Tenant-ID";
 
     internal const string HeaderMessage = "The X-Tenant-ID header is not supported: Autheris has a single governance domain.";
@@ -31,23 +34,35 @@ public sealed class TenantHeaderRejectionMiddleware(RequestDelegate next)
         var request = context.Request;
         if (request.Headers.ContainsKey(TenantHeaderName) && !request.Path.StartsWithSegments(EnvoyCheckPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            await ApiProblems.BadRequest(ApiErrorCodes.TenantHeaderNotSupported, HeaderMessage, context)
-                .ExecuteAsync(context).ConfigureAwait(false);
+            await RejectAsync(context, ApiErrorCodes.TenantHeaderNotSupported, HeaderMessage).ConfigureAwait(false);
             return;
         }
 
         if (FindRetiredQuerySelector(request.Query) is { } selector &&
             context.GetEndpoint()?.Metadata.GetMetadata<CallerNamedQueryParametersMetadata>() is null)
         {
-            await ApiProblems.BadRequest(
-                    ApiErrorCodes.InvalidQuery,
-                    $"The query parameter '{selector}' is not supported: Autheris has a single governance domain.",
-                    context)
-                .ExecuteAsync(context).ConfigureAwait(false);
+            await RejectAsync(
+                context,
+                ApiErrorCodes.InvalidQuery,
+                $"The query parameter '{selector}' is not supported: Autheris has a single governance domain.").ConfigureAwait(false);
             return;
         }
 
+        PreAuthIpBudget.Settle(context);
         await next(context).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The refusal is a denial of the caller, known or not: authorization did not run and nothing was read. A route family without a SID limit
+    /// (SCIM, metrics) has charged nobody yet, so the refusal counts against the client IP.
+    /// </summary>
+    private async Task RejectAsync(HttpContext context, string code, string message)
+    {
+        context.Features.Get<AuditContext>()?.Deny(AuditReason, AuditEventTypes.AuthzEndpointDenied);
+        if (await PreAuthIpBudget.TryChargeDeferredAsync(context).ConfigureAwait(false))
+        {
+            await ApiProblems.BadRequest(code, message, context).ExecuteAsync(context).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The canonical spelling of a retired tenant selector among the query keys, or null.</summary>

@@ -240,21 +240,21 @@ public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
         // 20 identical 403s within the same (actor, path, minute) emit only 1 immediate row.
         for (var i = 0; i < 20; i++)
         {
-            await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-A", "/api/v1/admin"), "/api/v1/admin");
+            await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-A", "/api/v1/admin"), "/api/v1/admin", 403, "192.0.2.1");
         }
         repo.Snapshot().Count.ShouldBe(1);
 
         // Different path creates an independent bucket and emits immediately.
-        await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-A", "/api/v1/secrets"), "/api/v1/secrets");
+        await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-A", "/api/v1/secrets"), "/api/v1/secrets", 403, "192.0.2.1");
         repo.Snapshot().Count.ShouldBe(2);
 
         // Different actor creates an independent bucket and emits immediately.
-        await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-B", "/api/v1/admin"), "/api/v1/admin");
+        await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-B", "/api/v1/admin"), "/api/v1/admin", 403, "192.0.2.1");
         repo.Snapshot().Count.ShouldBe(3);
 
         // Advancing to next minute opens a new bucket for S-1-5-21-A on /api/v1/admin.
         clock.Advance(TimeSpan.FromSeconds(61));
-        await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-A", "/api/v1/admin"), "/api/v1/admin");
+        await aggregator.RecordForbiddenAsync(BuildForbiddenEntry("S-1-5-21-A", "/api/v1/admin"), "/api/v1/admin", 403, "192.0.2.1");
         repo.Snapshot().Count.ShouldBe(4);
 
         // Flush writes exactly 1 aggregated summary for the 20-hit bucket; single-hit buckets emit nothing extra.
