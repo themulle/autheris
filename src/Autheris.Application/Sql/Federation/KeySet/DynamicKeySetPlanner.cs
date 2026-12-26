@@ -3,6 +3,7 @@ namespace Autheris.Application.Sql.Federation.KeySet;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Sql.Dialects;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.Pushdown;
 using Autheris.Application.Sql.Services;

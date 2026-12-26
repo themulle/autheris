@@ -3,18 +3,9 @@ namespace Autheris.Application.Sql.Federation.KeySet;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Sql.Dialects;
 using Autheris.Application.Sql.Federation.Pushdown;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-
-/// <summary>What the keys of a join are at both ends. <see cref="None"/>: they are never sent, the table is read whole.</summary>
-internal enum KeySetKind
-{
-    None,
-    Number,
-    Text,
-    UniqueIdentifier
-}
 
 /// <summary>
 /// Which join columns may be compared at the source instead of in the engine. The source must accept the key as a parameter and return at least
@@ -24,38 +15,11 @@ internal enum KeySetKind
 /// </summary>
 internal static class KeySetTypes
 {
-    private static readonly HashSet<string> Numbers = new(StringComparer.Ordinal)
-    {
-        "tinyint", "smallint", "integer", "int", "bigint", "int2", "int4", "int8", "decimal", "numeric", "number"
-    };
-
-    private static readonly HashSet<string> Texts = new(StringComparer.Ordinal)
-    {
-        "varchar", "nvarchar", "varchar2", "nvarchar2", "string", "character varying"
-    };
-
     /// <summary>The common kind of the two join columns, or <see cref="KeySetKind.None"/>.</summary>
     public static KeySetKind Common(TableMetadata driving, string drivingColumn, TableMetadata driven, string drivenColumn)
     {
-        var kind = KindOf(driven.Dialect, driven.GetColumn(drivenColumn)?.DataType);
-        return kind == KindOf(driving.Dialect, driving.GetColumn(drivingColumn)?.DataType) ? kind : KeySetKind.None;
-    }
-
-    public static KeySetKind KindOf(DatabaseDialect dialect, string? type)
-    {
-        var name = BaseName(type);
-        if (Numbers.Contains(name) || (name == "long" && dialect == DatabaseDialect.Databricks))
-        {
-            return KeySetKind.Number;
-        }
-
-        // SQL Server cannot compare its text type with a value.
-        if (Texts.Contains(name) || (name == "text" && dialect != DatabaseDialect.SqlServer))
-        {
-            return KeySetKind.Text;
-        }
-
-        return name == "uniqueidentifier" && dialect == DatabaseDialect.SqlServer ? KeySetKind.UniqueIdentifier : KeySetKind.None;
+        var kind = KeySetColumnTypes.KindOf(driven.Dialect, driven.GetColumn(drivenColumn)?.DataType);
+        return kind == KeySetColumnTypes.KindOf(driving.Dialect, driving.GetColumn(drivingColumn)?.DataType) ? kind : KeySetKind.None;
     }
 
     /// <summary>True when the values that were read are of the kind the catalog declares: a wrongly declared column is read whole.</summary>
@@ -73,11 +37,4 @@ internal static class KeySetTypes
     /// </summary>
     public static bool MayBeSplit(KeySetKind kind, TableColumn? drivenColumn) =>
         kind != KeySetKind.Text || PushabilityMatrix.HasExactCompareHint(drivenColumn);
-
-    private static string BaseName(string? type)
-    {
-        var name = (type ?? string.Empty).Trim().ToLowerInvariant();
-        var arguments = name.IndexOf('(', StringComparison.Ordinal);
-        return arguments < 0 ? name : (name[..arguments] + name[(name.IndexOf(')', StringComparison.Ordinal) + 1)..]).Trim();
-    }
 }

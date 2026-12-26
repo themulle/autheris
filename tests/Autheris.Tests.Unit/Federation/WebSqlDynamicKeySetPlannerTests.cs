@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Sql.Dialects;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.KeySet;
 using Autheris.Application.Sql.Services;

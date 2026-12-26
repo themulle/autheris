@@ -5,9 +5,7 @@ using System;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Options;
 
 /// <summary>
 /// K-K01: Universal token revocation middleware running immediately after Authentication.
@@ -17,14 +15,10 @@ using Microsoft.Extensions.Options;
 public sealed class TokenRevocationMiddleware
 {
     private readonly RequestDelegate _next;
-    private readonly GatewayOptions _gatewayOptions;
-    private readonly IRateLimiterService _rateLimiter;
 
-    public TokenRevocationMiddleware(RequestDelegate next, IOptions<GatewayOptions> options, IRateLimiterService rateLimiter)
+    public TokenRevocationMiddleware(RequestDelegate next)
     {
         _next = next ?? throw new ArgumentNullException(nameof(next));
-        _gatewayOptions = options.Value;
-        _rateLimiter = rateLimiter;
     }
 
     public async Task InvokeAsync(HttpContext context, ITokenRevocationService? revocationService)
@@ -43,7 +37,7 @@ public sealed class TokenRevocationMiddleware
                 unavailable = true;
             }
 
-            if ((unavailable || revoked) && !await PreAuthIpBudget.TryChargeDeferredAsync(context, _gatewayOptions, _rateLimiter).ConfigureAwait(false))
+            if ((unavailable || revoked) && !await PreAuthIpBudget.TryChargeDeferredAsync(context).ConfigureAwait(false))
             {
                 return;
             }

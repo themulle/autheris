@@ -65,7 +65,7 @@ public sealed class PreAuthIpRateLimitingMiddleware
              (_gatewayOptions.Authentication.BasicAuth.Enabled &&
               authHeader.ToString().StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))))
         {
-            PreAuthIpBudget.Defer(context);
+            PreAuthIpBudget.Defer(context, _gatewayOptions, _rateLimiter);
             try
             {
                 await _next(context);
@@ -123,7 +123,9 @@ internal static class PreAuthIpBudget
 {
     private const string DeferredItemKey = "Autheris_PreAuthExempted";
 
-    public static void Defer(HttpContext context) => context.Items[DeferredItemKey] = true;
+    /// <summary>Marks the request and keeps its charge, so every later point that refuses the request can make it.</summary>
+    public static void Defer(HttpContext context, GatewayOptions gatewayOptions, IRateLimiterService rateLimiter) =>
+        context.Items[DeferredItemKey] = () => TryChargeAsync(context, gatewayOptions, rateLimiter);
 
     public static bool IsDeferred(HttpContext context) => context.Items.ContainsKey(DeferredItemKey);
 
@@ -140,6 +142,14 @@ internal static class PreAuthIpBudget
 
         Settle(context);
         return await TryChargeAsync(context, gatewayOptions, rateLimiter).ConfigureAwait(false);
+    }
+
+    /// <summary>The same with the charge that <see cref="Defer"/> kept, for a middleware that has no other use for the limits.</summary>
+    public static Task<bool> TryChargeDeferredAsync(HttpContext context)
+    {
+        var charge = context.Items.TryGetValue(DeferredItemKey, out var deferred) ? deferred as Func<Task<bool>> : null;
+        Settle(context);
+        return charge is null ? Task.FromResult(true) : charge();
     }
 
     /// <summary>Charges the request to its client IP. False: the budget is used up and the 429 answer is written.</summary>

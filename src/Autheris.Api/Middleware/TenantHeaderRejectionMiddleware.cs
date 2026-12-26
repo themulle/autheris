@@ -4,11 +4,8 @@ using System;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
 using Autheris.Api.Errors;
-using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
-using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Autheris has a single governance domain, so the former tenant selectors are refused instead of being ignored. Runs before
@@ -20,7 +17,7 @@ using Microsoft.Extensions.Options;
 /// those whose query keys are caller-defined argument names (<see cref="CallerNamedQueryParametersMetadata"/>).</item>
 /// </list>
 /// </summary>
-public sealed class TenantHeaderRejectionMiddleware(RequestDelegate next, IOptions<GatewayOptions> options, IRateLimiterService rateLimiter)
+public sealed class TenantHeaderRejectionMiddleware(RequestDelegate next)
 {
     internal const string AuditReason = "TENANT_SELECTOR_REJECTED";
 
@@ -62,7 +59,7 @@ public sealed class TenantHeaderRejectionMiddleware(RequestDelegate next, IOptio
     private async Task RejectAsync(HttpContext context, string code, string message)
     {
         context.Features.Get<AuditContext>()?.Deny(AuditReason, AuditEventTypes.AuthzEndpointDenied);
-        if (await PreAuthIpBudget.TryChargeDeferredAsync(context, options.Value, rateLimiter).ConfigureAwait(false))
+        if (await PreAuthIpBudget.TryChargeDeferredAsync(context).ConfigureAwait(false))
         {
             await ApiProblems.BadRequest(code, message, context).ExecuteAsync(context).ConfigureAwait(false);
         }
