@@ -384,7 +384,6 @@ public sealed class DbtSyncRelationLimitTests
 
         services.AddSingleton<IDbtProposalRepository>(proposals);
         services.AddSingleton<ITableMetadataRepository>(metadata);
-        services.AddSingleton<Autheris.Application.Catalog.Semantic.IDbtHealthStore>(new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore());
         services.AddSingleton<ILineageGraphStore>(lineage);
         services.AddSingleton<ITableRelationRepository>(relations);
         services.AddSingleton<IAuditLogRepository>(auditLog);

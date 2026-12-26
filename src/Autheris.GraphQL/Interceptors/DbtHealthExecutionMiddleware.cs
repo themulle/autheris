@@ -7,7 +7,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.GraphQL.Security;
@@ -149,7 +148,7 @@ public sealed partial class DbtHealthExecutionMiddleware
                     try
                     {
                         var access = await accessResolver.ResolveTableAccessAsync(principal, targetTable, null, null, context.RequestAborted).ConfigureAwait(false);
-                        if (!access.Decision.IsAllowed && !TableQuarantine.Denies(access.Decision))
+                        if (!access.Decision.IsAllowed)
                         {
                             // Do not disclose quarantine or degraded status to unauthorized callers; pass through to downstream pipeline
                             continue;

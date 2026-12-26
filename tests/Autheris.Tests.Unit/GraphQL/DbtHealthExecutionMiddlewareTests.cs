@@ -123,11 +123,8 @@ public class DbtHealthExecutionMiddlewareTests
         json.ShouldNotContain("Quarantined");
     }
 
-    /// <summary>The decision point refuses a quarantined table; the reason tells that the caller may read it otherwise.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Authenticated_AuthorizedCaller_DisclosesQuarantineStatus(bool refusedByTheDecisionPoint)
+    [Fact]
+    public async Task Authenticated_AuthorizedCaller_DisclosesQuarantineStatus()
     {
         // Arrange
         var circuitBreaker = Substitute.For<IDbtHealthCircuitBreaker>();
@@ -146,9 +143,7 @@ public class DbtHealthExecutionMiddlewareTests
         accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
             .Returns(new ResolvedTableAccess(
                 new TableMetadata { Identifier = tableId, Table = new Table { TableName = "orders", SchemaName = "dbo", SourceName = "finance" } },
-                refusedByTheDecisionPoint
-                    ? TableAccessDecision.Denied(tableId, "quarantined") with { Reasons = [new DecisionReason(DecisionStep.Precondition, Autheris.Application.Policy.Pdp.TableQuarantine.Code, "DataHealth", null)] }
-                    : TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
+                TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
                 new Sid("user-1"),
                 principal));
 

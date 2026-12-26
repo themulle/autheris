@@ -319,7 +319,7 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 
 ### 8.10 dbt Data Mesh & Contract Governance
 - **Streaming Artifact Parsing**: High-throughput zero-buffer parser for `manifest.json`, `catalog.json`, and `run_results.json`.
-- **Data Health Circuit Breaker**: Tables with failing upstream `dbt test` executions are quarantined to prevent serving dirty data. The state is stored with the catalog settings, and the decision point refuses the reads on every channel and replica.
+- **Data Health Circuit Breaker**: Tables with failing upstream `dbt test` executions are quarantined (`CircuitBreaker: Open`) to prevent serving dirty data.
 - **Model Contract Breaking-Change CI Gate**: Validates dbt model contracts against active schemas before deployment.
 
 ### 8.11 Enterprise Extensibility Framework

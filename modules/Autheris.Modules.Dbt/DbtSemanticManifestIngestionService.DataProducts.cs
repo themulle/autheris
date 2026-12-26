@@ -290,7 +290,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                     if (!await CanManageExistingProductAsync(authority, caller, existingProduct, baseObjects, ct).ConfigureAwait(false))
                     {
                         diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ProductErrorCodes.CreationNotAuthorized, "modify existing semantic model product"));
-                        modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable?.Table.DiscoveryHidden ?? true, false);
+                        modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable is null || CatalogImportHold.Holds(existingTable.Table), false);
                         continue;
                     }
 
@@ -391,7 +391,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             if (SidEqualsIgnoreCase(ownerSid, actorSid))
             {
                 diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ProductErrorCodes.OwnerMustDiffer, "re-import with caller SID as product_owner"));
-                modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable?.Table.DiscoveryHidden ?? true, false);
+                modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable is null || CatalogImportHold.Holds(existingTable.Table), false);
                 continue;
             }
 
@@ -403,7 +403,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                 if (!ownerDecision.Allowed)
                 {
                     diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ownerDecision.ErrorCode, "reassign product_owner on semantic model product"));
-                    modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable?.Table.DiscoveryHidden ?? true, false);
+                    modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable is null || CatalogImportHold.Holds(existingTable.Table), false);
                     continue;
                 }
 
@@ -412,7 +412,7 @@ public sealed partial class DbtSemanticManifestIngestionService
             else if (!await CanManageExistingProductAsync(authority, caller, existingProduct, baseObjects, ct).ConfigureAwait(false))
             {
                 diagnostics.Add(BuildAuthorityDiagnostic(model.Name, ProductErrorCodes.CreationNotAuthorized, "update semantic model product"));
-                modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable?.Table.DiscoveryHidden ?? true, false);
+                modelProductState[model.Name] = new ModelProductState(existingProduct.Id, existingTable is null || CatalogImportHold.Holds(existingTable.Table), false);
                 continue;
             }
 
@@ -704,10 +704,12 @@ public sealed partial class DbtSemanticManifestIngestionService
             var productState = modelProductState.TryGetValue(model.Name, out var state)
                 ? state
                 : new ModelProductState(null, true, false);
+            var identifier = SemanticVirtualTables.IdentifierFor(model.Name);
+            var stored = await _tableRepository.GetTableMetadataAsync(identifier, cancellationToken).ConfigureAwait(false);
 
             var tableMeta = new TableMetadata
             {
-                Identifier = SemanticVirtualTables.IdentifierFor(model.Name),
+                Identifier = identifier,
                 Table = new Table
                 {
                     Id = productState.ProductId ?? Guid.Empty,
@@ -718,6 +720,7 @@ public sealed partial class DbtSemanticManifestIngestionService
                     DocumentationSource = SemanticVirtualTables.SourceMarker,
                     IsActive = true,
                     DiscoveryHidden = productState.DiscoveryHidden,
+                    SourceMeta = CatalogImportHold.Apply(stored?.Table, CatalogActivationOrigins.SemanticImport, productState.DiscoveryHidden),
                     SamplesDisabled = true,
                     ObjectKind = DiscoveryObjectKind.SemanticModel
                 },
@@ -737,7 +740,6 @@ public sealed partial class DbtSemanticManifestIngestionService
         if (pendingTables.Count > 0)
         {
             await _tableRepository.UpsertBatchWithFallbackAsync(pendingTables, cancellationToken).ConfigureAwait(false);
-            await SemanticModelVisibility.StoreAsync(_tableRepository, pendingTables, _logger, cancellationToken).ConfigureAwait(false);
             if (_tagImport is not null)
             {
                 foreach (var tableMeta in pendingTables)

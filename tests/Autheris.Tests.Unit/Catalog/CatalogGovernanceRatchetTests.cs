@@ -117,7 +117,6 @@ public sealed class CatalogGovernanceRatchetTests
             ExpectedRows = 1_000_000,
             DiscoveryHidden = true,
             SamplesDisabled = true,
-            Quarantined = true,
             ObjectKind = DiscoveryObjectKind.View,
             MetricViewCountMeasure = "row_count"
         },

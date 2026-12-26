@@ -154,9 +154,6 @@ public sealed record Table
     public IReadOnlyList<string> Tags { get; init; } = Array.Empty<string>();
     public bool DiscoveryHidden { get; init; }
     public bool SamplesDisabled { get; init; }
-
-    /// <summary>A failed dbt model or test: the rows are not handed out on any channel. Read fresh with the catalog settings, never written with the metadata.</summary>
-    public bool Quarantined { get; init; }
     public DiscoveryObjectKind ObjectKind { get; init; } = DiscoveryObjectKind.Table;
     /// <summary>Issue #916: Optional measure column name used for minimum group size enforcement on a metric view.</summary>
     public string? MetricViewCountMeasure { get; init; }

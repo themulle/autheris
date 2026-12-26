@@ -24,10 +24,10 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DbtHealthEndpointSecurityTests
 {
-    private readonly DbtTestTargetMap _targetMap = new DbtTestTargetMap(new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore());
+    private readonly DbtTestTargetMap _targetMap = new();
     private readonly DbtHealthCircuitBreaker _circuitBreaker;
 
-    public DbtHealthEndpointSecurityTests() => _circuitBreaker = new DbtHealthCircuitBreaker(_targetMap, new Autheris.Tests.Common.Fakes.InMemoryDbtHealthStore(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<DbtHealthCircuitBreaker>.Instance);
+    public DbtHealthEndpointSecurityTests() => _circuitBreaker = new DbtHealthCircuitBreaker(_targetMap);
 
     [Fact]
     public async Task SEC_1502_05_DbtAdmin_QueriesAndReset_SucceedWithoutTouchingOtherTables()

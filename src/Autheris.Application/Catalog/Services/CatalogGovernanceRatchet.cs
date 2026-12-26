@@ -87,7 +87,6 @@ public static class CatalogGovernanceRatchet
             ExpectedRows = inTable.ExpectedRows ?? exTable.ExpectedRows,
             DiscoveryHidden = exTable.DiscoveryHidden || inTable.DiscoveryHidden,
             SamplesDisabled = exTable.SamplesDisabled || inTable.SamplesDisabled,
-            Quarantined = exTable.Quarantined,
             ObjectKind = inTable.ObjectKind switch
             {
                 DiscoveryObjectKind.View or DiscoveryObjectKind.MetricView or DiscoveryObjectKind.SemanticModel => inTable.ObjectKind,
@@ -652,7 +651,7 @@ public static class CatalogGovernanceRatchet
     }
 
     /// <summary>
-    /// The source marker after a write: the stored lifecycle state survives a write that does not carry one, a deactivation keeps its origin,
+    /// The source marker after a write: the stored lifecycle state and the hold of an import survive a write that does not carry one, a deactivation keeps its origin,
     /// and an active table carries no deactivation origin.
     /// </summary>
     private static IReadOnlyDictionary<string, string>? FinalSourceMeta(
@@ -676,6 +675,7 @@ public static class CatalogGovernanceRatchet
         }
 
         Carry(DatasetLifecycle.StateSourceMetaKey);
+        Carry(CatalogImportHold.MetaKey);
         if (!isActive)
         {
             Carry(CatalogActivationOrigins.MetaKey);

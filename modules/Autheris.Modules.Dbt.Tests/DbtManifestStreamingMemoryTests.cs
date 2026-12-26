@@ -486,10 +486,6 @@ public sealed class DbtManifestStreamingMemoryTests
 
     private sealed class RecordingTestTargetMap : IDbtTestTargetMap
     {
-        public System.Threading.Tasks.Task SaveAsync(System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.CompletedTask;
-
-        public System.Threading.Tasks.Task RefreshAsync(System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.CompletedTask;
-
         public int ReplaceCalls { get; private set; }
 
         public void Replace(IReadOnlyDictionary<string, TableIdentifier> modelToTable, IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels)

@@ -666,12 +666,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 continue;
             }
 
-            // A load from a quarantined table would publish its rows as the product; the product keeps the rows it has.
-            if (resolved.Metadata.Table.Quarantined)
-            {
-                throw new WebSqlTableDeniedException($"The base table '{resolved.Target.FullName}' is quarantined because its data quality tests failed.");
-            }
-
             // The load applies the column policy of the decision point (classifications, mask overrides and masking rules, global and local); a policy
             // that cannot be read fails the load.
             var columnPolicy = _classificationReader is null

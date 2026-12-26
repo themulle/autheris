@@ -194,6 +194,47 @@ public abstract class CatalogTransactionalMergeContractTestsBase
         read.ColumnClassifications["status"].ShouldContain(c => c.Code.Equals("PII", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The import and an administrator hide a model independently: neither lifts what the other one set.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SemanticImport_LiftsOnlyItsOwnHide()
+    {
+        if (!Available) return;
+        const string complete = """
+        { "semantic_models": [ { "name": "hold_source", "node_relation": { "relation_name": "analytics.public.hold_orders" },
+            "config": { "meta": { "product_owner": "S-1-5-21-700-42", "visibility": "public" } },
+            "entities": [ { "name": "order_id", "type": "primary" } ], "measures": [ { "name": "hold_total", "agg": "sum", "expr": "amount" } ], "dimensions": [] } ], "metrics": [] }
+        """;
+        var withoutOwner = complete.Replace("\"product_owner\": \"S-1-5-21-700-42\", ", string.Empty, StringComparison.Ordinal);
+        await Repo.UpsertTableMetadataAsync(Declared(new TableIdentifier("analytics", "public", "hold_orders")));
+        var options = Options.Create(new GatewayOptions());
+        var service = new DbtSemanticManifestIngestionService(
+            new InMemorySemanticCatalog(options), NullLogger<DbtSemanticManifestIngestionService>.Instance, Repo, gatewayOptions: options);
+        var id = SemanticVirtualTables.IdentifierFor("hold_source");
+        var settings = (Autheris.Application.Common.Interfaces.IDatasetSettingsRepository)Repo;
+        async Task<bool> HiddenAsync()
+        {
+            InvalidateCache();
+            return (await Repo.GetTableMetadataAsync(id))!.Table.DiscoveryHidden;
+        }
+
+        await service.ParseAndIngestAsync(withoutOwner);
+        (await HiddenAsync()).ShouldBeTrue();
+        await service.ParseAndIngestAsync(complete);
+        (await HiddenAsync()).ShouldBeFalse("the reason is gone");
+
+        await service.ParseAndIngestAsync(withoutOwner);
+        await settings.SetDatasetDiscoveryAsync(id, true, null, null, new Sid("S-1-5-21-700-1"));
+        await service.ParseAndIngestAsync(complete);
+        (await HiddenAsync()).ShouldBeTrue("an administrator hid it");
+        await settings.SetDatasetDiscoveryAsync(id, false, null, null, new Sid("S-1-5-21-700-1"));
+        (await HiddenAsync()).ShouldBeFalse();
+
+        await service.ParseAndIngestAsync(withoutOwner);
+        await settings.SetDatasetDiscoveryAsync(id, false, null, null, new Sid("S-1-5-21-700-1"));
+        (await HiddenAsync()).ShouldBeTrue("the import still has its reason");
+    }
+
     [Fact]
     public async Task Upsert_ReplacingTheColumns_KeepsTheFieldsOfTheColumnsThatStay()
     {

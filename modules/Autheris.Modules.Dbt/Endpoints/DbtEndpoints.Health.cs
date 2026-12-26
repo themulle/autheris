@@ -27,7 +27,6 @@ internal static partial class DbtEndpoints
 
         if (context.Request.Query.TryGetValue("table", out var tableValues) && !string.IsNullOrWhiteSpace(tableValues))
         {
-            await (testTargetMap?.RefreshAsync(context.RequestAborted) ?? Task.CompletedTask);
             if (!TryResolveHealthTable(
                     context,
                     requestContext,
@@ -66,7 +65,6 @@ internal static partial class DbtEndpoints
 
         if (context.Request.Query.TryGetValue("table", out var tableValues) && !string.IsNullOrWhiteSpace(tableValues))
         {
-            await (testTargetMap?.RefreshAsync(context.RequestAborted) ?? Task.CompletedTask);
             if (!TryResolveHealthTable(
                     context,
                     requestContext,
