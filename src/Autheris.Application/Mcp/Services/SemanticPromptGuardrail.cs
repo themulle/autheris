@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Autheris.Application.Mcp.Interfaces;
+using Autheris.Application.Security;
 using Microsoft.Extensions.Logging;
 
 using System.Buffers;
@@ -132,6 +133,12 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
     /// <summary>Upper bound of the characters inspected per result (MCP-09); values beyond it are withheld, never passed uninspected.</summary>
     internal const int MaxInspectedChars = 256 * 1024;
 
+    /// <summary>
+    /// Upper bound of the characters inspected per result in continuation values the gateway minted (<see cref="GatewayMintedValues"/>). They
+    /// have their own budget: a result above <see cref="MaxInspectedChars"/> keeps the cursor behind its rows, but nothing passes uninspected.
+    /// </summary>
+    private const int MaxInspectedMintedChars = 1024 * 1024;
+
     public PromptGuardrailEvaluation EvaluateToolOutput(string toolName, string resultJson)
     {
         SanitizeToolOutput(toolName, resultJson, out var count, out var attackType);
@@ -153,6 +160,8 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
         var withheld = 0;
         var inspectedValues = 0;
         var inspectedDistinctKeys = 0;
+        var inspectedMinted = 0;
+        var minted = GatewayMintedValues.Current;
         Dictionary<string, string>? redactedKeys = null;
         Dictionary<string, (string RewrittenKey, bool IsWithheld)>? inspectedPropertyNames = null;
 
@@ -217,8 +226,17 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
                 return value;
             }
 
-            inspectedValues += value.Length;
-            if (inspectedValues > MaxInspectedChars)
+            var isReturnValue = minted?.IsReturnValue(value) == true && inspectedMinted + value.Length <= MaxInspectedMintedChars;
+            if (isReturnValue)
+            {
+                inspectedMinted += value.Length;
+            }
+            else
+            {
+                inspectedValues += value.Length;
+            }
+
+            if (!isReturnValue && inspectedValues > MaxInspectedChars)
             {
                 withheld++;
                 return OversizeMarker;
@@ -249,6 +267,7 @@ public sealed partial class SemanticPromptGuardrail(ILogger<SemanticPromptGuardr
             // The failed JSON attempt may already have counted values; start over.
             withheld = 0;
             inspectedValues = 0;
+            inspectedMinted = 0;
             inspectedDistinctKeys = 0;
             firstAttack = null;
             redactedKeys = null;

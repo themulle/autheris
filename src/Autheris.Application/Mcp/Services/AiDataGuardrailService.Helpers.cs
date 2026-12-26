@@ -748,20 +748,17 @@ public sealed partial class AiDataGuardrailService
         return null;
     }
 
+    /// <summary>Masks e-mail addresses, IBANs and GDPR Art. 9 members; an IBAN finding inside a token the gateway minted for this request stays.</summary>
     internal static string ScrubPiiAndSensitiveData(string input, out bool wasModified)
     {
         wasModified = false;
         if (string.IsNullOrWhiteSpace(input)) return input;
-        string result = input;
         // MCP-10: the default JSON encoder escapes '+' as \u002B, which would split an e-mail local part; decode it first.
-        if (result.Contains("\\u002B", StringComparison.OrdinalIgnoreCase))
-        {
-            result = result.Replace("\\u002B", "+", StringComparison.OrdinalIgnoreCase);
-        }
+        string result = input.Replace("\\u002B", "+", StringComparison.OrdinalIgnoreCase);
 
         var emailScrubbed = EmailRegex.Replace(result, "$1***@$2");
         if (!ReferenceEquals(emailScrubbed, result) && emailScrubbed != result) { result = emailScrubbed; wasModified = true; }
-        var ibanScrubbed = IbanRegex.Replace(result, m => IsValidIban(m.Value) ? "**** **** **** 1234" : m.Value);
+        var ibanScrubbed = MintedTokenPieces.ReplaceFindings(result, IbanRegex, IsValidIban, "**** **** **** 1234");
         if (!ReferenceEquals(ibanScrubbed, result) && ibanScrubbed != result) { result = ibanScrubbed; wasModified = true; }
         if (GdprArt9Regex.IsMatch(result)) { result = GdprArt9Regex.Replace(result, @"""$1"":""[REDACTED-GDPR-ART9]"""); wasModified = true; }
         return result;

@@ -792,7 +792,7 @@ public sealed partial class ODataHandler : IODataHandler
         {
             sb.Append("&$count=true");
         }
-        return sb.ToString();
+        return Autheris.Application.Security.GatewayMintedValues.MarkLink(sb.ToString());
     }
 
     /// <summary>
