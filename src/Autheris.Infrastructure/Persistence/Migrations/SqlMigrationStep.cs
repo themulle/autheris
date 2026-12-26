@@ -32,7 +32,13 @@ internal sealed partial class SqlMigrationStep
     /// mask applies: an older build ignores it. 0009 to 0012 add tables and columns that a build without them does not read; data contracts (0009)
     /// affect no read. Earlier steps state nothing.
     /// </summary>
-    private static readonly Dictionary<int, int> StatedCompatibility = new() { [8] = 8, [9] = 8, [10] = 8, [11] = 8, [12] = 8 };
+    private static readonly Dictionary<int, (int Version, string Reason)> StatedCompatibility = new()
+    {
+        [8] = (8, "older builds ignore the origin of a clear column and show a column that a later mask covers"),
+        [9] = (8, AddsOnly), [10] = (8, AddsOnly), [11] = (8, AddsOnly), [12] = (8, AddsOnly)
+    };
+
+    private const string AddsOnly = "adds tables and columns that older builds do not read";
 
     /// <summary><see cref="Exception.Data"/> key that carries the 1-based number of the batch that failed.</summary>
     internal const string FailedBatchDataKey = "autheris.migration.failed-batch";
@@ -74,9 +80,10 @@ internal sealed partial class SqlMigrationStep
 
     private SqlMigrationStep(
         string engine, int version, string name, string sql, string checksum, string? guardSql, string? phase3Marker, string? onlineIndex,
-        IReadOnlyList<string> batches, GovernanceSchemaShapeDelta shapeDelta, int? minCompatibleVersion)
+        IReadOnlyList<string> batches, GovernanceSchemaShapeDelta shapeDelta, (int Version, string Reason)? compatibility)
     {
-        MinCompatibleVersion = minCompatibleVersion;
+        MinCompatibleVersion = compatibility?.Version;
+        CompatibilityReason = compatibility?.Reason;
         Engine = engine;
         Version = version;
         Name = name;
@@ -111,6 +118,9 @@ internal sealed partial class SqlMigrationStep
 
     /// <summary>See <see cref="MigrationStep.MinCompatibleVersion"/>.</summary>
     public int? MinCompatibleVersion { get; }
+
+    /// <summary>See <see cref="MigrationStep.CompatibilityReason"/>.</summary>
+    public string? CompatibilityReason { get; }
 
     public GovernanceSchemaShapeDelta ShapeDelta { get; }
 
@@ -195,7 +205,7 @@ internal sealed partial class SqlMigrationStep
             }
         }
 
-        var minCompatible = StatedCompatibility.TryGetValue(version, out var stated) ? stated : (int?)null;
+        var minCompatible = StatedCompatibility.TryGetValue(version, out var stated) ? stated : ((int Version, string Reason)?)null;
         IReadOnlyList<string> violations =
         [
             .. StepSqlLint.Validate(sql, guard, marker, onlineIndex, engine),
@@ -295,7 +305,7 @@ internal sealed partial class SqlMigrationStep
     /// the shape check after it reports a failed build (an invalid PostgreSQL index) as a missing index.
     /// </summary>
     public MigrationStep ToMigrationStep() =>
-        new(Version, Name, Checksum, ApplyAsync, Transactional: OnlineIndex is null) { ShapeDelta = ShapeDelta, MinCompatibleVersion = MinCompatibleVersion };
+        new(Version, Name, Checksum, ApplyAsync, Transactional: OnlineIndex is null) { ShapeDelta = ShapeDelta, MinCompatibleVersion = MinCompatibleVersion, CompatibilityReason = CompatibilityReason };
 
     private async Task ApplyAsync(MigrationContext ctx)
     {

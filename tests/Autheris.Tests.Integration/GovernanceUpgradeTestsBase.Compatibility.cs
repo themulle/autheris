@@ -32,6 +32,7 @@ public abstract partial class GovernanceUpgradeTestsBase
         await MigrateBaselineAsync(db);
         (await CountAsync(cs, "SELECT min_compatible_version FROM autheris_schema_migrations WHERE version = 9")).ShouldBe(8);
         await ExecAsync(cs, "ALTER TABLE autheris_schema_migrations DROP COLUMN min_compatible_version");
+        await ExecAsync(cs, "ALTER TABLE autheris_schema_migrations DROP COLUMN compatibility_reason");
         var before = await QueryAsync(cs, FingerprintSql);
         var trace = new List<string>();
 
@@ -40,13 +41,14 @@ public abstract partial class GovernanceUpgradeTestsBase
 
         trace.ShouldBeEmpty();
         (await QueryAsync(cs, FingerprintSql)).ShouldBe(before);
-        (await ReadPurgeStore(cs).GetRequiredSchemaVersionAsync(ProbeVersion - 1)).ShouldBe(int.MaxValue, "without the column no older build is compatible");
+        (await ReadPurgeStore(cs).GetNewerSchemaStepsAsync(ProbeVersion - 2)).ShouldHaveSingleItem().Allows(ProbeVersion - 2).ShouldBeFalse("without the columns no older build is compatible");
 
-        await RunAsync(cs, GovernanceMigrationMode.Apply, [ProbeStep() with { MinCompatibleVersion = ProbeVersion - 1 }]);
+        await RunAsync(cs, GovernanceMigrationMode.Apply, [ProbeStep() with { MinCompatibleVersion = ProbeVersion - 1, CompatibilityReason = "adds a column" }]);
 
         (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations WHERE min_compatible_version IS NULL")).ShouldBe(ProbeVersion - 1);
-        (await ReadPurgeStore(cs).GetRequiredSchemaVersionAsync(ProbeVersion - 1)).ShouldBe(ProbeVersion - 1);
-        (await ReadPurgeStore(cs).GetRequiredSchemaVersionAsync(ProbeVersion - 2)).ShouldBe(ProbeVersion - 1, "a step without a value requires itself");
+        var step = (await ReadPurgeStore(cs).GetNewerSchemaStepsAsync(ProbeVersion - 1)).ShouldHaveSingleItem();
+        (step.Version, step.MinCompatibleVersion, step.Reason, step.Allows(ProbeVersion - 1)).ShouldBe((ProbeVersion, ProbeVersion - 1, "adds a column", true));
+        (await ReadPurgeStore(cs).GetNewerSchemaStepsAsync(ProbeVersion - 2)).Select(s => s.Allows(ProbeVersion - 2)).ShouldBe([false, false], "a step without a value requires itself");
     });
 
     /// <summary>A replica two additive steps behind may serve: both state the version that brought the last rule, not the step before them.</summary>
@@ -58,9 +60,10 @@ public abstract partial class GovernanceUpgradeTestsBase
         await MigrateBaselineAsync(db);
         await RunAsync(cs, GovernanceMigrationMode.Apply, [ProbeStep() with { MinCompatibleVersion = 8 }]);
 
-        (await ReadPurgeStore(cs).GetRequiredSchemaVersionAsync(ProbeVersion - 2)).ShouldBe(8);
-        (await ReadPurgeStore(cs).GetRequiredSchemaVersionAsync(8)).ShouldBe(8);
-        (await ReadPurgeStore(cs).GetRequiredSchemaVersionAsync(7)).ShouldBe(8, "0008 brings a rule");
+        (await ReadPurgeStore(cs).GetNewerSchemaStepsAsync(ProbeVersion - 2)).ShouldAllBe(s => s.Allows(ProbeVersion - 2));
+        (await ReadPurgeStore(cs).GetNewerSchemaStepsAsync(8)).ShouldAllBe(s => s.Allows(8));
+        var rule = (await ReadPurgeStore(cs).GetNewerSchemaStepsAsync(7))[0];
+        (rule.Version, rule.Allows(7), rule.Reason is not null).ShouldBe((8, false, true), "0008 brings a rule");
     });
 
     private MigrationPurgeStore ReadPurgeStore(string connectionString) =>

@@ -54,7 +54,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
     protected abstract string InsertVersionSql { get; }
 
     /// <summary>
-    /// Adds the column <c>min_compatible_version</c> to a history table that an earlier build created (idempotent). The runner owns the history
+    /// Adds the columns <c>min_compatible_version</c> and <c>compatibility_reason</c> to a history table that an earlier build created (idempotent). The runner owns the history
     /// table, so the column is not a step: it must exist before the first step that is recorded with a value. It is nullable and builds that do not
     /// know it neither read nor write it.
     /// </summary>
@@ -746,6 +746,7 @@ public abstract class GovernanceMigrationRunnerBase : IGovernanceMigrationRunner
         AddParameter(cmd, "@applied_at", UtcTimestamp.ToText(DateTimeOffset.UtcNow));
         AddParameter(cmd, "@applied_by", Environment.MachineName + "/" + Environment.UserName);
         AddParameter(cmd, "@min_compatible_version", step.MinCompatibleVersion);
+        AddParameter(cmd, "@compatibility_reason", step.CompatibilityReason);
         try
         {
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

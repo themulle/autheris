@@ -21,7 +21,8 @@ namespace Autheris.Infrastructure.Health;
 /// Every step states the lowest schema version a build must know to serve next to it (<c>min_compatible_version</c> of the history). A
 /// replica that satisfies all steps it does not know stays ready and reports degraded; a step without that statement is not compatible.
 /// With <c>GovernanceDb:Migrations:AllowNewerSchema</c> (the setting that also lets this binary start against a newer schema) any newer schema
-/// is reported as degraded and the replica stays ready.
+/// is reported as degraded and the replica stays ready; when a step states that this binary is too old, the detail names the step and its
+/// reason and an error is logged.
 /// </summary>
 public sealed class GovernanceSchemaVersionReadinessCheck
 {
@@ -41,7 +42,7 @@ public sealed class GovernanceSchemaVersionReadinessCheck
             ResolveHighestKnownVersion(dialect ?? throw new ArgumentNullException(nameof(dialect))),
             logger)
     {
-        ReadRequiredVersionAsync = purgeStore.GetRequiredSchemaVersionAsync;
+        ReadNewerStepsAsync = purgeStore.GetNewerSchemaStepsAsync;
         AllowNewerSchema = GovernanceMigrationRunnerBase.GetMigrationOptions(options).AllowNewerSchema;
     }
 
@@ -63,10 +64,14 @@ public sealed class GovernanceSchemaVersionReadinessCheck
     /// <summary>Limit of one schema version read, well below the 5 s readiness probe timeout.</summary>
     internal TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>The lowest version a build must know to serve next to the steps above the given version. Null: no step above it is compatible.</summary>
-    internal Func<int, CancellationToken, Task<int>>? ReadRequiredVersionAsync { get; init; }
+    /// <summary>The applied steps above the given version. Null: nothing is known about them, so none of them is compatible.</summary>
+    internal Func<int, CancellationToken, Task<IReadOnlyList<NewerSchemaStep>>>? ReadNewerStepsAsync { get; init; }
 
-    private sealed record SchemaState(int Applied, int Required);
+    /// <param name="Applied">The highest applied version.</param>
+    /// <param name="Refusing">The newer step that does not allow this binary, the most demanding one first; null when all allow it.</param>
+    private sealed record SchemaState(int Applied, NewerSchemaStep? Refusing);
+
+    private int _overrideLoggedFor;
 
     // last successful read; null = never verified in this process
     private SchemaState? _last;
@@ -79,10 +84,7 @@ public sealed class GovernanceSchemaVersionReadinessCheck
         try
         {
             var applied = await _readAppliedMaxVersionAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
-            var required = applied > _highestKnownVersion && !AllowNewerSchema && ReadRequiredVersionAsync is { } readRequired
-                ? await readRequired(_highestKnownVersion, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false)
-                : applied;
-            state = new SchemaState(applied, required);
+            state = new SchemaState(applied, applied > _highestKnownVersion ? await FindRefusingStepAsync(applied, timeout.Token).ConfigureAwait(false) : null);
             Volatile.Write(ref _last, state);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -106,10 +108,35 @@ public sealed class GovernanceSchemaVersionReadinessCheck
         return Verdict(state, reread: true);
     }
 
+    private async Task<NewerSchemaStep?> FindRefusingStepAsync(int applied, CancellationToken ct)
+    {
+        if (ReadNewerStepsAsync is not { } read)
+        {
+            return new NewerSchemaStep(applied, "unknown", null, null);
+        }
+
+        var steps = await read(_highestKnownVersion, ct).WaitAsync(ct).ConfigureAwait(false);
+        if (steps.Count == 0)
+        {
+            return new NewerSchemaStep(applied, "unknown", null, null);
+        }
+
+        // A step that states its reason comes before one that states nothing.
+        return steps
+            .Where(s => !s.Allows(_highestKnownVersion))
+            .OrderByDescending(static s => s.MinCompatibleVersion ?? 0)
+            .ThenBy(static s => s.Version)
+            .FirstOrDefault();
+    }
+
+    private static string Describe(NewerSchemaStep step) => step.MinCompatibleVersion is { } oldest
+        ? $"step {step.Version:D4} ({step.Name}) states that only builds from schema version {oldest} on may keep serving: {step.Reason ?? "no reason given"}"
+        : $"step {step.Version:D4} ({step.Name}) does not state which older builds may keep serving";
+
     private HealthCheckComponentResult Verdict(SchemaState state, bool reread)
     {
         var appliedMax = state.Applied;
-        if (appliedMax > _highestKnownVersion && state.Required <= _highestKnownVersion)
+        if (appliedMax > _highestKnownVersion && state.Refusing is null)
         {
             return new HealthCheckComponentResult(
                 ComponentName,
@@ -118,29 +145,38 @@ public sealed class GovernanceSchemaVersionReadinessCheck
                 AffectsReadiness: true);
         }
 
-        if (appliedMax > _highestKnownVersion && AllowNewerSchema)
+        if (state.Refusing is { } refusing && AllowNewerSchema)
         {
+            if (refusing.MinCompatibleVersion is not null && Interlocked.Exchange(ref _overrideLoggedFor, appliedMax) != appliedMax)
+            {
+                _logger?.LogError(
+                    "This replica serves next to governance schema version {AppliedVersion} only because of GovernanceDb:Migrations:AllowNewerSchema, although it is too old: {Step}. Upgrade it.",
+                    appliedMax,
+                    Describe(refusing));
+            }
+
             return new HealthCheckComponentResult(
                 ComponentName,
                 true,
-                $"degraded: governance schema version {appliedMax} is newer than this binary (max {_highestKnownVersion}); accepted by AllowNewerSchema.",
+                $"degraded: governance schema version {appliedMax} is newer than this binary (max {_highestKnownVersion}); {Describe(refusing)}. Accepted by AllowNewerSchema.",
                 AffectsReadiness: true);
         }
 
-        if (appliedMax > _highestKnownVersion)
+        if (state.Refusing is { } step)
         {
             if (reread)
             {
                 _logger?.LogError(
-                    "Readiness failed: governance database schema version {AppliedVersion} exceeds binary maximum {KnownMax}.",
+                    "Readiness failed: governance database schema version {AppliedVersion} exceeds binary maximum {KnownMax}; {Step}.",
                     appliedMax,
-                    _highestKnownVersion);
+                    _highestKnownVersion,
+                    Describe(step));
             }
 
             return new HealthCheckComponentResult(
                 ComponentName,
                 false,
-                $"Governance schema version {appliedMax} is newer than this binary supports (max {_highestKnownVersion}).",
+                $"Governance schema version {appliedMax} is newer than this binary supports (max {_highestKnownVersion}); {Describe(step)}.",
                 AffectsReadiness: true);
         }
 

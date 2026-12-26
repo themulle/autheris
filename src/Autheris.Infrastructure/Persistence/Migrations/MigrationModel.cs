@@ -98,6 +98,9 @@ public sealed record MigrationStep(int Version, string Name, string Checksum, Fu
     /// </summary>
     internal int? MinCompatibleVersion { get; init; }
 
+    /// <summary>Why <see cref="MinCompatibleVersion"/> has its value, in the words of the step; stored with it, because an older build cannot read the step.</summary>
+    internal string? CompatibilityReason { get; init; }
+
     public static string ComputeChecksum(string identity)
     {
         ArgumentNullException.ThrowIfNull(identity);

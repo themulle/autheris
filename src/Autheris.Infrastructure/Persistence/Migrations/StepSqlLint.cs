@@ -197,13 +197,16 @@ internal static class StepSqlLint
         return violations.Distinct().ToArray();
     }
 
+    /// <summary>The reason is stored with the step (NVARCHAR(512) on SQL Server).</summary>
+    private const int MaxCompatibilityReasonLength = 500;
+
     private static readonly Regex CompatibilityHeader = new(@"^(?<version>\d{4})\s+\((?<reason>[^()]*\w[^()]*)\)$", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The header <c>-- min-compatible-version: NNNN (reason)</c>. Whether an older build misses a rule cannot be read from the SQL (a step that only
     /// adds a table can bring one), so every new step has to state it with its reason instead of only the ones that look risky.
     /// </summary>
-    internal static IReadOnlyList<string> ValidateCompatibility(int version, string? header, bool required, ref int? minCompatibleVersion)
+    internal static IReadOnlyList<string> ValidateCompatibility(int version, string? header, bool required, ref (int Version, string Reason)? stated)
     {
         if (header is null)
         {
@@ -217,13 +220,18 @@ internal static class StepSqlLint
             return ["the '-- min-compatible-version:' header must read NNNN (reason)"];
         }
 
-        var stated = int.Parse(match.Groups["version"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (stated < 1 || stated > version)
+        if (match.Groups["reason"].Length > MaxCompatibilityReasonLength)
+        {
+            return [$"the reason in the '-- min-compatible-version:' header has at most {MaxCompatibilityReasonLength} characters"];
+        }
+
+        var oldest = int.Parse(match.Groups["version"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        if (oldest < 1 || oldest > version)
         {
             return ["the '-- min-compatible-version:' header must name a step from 0001 up to the step itself"];
         }
 
-        minCompatibleVersion = stated;
+        stated = (oldest, match.Groups["reason"].Value.Trim());
         return [];
     }
 

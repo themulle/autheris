@@ -55,17 +55,13 @@ public class MigrationPurgeStore
     private const string SelectMaxVersionSsSql = "SELECT COALESCE(MAX(version), 0) FROM dbo.autheris_schema_migrations";
 
     private const string ExistsCompatibilityColumnPgSql =
-        "SELECT COUNT(*) FROM pg_attribute WHERE attrelid = to_regclass('autheris_schema_migrations') AND attname = 'min_compatible_version' AND NOT attisdropped";
+        "SELECT COUNT(*) FROM pg_attribute WHERE attrelid = to_regclass('autheris_schema_migrations') AND attname = 'compatibility_reason' AND NOT attisdropped";
 
     private const string ExistsCompatibilityColumnSsSql =
-        "SELECT CASE WHEN COL_LENGTH(N'dbo.autheris_schema_migrations', N'min_compatible_version') IS NULL THEN 0 ELSE 1 END";
+        "SELECT CASE WHEN COL_LENGTH(N'dbo.autheris_schema_migrations', N'compatibility_reason') IS NULL THEN 0 ELSE 1 END";
 
-    // A step without a value counts as its own version: only builds that know the step are compatible with it.
-    private const string SelectRequiredVersionPgSql =
-        "SELECT COALESCE(MAX(COALESCE(min_compatible_version, version)), 0) FROM autheris_schema_migrations WHERE version > @known";
-
-    private const string SelectRequiredVersionSsSql =
-        "SELECT COALESCE(MAX(COALESCE(min_compatible_version, version)), 0) FROM dbo.autheris_schema_migrations WHERE version > @known";
+    private const string SelectNewerStepsPgSql = "SELECT version, name{0} FROM autheris_schema_migrations WHERE version > @known ORDER BY version";
+    private const string SelectNewerStepsSsSql = "SELECT version, name{0} FROM dbo.autheris_schema_migrations WHERE version > @known ORDER BY version";
 
     private readonly IGovernanceSqlDialect? _dialect;
     private readonly TimeProvider _time;
@@ -177,22 +173,27 @@ public class MigrationPurgeStore
         return scalar is null or DBNull ? 0 : Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// The lowest schema version a build must know to serve next to the applied steps above <paramref name="knownVersion"/>: the highest
-    /// <c>min_compatible_version</c> of those steps. A step without a value requires itself; a history without the column answers with a version no build knows.
-    /// </summary>
-    public virtual async Task<int> GetRequiredSchemaVersionAsync(int knownVersion, CancellationToken ct = default)
+    /// <summary>The applied steps above <paramref name="knownVersion"/> with what they state about older builds (nothing in a history without these columns).</summary>
+    public virtual async Task<IReadOnlyList<NewerSchemaStep>> GetNewerSchemaStepsAsync(int knownVersion, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        if (!await TableExistsAsync(conn, IsSqlServer ? ExistsCompatibilityColumnSsSql : ExistsCompatibilityColumnPgSql, ct).ConfigureAwait(false))
+        var stated = await TableExistsAsync(conn, IsSqlServer ? ExistsCompatibilityColumnSsSql : ExistsCompatibilityColumnPgSql, ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = string.Format(
+            CultureInfo.InvariantCulture, IsSqlServer ? SelectNewerStepsSsSql : SelectNewerStepsPgSql, stated ? ", min_compatible_version, compatibility_reason" : string.Empty);
+        cmd.AddBound("@known", knownVersion);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var steps = new List<NewerSchemaStep>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            return int.MaxValue;
+            steps.Add(new NewerSchemaStep(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                !stated || reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                !stated || reader.IsDBNull(3) ? null : reader.GetString(3)));
         }
 
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = IsSqlServer ? SelectRequiredVersionSsSql : SelectRequiredVersionPgSql;
-        cmd.AddBound("@known", knownVersion);
-        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        return steps;
     }
 
     public static string ComputeArchivedHeadDigest(IReadOnlyList<GrantRecordHeadArchiveEntry> heads)
@@ -242,4 +243,13 @@ public class MigrationPurgeStore
             throw;
         }
     }
+}
+
+/// <summary>An applied schema step that a build does not know.</summary>
+/// <param name="MinCompatibleVersion">The oldest schema version whose build may keep serving next to the step; null when it states nothing.</param>
+/// <param name="Reason">Why, in the words of the step.</param>
+public sealed record NewerSchemaStep(int Version, string Name, int? MinCompatibleVersion, string? Reason)
+{
+    /// <summary>A step that states nothing allows only builds that know it.</summary>
+    public bool Allows(int knownVersion) => (MinCompatibleVersion ?? Version) <= knownVersion;
 }

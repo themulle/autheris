@@ -205,6 +205,7 @@ public sealed class StepSqlLintTests
 
         step.MinCompatibleVersion.ShouldBe(expected);
         step.ToMigrationStep().MinCompatibleVersion.ShouldBe(expected);
+        step.ToMigrationStep().CompatibilityReason!.ShouldBe(header[(header.IndexOf('(') + 1)..^1]);
     }
 
     [Theory]
