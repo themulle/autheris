@@ -87,6 +87,12 @@ public sealed class InMemoryConsentRepository : IConsentRepository
     /// <summary>Thrown by the next replacements; nothing is written then.</summary>
     public Exception? FailReplace { get; set; }
 
+    /// <summary>Runs before the next replacements take effect, for a change by somebody else in between.</summary>
+    public Action? BeforeReplace { get; set; }
+
+    /// <summary>The audit entries written with the replacements.</summary>
+    public List<AuditLogEntry> AuditEntries { get; } = [];
+
     /// <summary>Revokes and creates as one step, as the SQL repository does in one transaction (without its authority checks).</summary>
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default)
     {
@@ -95,12 +101,20 @@ public sealed class InMemoryConsentRepository : IConsentRepository
             return Task.FromException(failure);
         }
 
+        BeforeReplace?.Invoke();
         lock (_gate)
         {
             foreach (var consent in create)
             {
                 consent.Validate();
             }
+
+            if (authority.RequiresActiveConsents && _consents.Exists(c => c.IsRevoked && revokeConsentIds.Contains(c.Id)))
+            {
+                return Task.FromException(new ConsentAlreadyRevokedException());
+            }
+
+            AuditEntries.AddRange(auditEntries ?? []);
 
             for (var i = 0; i < _consents.Count; i++)
             {

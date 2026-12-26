@@ -87,6 +87,13 @@ public sealed class DeclarativeConsentUndoTests
         (rule.ColumnName, rule.AccessLevel, rule.Origin).ShouldBe(("id", ColumnAccessLevel.Clear, ColumnRuleOrigin.Snapshot));
         (rule.Id == before.ColumnRules[0].Id, rule.ConsentId).ShouldBe((false, after.Id));
         after.RowFilters.ShouldHaveSingleItem().ValueJson.ShouldBe("[7]");
+        var entry = consents.AuditEntries.Single(e => e.Decision == "RESTORED");
+        foreach (var id in new[] { after.Id, before.Id, applied.CreatedConsentIds!.Single() })
+        {
+            entry.DetailsJson!.ShouldContain(id.ToString());
+        }
+
+        entry.DetailsJson!.ShouldContain($"\"ConsentRequestId\":{(before.ConsentRequestId is { } request ? $"\"{request}\"" : "null")}");
     }
 
     [Fact]
@@ -110,6 +117,41 @@ public sealed class DeclarativeConsentUndoTests
         (await service.UndoAsync(applied, Caller)).ShouldBe(0);
 
         (await ActiveAsync(consents)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Undo_DoesNotOverrideARevocationThatComesAfterItsCheck()
+    {
+        var (service, consents) = Create(Existing(ConsentEffect.Allow, Now.AddDays(60)));
+        var applied = await ApplyAsync(service, "Allow", Now.AddDays(5));
+        consents.BeforeReplace = () =>
+        {
+            consents.BeforeReplace = null;
+            consents.ReplaceConsentsAsync([applied.CreatedConsentIds!.Single()], [], new Sid("S-1-5-21-9002"), "revoked by the owner", ConsentRevocationAuthority.FromPrincipal(Caller)).GetAwaiter().GetResult();
+        };
+
+        (await service.UndoAsync(applied, Caller)).ShouldBe(0);
+
+        (await ActiveAsync(consents)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Undo_OfTwoConsentsThatReplacedTheSameOne_RestoresItOnce()
+    {
+        var before = Existing(ConsentEffect.Allow, Now.AddDays(60));
+        var (service, consents) = Create(before);
+        var applied = await ApplyAsync(service, "Allow", Now.AddDays(5));
+        var second = Existing(ConsentEffect.Allow, Now.AddDays(5));
+        consents.Add(second);
+        var both = applied with
+        {
+            CreatedConsentIds = [applied.CreatedConsentIds!.Single(), second.Id],
+            ReplacedConsentIds = new Dictionary<Guid, IReadOnlyList<Guid>> { [applied.CreatedConsentIds!.Single()] = [before.Id], [second.Id] = [before.Id] }
+        };
+
+        (await service.UndoAsync(both, Caller)).ShouldBe(0);
+
+        (await ActiveAsync(consents)).ShouldHaveSingleItem();
     }
 
     [Fact]

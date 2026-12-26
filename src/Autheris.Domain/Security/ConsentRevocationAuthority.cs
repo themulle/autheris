@@ -10,6 +10,9 @@ public enum ConsentRevocationScope
     GatewayAdmin = 2
 }
 
+/// <summary>A consent to be replaced was already revoked (<see cref="ConsentRevocationAuthority.RequiresActiveConsents"/>).</summary>
+public sealed class ConsentAlreadyRevokedException() : InvalidOperationException("The consent was already revoked.");
+
 /// <summary>
 /// Token-bound authorization context required by consent revocation and replacement entry points.
 /// It is created either from the caller's token (<see cref="FromPrincipal"/>) or, for a revocation the grant revoke
@@ -34,6 +37,15 @@ public sealed class ConsentRevocationAuthority
     /// audit entry. <see langword="null"/> for token-derived authority.
     /// </summary>
     public string? VerifiedCapacity { get; }
+
+    /// <summary>
+    /// The replacement is written only when this transaction itself ends the consents: when somebody else ended one of them before, it fails with
+    /// <see cref="ConsentAlreadyRevokedException"/> and writes nothing, so that decision is not replaced by an older consent.
+    /// </summary>
+    public bool RequiresActiveConsents { get; private init; }
+
+    /// <summary>The same authority with <see cref="RequiresActiveConsents"/>.</summary>
+    public ConsentRevocationAuthority RequiringActiveConsents() => new(Scope, VerifiedCapacity) { RequiresActiveConsents = true };
 
     /// <summary>The capacity recorded in the revocation audit entry for a revocation performed with this authority.</summary>
     public string DescribeCapacity(bool isAdmin, bool isGranteeSelf) =>

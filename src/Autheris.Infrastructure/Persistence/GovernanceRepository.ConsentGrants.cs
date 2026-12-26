@@ -149,6 +149,10 @@ public partial class GovernanceRepository
                 {
                     tables[r.ToString().ToLowerInvariant()] = r;
                 }
+                else if (effectiveAuthority.RequiresActiveConsents)
+                {
+                    throw new ConsentAlreadyRevokedException();
+                }
             }
 
             foreach (var c in create)

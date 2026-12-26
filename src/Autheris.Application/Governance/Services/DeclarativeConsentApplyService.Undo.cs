@@ -7,6 +7,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Grants;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -19,7 +20,8 @@ public sealed partial class DeclarativeConsentApplyService
         ArgumentNullException.ThrowIfNull(caller);
 
         AuthorizeCaller(caller, out var actorSid);
-        var authority = ConsentRevocationAuthority.FromPrincipal(caller);
+        var authority = ConsentRevocationAuthority.FromPrincipal(caller).RequiringActiveConsents();
+        var restoredIds = new HashSet<Guid>();
         var failed = 0;
         foreach (var createdId in applied.CreatedConsentIds ?? [])
         {
@@ -34,7 +36,10 @@ public sealed partial class DeclarativeConsentApplyService
 
                 var now = TimeProvider.System.GetUtcNow();
                 var restored = new List<Consent>();
-                foreach (var replacedId in applied.ReplacedConsentIds?.GetValueOrDefault(createdId) ?? [])
+                var audit = new List<AuditLogEntry>();
+                // Two policies of one manifest can have replaced the same consent; it comes back once.
+                var replacedIds = (applied.ReplacedConsentIds?.GetValueOrDefault(createdId) ?? []).Where(id => !restoredIds.Contains(id)).ToList();
+                foreach (var replacedId in replacedIds)
                 {
                     var replaced = await consentRepository.GetConsentByIdAsync(replacedId, ct).ConfigureAwait(false)
                         ?? throw new InvalidOperationException("A replaced consent was not found.");
@@ -52,12 +57,19 @@ public sealed partial class DeclarativeConsentApplyService
                             Capacity: replaced.ApproverCapacity,
                             SelfGrant: replaced.SelfGrant)));
                         await ConsentDescriptionLoader.LoadAsync(consentRepository, [replaced], ct).ConfigureAwait(false);
-                        restored.Add(RestoredCopy(replaced));
+                        var copy = RestoredCopy(replaced);
+                        restored.Add(copy);
+                        audit.Add(RestoredAuditEntry(copy, replaced, createdId, actorSid, now));
                     }
                 }
 
                 await consentRepository.ReplaceConsentsAsync(
-                    [createdId], restored, actorSid, "Undone: the declaring commit was not applied completely.", authority, auditEntries: null, ct).ConfigureAwait(false);
+                    [createdId], restored, actorSid, "Undone: the declaring commit was not applied completely.", authority, audit, ct).ConfigureAwait(false);
+                restoredIds.UnionWith(replacedIds);
+            }
+            catch (ConsentAlreadyRevokedException)
+            {
+                // Ended by somebody else since the read above: as there, that decision stands.
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -67,6 +79,25 @@ public sealed partial class DeclarativeConsentApplyService
 
         return failed;
     }
+
+    /// <summary>Names the consent and the request a restored consent goes back to; the row itself cannot carry the request again.</summary>
+    private static AuditLogEntry RestoredAuditEntry(Consent restored, Consent replaced, Guid undoneId, Sid actor, DateTimeOffset now) => new()
+    {
+        Id = Guid.NewGuid(),
+        OccurredAt = now,
+        EventType = "GITOPS_CONSENT_APPLY",
+        ActorSid = actor,
+        TargetTable = replaced.TableIdentifier.ToString(),
+        Decision = "RESTORED",
+        DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Reason = "Undone: the declaring commit was not applied completely.",
+            ConsentId = restored.Id,
+            RestoredFromConsentId = replaced.Id,
+            replaced.ConsentRequestId,
+            UndoneConsentId = undoneId
+        })
+    };
 
     /// <summary>
     /// The content of a replaced consent under new ids: the revoked row and its ledger record stay as history. The link to its request is not
