@@ -137,6 +137,12 @@ public sealed record TableAccessDecision(
     public IReadOnlyList<GrantSignatureScope>? ColumnSignatures { get; init; }
 
     /// <summary>
+    /// For a data product: the definition and the column classes this decision was made with. The reader serves only rows of that state; null
+    /// (not decided as a product) is served nothing.
+    /// </summary>
+    public string? ProductBinding { get; init; }
+
+    /// <summary>
     /// Typed per-cell column state compiled from <see cref="ColumnSignatures"/> for SQL CASE compilation and streaming evaluation.
     /// </summary>
     public IPerCellColumnPolicy? PerCellColumns { get; init; }
@@ -160,12 +166,13 @@ public sealed record TableAccessDecision(
     /// <summary>
     /// Typed variant of <see cref="WithAdditionalRowFilter"/>: AND-merges <paramref name="policy"/> into <see cref="RowPolicy"/> and
     /// re-projects the text. On a decision that carries only a string filter the text is composed and the decision stays string-only
-    /// (and is therefore denied by <see cref="RequireTypedRowPolicy"/>).
+    /// (and is therefore denied by <see cref="RequireTypedRowPolicy"/>). A parameter name that this decision binds to another value is renamed.
     /// </summary>
-    /// <exception cref="System.Security.SecurityException">The policies bind a parameter name to conflicting values.</exception>
+    /// <exception cref="System.Security.SecurityException">The policies cannot be combined (different dialects, a caller attribute with two values).</exception>
     public TableAccessDecision WithAdditionalRowPolicy(IRowPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        policy = policy.DistinctFrom(this);
         var projection = policy.Project();
         if (RowPolicy == null && !string.IsNullOrWhiteSpace(CombinedRowFilterSql))
         {
@@ -196,6 +203,7 @@ public sealed record TableAccessDecision(
             throw new InvalidOperationException("The decision already carries a Virtual Filter predicate.");
         }
 
+        policy = policy.DistinctFrom(this);
         var projection = policy.Project();
         if (RowPolicy == null && !string.IsNullOrWhiteSpace(CombinedRowFilterSql))
         {

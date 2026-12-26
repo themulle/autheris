@@ -51,7 +51,7 @@ public sealed class ColumnMaskPolicy : IColumnMaskPolicy
 
     public bool TryGetSpec(string column, out MaskSpec spec) => _masks.TryGetValue(column, out spec!);
 
-    private static IEnumerable<(string Role, PolicyParameterExpression? Parameter)> Arguments(MaskArguments a)
+    internal static IEnumerable<(string Role, PolicyParameterExpression? Parameter)> Arguments(MaskArguments a)
     {
         yield return ("constant", a.Constant);
         yield return ("keepPrefix", a.KeepPrefix);

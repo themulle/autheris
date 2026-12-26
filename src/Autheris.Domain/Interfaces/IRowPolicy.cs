@@ -22,6 +22,12 @@ public interface IRowPolicy
     /// <summary>Typed AND-merge. Parameters bound to conflicting values throw a <see cref="System.Security.SecurityException"/> (fail closed).</summary>
     IRowPolicy And(IRowPolicy other);
 
+    /// <summary>
+    /// The same policy with parameter names that <paramref name="decision"/> does not bind to other values, so policies that were compiled
+    /// separately (grants, access profiles, write rules, hard policies) combine. Returns this instance when no name collides.
+    /// </summary>
+    IRowPolicy DistinctFrom(TableAccessDecision decision);
+
     /// <summary>Read-only text projection for the string consumers; computed once per policy.</summary>
     RowPolicyText Project();
 }

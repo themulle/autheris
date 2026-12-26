@@ -143,7 +143,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
 
     private sealed class StreamFixture
     {
-        public Autheris.Application.Policy.Pdp.IAccessDecisionPoint Policy { get; } = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll();
         public ITableMetadataRepository Metadata { get; } = Substitute.For<ITableMetadataRepository>();
         public IColumnMaskingProvider Masking { get; } = Substitute.For<IColumnMaskingProvider>();
         public IConsentRepository Consents { get; } = Substitute.For<IConsentRepository>();
@@ -177,11 +176,9 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
             Masking.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>()).Returns("***");
         }
 
-        public StreamRlsPolicyEnforcer Create() => Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
-            Policy,
+        public StreamRlsPolicyEnforcer Create() => Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.FromGrants(
             Metadata,
             Masking,
-            Substitute.For<IEpochValidationService>(),
             Consents,
             new ConsentResolutionService(),
             Cache);
@@ -207,7 +204,7 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, UserSid.Value)
+            new(ClaimTypes.PrimarySid, UserSid.Value), Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(), Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         };
         claims.AddRange(extra);
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
@@ -268,8 +265,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
     public async Task H09_Stream_WithoutConsent_IsDeniedEvenIfDecisionPointWouldAllow()
     {
         var fixture = new StreamFixture(Array.Empty<Consent>());
-        fixture.Policy.DecideAsync(Arg.Any<Autheris.Application.Policy.Pdp.AccessRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TableAccessDecision>(TableAccessDecision.Allowed(HrTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)));
 
         var result = await fixture.Create().EvaluateAndMaskAsync(HrEvent(), Subscriber());
 

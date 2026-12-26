@@ -43,6 +43,7 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
     [InlineData("UPGRADE_REQUIRED", "A requested field is being sunset. Move to its replacement field.")]
     [InlineData("CDC_RESYNC_REQUIRED", "The subscription fell behind the change stream. Resubscribe.")]
     [InlineData("TOKEN_REVOCATION_UNAVAILABLE", "The token revocation status could not be determined. Retry later.")]
+    [InlineData("CHANGE_EVENTS_NOT_ENFORCEABLE", "Your row rules for this table cannot be applied to change events. Query the table instead.")]
     public void Gate_code_reaches_the_client_as_itself_with_its_fixed_message(string code, string message)
     {
         GraphQlGateErrorCodes.FixedMessage(code).ShouldBe(message);
@@ -64,7 +65,7 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
     [Fact]
     public void Every_gate_code_has_a_fixed_message_and_is_registered()
     {
-        GraphQlGateErrorCodes.All.Count.ShouldBe(9);
+        GraphQlGateErrorCodes.All.Count.ShouldBe(10);
         foreach (var code in GraphQlGateErrorCodes.All)
         {
             GraphQlGateErrorCodes.FixedMessage(code).ShouldNotBeNullOrWhiteSpace();

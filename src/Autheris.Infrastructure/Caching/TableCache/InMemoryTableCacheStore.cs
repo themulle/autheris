@@ -4,6 +4,7 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Data.Common;
 using System.Linq;
 using System.Security.Cryptography;
@@ -201,6 +202,7 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
         long rowCount,
         long sizeInBytes,
         DateTimeOffset? expiresAt,
+        bool replaceWithEmpty = false,
         CancellationToken ct = default)
     {
         var shadow = GetShadowTableName(table, epoch);
@@ -211,13 +213,20 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
         {
             // 07 Zero-Row Protection Guard:
             // A shadow generation with 0 rows MUST NOT replace a healthy active generation with >0 rows
-            if (_metadata.TryGetValue(table, out var existing) && existing.RowCount > 0 && rowCount == 0)
+            if (_metadata.TryGetValue(table, out var existing) && existing.RowCount > 0 && rowCount == 0 && !replaceWithEmpty)
             {
                 _logger?.LogWarning("SEC-BL04-07: Aborted swap for table '{Table}' because shadow staging has 0 rows while active generation has {ActiveRows} rows.", table, existing.RowCount);
                 throw new InvalidOperationException($"Zero-state protection: shadow staging table '{shadow}' returned 0 rows but active generation has {existing.RowCount} rows.");
             }
 
             using var cmd = _sharedConnection.CreateCommand();
+            if (rowCount == 0 && KeepsColumns(table, epoch, existing))
+            {
+                // Without rows the staged columns have no inferred types; they keep those of the replaced generation.
+                cmd.CommandText = $"CREATE OR REPLACE TABLE \"{shadow}\" AS SELECT * FROM \"{activeView}\" LIMIT 0;";
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
             cmd.CommandText = $"CREATE OR REPLACE VIEW \"{activeView}\" AS SELECT * FROM \"{shadow}\";";
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
@@ -265,6 +274,11 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
             _lock.Release();
         }
     }
+
+    /// <summary>True when the staged generation has the columns of the active one (and no declared key, which a copy would lose).</summary>
+    private bool KeepsColumns(TableIdentifier table, long epoch, [NotNullWhen(true)] TableCacheEntryMetadata? active) =>
+        active is not null && !_declaredPrimaryKeys.ContainsKey(table) &&
+        _stagedColumns.TryGetValue((table, epoch), out var staged) && staged.SequenceEqual(active.CachedColumns, StringComparer.Ordinal);
 
     private async Task RetireSupersededGenerationAsync(TableIdentifier table, long? replacedEpoch, long activeEpoch, CancellationToken ct)
     {
@@ -439,14 +453,23 @@ public sealed class InMemoryTableCacheStore : ITableCacheStore, IDisposable
         // No-op for shared in-memory DuckDB connection
     }
 
-    public async Task EvictAsync(TableIdentifier table, CancellationToken ct = default)
+    public Task EvictAsync(TableIdentifier table, CancellationToken ct = default) => EvictCoreAsync(table, null, ct);
+
+    public Task EvictGenerationAsync(TableIdentifier table, long epoch, CancellationToken ct = default) => EvictCoreAsync(table, epoch, ct);
+
+    private async Task EvictCoreAsync(TableIdentifier table, long? onlyEpoch, CancellationToken ct)
     {
         var activeView = GetActiveViewName(table);
-        _activeBackingTables.TryRemove(table, out var backingTable);
 
         await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (onlyEpoch is { } epoch && _metadata.TryGetValue(table, out var active) && active.GenerationEpoch != epoch)
+            {
+                return;
+            }
+
+            _activeBackingTables.TryRemove(table, out var backingTable);
             using var cmd = _sharedConnection.CreateCommand();
             cmd.CommandText = $"DROP VIEW IF EXISTS \"{activeView}\";";
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

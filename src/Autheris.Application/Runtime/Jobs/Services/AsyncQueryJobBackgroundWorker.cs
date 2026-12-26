@@ -309,6 +309,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         long startTimestamp = Stopwatch.GetTimestamp();
         UsageRequestScope? usageScope = null;
 
+        using var staleReads = Autheris.Application.Products.StaleReads.Collect();
         try
         {
             using var scope = _scopeFactory.CreateScope();
@@ -385,6 +386,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 RowsProduced = rowCount,
                 BytesProduced = byteCount,
                 Truncated = truncated,
+                StaleAsOf = staleReads.AsOf,
                 SubmittedTableSnapshots = tableSnapshots ?? runningJob.SubmittedTableSnapshots
             };
             if (!await _queue.TryTransitionAsync(completed, writeCt).ConfigureAwait(false))

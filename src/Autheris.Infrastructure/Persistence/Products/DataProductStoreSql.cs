@@ -23,8 +23,8 @@ internal static class DataProductStoreSql
     public const string GetByIdSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE id = @id";
     public const string ListPgSql = "SELECT " + Columns + " FROM DATA_PRODUCTS WHERE (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name LIMIT @limit";
     public const string ListSsSql = "SELECT TOP (@limit) " + Columns + " FROM DATA_PRODUCTS WHERE (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name";
-    // The schedule worker enumerates every scheduled view (keyset on schema, name).
-    private const string ScheduledWhere = " FROM DATA_PRODUCTS WHERE kind = 'VIEW' AND status IN ('ACTIVE', 'STALE', 'INVALID') AND load_json LIKE '%\"Mode\":\"Schedule\"%' AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name";
+    // The schedule worker enumerates every scheduled view and every invalid view of the other load modes (keyset on schema, name).
+    private const string ScheduledWhere = " FROM DATA_PRODUCTS WHERE kind = 'VIEW' AND status IN ('ACTIVE', 'STALE', 'INVALID') AND (status = 'INVALID' OR load_json LIKE '%\"Mode\":\"Schedule\"%') AND (product_schema > @after_schema OR (product_schema = @after_schema AND product_name > @after_name)) ORDER BY product_schema, product_name";
     public const string ListScheduledPgSql = "SELECT " + Columns + ScheduledWhere + " LIMIT @limit";
     public const string ListScheduledSsSql = "SELECT TOP (@limit) " + Columns + ScheduledWhere;
     // Products whose owner grants disagree with the stored owner (no owner once retired), see OwnerGrantMismatchSql.

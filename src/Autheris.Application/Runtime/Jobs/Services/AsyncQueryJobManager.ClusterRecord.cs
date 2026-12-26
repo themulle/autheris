@@ -30,7 +30,7 @@ public sealed partial class AsyncQueryJobManager
         d.SubmittedTableSnapshots,
         d.ErrorCode,
         d.StepUpTicketId,
-        d.Truncated);
+        d.Truncated) { StaleAsOf = d.StaleAsOf };
 
     private AsyncJobDescriptor ToDescriptor(AsyncJobClusterRecord record)
     {
@@ -56,7 +56,7 @@ public sealed partial class AsyncQueryJobManager
             SubmittedTableSnapshots: record.SubmittedTableSnapshots,
             ErrorCode: record.ErrorCode,
             StepUpTicketId: record.StepUpTicketId,
-            Truncated: record.Truncated);
+            Truncated: record.Truncated) { StaleAsOf = record.StaleAsOf };
 
         // The owner node vanished without a terminal write: computed, never persisted.
         var jobs = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();

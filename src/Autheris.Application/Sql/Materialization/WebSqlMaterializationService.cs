@@ -40,6 +40,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
     private readonly IAuditWriter _auditWriter;
     private readonly IOptions<GatewayOptions> _options;
     private readonly Autheris.Application.Common.Quota.IScopeQueryExecutionGuard _scopeGuard;
+    private readonly IServiceProvider _services;
     private readonly GovernanceEpochProvider? _governanceEpochs;
     private readonly IEpochValidationService? _tableEpochs;
     private readonly TimeProvider _time;
@@ -53,6 +54,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         IAuditWriter auditWriter,
         IOptions<GatewayOptions> options,
         Autheris.Application.Common.Quota.IScopeQueryExecutionGuard scopeGuard,
+        IServiceProvider services,
         GovernanceEpochProvider? governanceEpochs = null,
         IEpochValidationService? tableEpochs = null,
         TimeProvider? timeProvider = null,
@@ -65,6 +67,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _scopeGuard = scopeGuard ?? throw new ArgumentNullException(nameof(scopeGuard));
+        _services = services ?? throw new ArgumentNullException(nameof(services));
         _governanceEpochs = governanceEpochs;
         _tableEpochs = tableEpochs;
         _time = timeProvider ?? TimeProvider.System;
@@ -93,31 +96,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             throw new WebSqlPolicyException("Caller identity cannot be bound for result materialization.");
         }
 
-        var dataSourceName = string.IsNullOrWhiteSpace(request.DataSourceName)
-            ? webSql.DefaultDataSourceName
-            : request.DataSourceName;
-        if (string.IsNullOrWhiteSpace(dataSourceName) ||
-            opts.DataSources?.Connections is null ||
-            !opts.DataSources.Connections.TryGetValue(dataSourceName, out var connOpts))
-        {
-            throw new WebSqlPolicyException("The requested data source is not enabled for result materialization.");
-        }
-
-        if (webSql.ResultCacheMaxMegabytes <= 0 || connOpts.ResultCacheTtlSeconds <= 0)
-        {
-            throw new WebSqlPolicyException("Result materialization is not enabled for this data source.");
-        }
-
-        if (connOpts.EnforcementMode != EnforcementMode.AutherisEnforced)
-        {
-            throw new WebSqlPolicyException("Result materialization is not permitted for delegated-enforcement data sources.");
-        }
-
-        if (connOpts.Databricks?.Auth.Mode == DatabricksAuthMode.OAuthObo)
-        {
-            throw new WebSqlPolicyException("Result materialization is not permitted for per-user credential data sources.");
-        }
-
+        var (dataSourceName, connOpts) = ResolveSource(request, opts, webSql);
         var cross = webSql.CrossSource ?? new CrossSourceOptions();
         int maxRows = Math.Clamp(cross.MaxStagedRowsPerTable > 0 ? cross.MaxStagedRowsPerTable : 50_000, 1, 500_000);
         long maxBytesPerCopy = Math.Max(1024 * 1024, cross.MaxStagedBytesPerTable > 0 ? cross.MaxStagedBytesPerTable : 32L * 1024 * 1024);
@@ -143,6 +122,9 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             }
         };
 
+        var binding = WebSqlStatementBinding.For(user);
+        await binding.BeginAsync(_services, ct).ConfigureAwait(false);
+        TablePolicySnapshots.Collect(binding);
         await _sqlService.ExecuteGovernedQueryAsync(
             execRequest,
             user,
@@ -196,6 +178,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
         epochSnapshot ??= await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, ct).ConfigureAwait(false);
 
+        binding.SetReferenced([.. accessedTables!.Select(static t => new TrinoSqlEngine.Analysis.TableAccessTarget(t.Domain, t.Schema, t.TableName, null, t.ToString()))]);
         var columns = BuildColumnInfos(columnDescriptions);
         var stagingMeta = BuildStagingMetadata(columns);
         var now = _time.GetUtcNow();
@@ -215,6 +198,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             DataSourceName = dataSourceName,
             AccessedTables = accessedTables!,
             EpochSnapshot = epochSnapshot,
+            Binding = binding,
             Columns = columns,
             Rows = keptRows,
             StagingMetadata = stagingMeta,
@@ -250,6 +234,37 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             Truncated: truncated,
             NodeId: _nodeId,
             Columns: columns);
+    }
+
+    /// <summary>The source of the statement, when it permits copies of results.</summary>
+    private static (string Name, DataSourceConnectionOptions Options) ResolveSource(GovernedSqlQueryRequest request, GatewayOptions opts, WebSqlOptions webSql)
+    {
+        var dataSourceName = string.IsNullOrWhiteSpace(request.DataSourceName)
+            ? webSql.DefaultDataSourceName
+            : request.DataSourceName;
+        if (string.IsNullOrWhiteSpace(dataSourceName) ||
+            opts.DataSources?.Connections is null ||
+            !opts.DataSources.Connections.TryGetValue(dataSourceName, out var connOpts))
+        {
+            throw new WebSqlPolicyException("The requested data source is not enabled for result materialization.");
+        }
+
+        if (webSql.ResultCacheMaxMegabytes <= 0 || connOpts.ResultCacheTtlSeconds <= 0)
+        {
+            throw new WebSqlPolicyException("Result materialization is not enabled for this data source.");
+        }
+
+        if (connOpts.EnforcementMode != EnforcementMode.AutherisEnforced)
+        {
+            throw new WebSqlPolicyException("Result materialization is not permitted for delegated-enforcement data sources.");
+        }
+
+        if (connOpts.Databricks?.Auth.Mode == DatabricksAuthMode.OAuthObo)
+        {
+            throw new WebSqlPolicyException("Result materialization is not permitted for per-user credential data sources.");
+        }
+
+        return (dataSourceName, connOpts);
     }
 
     public async Task<WebSqlMaterializationStatus> GetStatusAsync(
@@ -393,7 +408,8 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             _governanceEpochs, _tableEpochs, entry.AccessedTables, ct).ConfigureAwait(false);
         if (currentEpoch is null ||
             _tableEpochs is null ||
-            ResultCacheEpochSnapshot.FindInvalidation(entry.EpochSnapshot, currentEpoch, _tableEpochs, entry.AccessedTables) is not null)
+            ResultCacheEpochSnapshot.FindInvalidation(entry.EpochSnapshot, currentEpoch, _tableEpochs, entry.AccessedTables) is not null ||
+            entry.Binding is not { } binding || !await binding.HoldsAsync(_services, user, ct).ConfigureAwait(false))
         {
             _store.InvalidateForGovernance(materializationId, userSid);
             await AuditExpiredAsync(userSid, operation, WebSqlMaterializationExpiredReasons.GovernanceChanged, ct).ConfigureAwait(false);

@@ -83,7 +83,9 @@ public sealed class ProductConnector : IAutherisConnector
             }
 
             // the router re-reads the product and loads or refuses per its mode; the key is that product's own result
-            var route = await router.RouteAsync(productObject, ct).ConfigureAwait(false);
+            // of the state of the product that the caller of this read was decided with
+            var decidedBinding = session.AccessDecision?.ProductBinding;
+            var route = await router.RouteAsync(productObject, decidedBinding, ct).ConfigureAwait(false);
             var key = ProductSource.CacheKey(schema, name);
             if (route.Metadata is null || route.Metadata.Table != key)
             {
@@ -109,6 +111,9 @@ public sealed class ProductConnector : IAutherisConnector
 
                     rows.Add(row);
                 }
+
+                await router.EnsureUnchangedAsync(productObject, decidedBinding, ct).ConfigureAwait(false);
+                StaleReads.Report(route.StaleAsOf);
 
                 // the read is on record before the rows leave the reader (an audit failure aborts it)
                 if (readAudit is not null)

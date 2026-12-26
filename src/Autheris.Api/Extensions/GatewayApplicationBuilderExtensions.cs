@@ -131,6 +131,7 @@ public static class GatewayApplicationBuilderExtensions
         app.UseMiddleware<SubjectLockoutMiddleware>();
         app.UseMiddleware<ResourceGroupMiddleware>();
         app.UseMiddleware<UsageMeteringMiddleware>();
+        app.UseMiddleware<StaleReadsHeaderMiddleware>();
         app.UseMiddleware<SchemaContractMiddleware>();
         app.UseMiddleware<IncrementalDeliveryMiddleware>();
         // F-DATA-01: Parquet output negotiation is the outermost output transformation around the governed JSON

@@ -97,7 +97,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine($"- **MCP Tool:** `{McpDatasetTools.QuerySql}` takes `sql`, `parameters`, `dataSource`, `page` (`{{ \"size\" }}`), `next`, `view`, `maskedAggregates`, and `datasetFacts` (no `resultCache`) and returns the same JSON result body.");
         sb.AppendLine($"- **Catalog Discovery:** Use `{McpDatasetTools.SearchCatalog}` and `{McpDatasetTools.DescribeDataset}` to find each table's `sqlName` (`<dataSource>.<schema>.<table>`).");
         sb.AppendLine($"- **Effective Limits (Token- & Instance-Independent):** Row caps, statement length limits, offset limits, list-parameter caps, query duration timeouts, and concurrency bounds vary by installation, tier, and scope. Inspect your calling token's active bounds via `{McpDatasetTools.DescribeMyAccess}` (called without a target) or `GET /api/v1/me/limits`.");
-        sb.AppendLine("- **The Answer Tells You:** Responses report `truncated: true` (and HTTP header `X-Autheris-Truncated: true`) when more rows existed, `pagingUnavailable` when no `next` token can be issued, and `Retry-After` / `retryAfterSeconds` on HTTP `429` or `503`.");
+        sb.AppendLine("- **The Answer Tells You:** Responses report `truncated: true` (and HTTP header `X-Autheris-Truncated: true`) when more rows existed, `staleAsOf` (header `X-Autheris-Stale-As-Of`) with the load time when rows of a data product could not be refreshed, `pagingUnavailable` when no `next` token can be issued, and `Retry-After` / `retryAfterSeconds` on HTTP `429` or `503`.");
         sb.AppendLine();
     }
 
@@ -118,7 +118,7 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("## 3. Result Shape & Value Forms");
         sb.AppendLine();
-        sb.AppendLine("- **JSON Body:** `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects keyed by column name, or arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `totalCount`, `page` (`number`, `offset`, `size`), `next`, `pagingUnavailable`, `resultCache` (`status`: `hit` | `miss` | `store` | `bypass` | `ineligible`, `ageSeconds`, `reason` such as `max_age` or `store_disabled`), `datasetFacts`, and `indexHints`.");
+        sb.AppendLine("- **JSON Body:** `columns` (`name`, `type` as a Trino type name, `nullable`, `masked`), `rows` (objects keyed by column name, or arrays in column order with `?format=arrays`), `rowCount`, `truncated`, and when present `staleAsOf`, `totalCount`, `page` (`number`, `offset`, `size`), `next`, `pagingUnavailable`, `resultCache` (`status`: `hit` | `miss` | `store` | `bypass` | `ineligible`, `ageSeconds`, `reason` such as `max_age` or `store_disabled`), `datasetFacts`, and `indexHints`.");
         sb.AppendLine("- **`columns[].type` Trino Types:** Examples include `boolean`, `tinyint`, `smallint`, `integer`, `bigint`, `real`, `double`, `decimal(p,s)`, `varchar`, `date`, `time(3)`, `timestamp(3)`, `timestamp(3) with time zone`, `uuid`, and `varbinary`.");
         sb.AppendLine("- **`timestamp with time zone` / Zoned Values:** Converted to UTC and written in ISO 8601 with a `Z` suffix (`yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'`, omitting trailing zero fractional digits, e.g., `2026-03-01T12:00:00Z`).");
         sb.AppendLine("- **Zone-less `timestamp` (including `convert_timezone` output):** Written as wall-clock time **without `Z`** (`yyyy-MM-dd'T'HH:mm:ss.FFFFFFF`, e.g., `2026-03-01T12:00:00`).");

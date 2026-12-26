@@ -390,21 +390,23 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
             // the body always starts (no token on Task.Run), so the reservation is settled on every path: success, failure and a
             // cancellation that arrives before or during the work. Settling twice is a no-op.
             using var scope = _scopeFactory.CreateScope();
+            using var staleReads = Autheris.Application.Products.StaleReads.Collect();
             try
             {
                 sessionToken.ThrowIfCancellationRequested();
-                await binding.CaptureEpochAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
+                await binding.BeginAsync(scope.ServiceProvider, sessionToken).ConfigureAwait(false);
                 TablePolicySnapshots.Collect(binding);
                 binding.SetReferenced(scope.ServiceProvider.GetService<ISqlEngine>() is { } engine
                     ? (await AnalyzeForCostAsync(scope.ServiceProvider, engine, request, sessionToken).ConfigureAwait(false))?.ReferencedTables
                     : null);
                 var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
+                prepared = prepared with { StaleAsOf = staleReads.AsOf };
                 if (_clusterStore is not null)
                 {
                     var finishedStatus = new StatementExecutionStatus(
                         statementId, "FINISHED", prepared.Columns, prepared.Data, sw.ElapsedMilliseconds,
                         Failure: null, Truncated: prepared.Truncated, ColumnTypes: prepared.ColumnTypes,
-                        CreatedAt: createdAt);
+                        CreatedAt: createdAt) { StaleAsOf = prepared.StaleAsOf };
                     await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, finishedStatus, _clusterStore.UtcNow).ConfigureAwait(false);
                 }
 
@@ -523,7 +525,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
                 session.StatementId, "FINISHED", prepared.Columns, prepared.Data, elapsedMillis,
                 Failure: null,
                 Truncated: prepared.Truncated,
-                ColumnTypes: prepared.ColumnTypes);
+                ColumnTypes: prepared.ColumnTypes) { StaleAsOf = prepared.StaleAsOf };
         }
 
         return new StatementExecutionStatus(session.StatementId, "RUNNING", null, null, elapsedMillis);
@@ -948,7 +950,8 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         IReadOnlyList<IReadOnlyList<object?>> Data,
         IReadOnlyList<TrinoColumnType> ColumnTypes,
         bool Truncated,
-        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget.InFlightByteReservation? Retained = null);
+        Autheris.Application.Runtime.Budgets.GlobalInFlightByteBudget.InFlightByteReservation? Retained = null,
+        DateTimeOffset? StaleAsOf = null);
 
     private sealed class StatementSession(
         string statementId,
