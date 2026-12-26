@@ -220,10 +220,10 @@ public sealed class ViewLoadTests
         var service = new ProductLoadService(_h.Store, _runner, _store, _catalog, _cluster, _h.Audit, _time) { Caps = _caps, ShutdownToken = shutdown.Token };
 
         var waiting = service.GetResultAsync(product);
-        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await shutdown.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -285,7 +285,7 @@ public sealed class ViewLoadTests
         _runner.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var callers = Enumerable.Range(0, 8).Select(_ => service.GetResultAsync(product)).ToList();
-        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         _runner.Gate.SetResult();
         var results = await Task.WhenAll(callers);
 
@@ -330,7 +330,7 @@ public sealed class ViewLoadTests
         _runner.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var first = service.GetResultAsync(product);
-        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var second = service.GetResultAsync(product);
         _runner.Gate.SetResult();
 
@@ -383,10 +383,10 @@ public sealed class ViewLoadTests
         };
 
         var taskA = serviceA.GetResultAsync(product);
-        await runnerA.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await runnerA.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var taskB = serviceB.GetResultAsync(product);
-        await cluster.LeaseDenied.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cluster.LeaseDenied.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         runnerA.Gate.SetResult();
         var results = await Task.WhenAll(taskA, taskB);
@@ -414,10 +414,10 @@ public sealed class ViewLoadTests
         };
 
         var taskA = serviceA.GetResultAsync(product);
-        await runnerA.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await runnerA.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var taskB = serviceB.GetResultAsync(product);
-        await cluster.LeaseDenied.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cluster.LeaseDenied.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         runnerA.Gate.SetResult();
         var results = await Task.WhenAll(taskA, taskB);

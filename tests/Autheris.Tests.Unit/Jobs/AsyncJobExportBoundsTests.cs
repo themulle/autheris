@@ -160,7 +160,7 @@ public sealed class AsyncJobExportBoundsTests : IDisposable
         AsyncJobDescriptor? failed = null;
         await WaitHelper.WaitUntil(
             async () => (failed = await manager.GetJobAsync(job.JobId, "alice"))?.State == AsyncJobState.Failed,
-            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(30),
             pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
 

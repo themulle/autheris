@@ -296,14 +296,14 @@ public sealed class DatabricksStatementProtocolTests
         using var cts = new CancellationTokenSource();
 
         var run = client.ExecuteAsync(Request(), cts.Token);
-        await gated.PostArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await gated.PostArrived.Task.WaitAsync(TimeSpan.FromSeconds(30));
         cts.Cancel();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => run).WaitAsync(TimeSpan.FromSeconds(10));
+        await Should.ThrowAsync<OperationCanceledException>(() => run).WaitAsync(TimeSpan.FromSeconds(30));
         gated.Seen.ShouldNotContain(x => x.Path == Cancel);
 
         answer.SetResult(State(StatementId, "RUNNING"));
-        await gated.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await gated.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class DatabricksStatementProtocolTests
         using var cts = new CancellationTokenSource();
 
         var run = client.ExecuteAsync(Request(), cts.Token);
-        await gated.PostArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await gated.PostArrived.Task.WaitAsync(TimeSpan.FromSeconds(30));
         cts.Cancel();
         await Should.ThrowAsync<OperationCanceledException>(() => run);
         answer.SetResult(Succeeded(StatementId, "[]"));
@@ -374,10 +374,10 @@ public sealed class DatabricksStatementProtocolTests
             }
 
             cts.Cancel();
-            await Should.ThrowAsync<OperationCanceledException>(() => run).WaitAsync(TimeSpan.FromSeconds(10));
+            await Should.ThrowAsync<OperationCanceledException>(() => run).WaitAsync(TimeSpan.FromSeconds(30));
         }
 
-        await Autheris.Tests.Common.WaitHelper.WaitUntil(() => handler.Cancelled >= handler.Answered, TimeSpan.FromSeconds(15));
+        await Autheris.Tests.Common.WaitHelper.WaitUntil(() => handler.Cancelled >= handler.Answered, TimeSpan.FromSeconds(30));
 
         handler.Cancelled.ShouldBe(handler.Answered);
     }

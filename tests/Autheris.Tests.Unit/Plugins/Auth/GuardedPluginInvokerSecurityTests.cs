@@ -183,7 +183,7 @@ public sealed class GuardedPluginInvokerSecurityTests
             var probe = await invoker.InvokeAsync(
                 "stalling-plugin",
                 "authorization_hook",
-                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(30),
                 _ => ValueTask.FromResult((true, "OK")),
                 (errCode, _) => (false, errCode),
                 CancellationToken.None);

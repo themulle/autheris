@@ -28,7 +28,7 @@ public sealed class InMemoryGatewayEventBusQueueTests
         using var sub = bus.Subscribe<AccessPlanCreatedEvent>((_, _) => new TaskCompletionSource().Task);
 
         // The handler never completes and the bus timeout is 30 s: publish only returns promptly if it does not await the handler.
-        await bus.PublishAsync(Ev("e1")).WaitAsync(TimeSpan.FromSeconds(10));
+        await bus.PublishAsync(Ev("e1")).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]

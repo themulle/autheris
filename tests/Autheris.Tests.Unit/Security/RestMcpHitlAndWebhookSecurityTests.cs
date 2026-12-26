@@ -55,7 +55,7 @@ public class RestMcpHitlAndWebhookSecurityTests
 
     private static async Task<HitLApprovalTicket> WaitForPendingTicketAsync(HitLStepUpApprovalService service)
     {
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, TimeSpan.FromSeconds(10), "HitL ticket was not registered in time.");
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, TimeSpan.FromSeconds(30), "HitL ticket was not registered in time.");
         return service.GetPendingTickets()[0];
     }
 

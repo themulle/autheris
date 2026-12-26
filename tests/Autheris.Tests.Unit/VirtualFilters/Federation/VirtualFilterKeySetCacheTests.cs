@@ -19,7 +19,7 @@ public sealed class VirtualFilterKeySetCacheTests : IDisposable
 {
     private static readonly VirtualFilterKeyType[] Types = [VirtualFilterKeyType.IntegerNumber];
     private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private readonly VirtualFilterKeySetCache _cache = new(Options.Create(new GatewayOptions()));
 

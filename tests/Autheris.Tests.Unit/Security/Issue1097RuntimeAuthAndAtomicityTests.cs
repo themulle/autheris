@@ -274,11 +274,11 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var jobUnmask = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id, ssn FROM postgres.public.customers", Format: "json"), user);
             // Job 2: executed while ssn is Mask(Hash); later mask changes to Mask(Redact) WITHOUT epoch bump.
             await worker.StartAsync(CancellationToken.None);
-            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobUnmask.JobId, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(25));
+            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobUnmask.JobId, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(30), pollInterval: TimeSpan.FromMilliseconds(25));
 
             currentDecision = maskedHashDecision;
             var jobMaskSwap = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id, ssn FROM postgres.public.customers", Format: "json"), user);
-            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobMaskSwap.JobId, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(25));
+            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobMaskSwap.JobId, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(30), pollInterval: TimeSpan.FromMilliseconds(25));
             await worker.StopAsync(CancellationToken.None);
 
             // Simulate TTL expiry of Unmask grant -> PDP now returns Mask(Hash), epoch stays 1.

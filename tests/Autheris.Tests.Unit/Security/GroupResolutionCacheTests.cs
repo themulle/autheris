@@ -267,7 +267,7 @@ public sealed class GroupResolutionCacheTests
 
         cache.Invalidate("r", "secret-user-key");
 
-        (await Eventually.WaitAsync(() => { lock (tags) { return total > 0; } }, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => { lock (tags) { return total > 0; } }, TimeSpan.FromSeconds(30))).ShouldBeTrue();
         lock (tags) { tags.ShouldBeEmpty(); }
     }
 

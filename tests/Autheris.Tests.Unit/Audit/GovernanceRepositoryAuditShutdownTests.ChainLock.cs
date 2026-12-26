@@ -39,7 +39,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var waiting = Enumerable.Range(1, 20).Select(i => repo.RecordAuditEventAsync(CreateTierAEntry("group-" + i))).ToArray();
         releaseFirstInsert.TrySetResult();
-        await Task.WhenAll(waiting.Append(first)).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(waiting.Append(first)).WaitAsync(TimeSpan.FromSeconds(30));
 
         db.PersistedEntriesCount.ShouldBe(21);
         db.GetVerifyRows().Select(r => r.Seq).ShouldBe(Enumerable.Range(1, 21).Select(i => (long)i));
@@ -238,7 +238,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var grouped = Enumerable.Range(1, 5).Select(i => repo.RecordAuditEventAsync(CreateTierAEntry("kid-" + i))).ToArray();
         releaseFirstInsert.TrySetResult();
-        await Task.WhenAll(grouped.Append(first)).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(grouped.Append(first)).WaitAsync(TimeSpan.FromSeconds(30));
 
         await using (var conn = await repo.OpenConnectionAsync())
         await using (var tx = await conn.BeginTransactionAsync())

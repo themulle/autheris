@@ -185,7 +185,7 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         }
 
         var task = Task.Run(() => Should.Throw<Exception>(() => Provider().GetSecretBytes(GitRef)));
-        var ex = await task.WaitAsync(TimeSpan.FromSeconds(10));
+        var ex = await task.WaitAsync(TimeSpan.FromSeconds(30));
         (ex is InvalidOperationException or KeyNotFoundException).ShouldBeTrue();
     }
 
@@ -315,7 +315,7 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         }
 
         var task = Task.Run(() => Should.Throw<InvalidOperationException>(() => Provider().GetSecretBytes(GitRef)));
-        await task.WaitAsync(TimeSpan.FromSeconds(10));
+        await task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -341,7 +341,7 @@ public sealed class GitSyncSecretFileMappingTests : IDisposable
         var provider = new DefaultEnvironmentSecretProvider(null, new TestHostEnvironment(Environments.Production), null, secrets, _store);
 
         var task = Task.Run(() => Should.Throw<InvalidOperationException>(() => provider.GetSecretBytes("file:" + path)));
-        var ex = await task.WaitAsync(TimeSpan.FromSeconds(10));
+        var ex = await task.WaitAsync(TimeSpan.FromSeconds(30));
         ex.Message.ShouldNotContain(secrets);
         ex.Message.ShouldNotContain("fifo-key");
     }

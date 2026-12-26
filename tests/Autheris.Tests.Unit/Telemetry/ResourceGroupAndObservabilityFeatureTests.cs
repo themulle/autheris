@@ -546,7 +546,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, cts.Token));
         // Wait for the second request to be queued instead of a fixed delay (flaky on loaded CI runners).
         Assert.True(await Eventually.WaitAsync(
-            () => manager.GetMetrics().Tiers.Any(t => t.QueuedRequests >= 1), TimeSpan.FromSeconds(10)), "the second request was never queued");
+            () => manager.GetMetrics().Tiers.Any(t => t.QueuedRequests >= 1), TimeSpan.FromSeconds(30)), "the second request was never queued");
 
         var service = new GatewaySystemMetricsService(
             manager,

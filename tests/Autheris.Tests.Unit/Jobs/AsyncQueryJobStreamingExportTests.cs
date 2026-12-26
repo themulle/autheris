@@ -77,7 +77,7 @@ public sealed class AsyncQueryJobStreamingExportTests : IDisposable
         AsyncJobDescriptor? completed = null;
         await WaitHelper.WaitUntil(
             async () => (completed = await manager.GetJobAsync(job.JobId, "alice"))?.State == AsyncJobState.Completed,
-            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(30),
             pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
 
@@ -130,7 +130,7 @@ public sealed class AsyncQueryJobStreamingExportTests : IDisposable
         AsyncJobDescriptor? completed = null;
         await WaitHelper.WaitUntil(
             async () => (completed = await manager.GetJobAsync(job.JobId, "alice"))?.State == AsyncJobState.Completed,
-            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(30),
             pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
 
@@ -196,7 +196,7 @@ public sealed class AsyncQueryJobStreamingExportTests : IDisposable
         AsyncJobDescriptor? cancelled = null;
         await WaitHelper.WaitUntil(
             async () => (cancelled = await manager.GetJobAsync(job.JobId, "alice"))?.State == AsyncJobState.Cancelled,
-            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(30),
             pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
 

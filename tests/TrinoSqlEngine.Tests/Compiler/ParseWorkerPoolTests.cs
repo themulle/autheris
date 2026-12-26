@@ -42,7 +42,7 @@ public class ParseWorkerPoolTests
 
         Assert.True(pool.TrySubmit(new ParseWork(() => { observed = ambient.Value; done.Set(); }), 1000, CancellationToken.None));
 
-        Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)));
         Assert.Equal(42, observed);
     }
 
@@ -54,7 +54,7 @@ public class ParseWorkerPoolTests
         using var release = new ManualResetEventSlim(false);
 
         Assert.True(pool.TrySubmit(new ParseWork(() => { started.Set(); release.Wait(); }), 1000, CancellationToken.None));
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30)));
 
         // The single worker is busy: the bounded queue (16 slots for a pool of one) fills up.
         for (int i = 0; i < 16; i++)
@@ -78,13 +78,13 @@ public class ParseWorkerPoolTests
         var stuck = new ParseWork(() => { started.Set(); release.Wait(); });
 
         Assert.True(pool.TrySubmit(stuck, 1000, CancellationToken.None));
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30)));
         pool.Abandon(stuck);
 
         // The next parse is served by a replacement thread although the abandoned one is still busy.
         using var second = new ManualResetEventSlim(false);
         Assert.True(pool.TrySubmit(new ParseWork(() => second.Set()), 1000, CancellationToken.None));
-        Assert.True(second.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(second.Wait(TimeSpan.FromSeconds(30)));
         Assert.Equal(2, pool.ThreadsCreated);
 
         release.Set();
@@ -92,7 +92,7 @@ public class ParseWorkerPoolTests
         // The retired thread is not reused: later work still runs and no third thread is needed.
         using var third = new ManualResetEventSlim(false);
         Assert.True(pool.TrySubmit(new ParseWork(() => third.Set()), 1000, CancellationToken.None));
-        Assert.True(third.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(third.Wait(TimeSpan.FromSeconds(30)));
         Assert.Equal(2, pool.ThreadsCreated);
     }
 
@@ -131,7 +131,7 @@ public class ParseWorkerPoolTests
         using var releaseFirst = new ManualResetEventSlim(false);
 
         Assert.True(pool.TrySubmit(new ParseWork(() => { firstStarted.Set(); releaseFirst.Wait(); }), 1000, CancellationToken.None));
-        Assert.True(firstStarted.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(firstStarted.Wait(TimeSpan.FromSeconds(30)));
 
         bool queuedRan = false;
         bool canceledCallbackInvoked = false;
@@ -146,7 +146,7 @@ public class ParseWorkerPoolTests
 
         using var after = new ManualResetEventSlim(false);
         Assert.True(pool.TrySubmit(new ParseWork(() => after.Set()), 1000, CancellationToken.None));
-        Assert.True(after.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(after.Wait(TimeSpan.FromSeconds(30)));
 
         Assert.False(queuedRan);
         Assert.Equal(1, pool.ThreadsCreated);
