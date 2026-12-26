@@ -652,18 +652,18 @@ JOIN TABLES t ON t.id = c.table_id
 JOIN TABLE_COLUMNS tc ON tc.table_id = t.id AND LOWER(tc.column_name) = LOWER(f.column_name)
 CROSS APPLY OPENJSON(CASE WHEN LEFT(LTRIM(f.value_json), 1) = '[' THEN f.value_json ELSE CONCAT('[', f.value_json, ']') END) v
 WHERE UPPER(f.value_source) = 'LITERAL' AND f.filter_type = 0 AND UPPER(f.operator) <> 'LIKE' AND v.[type] <> 0
-  AND (((tc.data_type LIKE '%date%' OR tc.data_type LIKE '%timestamp%') AND (v.[type] <> 1 OR TRY_CONVERT(datetimeoffset, REPLACE(v.[value], ' ', 'T')) IS NULL
+  AND (((LOWER(tc.data_type) LIKE '%date%' OR LOWER(tc.data_type) LIKE '%timestamp%') AND (v.[type] <> 1 OR TRY_CONVERT(datetimeoffset, REPLACE(v.[value], ' ', 'T')) IS NULL
           OR (v.[value] NOT LIKE REPLICATE('[0-9]', 8) AND v.[value] NOT LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
               AND v.[value] NOT LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]%')))
-    OR (tc.data_type = 'date' AND v.[value] LIKE '%[T ][0-9][0-9]:%' AND CAST(TRY_CONVERT(datetimeoffset, REPLACE(v.[value], ' ', 'T')) AS time) <> '00:00')
-    OR ((tc.data_type LIKE '%date%' OR tc.data_type LIKE '%timestamp%') AND tc.data_type NOT LIKE '%offset%' AND tc.data_type NOT LIKE '%timestamptz%'
-          AND tc.data_type NOT LIKE '%timestamp[_]ltz%' AND tc.data_type NOT LIKE '%with%time zone%' AND NOT (UPPER(t.source_type) = 'DATABRICKS' AND tc.data_type = 'timestamp')
+    OR (LOWER(tc.data_type) = 'date' AND v.[value] LIKE '%[T ][0-9][0-9]:%' AND CAST(TRY_CONVERT(datetimeoffset, REPLACE(v.[value], ' ', 'T')) AS time) <> '00:00')
+    OR ((LOWER(tc.data_type) LIKE '%date%' OR LOWER(tc.data_type) LIKE '%timestamp%') AND LOWER(tc.data_type) NOT LIKE '%offset%' AND LOWER(tc.data_type) NOT LIKE '%timestamptz%'
+          AND LOWER(tc.data_type) NOT LIKE '%timestamp[_]ltz%' AND LOWER(tc.data_type) NOT LIKE '%with%time zone%' AND NOT (UPPER(t.source_type) = 'DATABRICKS' AND LOWER(tc.data_type) = 'timestamp')
           AND v.[value] LIKE '%[0-9][+-][0-9][0-9]:[0-9][0-9]' AND v.[value] NOT LIKE '%[+-]00:00')
-    OR ((tc.data_type LIKE '%uuid%' OR tc.data_type LIKE '%uniqueidentifier%') AND (LEN(v.[value]) <> 36 OR TRY_CONVERT(uniqueidentifier, v.[value]) IS NULL))
-    OR (tc.data_type IN ('bit', 'bool', 'boolean') AND v.[type] = 1 AND LOWER(LTRIM(RTRIM(v.[value]))) NOT IN ('true', 'false'))
-    OR ((tc.data_type LIKE '%int' OR tc.data_type LIKE 'int%' OR tc.data_type LIKE 'dec%' OR tc.data_type LIKE 'num%' OR tc.data_type LIKE '%money' OR tc.data_type LIKE 'float%'
-          OR tc.data_type LIKE 'real%' OR tc.data_type LIKE 'double%') AND v.[type] = 1 AND (v.[value] LIKE '%[^0-9.+-]%' OR TRY_CONVERT(decimal(38, 10), v.[value]) IS NULL))
-    OR ((tc.data_type LIKE '%char%' OR tc.data_type LIKE '%text%' OR tc.data_type LIKE 'string%' OR tc.data_type LIKE '%clob%') AND v.[type] = 2
+    OR ((LOWER(tc.data_type) LIKE '%uuid%' OR LOWER(tc.data_type) LIKE '%uniqueidentifier%') AND (LEN(v.[value]) <> 36 OR TRY_CONVERT(uniqueidentifier, v.[value]) IS NULL))
+    OR (LOWER(tc.data_type) IN ('bit', 'bool', 'boolean') AND v.[type] = 1 AND LOWER(LTRIM(RTRIM(v.[value]))) NOT IN ('true', 'false'))
+    OR ((LOWER(tc.data_type) LIKE '%int' OR LOWER(tc.data_type) LIKE 'int%' OR LOWER(tc.data_type) LIKE 'dec%' OR LOWER(tc.data_type) LIKE 'num%' OR LOWER(tc.data_type) LIKE '%money' OR LOWER(tc.data_type) LIKE 'float%'
+          OR LOWER(tc.data_type) LIKE 'real%' OR LOWER(tc.data_type) LIKE 'double%') AND v.[type] = 1 AND (v.[value] LIKE '%[^0-9.+-]%' OR TRY_CONVERT(decimal(38, 10), v.[value]) IS NULL))
+    OR ((LOWER(tc.data_type) LIKE '%char%' OR LOWER(tc.data_type) LIKE '%text%' OR LOWER(tc.data_type) LIKE 'string%' OR LOWER(tc.data_type) LIKE '%clob%') AND v.[type] = 2
           AND (UPPER(f.operator) NOT IN ('EQ', 'IN') OR c.effect = 'DENY')))
 ORDER BY t.source_name, t.schema_name, t.table_name, f.column_name;
 ```

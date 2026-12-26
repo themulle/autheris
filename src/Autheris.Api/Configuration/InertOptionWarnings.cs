@@ -35,6 +35,16 @@ public static class InertOptionWarnings
             warnings.Add("Gateway:CdcStream:Consumers settings are validated but not used by any consumer; changing them has no effect.");
         }
 
+        if (options.RateLimiting.PreAuthIpRateLimit.QueueLimit != 0)
+        {
+            warnings.Add("Gateway:RateLimiting:PreAuthIpRateLimit:QueueLimit has no effect: a request over the limit is refused, never queued.");
+        }
+
+        if (options.Webhooks.Subscriptions.Exists(static s => s.PropagateTraceContext))
+        {
+            warnings.Add("Gateway:Webhooks:Subscriptions:*:PropagateTraceContext has no effect: deliveries carry no trace context.");
+        }
+
         return warnings;
     }
 }
