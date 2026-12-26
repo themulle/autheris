@@ -289,6 +289,8 @@ public sealed class HttpPaginationExecutionTests
     [InlineData("{\"total\": 1, \"page\": 2, \"limit\": null}", false)]
     [InlineData("{\"items\": []}", false)]
     [InlineData("{\"items\": null}", false)]
+    [InlineData("{\"items\": null, \"status\": \"ok\"}", false)]
+    [InlineData("{\"error\": \"overloaded\", \"items\": []}", true)]
     public async Task LaterPage_WithoutTheRowsElement_IsAnUpstreamFailure(string body, bool fails)
     {
         var context = CreateContext(Paged(5));
@@ -310,7 +312,8 @@ public sealed class HttpPaginationExecutionTests
         var data = new TheoryData<HttpPaginationStrategy, string, bool>();
         foreach (var strategy in new[] { HttpPaginationStrategy.PageNumber, HttpPaginationStrategy.OffsetLimit, HttpPaginationStrategy.Cursor, HttpPaginationStrategy.NextLinkUrl })
         {
-            foreach (var end in new[] { "{}", "{\"data\": {}}", "{\"total\": 1, \"data\": {\"page\": 2, \"hasMore\": false}, \"next\": null}", "{\"data\": {\"items\": null}, \"next\": \"\"}", "{\"data\": {\"items\": []}, \"note\": \"end\"}" })
+            foreach (var end in new[] { "{}", "{\"data\": {}}", "{\"total\": 1, \"data\": {\"page\": 2, \"hasMore\": false}, \"next\": null}", "{\"data\": {\"items\": null}, \"next\": \"\"}", "{\"data\": {\"items\": []}, \"note\": \"end\"}",
+                "{\"success\": true, \"data\": {\"items\": null}, \"links\": {}, \"meta\": {}}", "{\"status\": \"ok\", \"code\": 200, \"error\": null, \"errors\": [], \"data\": {\"error\": false, \"items\": null}}" })
             {
                 data.Add(strategy, end, false);
             }
@@ -318,6 +321,8 @@ public sealed class HttpPaginationExecutionTests
             foreach (var error in new[]
             {
                 "{\"success\": false, \"error\": \"overloaded\", \"data\": {}}", "{\"error\": \"overloaded\", \"data\": {\"items\": null}}", "{\"data\": {\"message\": \"overloaded\"}}",
+                "{\"error\": \"overloaded\", \"data\": {\"items\": []}}", "{\"data\": {\"ok\": false, \"items\": []}}", "{\"errors\": [\"x\"], \"data\": {\"items\": null}}",
+                "{\"status\": 503, \"data\": {\"items\": []}}", "{\"code\": \"500\", \"data\": {\"items\": null}}", "{\"status\": \"Failed\", \"data\": {\"items\": []}}", "{\"fault\": {\"a\": 1}, \"data\": {\"items\": []}}",
                 "{\"data\": null}", "{\"data\": \"overloaded\"}", "{\"code\": 500, \"data\": {}}", "{\"data\": {\"hasMore\": true}}", "{\"next\": \"p3\", \"data\": {}}", "[]"
             })
             {
@@ -393,6 +398,8 @@ public sealed class HttpPaginationExecutionTests
     [InlineData(HttpStatusCode.BadRequest, "", true)]
     [InlineData(HttpStatusCode.ServiceUnavailable, "", true)]
     [InlineData(HttpStatusCode.OK, "{\"error\": \"offset too large\"}", true)]
+    [InlineData(HttpStatusCode.OK, "{\"error\": \"overloaded\", \"items\": []}", true)]
+    [InlineData(HttpStatusCode.OK, "{\"items\": null, \"status\": \"ok\"}", false)]
     [InlineData(HttpStatusCode.OK, "not json", true)]
     public async Task PageAfterTheLimit_DecidesWhetherTheTableIsComplete(HttpStatusCode status, string body, bool pageLimit)
     {
@@ -408,6 +415,39 @@ public sealed class HttpPaginationExecutionTests
         {
             (await executor.ExecuteAsync(CreateContext(Paged(2)))).Count.ShouldBe(2);
         }
+    }
+
+    /// <summary>404 is the end only for a source that counts pages, and only after a full page.</summary>
+    [Theory]
+    [InlineData(HttpPaginationStrategy.PageNumber, 2, false)]
+    [InlineData(HttpPaginationStrategy.OffsetLimit, 3, false)]
+    [InlineData(HttpPaginationStrategy.PageNumber, 1, true)]
+    [InlineData(HttpPaginationStrategy.Cursor, 2, true)]
+    [InlineData(HttpPaginationStrategy.NextLinkUrl, 2, true)]
+    public async Task NotFound_OnALaterPage_EndsAReadThatCountsPages(HttpPaginationStrategy strategy, int missingPage, bool fails)
+    {
+        var requests = 0;
+        var endpoint = new HttpEndpointDescriptor
+        {
+            BaseUrl = "https://api.example.com",
+            PathTemplate = "/items",
+            JsonRootPath = "items",
+            Pagination = new HttpPaginationConfig { Strategy = strategy, DefaultPageSize = 1, MaxPages = 9, NextCursorJsonPath = "next", NextLinkJsonPath = "next" }
+        };
+        var executor = Executor(new FakeHttpMessageHandler(_ => ++requests < missingPage
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"items\": [{{\"val\": {requests}}}], \"next\": \"https://api.example.com/items?c={requests}\"}}") }
+            : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent(string.Empty) }));
+
+        if (fails)
+        {
+            (await Should.ThrowAsync<HttpUpstreamException>(() => executor.ExecuteAsync(CreateContext(endpoint)))).UpstreamStatus.ShouldBe(404);
+        }
+        else
+        {
+            (await executor.ExecuteAsync(CreateContext(endpoint))).Count.ShouldBe(missingPage - 1);
+        }
+
+        requests.ShouldBe(missingPage);
     }
 
     [Fact]

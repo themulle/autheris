@@ -190,6 +190,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 descriptor,
                 context,
                 pageCt);
+            if (IsPastTheLastPage(response, page, countsPages, context))
+            {
+                break;
+            }
+
             ThrowIfUpstreamFailed(response);
 
             var rawBytes = response.Content.Headers.ContentLength ?? 0;
@@ -202,8 +207,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Bytes(context.Metadata.Identifier, config.MaxStagedBytes);
             }
 
-            pagesAreLists |= page == 0 && TryFindRows(jsonDoc.RootElement, descriptor.JsonRootPath, out var list) && list.ValueKind == JsonValueKind.Array;
-            if (page > 0 && LeavesTheRowsOut(jsonDoc.RootElement, descriptor, context, page, pagesAreLists))
+            pagesAreLists |= page == 0 && HttpPageRows.TryFind(jsonDoc.RootElement, descriptor.JsonRootPath, out var list) && list.ValueKind == JsonValueKind.Array;
+            if (page > 0 && EndsTheData(jsonDoc.RootElement, descriptor, context, page, pagesAreLists))
             {
                 break;
             }
@@ -906,7 +911,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         JsonElement root,
         string? jsonRootPath)
     {
-        if (!TryFindRows(root, jsonRootPath, out var targetElement))
+        if (!HttpPageRows.TryFind(root, jsonRootPath, out var targetElement))
         {
             return Array.Empty<IReadOnlyDictionary<string, object?>>();
         }
@@ -929,22 +934,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
 
         return results;
-    }
-
-    private static bool TryFindRows(JsonElement root, string? jsonRootPath, out JsonElement rows)
-    {
-        rows = root;
-        foreach (var segment in RowsPath(jsonRootPath))
-        {
-            if (rows.ValueKind != JsonValueKind.Object || !rows.TryGetProperty(segment, out var next))
-            {
-                return false;
-            }
-
-            rows = next;
-        }
-
-        return true;
     }
 
     internal static IReadOnlyDictionary<string, object?> FlattenJsonObject(JsonElement obj)

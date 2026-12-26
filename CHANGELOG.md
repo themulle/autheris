@@ -185,8 +185,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A paged HTTP table that has more pages than `maxPages` fails on every read path with `HTTP_PAGE_LIMIT_EXCEEDED`, which names the table and
   its paging settings, instead of returning a partial result. After a full last page one more page is requested to see whether the table is
   complete. More rows or bytes than `maxStagedRows` or `maxStagedBytes` fail with `HTTP_STAGING_LIMIT_EXCEEDED`. A later page without the
-  declared rows element fails too, unless it holds nothing but paging figures around the missing rows. A timeout declared for
-  the table applies to each page; a page that does not answer in time is reported as `HTTP_UPSTREAM_ERROR` with status 504.
+  declared rows element fails too, unless it holds nothing but paging figures around the missing rows, and so does an empty list or `null`
+  beside an error (`success: false`, `error`, a `status` from 400 on). With page numbers and offsets, 404 after a full page ends the table.
+  A timeout declared for the table applies to each page; a page that does not answer in time is reported as `HTTP_UPSTREAM_ERROR` with status 504.
 - The query analysis endpoint accepts at most 50 queries per request.
 - Approving a profile assignment needs the profile content that was submitted; after an edit the approval answers `PROFILE_CHANGED`.
 - The maximum duration of a workflow route applies at submission, decision and renewal. A route to a disabled external system acts as an

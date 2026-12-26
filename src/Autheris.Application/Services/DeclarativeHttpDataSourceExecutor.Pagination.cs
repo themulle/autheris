@@ -51,81 +51,33 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
     internal static TimeSpan? DeclaredPageTimeout(HttpEndpointDescriptor descriptor) =>
         descriptor.Timeout > TimeSpan.Zero && descriptor.Timeout != HttpEndpointDescriptor.DefaultTimeout ? descriptor.Timeout : null;
 
-    // Numbers around the rows, and the flags and links that say that no page follows.
-    private static readonly HashSet<string> PagingFigures = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>True when a later page ends the data (<see cref="HttpPageRows.Judge"/>); an answer that is something else fails.</summary>
+    private bool EndsTheData(JsonElement root, HttpEndpointDescriptor descriptor, DataSourceExecutionContext context, int page, bool pagesAreLists)
     {
-        "total", "totalCount", "total_count", "totalPages", "total_pages", "count", "page", "pageNumber", "page_number", "pageSize", "page_size", "limit", "offset", "size"
-    };
+        var verdict = HttpPageRows.Judge(root, descriptor, pagesAreLists);
+        if (verdict != HttpPageVerdict.OtherAnswer)
+        {
+            return verdict == HttpPageVerdict.End;
+        }
 
-    private static readonly HashSet<string> MorePagesFlags = new(StringComparer.OrdinalIgnoreCase) { "hasMore", "has_more", "hasNext", "has_next" };
-
-    private static readonly HashSet<string> NextPageNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "next", "nextCursor", "next_cursor", "nextLink", "next_link", "@odata.nextLink"
-    };
-
-    private static string[] RowsPath(string? jsonRootPath) =>
-        (jsonRootPath ?? string.Empty).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _logger.LogWarning("Page {Page} of table '{Table}' has no rows and is not a plain end of the data.", page + 1, context.Metadata.Identifier);
+        throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.BadGateway);
+    }
 
     /// <summary>
-    /// True when a later page has no rows element (or null there, or no list although the first page had one) and nothing speaks against the end of
-    /// the data: every object on the declared path, from the root on, holds only paging figures and the next element of the path, as in
-    /// <c>{}</c> or <c>{"total": 200, "data": {}}</c>.
-    /// The pages before had the rows element, so anything else is another answer, for example an error body with status 200, and fails.
+    /// True for 404 on a page after a full one: a source that counts pages can say so that the page does not exist. The first page, and a page that a
+    /// link or cursor named, have to exist.
     /// </summary>
-    private bool LeavesTheRowsOut(JsonElement root, HttpEndpointDescriptor descriptor, DataSourceExecutionContext context, int page, bool pagesAreLists)
+    private bool IsPastTheLastPage(HttpResponseMessage response, int page, bool countsPages, DataSourceExecutionContext context)
     {
-        if (TryFindRows(root, descriptor.JsonRootPath, out var rows)
-            && (pagesAreLists ? rows.ValueKind == JsonValueKind.Array : rows.ValueKind != JsonValueKind.Null))
+        if (response.StatusCode != HttpStatusCode.NotFound || page == 0 || !countsPages)
         {
             return false;
         }
 
-        if (IsPlainEndOfData(root, descriptor))
-        {
-            return true;
-        }
-
-        _logger.LogWarning("Page {Page} of table '{Table}' does not contain the declared rows element.", page + 1, context.Metadata.Identifier);
-        throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.BadGateway);
+        _logger.LogDebug("Page {Page} of table '{Table}' does not exist (404); the data ends with the page before.", page + 1, context.Metadata.Identifier);
+        return true;
     }
-
-    private static bool IsPlainEndOfData(JsonElement root, HttpEndpointDescriptor descriptor)
-    {
-        var element = root;
-        foreach (var segment in RowsPath(descriptor.JsonRootPath))
-        {
-            if (element.ValueKind != JsonValueKind.Object
-                || !element.EnumerateObject().All(p => string.Equals(p.Name, segment, StringComparison.Ordinal) || SaysNothingButPaging(p, descriptor.Pagination)))
-            {
-                return false;
-            }
-
-            if (!element.TryGetProperty(segment, out var next))
-            {
-                return true;
-            }
-
-            element = next;
-        }
-
-        return element.ValueKind == JsonValueKind.Null
-            || (element.ValueKind == JsonValueKind.Object && element.EnumerateObject().All(p => SaysNothingButPaging(p, descriptor.Pagination)));
-    }
-
-    private static bool SaysNothingButPaging(JsonProperty property, HttpPaginationConfig? config) => property.Value.ValueKind switch
-    {
-        JsonValueKind.Number => PagingFigures.Contains(property.Name),
-        JsonValueKind.False => MorePagesFlags.Contains(property.Name),
-        JsonValueKind.Null => PagingFigures.Contains(property.Name) || NamesTheNextPage(property.Name, config),
-        JsonValueKind.String => property.Value.GetString()!.Length == 0 && NamesTheNextPage(property.Name, config),
-        _ => false
-    };
-
-    private static bool NamesTheNextPage(string name, HttpPaginationConfig? config) =>
-        NextPageNames.Contains(name)
-        || string.Equals(name, config?.NextCursorJsonPath, StringComparison.Ordinal)
-        || string.Equals(name, config?.NextLinkJsonPath, StringComparison.Ordinal);
 
     /// <summary>
     /// Asks the source for the page after <c>maxPages</c> full ones. No rows, the last page again or 404 mean that the table is complete. Rows, and
@@ -152,7 +104,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             var url = BuildPageUrl(descriptor, config, context, pageIndex, currentCursor: null);
             await ValidateDestinationUrl(url, timeoutCts.Token);
             using var response = await SendWithAuthAndRetryAsync(client, () => new HttpRequestMessage(new HttpMethod(descriptor.Method ?? "GET"), url), descriptor, context, timeoutCts.Token);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (IsPastTheLastPage(response, config.MaxPages, countsPages: true, context))
             {
                 return false;
             }
@@ -160,7 +112,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             ThrowIfUpstreamFailed(response);
             await using var stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
             using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: timeoutCts.Token);
-            if (LeavesTheRowsOut(jsonDoc.RootElement, descriptor, context, config.MaxPages, pagesAreLists))
+            if (EndsTheData(jsonDoc.RootElement, descriptor, context, config.MaxPages, pagesAreLists))
             {
                 return false;
             }
