@@ -127,7 +127,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
         {
             // What is wrong with the shape of a request is told only to a caller who may read the metrics; for anybody else the answer is
             // the one of a metric that does not exist.
-            await EnsureMetricsReadableAsync(principal, userSid, resolvedMetrics, allModels, catalogMetrics, ct).ConfigureAwait(false);
+            await EnsureMetricsReadableAsync(principal, userSid, resolvedMetrics, allModels, catalogMetrics, catalogVersion, ct).ConfigureAwait(false);
             throw;
         }
     }
@@ -139,8 +139,19 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
         Dictionary<string, DbtMetric> resolvedMetrics,
         IReadOnlyList<DbtSemanticModel> allModels,
         Dictionary<string, DbtMetric> catalogMetrics,
+        string catalogVersion,
         CancellationToken ct)
     {
+        // Audited like the denial of a request with a valid shape.
+        async Task<GatewayForbiddenException> DeniedAsync(TableIdentifier table, IReadOnlyList<string> reasons)
+        {
+            string[] names = [.. resolvedMetrics.Keys];
+            await RecordMetricAuditAsync(
+                userSid, table, allowed: false, names, catalogVersion,
+                new Dictionary<string, object?> { ["is_allowed"] = false, ["metrics"] = names, ["reasons"] = reasons }, ct).ConfigureAwait(false);
+            return new GatewayForbiddenException(DeniedMessage);
+        }
+
         List<DbtMetric> requested = [.. resolvedMetrics.Values];
         SemanticMetricEvaluationPlan plan;
         try
@@ -160,16 +171,16 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
             {
                 table = await ResolveTableMetadataAsync(model, ct).ConfigureAwait(false);
             }
-            catch (TableNotFoundException)
+            catch (TableNotFoundException notFound)
             {
-                throw new GatewayForbiddenException(DeniedMessage);
+                throw await DeniedAsync(notFound.Table, ["Backing table not found."]).ConfigureAwait(false);
             }
 
             var (decision, _) = await ResolveMetricAndTableDecisionCoreAsync(
                 principal, userSid, table, requested, inputs, semanticModelName: model.Name, ct).ConfigureAwait(false);
             if (!decision.IsAllowed)
             {
-                throw new GatewayForbiddenException(DeniedMessage);
+                throw await DeniedAsync(table.Identifier, decision.DeniedReasons).ConfigureAwait(false);
             }
         }
     }

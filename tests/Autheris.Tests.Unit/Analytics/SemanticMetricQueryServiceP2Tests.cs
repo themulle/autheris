@@ -33,6 +33,7 @@ public sealed class SemanticMetricQueryServiceP2Tests
         public required SemanticMetricQueryService Service { get; init; }
         public required ISemanticCatalogService Catalog { get; init; }
         public required IGovernedAggregationService Aggregation { get; init; }
+        public required IAuditWriter Audit { get; init; }
         public AggregationQuery? Captured { get; set; }
     }
 
@@ -80,11 +81,13 @@ public sealed class SemanticMetricQueryServiceP2Tests
             .Returns(decision);
 
         var aggregation = Substitute.For<IGovernedAggregationService>();
+        var audit = Substitute.For<IAuditWriter>();
         var rig = new Rig
         {
+            Audit = audit,
             Service = new SemanticMetricQueryService(
                 catalog, aggregation, repo, consentRepository: null, pdp: pdp,
-                auditWriter: Substitute.For<IAuditWriter>(), gatewayOptions: options),
+                auditWriter: audit, gatewayOptions: options),
             Catalog = catalog,
             Aggregation = aggregation
         };
@@ -152,6 +155,8 @@ public sealed class SemanticMetricQueryServiceP2Tests
             var refused = await Should.ThrowAsync<Exception>(() => granted.Service.QueryMetricsAsync(Principal(), request));
             refused.ShouldNotBeOfType<GatewayForbiddenException>();
             (await Should.ThrowAsync<GatewayForbiddenException>(() => denied.Service.QueryMetricsAsync(Principal(), request))).Message.ShouldBe("Access denied.");
+            denied.Audit.ReceivedCalls().Count().ShouldBe(1, "a denial is recorded whatever the shape of the request");
+            granted.Audit.ReceivedCalls().ShouldBeEmpty();
             (await Should.ThrowAsync<GatewayForbiddenException>(() => denied.Service.EvaluateAccessAsync(Principal(), request))).Message.ShouldBe("Access denied.");
         }
     }
