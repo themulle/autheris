@@ -533,17 +533,6 @@ public sealed partial class WebSqlStatementManagerTests
         _serviceProvider.GetService(typeof(IProductCatalogColumns)).Returns(new BaseColumns(baseColumn));
     }
 
-    private sealed class BaseObjects(bool active) : IProductBaseObjectCheck
-    {
-        public Task<bool> AllActiveAsync(IReadOnlyList<TableIdentifier> baseObjects, CancellationToken ct = default) => Task.FromResult(active);
-    }
-
-    private sealed class BaseColumns(CatalogColumnInfo column) : IProductCatalogColumns
-    {
-        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<CatalogColumnInfo>?>([column]);
-    }
-
     private const string SemanticSql = "SELECT * FROM semantic.orders_model";
     private static readonly TableIdentifier SemanticModel = SemanticVirtualTables.IdentifierFor("orders_model");
     private static readonly Autheris.Domain.Model.DbtMetric Revenue = new("revenue", "simple", null, null, null, null, [], ["amount"], new Dictionary<string, string>());
@@ -681,6 +670,17 @@ public sealed partial class WebSqlStatementManagerTests
             throw new NotSupportedException();
 
         public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class BaseObjects(bool active) : IProductBaseObjectCheck
+    {
+        public Task<bool> AllActiveAsync(IReadOnlyList<TableIdentifier> baseObjects, CancellationToken ct = default) => Task.FromResult(active);
+    }
+
+    private sealed class BaseColumns(CatalogColumnInfo column) : IProductCatalogColumns
+    {
+        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CatalogColumnInfo>?>([column]);
     }
 
     /// <summary>The table epochs of one node with their invalidation log.</summary>
