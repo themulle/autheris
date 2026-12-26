@@ -101,9 +101,8 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         }
 
         int effectiveMinGroupSize = effectiveMinGroup.Value;
-        string? countMeasureCol = effectiveMinGroupSize > 1
-            ? ResolveEligibleCountMeasure(plan, table, mapping.Decision)
-            : null;
+        // Also without a minimum group size: the answer states the number of rows of every group.
+        string? countMeasureCol = ResolveEligibleCountMeasure(plan, table, mapping.Decision);
         if (!mapping.IsDirectBackingView && effectiveMinGroupSize > 1 && string.IsNullOrWhiteSpace(countMeasureCol))
         {
             throw new InvalidOperationException(
@@ -187,7 +186,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         }
 
         var (groups, suppressedList) = SemanticGroupSizePolicy.SplitSmallGroups(
-            builtGroups, belowMinimum.Contains, g => g.Count, grouped: plan.GroupByDimensions.Count > 0 || plan.TimeGranularity is not null);
+            builtGroups, belowMinimum.Contains, static g => g.Count, static g => g.GroupKey, grouped: plan.GroupByDimensions.Count > 0 || plan.TimeGranularity is not null);
         int suppressedGroups = suppressedList.Count;
         long suppressedRows = suppressedList.Sum(g => g.Count);
 

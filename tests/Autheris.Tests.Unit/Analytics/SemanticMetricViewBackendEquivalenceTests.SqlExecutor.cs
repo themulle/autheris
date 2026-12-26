@@ -67,7 +67,20 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
                 plannedSmallGroupsReturned: request.PlannedSmallGroupsReturned).ConfigureAwait(false);
             var compiled = rewrite.Compiled.Sql;
             CompiledSqls.Add(compiled);
-            return ThroughGroupSizeReader(EvaluateInMemory(compiled, request.Parameters, rewrite.Compiled.Parameters), rewrite);
+            return SelectedOnly(ThroughGroupSizeReader(EvaluateInMemory(compiled, request.Parameters, rewrite.Compiled.Parameters), rewrite), compiled);
+        }
+
+        /// <summary>The group count is part of the rows only when the statement selects it.</summary>
+        private static GovernedSqlResult SelectedOnly(GovernedSqlResult result, string sql)
+        {
+            const string GroupCount = "__autheris_group_count";
+            return sql.Contains(GroupCount, StringComparison.Ordinal)
+                ? result
+                : result with
+                {
+                    Columns = [.. result.Columns.Where(static c => c != GroupCount)],
+                    Rows = [.. result.Rows.Select(static r => (IReadOnlyDictionary<string, object?>)r.Where(static kv => kv.Key != GroupCount).ToDictionary(StringComparer.OrdinalIgnoreCase))]
+                };
         }
 
         /// <summary>What production does to the source rows: a statement with the hidden count measure passes the group size reader.</summary>

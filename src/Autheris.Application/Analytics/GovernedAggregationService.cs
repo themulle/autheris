@@ -284,7 +284,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
                 && smallBuckets.Sum(b => b.Count) >= effectiveMinGroupSize;
             if (groupByColumns.Count > 0 && !mergeSmallGroups)
             {
-                SmallGroupRule.ApplyComplementarySuppression(survivingBuckets, smallBuckets, b => b.Count);
+                SmallGroupRule.ApplyComplementarySuppression(survivingBuckets, smallBuckets, static b => b.Count, static b => b.GroupKey);
             }
         }
         else

@@ -194,9 +194,8 @@ internal static class SemanticGroupSizePolicy
             return;
         }
 
-        var groupColumns = new HashSet<string>(
-            plan.GroupByDimensions.Select(SemanticEntityJoinPlanner.StripEntityPrefix),
-            StringComparer.OrdinalIgnoreCase);
+        // Only a column whose exact value every group shows; a grain can come from the name, the request or the model.
+        var published = GroupedDimensions(plan).Where(static d => !d.HidesValue).Select(static d => (d.Owner.Name, d.Physical)).ToList();
         foreach (var rm in plan.RequiredMeasures.Values)
         {
             var function = parseAggregateFunction(rm.Measure.Aggregation);
@@ -206,7 +205,8 @@ internal static class SemanticGroupSizePolicy
             }
 
             var column = plan.ResolvedTables.TryGetValue(rm.Model.Name, out var table) ? resolveMeasureColumn(rm.Measure, function, table) : null;
-            if (column is not null && !groupColumns.Contains(column))
+            if (column is not null && !published.Exists(p => string.Equals(p.Name, rm.Model.Name, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(p.Physical.Trim(), column, StringComparison.OrdinalIgnoreCase)))
             {
                 throw new ArgumentException(
                     $"Aggregate function '{function}' on non-group column '{column}' is not permitted when minimum group size is greater than 1.",
@@ -223,6 +223,7 @@ internal static class SemanticGroupSizePolicy
         IReadOnlyList<T> groups,
         Func<T, bool> isSmall,
         Func<T, long> count,
+        Func<T, IReadOnlyDictionary<string, object?>> key,
         bool grouped)
     {
         var kept = new List<T>(groups.Count);
@@ -234,7 +235,7 @@ internal static class SemanticGroupSizePolicy
 
         if (grouped)
         {
-            SmallGroupRule.ApplyComplementarySuppression(kept, suppressed, count);
+            SmallGroupRule.ApplyComplementarySuppression(kept, suppressed, count, key);
         }
 
         return (kept, suppressed);
@@ -538,61 +539,69 @@ internal static class SemanticGroupSizePolicy
     private static HashSet<string> CollectGroupedColumnsForNegationGuard(SemanticQueryPlan plan)
     {
         var grouped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var modelsByName = plan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var dim in plan.GroupByDimensions)
+        foreach (var dim in GroupedDimensions(plan))
         {
-            grouped.Add(dim);
-            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
-            grouped.Add(leaf);
-
-            if (SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) && timeRef is not null)
+            if (dim.HidesValue)
             {
-                var ownerName = timeRef.IsMetricTime
-                    ? plan.AnchorModel.Name
-                    : plan.DimensionToModel.TryGetValue(dim, out var qm) && modelsByName.ContainsKey(qm)
-                        ? qm
-                        : plan.DimensionToModel.TryGetValue(timeRef.BaseDimensionName, out var bm) && modelsByName.ContainsKey(bm)
-                            ? bm
-                            : plan.AnchorModel.Name;
-                var ownerModel = modelsByName.TryGetValue(ownerName, out var mdl) ? mdl : plan.AnchorModel;
-                var timeDim = timeRef.IsMetricTime
-                    ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(ownerModel)
-                    : ownerModel.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
-                var physical = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(ownerModel, timeRef.BaseDimensionName);
-                var grain = timeRef.Grain ?? timeDim?.TimeGranularity ?? plan.TimeGranularity;
-                if (!string.IsNullOrWhiteSpace(grain) && SemanticTimeGrainHelper.IsStandardGranularity(grain)
-                    && SmallGroupRule.HidesValue(SemanticTimeGrainHelper.ToTimeBucketInterval(grain), plan.ResolvedTables.GetValueOrDefault(ownerModel.Name)?.GetColumn(physical)?.DataType))
+                // The name of the bucket is published, the name of the column is not.
+                if (dim.TimeRef?.Grain is not null)
                 {
-                    if (timeRef.Grain is null)
-                    {
-                        grouped.Remove(dim);
-                        grouped.Remove(leaf);
-                    }
-
-                    continue;
-                }
-
-                grouped.Add(timeRef.BaseDimensionName);
-                grouped.Add(timeRef.QualifiedBaseName);
-                grouped.Add(physical);
-                if (timeDim is not null)
-                {
-                    grouped.Add(timeDim.Name);
+                    grouped.Add(dim.Name);
+                    grouped.Add(dim.Leaf);
                 }
 
                 continue;
             }
 
-            var dimOwnerName = plan.DimensionToModel.TryGetValue(dim, out var dq) && modelsByName.ContainsKey(dq)
-                ? dq
-                : plan.DimensionToModel.TryGetValue(leaf, out var dl) && modelsByName.ContainsKey(dl)
-                    ? dl
-                    : plan.AnchorModel.Name;
-            var dimOwner = modelsByName.TryGetValue(dimOwnerName, out var foundModel) ? foundModel : plan.AnchorModel;
-            grouped.Add(SqlEngineSemanticBackend.ResolveDimensionColumnExpr(dimOwner, leaf));
+            grouped.Add(dim.Name);
+            grouped.Add(dim.Leaf);
+            grouped.Add(dim.Physical);
+            if (dim.TimeRef is { } timeRef)
+            {
+                grouped.Add(timeRef.BaseDimensionName);
+                grouped.Add(timeRef.QualifiedBaseName);
+                if (dim.TimeDimensionName is { } timeName)
+                {
+                    grouped.Add(timeName);
+                }
+            }
         }
 
         return grouped;
+    }
+
+    /// <param name="HidesValue">The groups show a time bucket that is coarser than the values of the column.</param>
+    private sealed record GroupedDimension(
+        string Name, string Leaf, DbtSemanticModel Owner, string Physical, SemanticTimeDimensionRef? TimeRef, string? TimeDimensionName, bool HidesValue);
+
+    /// <summary>The dimensions a plan groups by with the column each of them reads; the one place that decides whether a grain hides its value.</summary>
+    private static IEnumerable<GroupedDimension> GroupedDimensions(SemanticQueryPlan plan)
+    {
+        var modelsByName = plan.InvolvedModels.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        DbtSemanticModel OwnerOf(string name, string fallback) =>
+            plan.DimensionToModel.TryGetValue(name, out var qualified) && modelsByName.TryGetValue(qualified, out var byName) ? byName
+            : plan.DimensionToModel.TryGetValue(fallback, out var plain) && modelsByName.TryGetValue(plain, out var byFallback) ? byFallback
+            : plan.AnchorModel;
+
+        foreach (var dim in plan.GroupByDimensions)
+        {
+            var leaf = SemanticEntityJoinPlanner.StripEntityPrefix(dim);
+            if (!SemanticTimeGrainHelper.TryParseDimensionRef(dim, plan.InvolvedModels, out var timeRef) || timeRef is null)
+            {
+                var dimOwner = OwnerOf(dim, leaf);
+                yield return new GroupedDimension(dim, leaf, dimOwner, SqlEngineSemanticBackend.ResolveDimensionColumnExpr(dimOwner, leaf), null, null, HidesValue: false);
+                continue;
+            }
+
+            var owner = timeRef.IsMetricTime ? plan.AnchorModel : OwnerOf(dim, timeRef.BaseDimensionName);
+            var timeDim = timeRef.IsMetricTime
+                ? SemanticTimeGrainHelper.ResolveTimeDimensionForModel(owner)
+                : owner.Dimensions.FirstOrDefault(d => string.Equals(d.Name, timeRef.BaseDimensionName, StringComparison.OrdinalIgnoreCase));
+            var physical = timeDim?.ColumnExpr ?? SqlEngineSemanticBackend.ResolveDimensionColumnExpr(owner, timeRef.BaseDimensionName);
+            var grain = timeRef.Grain ?? timeDim?.TimeGranularity ?? plan.TimeGranularity;
+            var hides = !string.IsNullOrWhiteSpace(grain) && SemanticTimeGrainHelper.IsStandardGranularity(grain)
+                && SmallGroupRule.HidesValue(SemanticTimeGrainHelper.ToTimeBucketInterval(grain), plan.ResolvedTables.GetValueOrDefault(owner.Name)?.GetColumn(physical)?.DataType);
+            yield return new GroupedDimension(dim, leaf, owner, physical, timeRef, timeDim?.Name, hides);
+        }
     }
 }

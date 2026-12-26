@@ -470,6 +470,30 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         result.Suppressed.ShouldBe(swissOrders < 3);
     }
 
+    /// <summary>The number of rows behind a group is part of the answer also when no minimum group size makes the gateway ask for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_group_counts_of_a_metric_view_do_not_depend_on_a_minimum_group_size(bool hasCountMeasure)
+    {
+        var view = MakeOrdersMetricView();
+        if (!hasCountMeasure)
+        {
+            view = view with { Table = view.Table with { MetricViewCountMeasure = null } };
+        }
+
+        var (service, _, _, _, _) = await CreateHarnessAsync(view, defaultMinGroupSize: 1);
+        var request = new MetricQueryRequest(Metrics: ["total_revenue"], GroupBy: ["customer__region"]);
+
+        var result = await service.QueryMetricsAsync(MakeCaller(), request with { PreferredBackend = SemanticBackendKind.DatabricksMetricView });
+        var expected = await service.QueryMetricsAsync(MakeCaller(), request with { PreferredBackend = SemanticBackendKind.SqlEngine });
+
+        result.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
+        result.MinimumGroupSize.ShouldBe(1);
+        result.Groups.Sum(g => g.Count).ShouldBe(hasCountMeasure ? expected.Groups.Sum(g => g.Count) : 0);
+        expected.Groups.Sum(g => g.Count).ShouldBeGreaterThan(0);
+    }
+
     [Fact]
     public async Task FlattenedMetricView_WithJoinedDimensionFilter_ProducesIdenticalResultsToTableRoute()
     {
