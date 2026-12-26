@@ -181,7 +181,7 @@ public sealed class GrantEffectPreviewService(
     private async Task<VirtualFilterSnapshot?> LoadSnapshotAsync(CancellationToken ct)
     {
         if (_filterSnapshots is null) return null;
-        try { return await _filterSnapshots.GetAsync(ct).ConfigureAwait(false); }
+        try { return await _filterSnapshots.GetEnforceableAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
 

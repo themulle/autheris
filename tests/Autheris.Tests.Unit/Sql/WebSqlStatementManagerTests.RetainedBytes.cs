@@ -136,7 +136,7 @@ public sealed partial class WebSqlStatementManagerTests
 
     /// <summary>
     /// An account that fetches many results all the time keeps its share only while nobody else needs the memory; then it gives way down to an
-    /// equal part, and a result that its client has not asked for yet is not released before it.
+    /// equal part. A result that nobody uses is released before that.
     /// </summary>
     [Fact]
     public void One_account_gives_way_down_to_an_equal_part_when_others_need_the_memory()
@@ -156,8 +156,9 @@ public sealed partial class WebSqlStatementManagerTests
             budget.Fetched($"bi{i}", now.AddSeconds(i));
         }
 
-        budget.Add("c", "c", 60, now).ShouldBe([("bi0", true)]);
-        budget.Add("d", "d", 60, now).ShouldBe([("bi1", true)]);
+        budget.Add("c", "c", 60, now).ShouldBe([("b", false)], "nobody uses it any longer");
+        budget.Add("d", "d", 60, now).ShouldBe([("bi0", true)]);
+        budget.Add("e", "e", 60, now).ShouldBe([("bi1", true)]);
         budget.HeldBytes.ShouldBe(240);
     }
 

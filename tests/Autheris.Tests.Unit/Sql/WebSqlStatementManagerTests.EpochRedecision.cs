@@ -5,8 +5,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Products;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
@@ -461,27 +463,188 @@ public sealed partial class WebSqlStatementManagerTests
         await AssertNoRowsAsync(idB);
     }
 
-    private const string SemanticSql = "SELECT * FROM semantic.dbo.orders_model";
-    private static readonly TableIdentifier SemanticModel = new("semantic", "dbo", "orders_model");
+    private static readonly TableIdentifier NoTable = new("x", "y", "z");
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticStatement_WithBackingTablesUnchanged_ServesTheRowsAfterAnEpochChange()
+    /// <summary>What happens to a product between the statement and the next request for its rows.</summary>
+    public enum ProductEvent
     {
-        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, composedOf: [SemanticModel]);
-        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        UnrelatedWrite, GrantRevoked, DefinitionChanged, SourceMaskChanged, BaseColumnClassified, BaseColumnMasked, BaseObjectInactive, Retired
+    }
+
+    /// <summary>
+    /// A statement names a product by its short name; its policy is recorded under the catalog identity. The rows are served while a new read
+    /// would return rows of the same state of the product: a class or mask of a base column counts before the next load stores it.
+    /// </summary>
+    [Theory]
+    [InlineData(ProductEvent.UnrelatedWrite, true)]
+    [InlineData(ProductEvent.GrantRevoked, false)]
+    [InlineData(ProductEvent.DefinitionChanged, false)]
+    [InlineData(ProductEvent.SourceMaskChanged, false)]
+    [InlineData(ProductEvent.BaseColumnClassified, false)]
+    [InlineData(ProductEvent.BaseColumnMasked, false)]
+    [InlineData(ProductEvent.BaseObjectInactive, false)]
+    [InlineData(ProductEvent.Retired, false)]
+    [Trait("Category", "Security")]
+    public async Task ProductStatement_FollowsTheProductAfterAnEpochChange(ProductEvent change, bool served)
+    {
+        var baseTable = new TableIdentifier("sales", "dbo", "orders");
+        var executed = new DataProduct(
+            Guid.NewGuid(), "shared", "orders", DataProductKind.View, "select 1", "h1", [baseTable],
+            [new DataProductColumn("id", "int", ProductColumnClass.NonPii, [new ColumnLineage(baseTable, "id")], null, null)],
+            new Sid("S-1-5-21-1-1"), ProductCreatorAuthority.BaseOwner, DataProductStatus.Active, null, new LoadSettings(LoadMode.Live), ProductLimits.Default, null);
+        var now = change switch
+        {
+            ProductEvent.DefinitionChanged => executed with { DefinitionHash = "h2" },
+            ProductEvent.SourceMaskChanged => executed with { Columns = [executed.Columns[0] with { SourceProtection = "m1" }] },
+            ProductEvent.Retired => executed with { Status = DataProductStatus.Retired },
+            _ => executed
+        };
+        var baseColumn = new CatalogColumnInfo("id", "int", change == ProductEvent.BaseColumnClassified)
+        {
+            Protection = change == ProductEvent.BaseColumnMasked ? "HASH" : null
+        };
+        var product = BigTableMeta() with { Identifier = ProductSource.ObjectOf("shared", "orders") };
+        TableAccessDecision DecisionOf(DataProduct state) =>
+            AllowOnly(product, NoTable) with { ProductBinding = ProductResultBinding.Of(state) };
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [product.Identifier] = TablePolicySnapshots.Capture(product, DecisionOf(executed)) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots, "SELECT id FROM products.shared.orders");
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint(
+            (TableMetadata _) => change == ProductEvent.GrantRevoked ? AllowOnly(product, product.Identifier) : DecisionOf(now)));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(product));
+        ServeProduct(now, baseColumn, baseActive: change != ProductEvent.BaseObjectInactive);
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        if (served)
+        {
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
+        }
+        else
+        {
+            await AssertNoRowsAsync(id);
+        }
+    }
+
+    private void ServeProduct(DataProduct product, CatalogColumnInfo baseColumn, bool baseActive)
+    {
+        _serviceProvider.GetService(typeof(IDataProductRepository)).Returns(Autheris.Tests.Unit.Security.NullFake.Create<IDataProductRepository>((m, _) =>
+            m.Name == nameof(IDataProductRepository.GetProductAsync) ? Task.FromResult<DataProduct?>(product) : Autheris.Tests.Unit.Security.NullFake.UseDefault));
+        _serviceProvider.GetService(typeof(IProductBaseObjectCheck)).Returns(new BaseObjects(baseActive));
+        _serviceProvider.GetService(typeof(IProductCatalogColumns)).Returns(new BaseColumns(baseColumn));
+    }
+
+    private const string SemanticSql = "SELECT * FROM semantic.orders_model";
+    private static readonly TableIdentifier SemanticModel = SemanticVirtualTables.IdentifierFor("orders_model");
+    private static readonly Autheris.Domain.Model.DbtMetric Revenue = new("revenue", "simple", null, null, null, null, [], ["amount"], new Dictionary<string, string>());
+    private static readonly Autheris.Domain.Model.DbtMetric Cost = new("cost", "simple", null, null, null, null, [], ["cost"], new Dictionary<string, string>());
+
+    private static Autheris.Application.Analytics.SemanticModelRead ModelOver(TableMetadata table, bool byMetricGrant = false) =>
+        new("orders_model", table.Identifier, [Revenue], [Cost], SnapshotOf(table), Autheris.Application.Analytics.SemanticGroupSizeBasis.Of(table, byMetricGrant));
+
+    private static IReadOnlyList<Autheris.Application.Analytics.SemanticModelRead> BothModels() => [ModelOver(BigTableMeta()), ModelOver(OtherTableMeta())];
+
+    private static Consent GrantOn(TableIdentifier name, ConsentEffect effect) => new()
+    {
+        Id = Guid.NewGuid(), TableIdentifier = name, Effect = effect, GranteeSid = new Sid("user-abc"),
+        ValidFrom = DateTimeOffset.UtcNow.AddMinutes(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1)
+    };
+
+    private void ServeConsents(params Consent[] consents) =>
+        _serviceProvider.GetService(typeof(IConsentRepository)).Returns(Autheris.Tests.Unit.Security.NullFake.Create<IConsentRepository>((m, _) => m.Name switch
+        {
+            nameof(IConsentRepository.GetAllActiveConsentsForSubjectsAsync) => Task.FromResult<IReadOnlyList<Consent>>(consents),
+            nameof(IConsentRepository.GetActiveConsentsForSubjectsAsync) => Task.FromResult<IReadOnlyList<Consent>>([]),
+            _ => Autheris.Tests.Unit.Security.NullFake.UseDefault
+        }));
+
+    [Theory]
+    [InlineData(SemanticSql)]
+    [InlineData("SELECT * FROM semantic.dbo.orders_model")]
+    [InlineData("SELECT region, revenue FROM semantic.metrics GROUP BY region")]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_WithBackingTablesUnchanged_ServesTheRowsAfterAnEpochChange(string sql)
+    {
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), sql, models: BothModels());
+        ServeTables(meta => AllowOnly(meta, NoTable));
+        ServeConsents();
         store.Epoch = 2;
         provider.InvalidateAll();
 
         (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
     }
 
+    /// <summary>A Deny on the model, a metric or an input metric ends the result; one on another metric does not.</summary>
+    [Theory]
+    [InlineData("model", false)]
+    [InlineData("revenue", false)]
+    [InlineData("cost", false)]
+    [InlineData("margin", true)]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_FollowsADenyOnTheModelAndItsMetrics(string denied, bool served)
+    {
+        var name = denied == "model" ? SemanticModel : new TableIdentifier("metric", "default", $"metric:{denied}");
+        var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, models: BothModels());
+        ServeTables(meta => AllowOnly(meta, NoTable));
+        ServeConsents(GrantOn(name, ConsentEffect.Deny));
+
+        // A grant record raises the epoch of its own object only, which is none of the tables the statement read.
+        await _tableEpochs.InvalidateEpochAsync(name);
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(served ? "FINISHED" : "FAILED");
+    }
+
+    /// <summary>A caller whose only grant is one on the metric keeps the result; the backing table alone would refuse him.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_WithAGrantOnTheMetricOnly_FollowsThatGrant(bool granted)
+    {
+        var table = BigTableMeta();
+        var tables = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [table.Identifier] = SnapshotOf(table) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), tables, SemanticSql, models: [ModelOver(table, byMetricGrant: true)]);
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint((AccessRequest request) =>
+            request.SupplementalConsents is { Count: > 0 }
+                ? AllowOnly(request.Object, NoTable)
+                : TableAccessDecision.Denied(request.Object.Identifier, "NO_GRANT") with { DenialKind = TableAccessDenialKind.ConsentMissing }));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(table));
+        ServeConsents(granted ? [GrantOn(new TableIdentifier("metric", "default", "metric:revenue"), ConsentEffect.Allow)] : []);
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(granted ? "FINISHED" : "FAILED");
+    }
+
+    /// <summary>A new query would leave out more groups, so the finished result with the small groups ends.</summary>
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(20, false, false)]
+    [InlineData(null, true, false)]
+    [Trait("Category", "Security")]
+    public async Task SemanticStatement_FollowsTheMinimumGroupSize(int? minimumNow, bool onlyAMetricGrantNow, bool served)
+    {
+        var table = BigTableMeta();
+        var tables = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [table.Identifier] = SnapshotOf(table) };
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), tables, SemanticSql, models: [ModelOver(table)]);
+        _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint((AccessRequest request) =>
+            onlyAMetricGrantNow && request.SupplementalConsents is not { Count: > 0 }
+                ? TableAccessDecision.Denied(request.Object.Identifier, "NO_GRANT") with { DenialKind = TableAccessDenialKind.ConsentMissing }
+                : AllowOnly(request.Object, NoTable)));
+        _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(table with { MinGroupSize = minimumNow }));
+        ServeConsents(GrantOn(new TableIdentifier("metric", "default", "metric:revenue"), ConsentEffect.Allow));
+        store.Epoch = 2;
+        provider.InvalidateAll();
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(served ? "FINISHED" : "FAILED");
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task SemanticStatement_WithOneBackingTableRevoked_ServesNoRowsAfterAnEpochChange()
     {
-        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, composedOf: [SemanticModel]);
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), BothTables(), SemanticSql, models: BothModels());
         ServeTables(meta => AllowOnly(meta, OtherTable));
+        ServeConsents();
         store.Epoch = 2;
         provider.InvalidateAll();
 
@@ -493,8 +656,9 @@ public sealed partial class WebSqlStatementManagerTests
     public async Task SemanticStatement_WithAnUnreportedBackingTable_ServesNoRowsAfterAnEpochChange()
     {
         var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = SnapshotOf(BigTableMeta()) };
-        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, SemanticSql, [BigTable, OtherTable], [SemanticModel]);
-        ServeTables(meta => AllowOnly(meta, new TableIdentifier("x", "y", "z")));
+        var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, SemanticSql, [BigTable, OtherTable], [ModelOver(BigTableMeta())]);
+        ServeTables(meta => AllowOnly(meta, NoTable));
+        ServeConsents();
         store.Epoch = 2;
         provider.InvalidateAll();
 
@@ -509,9 +673,11 @@ public sealed partial class WebSqlStatementManagerTests
         status.Data.ShouldBeNull();
     }
 
-    private sealed class CountingDecisionPoint(Func<TableMetadata, TableAccessDecision> decideTable) : IAccessDecisionPoint
+    private sealed class CountingDecisionPoint(Func<AccessRequest, TableAccessDecision> decideRequest) : IAccessDecisionPoint
     {
-        public CountingDecisionPoint(Func<TableAccessDecision> decide) : this(_ => decide()) { }
+        public CountingDecisionPoint(Func<TableMetadata, TableAccessDecision> decideTable) : this((AccessRequest request) => decideTable(request.Object)) { }
+
+        public CountingDecisionPoint(Func<TableAccessDecision> decide) : this((AccessRequest _) => decide()) { }
 
         private int _calls;
 
@@ -520,13 +686,24 @@ public sealed partial class WebSqlStatementManagerTests
         public ValueTask<TableAccessDecision> DecideAsync(AccessRequest request, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
-            return ValueTask.FromResult(decideTable(request.Object));
+            return ValueTask.FromResult(decideRequest(request));
         }
 
         public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(SecurityPrincipalContext subject, IReadOnlyList<TableMetadata> objects, AccessOperation operation, AccessTransport transport, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class BaseObjects(bool active) : IProductBaseObjectCheck
+    {
+        public Task<bool> AllActiveAsync(IReadOnlyList<TableIdentifier> baseObjects, CancellationToken ct = default) => Task.FromResult(active);
+    }
+
+    private sealed class BaseColumns(CatalogColumnInfo column) : IProductCatalogColumns
+    {
+        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CatalogColumnInfo>?>([column]);
     }
 
     /// <summary>The table epochs of one node with their invalidation log.</summary>

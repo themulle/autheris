@@ -233,6 +233,27 @@ public sealed class JwtSocketTokenValidatorTests
         (await validator.ValidateTokenAsync(forged)).IsValid.ShouldBeFalse();
     }
 
+    /// <summary>A scope member that holds nothing still says that the token carries scopes.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("""{"sub":"job-1"}""", false)]
+    [InlineData("""{"sub":"job-1","scp":[]}""", true)]
+    [InlineData("""{"sub":"job-1","scope":null}""", true)]
+    [InlineData("""{"sub":"job-1","scope":""}""", true)]
+    [InlineData("""{"sub":"job-1","scope":{"value":"Sql.Write"}}""", true)]
+    [InlineData("""{"sub":"job-1","scope":["openid","Sql.Write"]}""", false)]
+    public async Task Websocket_token_with_an_empty_scope_member_lacks_the_write_scope(string payload, bool lacksWriteScope)
+    {
+        var (validator, _) = CreateValidator();
+        var token = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }
+            .CreateToken(payload, new SigningCredentials(_signingKey, SecurityAlgorithms.HmacSha256));
+
+        var (isValid, principal) = await validator.ValidateTokenAsync(token);
+
+        isValid.ShouldBeTrue();
+        principal.LacksWriteScope().ShouldBe(lacksWriteScope);
+    }
+
     private static AuthenticationOptions EntraAndAdfs() => new()
     {
         EntraId = new EntraIdAuthOptions { Enabled = true, TenantId = "tid-1", ClientId = "api-client" },

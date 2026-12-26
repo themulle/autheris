@@ -296,7 +296,7 @@ public static class AsyncJobEndpoints
             }
 
             stream = AsyncQueryJobManager.IsWellFormedJobId(jobId)
-                ? await jobManager.GetJobResultStreamAsync(jobId, httpContext.User, pdp, metadataRepo, sqlEngine, ct).ConfigureAwait(false)
+                ? await jobManager.GetJobResultStreamAsync(jobId, httpContext.User, pdp, metadataRepo, sqlEngine, httpContext.RequestServices, ct).ConfigureAwait(false)
                 : null;
 
             if (stream == null)

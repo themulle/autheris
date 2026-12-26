@@ -224,7 +224,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         // Evaluate table consent OR metric/semantic-object consent for every involved model.
         var tableDecisions = new Dictionary<string, TableAccessDecision>(StringComparer.OrdinalIgnoreCase);
-        bool anyMetricConsent = false;
+        var metricGranted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in allInvolvedModels)
         {
             var meta = resolvedTables[model.Name];
@@ -258,10 +258,10 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             }
 
             tableDecisions[model.Name] = modelDecision;
-            anyMetricConsent |= modelMetricConsent;
+            if (modelMetricConsent) metricGranted.Add(model.Name);
         }
 
-        ReportPolicySnapshots(allInvolvedModels, resolvedTables, tableDecisions);
+        ReportModelReads(allInvolvedModels, resolvedMetrics.Values.ToList(), inputMetrics, resolvedTables, tableDecisions, metricGranted);
         if (_hitlStepUpEnforcer is not null && !request.PlanOnly && allInvolvedModels.Count > 0)
         {
             var targets = allInvolvedModels
@@ -306,7 +306,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             allModels,
             resolvedTables,
             tableDecisions,
-            anyMetricConsent,
+            metricGranted.Count > 0,
             metricOrMeasureMinGroupSize,
             catalogVersion,
             executionWhere,
@@ -349,7 +349,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             preparedGroups,
             catalogVersion,
             metricOrMeasureMinGroupSize,
-            anyMetricConsent);
+            metricGranted.Count > 0);
         var (cacheLookup, cachedBackendResult) = await LookupResultCacheAsync(cachePlan, cacheTables, ct).ConfigureAwait(false);
 
         SemanticBackendResult backendResult;
@@ -474,7 +474,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ["min_group_size_source"] = backendResult.Metadata.MinimumGroupSizeSource.ToString().ToLowerInvariant(),
             ["suppressed"] = backendResult.Metadata.Suppressed,
             ["suppressed_groups_count"] = backendResult.Metadata.SuppressedGroupsCount, ["suppressed_rows_count"] = backendResult.Metadata.SuppressedRowsCount,
-            ["metric_scoped_consent"] = anyMetricConsent
+            ["metric_scoped_consent"] = metricGranted.Count > 0
         };
         AddResultCacheAuditFields(auditDetails, cachePlan, cacheLookup, servedFromCache);
         await RecordCachedReadAsync(servedFromCache, userSid, resolvedTables, tableDecisions, backendResult.Groups.Count, ct).ConfigureAwait(false);
@@ -513,26 +513,25 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     }
 
     /// <summary>
-    /// Reports the policy each backing table was decided under to a finished-statement poll that listens for it; the semantic models of the
-    /// statement are composed of those tables, so the poll decides the backing tables again.
+    /// Reports what each model was decided under to a finished-statement poll that listens for it, with the metrics of the query, so that the
+    /// poll can ask the same decisions again.
     /// </summary>
-    private static void ReportPolicySnapshots(
+    private static void ReportModelReads(
         IReadOnlyList<DbtSemanticModel> models,
+        IReadOnlyList<DbtMetric> metrics,
+        IReadOnlyList<DbtMetric> inputMetrics,
         IReadOnlyDictionary<string, TableMetadata> resolvedTables,
-        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions) =>
-        Autheris.Application.Sql.Services.TablePolicySnapshots.Report(
-            () =>
-            {
-                var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>();
-                foreach (var model in models)
-                {
-                    snapshots[resolvedTables[model.Name].Identifier] = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(resolvedTables[model.Name], tableDecisions[model.Name]);
-                }
-
-                return snapshots;
-            },
-            models.Select(model => resolvedTables[model.Name].Identifier),
-            models.Select(model => SemanticVirtualTables.IdentifierFor(model.Name)));
+        IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
+        HashSet<string> metricGranted) =>
+        Autheris.Application.Sql.Services.TablePolicySnapshots.ReportModels(() => models
+            .Select(model => new SemanticModelRead(
+                model.Name,
+                resolvedTables[model.Name].Identifier,
+                metrics,
+                inputMetrics,
+                Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(resolvedTables[model.Name], tableDecisions[model.Name]),
+                SemanticGroupSizeBasis.Of(resolvedTables[model.Name], metricGranted.Contains(model.Name))))
+            .ToList());
 
     private static List<AggregateSelection> BuildValueKindSelections(
         IReadOnlyDictionary<string, ResolvedSemanticMeasure> requiredMeasures,

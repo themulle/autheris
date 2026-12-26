@@ -165,6 +165,7 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
             discoveryService: discovery);
 
         var externalReader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             discoveryRepo,
             discovery,
             consents,

@@ -97,6 +97,7 @@ public sealed class ProcedureCallNameTests
             Options.Create(new CatalogDiscoveryOptions()),
             procedureRegistry: registry);
         return new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             consents,

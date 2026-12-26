@@ -98,6 +98,7 @@ public sealed class ExternalCatalogOneSearchTests
             logger: NullLogger<DiscoveryService>.Instance);
 
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             new FakeDiscoveryConsentRepository(),

@@ -52,8 +52,7 @@ public sealed partial class DefaultEnvironmentSecretProvider : IPluginSecretStor
 
         var store = ResolveStore();
         var cipher = Cipher;
-        var kekId = cipher.KekId ?? throw new InvalidOperationException(DatasourceSecretCipher.UnavailableMessage);
-        var blob = cipher.Encrypt(canonical, value);
+        var blob = cipher.Encrypt(canonical, value, out var kekId);
         var record = new DatasourceSecretRecord(canonical, ExtractDomain(canonical), kekId, blob, _timeProvider.GetUtcNow());
         try
         {

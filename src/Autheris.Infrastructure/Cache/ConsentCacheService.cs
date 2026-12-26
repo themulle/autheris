@@ -706,7 +706,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
     /// <summary>The key part shared by every table of one (subject, context): built once per call.</summary>
     private static string BuildCacheKeyPrefix(Sid userSid, string? contextHash)
     {
-        var safeSid = Uri.EscapeDataString(userSid.Value.ToUpperInvariant());
+        var safeSid = IConsentCacheService.NormalizeSubject(userSid.Value);
         var safeContext = Uri.EscapeDataString(string.IsNullOrWhiteSpace(contextHash) ? "default" : contextHash);
         return $"consent:{safeSid}:{safeContext}:";
     }

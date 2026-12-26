@@ -79,7 +79,7 @@ public partial class GovernanceRepository
 
         public const string SelectWorkflowRoutesSql =
             @"SELECT scope_kind, scope_ref, mode, external_system_id, max_duration_days,
-                     request_timeout_days, require_resolvable_approver, updated_by, updated_at, row_version
+                     request_timeout_days, updated_by, updated_at, row_version
               FROM CONSENT_WORKFLOW_ROUTES";
 
         public const string SelectExternalWorkflowSystemByIdSql =

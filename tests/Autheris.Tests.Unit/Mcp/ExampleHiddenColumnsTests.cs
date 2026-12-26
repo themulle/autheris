@@ -76,7 +76,7 @@ public sealed class ExampleHiddenColumnsTests
 
         var described = await fixture.Catalog(withDiscovery, [], JoinExamples).DescribeDatasetAsync(DiscoveryTestBuilder.User(Caller), "sales.dbo.orders");
         var resource = await new SemanticMcpCompiler(
-                fixture.Tables, NullLogger<SemanticMcpCompiler>.Instance, Golden(JoinExamples), fixture.Consents, catalogVisibility: fixture.Visibility())
+                fixture.Tables, NullLogger<SemanticMcpCompiler>.Instance, Golden(JoinExamples), fixture.Consents, catalogVisibility: fixture.Visibility(), decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll())
             .ReadSemanticResourceAsync(DiscoveryTestBuilder.User(Caller), "examples://sales/orders");
 
         described.Examples.Select(e => e.Title).ShouldBe(["Clear join"]);
@@ -113,7 +113,7 @@ public sealed class ExampleHiddenColumnsTests
             new GoldenQueryDefinition("note", "sales", "orders", "Notes", "Plain", "SELECT id, internal_note FROM sales.dbo.orders"),
             new GoldenQueryDefinition("clear", "sales", "orders", "Amounts", "Plain", "SELECT id, amount FROM sales.dbo.orders"));
         var compiler = new SemanticMcpCompiler(
-            fixture.Tables, NullLogger<SemanticMcpCompiler>.Instance, golden, fixture.Consents, catalogVisibility: fixture.Visibility());
+            fixture.Tables, NullLogger<SemanticMcpCompiler>.Instance, golden, fixture.Consents, catalogVisibility: fixture.Visibility(), decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var resource = await compiler.ReadSemanticResourceAsync(DiscoveryTestBuilder.User(Caller), "examples://sales/orders");
 

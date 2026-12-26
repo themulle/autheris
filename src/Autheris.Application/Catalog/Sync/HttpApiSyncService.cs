@@ -57,11 +57,6 @@ public sealed partial class HttpApiSyncService(
     public const string DeactivatedByAdminDriftReason = "DEACTIVATED_BY_ADMIN";
 
     internal const int MaxDeactivationsPerSync = 50;
-    private const int DefaultPageSize = 500;
-    private const int DefaultMaxPages = 20;
-
-    internal int ScanPageSize { get; init; } = DefaultPageSize;
-    internal int ScanMaxPages { get; init; } = DefaultMaxPages;
 
     private readonly ITableMetadataRepository _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
     private readonly IAuditWriter _audit = audit ?? throw new ArgumentNullException(nameof(audit));
@@ -380,17 +375,7 @@ public sealed partial class HttpApiSyncService(
             }
         }
 
-        // Load existing tables in the scanned domains (including inactive so re-activation works cleanly).
-        var existingById = new Dictionary<TableIdentifier, TableMetadata>();
-        foreach (var domain in scannedDomains)
-        {
-            var domainTables = await ScanDomainTablesAsync(domain, ct).ConfigureAwait(false);
-            foreach (var t in domainTables)
-            {
-                existingById[t.Identifier] = t;
-            }
-        }
-
+        var existingById = await HttpApiSyncTableScan.ReadAsync(_metadataRepository, scannedDomains, normalizedRepo, ct).ConfigureAwait(false);
         var persistedByScope = CollectPersistedCommitByScope(existingById.Values);
         var initialCommitScopes = ResolveCommitScopes(normalizedRepo, declaredEntriesBySource);
         ValidateCommitOrderOrThrow(initialCommitScopes, request, persistedByScope);
@@ -635,35 +620,6 @@ public sealed partial class HttpApiSyncService(
                 entry.MetadataFileIndex,
                 "secretRef must be inside the source's Git-sync secret namespace (datasource:{domain}:_gitsync:{sourceName}:).");
         }
-    }
-
-    private async Task<List<TableMetadata>> ScanDomainTablesAsync(string domain, CancellationToken ct)
-    {
-        var results = new List<TableMetadata>();
-        string? after = null;
-        var exhausted = false;
-
-        for (var page = 0; page < ScanMaxPages; page++)
-        {
-            var batch = await _metadataRepository.QueryTablesAsync(
-                new CatalogTableQuery(DataSource: domain, IncludeInactive: true, Limit: ScanPageSize, After: after),
-                ct).ConfigureAwait(false);
-            results.AddRange(batch.Items);
-            if (string.IsNullOrEmpty(batch.NextAfter))
-            {
-                exhausted = true;
-                break;
-            }
-
-            after = batch.NextAfter;
-        }
-
-        if (!exhausted)
-        {
-            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.TooManyTables);
-        }
-
-        return results;
     }
 
     private static List<TableMetadata> ExtractEndpoints(

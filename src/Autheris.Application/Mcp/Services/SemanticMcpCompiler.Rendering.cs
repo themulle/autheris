@@ -229,83 +229,41 @@ public sealed partial class SemanticMcpCompiler
             goldens = await _goldenQueryService.GetGoldenQueriesAsync(
                 GoldenQueryReadContext.AllVisible(), domain, table, ct).ConfigureAwait(false);
         }
-        else if (principal is null || _consentRepo is null)
+        else if (principal is null || _consentRepo is null || decisionPoint is null)
         {
             return null;
         }
         else
         {
-            var hiddenByTable = new Dictionary<TableIdentifier, IReadOnlySet<string>>();
-            foreach (var vt in allVisibleTables)
+            // Decided for this dataset and the visible datasets its examples reach; a dataset without a decision contributes nothing.
+            var visibleById = allVisibleTables.ToDictionary(static vt => vt.Identifier);
+            var decisions = new GoldenQueryDecisions(
+                decisionPoint,
+                Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal),
+                _discoveryOptions?.Value.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true);
+            if (!await decisions.TryResolveAsync([t], ct).ConfigureAwait(false))
             {
-                var hidden = ExampleHiddenColumns.Of(vt);
-                foreach (var col in vt.Columns)
-                {
-                    if (vt.ColumnMaskingRules != null &&
-                        vt.ColumnMaskingRules.TryGetValue(col.ColumnName, out var rule) &&
-                        string.Equals(rule.RuleType, "DENY", StringComparison.OrdinalIgnoreCase))
-                    {
-                        hidden.Add(col.ColumnName);
-                    }
-                }
-
-                if (hidden.Count > 0)
-                {
-                    hiddenByTable[vt.Identifier] = hidden;
-                }
+                return null;
             }
 
-            if (decisionPoint is not null && allVisibleTables.Count > 0)
-            {
-                try
-                {
-                    var decisions = await decisionPoint.DecideManyAsync(
-                        Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal),
-                        allVisibleTables,
-                        Autheris.Application.Policy.Pdp.AccessOperation.Discover,
-                        Autheris.Application.Policy.Pdp.AccessTransport.Mcp,
-                        ct).ConfigureAwait(false);
-                    foreach (var d in decisions ?? [])
-                    {
-                        if (d is null) continue;
-                        if (!hiddenByTable.TryGetValue(d.Table, out var existing))
-                        {
-                            existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        }
-
-                        var mergedHidden = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
-                        foreach (var col in d.HiddenCatalogTextColumns ?? new HashSet<string>())
-                        {
-                            if (d.IsCatalogTextHidden(col)) mergedHidden.Add(col);
-                        }
-
-                        foreach (var (col, level) in d.ColumnAccess)
-                        {
-                            if (level == Autheris.Domain.Interfaces.ColumnAccessLevel.Deny) mergedHidden.Add(col);
-                        }
-
-                        if (mergedHidden.Count > 0)
-                        {
-                            hiddenByTable[d.Table] = mergedHidden;
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-                {
-                    return null;
-                }
-            }
-
-            var visibleSet = allVisibleTables.Select(vt => vt.Identifier).ToHashSet();
+            var failed = false;
             var view = await GoldenQueryCallerView.BuildAsync(
                 [new GoldenQueryCallerView.Seed(domain, table, t.Identifier)],
                 graphQlCatalogMap,
-                (targets, _) => Task.FromResult<IReadOnlySet<TableIdentifier>>(targets.Where(visibleSet.Contains).ToHashSet()),
-                (id, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(id is { } ident && hiddenByTable.TryGetValue(ident, out var h)
-                    ? h
-                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
+                async (targets, token) =>
+                {
+                    var reachable = targets.Where(visibleById.ContainsKey).ToHashSet();
+                    failed |= !await decisions.TryResolveAsync([.. reachable.Select(id => visibleById[id])], token).ConfigureAwait(false);
+                    return reachable;
+                },
+                (id, _, _, _, _) => Task.FromResult(id is { } ident ? decisions.HiddenColumnsOf(ident) : null),
                 candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
                 _options?.Value.WebSql?.DefaultDataSourceName, ct).ConfigureAwait(false);
+            if (failed)
+            {
+                return null;
+            }
+
             goldens = await _goldenQueryService.GetGoldenQueriesAsync(
                 view.ToContext(), domain, table, ct).ConfigureAwait(false);
         }

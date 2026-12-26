@@ -153,6 +153,14 @@ public sealed class MssqlChangeTrackingPoller : IMssqlChangeTrackingPoller
 
         if (rows.Count == 0)
         {
+            // The snapshot proved that nothing changed up to the current version: an idle table follows it, so that its watermark never falls behind
+            // the retention period while other tables change. Without a snapshot a change could still be missing.
+            if (!settings.AllowNonSnapshotRead && current > stored.Value && IsTouchDue(stream.Id))
+            {
+                await AppendAsync(activation, fencingToken, head, current, [], [], ct).ConfigureAwait(false);
+                return 0;
+            }
+
             await TouchAsync(stream.Id, ct).ConfigureAwait(false);
             return 0;
         }
@@ -261,13 +269,16 @@ public sealed class MssqlChangeTrackingPoller : IMssqlChangeTrackingPoller
     /// <summary>Bounds the write load of idle tables: <c>last_polled</c> is updated at most once per minute.</summary>
     private async Task TouchAsync(CdcStreamId id, CancellationToken ct)
     {
-        var now = _time.GetUtcNow();
-        if (_lastTouched.TryGetValue(id.Value, out var last) && now - last < TouchInterval)
+        if (!IsTouchDue(id))
         {
             return;
         }
 
+        var now = _time.GetUtcNow();
         _lastTouched[id.Value] = now;
         await _store.TouchPolledAsync(id, now, ct).ConfigureAwait(false);
     }
+
+    private bool IsTouchDue(CdcStreamId id) =>
+        !_lastTouched.TryGetValue(id.Value, out var last) || _time.GetUtcNow() - last >= TouchInterval;
 }

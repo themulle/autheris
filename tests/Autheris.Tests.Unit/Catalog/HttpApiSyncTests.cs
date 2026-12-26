@@ -337,6 +337,29 @@ public sealed partial class HttpApiSyncTests
         repo.Tables[orderId].ColumnMaskingRules.ShouldContainKey("total");
     }
 
+    /// <summary>The tables a source had in its former domain belong to the same commit: they end with the move and count for the commit order.</summary>
+    [Theory]
+    [InlineData("https://git.example/crm.git", false)]
+    [InlineData("https://git.example/other.git", true)]
+    public async Task ApplyAsync_SourceMovedToAnotherDomain_EndsItsFormerTables(string formerRepository, bool staysActive)
+    {
+        var (service, repo, _) = CreateHarness();
+        HttpApiSyncRequest Commit(string domain, string commit, string repository, DateTimeOffset at) => new(
+            DefaultCaller(), commit,
+            [new HttpApiSyncFile("apis/crm.api.yaml", ValidApiYaml.Replace("datasource:default:", $"datasource:{domain}:", StringComparison.Ordinal) + $"\ndomain: {domain}\n"), new HttpApiSyncFile("apis/crm.openapi.json", SampleOpenApiJson)],
+            CommitTimestamp: at, Repository: repository);
+        var start = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        await service.ApplyAsync(Commit("acme", ValidCommit, formerRepository, start));
+
+        var move = Commit("emea", NextCommit, "https://git.example/crm.git", start.AddDays(2));
+        var plan = await service.PlanAsync(move);
+        plan.Count(HttpApiSyncAction.Deactivate).ShouldBe(staysActive ? 0 : 2);
+        await service.ApplyAsync(move with { PlanHash = plan.PlanHash });
+
+        repo.Tables[new TableIdentifier("emea", "crm", "order")].Table.IsActive.ShouldBeTrue();
+        repo.Tables[new TableIdentifier("acme", "crm", "order")].Table.IsActive.ShouldBe(staysActive);
+    }
+
     [Fact]
     public async Task ApplyAsync_ExistingNonGitManagedTable_ReportsDriftWithoutOverwriting()
     {

@@ -25,7 +25,7 @@ public sealed partial class DiscoveryService
         {
             if (visibleById.TryGetValue(hit.TableIdentifier, out var table) && seen.Add(table.Identifier) && !MatchedFormerTermsOnly(hit, table, text))
             {
-                (DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, text) ? direct : sourceOnly).Add(table);
+                (IsDirectHit(hit, table, text) ? direct : sourceOnly).Add(table);
             }
         }
 
@@ -36,6 +36,13 @@ public sealed partial class DiscoveryService
 
         return (direct, sourceOnly);
     }
+
+    /// <summary>
+    /// A hit by meaning counts like one by a word: only a hit through the source text alone waits until nothing else is found. A table that hides
+    /// something from the caller is kept only for words he can see, whatever its similarity is (<see cref="KeepCallerVisibleMatchesAsync"/>).
+    /// </summary>
+    private static bool IsDirectHit(CatalogSearchHit hit, TableMetadata table, string text) =>
+        hit.VectorScore is not null || DiscoveryVisibleTextMatcher.MatchesDirectNonHiddenTextTerms(table, text);
 
     // Until the index is rebuilt after a glossary change it still holds the former labels. A hit by words alone then needs a word the table has now.
     private bool MatchedFormerTermsOnly(CatalogSearchHit hit, TableMetadata table, string text) =>

@@ -17,7 +17,7 @@ using TrinoSqlEngine.Governance;
 /// <summary>
 /// One digest of everything in a read decision that decides which rows and which cell values a result contains: the row policies, the
 /// mandatory policy, the scopes and column branches per cell, the masks and the applied virtual filters, each with the values that are bound to
-/// it. A stored result (a finished statement, a job file) keeps the digest of the decision it was produced under; the result may be delivered
+/// it, and for a data product the state of the product (definition, column classes, masks of the source columns). A stored result (a finished statement, a job file) keeps the digest of the decision it was produced under; the result may be delivered
 /// only while the current decision still matches.
 /// <para>
 /// The digest is keyed with a random salt that is part of the text, so it never contains a value and equal decisions give different texts:
@@ -65,6 +65,10 @@ internal static class AccessDecisionDigest
             Write(writer, decision.PerCellColumns);
             Write(writer, decision.ColumnMasks);
             WriteSorted(writer, decision.AppliedVirtualFilters ?? []);
+            if (decision.ProductBinding is { } product)
+            {
+                writer.Write(product);
+            }
         }
 
         return Convert.ToHexString(salt) + ":" + Convert.ToHexString(HMACSHA256.HashData(salt, buffer.ToArray()));

@@ -306,6 +306,7 @@ public sealed class CatalogSearchScale4500Tests
                 accessViewCache: accessViewCache);
 
             var reader = new ExternalCatalogReader(
+                new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
                 repo,
                 discovery,
                 consents,

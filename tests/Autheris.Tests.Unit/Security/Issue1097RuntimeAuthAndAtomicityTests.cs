@@ -144,12 +144,13 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(options));
             var user = CompletePrincipal(AliceSid.Value);
             var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM products.sales.orders", Format: "json"), user);
-            var allowed = TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
+            var (services, state) = JobPolicyRecords.OfProduct("sales", "orders");
+            var allowed = TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true) with { ProductBinding = state };
             var pdp = new DelegatingPdp((_, _, _) => allowed);
             var completed = job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]") };
             manager.UpdateJob(completed with { SubmittedTableSnapshots = await JobPolicyRecords.OfAsync(tables, allowed) });
 
-            await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables);
+            await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables, services: services);
             stream.ShouldNotBeNull();
         }
         finally { TryDeleteDir(tempDir); }

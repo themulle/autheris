@@ -305,7 +305,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             query.AllUserSids,
             query.Metadata,
             query.ObjectKind,
-            allowCrossSourceKeySet: false,
+            allowCrossSourceKeySet: trace != null, // the reads enforce such a key set themselves; the explanation has to name it
             Pattern,
             withTrace: trace != null);
         trace?.AddRange(selection.Trace);
@@ -331,6 +331,12 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
             {
                 var (filter, binding, _) = effective[i];
                 currentFilter = filter.Name;
+                if (filter.EvaluationMode == RowPolicyEvaluationMode.KeySet && query.Metadata.Table?.DataSourceType != DataSourceType.HttpDeclarative
+                    && !string.Equals(table.Domain, filter.Source, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue; // its keys come from another source: there is no predicate over this source to show
+                }
+
                 var pred = _predicates.Build(filter, binding, query.Metadata, query.Metadata.Dialect);
 
                 // The prefix carries the position in the effective order, so parameter names of different filters never collide;
@@ -354,7 +360,7 @@ public sealed class MandatoryRowFilterResolver : IMandatoryRowFilterResolver
                 }
             }
 
-            var predicate = parts.Count == 1 ? parts[0] : string.Join(" AND ", parts.Select(p => $"({p})"));
+            var predicate = parts.Count == 0 ? null : parts.Count == 1 ? parts[0] : string.Join(" AND ", parts.Select(p => $"({p})"));
             var appliedBindings = effective
                 .Select(a => new AppliedVirtualFilterBinding(a.Filter, a.Binding, snapshot.Generation))
                 .Distinct()

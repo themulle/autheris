@@ -59,7 +59,7 @@ public sealed class AuthenticationModeOptionsValidator(
 
         if (auth.EnableKerberos && !(isWindowsHost ?? OperatingSystem.IsWindows()) && !HasLdapsKerberosRealm())
         {
-            failures.Add("Security violation: Gateway:Authentication:EnableKerberos on a non-Windows host requires an Authentication:Realms entry of kind Kerberos with GroupSource=Resolver and an ldaps-ad provider in its ResolverChain.");
+            failures.Add("Security violation: Gateway:Authentication:EnableKerberos on a non-Windows host is not supported: the gateway ships no directory adapter that resolves the groups of a Kerberos caller. Use OIDC or ForwardAuth there.");
         }
 
         for (var i = 0; i < auth.BasicAuth.Users.Count && auth.BasicAuth.Enabled; i++)

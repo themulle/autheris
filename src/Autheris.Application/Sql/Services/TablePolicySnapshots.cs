@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Analytics;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
@@ -29,20 +30,23 @@ internal static class TablePolicySnapshots
     /// <summary>
     /// Reports the policy the statement just authorized was decided under; builds it only when a collector is listening. The reporter names
     /// the tables it resolved for the statement: a table without a snapshot marks the binding incomplete, so it is never served after a
-    /// policy change on the strength of the tables that were reported. <paramref name="composedOf"/> names the objects the statement
-    /// references that are composed of the reported tables (a semantic model over its backing table); they are covered by those snapshots.
+    /// policy change on the strength of the tables that were reported. <paramref name="planned"/> names the tables that were read with a
+    /// decision the caller of the execution made (a semantic query over its backing table).
     /// </summary>
     public static void Report(
         Func<IReadOnlyDictionary<TableIdentifier, AsyncJobTablePolicySnapshot>> snapshots,
         IEnumerable<TableIdentifier> resolvedTables,
-        IEnumerable<TableIdentifier>? composedOf = null)
+        IEnumerable<TableIdentifier>? planned = null)
     {
         if (Sink.Value is { } binding)
         {
             var reported = snapshots();
-            binding.AddSnapshots(reported, resolvedTables.All(reported.ContainsKey), composedOf);
+            binding.AddSnapshots(reported, resolvedTables.All(reported.ContainsKey), planned);
         }
     }
+
+    /// <summary>Reports the semantic models a query was decided for; builds them only when a collector is listening.</summary>
+    public static void ReportModels(Func<IReadOnlyList<SemanticModelRead>> models) => Sink.Value?.AddModels(models());
 
     public static AsyncJobTablePolicySnapshot Capture(TableMetadata meta, TableAccessDecision decision)
     {
@@ -60,13 +64,17 @@ internal static class TablePolicySnapshots
         ITableMetadataRepository metadataRepository,
         CancellationToken ct)
     {
-        TableMetadata? meta;
-        try { meta = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false); }
-        catch (TableMetadataUnavailableException) { meta = null; }
-        if (meta is null || !meta.Table.IsActive) return (null, null);
+        if (await TryGetActiveAsync(tableId, metadataRepository, ct).ConfigureAwait(false) is not { } meta) return (null, null);
 
         var decision = await decisionPoint.DecideAsync(new AccessRequest(secCtx, meta, AccessOperation.Read, AccessTransport.WebSql), ct).ConfigureAwait(false);
         return (meta, decision);
+    }
+
+    /// <summary>The table's metadata; null when the table is missing or inactive.</summary>
+    public static async Task<TableMetadata?> TryGetActiveAsync(TableIdentifier tableId, ITableMetadataRepository metadataRepository, CancellationToken ct)
+    {
+        try { return await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false) is { Table.IsActive: true } meta ? meta : null; }
+        catch (TableMetadataUnavailableException) { return null; }
     }
 
     public static bool IsCompatible(AsyncJobTablePolicySnapshot snapshot, TableAccessDecision current, TableMetadata meta)

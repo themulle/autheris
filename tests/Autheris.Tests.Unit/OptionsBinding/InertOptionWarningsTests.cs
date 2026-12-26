@@ -27,6 +27,22 @@ public sealed class InertOptionWarningsTests
     }
 
     [Fact]
+    public void SettingsThatNothingReads_AreReported()
+    {
+        var options = new GatewayOptions
+        {
+            RateLimiting = new RateLimitingOptions { PreAuthIpRateLimit = new PreAuthIpRateLimitOptions { QueueLimit = 5 } },
+            Webhooks = new WebhooksOptions { Subscriptions = [new WebhookSubscription { Id = "a" }, new WebhookSubscription { Id = "b", PropagateTraceContext = true }] },
+        };
+
+        var warnings = InertOptionWarnings.Collect(options);
+
+        warnings.Count.ShouldBe(2);
+        warnings[0].ShouldContain("QueueLimit");
+        warnings[1].ShouldContain("PropagateTraceContext");
+    }
+
+    [Fact]
     public void ChangedConsumerSetting_IsReported()
     {
         var options = new GatewayOptions

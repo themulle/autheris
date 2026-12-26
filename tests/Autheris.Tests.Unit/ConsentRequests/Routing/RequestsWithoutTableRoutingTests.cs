@@ -28,8 +28,8 @@ public sealed class RequestsWithoutTableRoutingTests
 
     private static readonly IReadOnlyList<ConsentWorkflowRoute> Routes =
     [
-        new(WorkflowRouteScopeKind.Domain, Guid.NewGuid().ToString("D"), ConsentWorkflowMode.External, Guid.NewGuid(), 14, 7, true, "admin", Now),
-        new(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 90, 20, true, "admin", Now)
+        new(WorkflowRouteScopeKind.Domain, Guid.NewGuid().ToString("D"), ConsentWorkflowMode.External, Guid.NewGuid(), 14, 7, "admin", Now),
+        new(WorkflowRouteScopeKind.Global, "*", ConsentWorkflowMode.Internal, null, 90, 20, "admin", Now)
     ];
 
     /// <summary>The production router over the production protection provider, which refuses a table without a name.</summary>
@@ -175,7 +175,7 @@ public sealed class RequestsWithoutTableRoutingTests
     private sealed class FixedRouter : IConsentWorkflowRouter
     {
         public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 90, 20, true, WorkflowRouteScopeKind.Global));
+            Task.FromResult(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 90, 20, WorkflowRouteScopeKind.Global));
 
         public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
             ResolveForTableAsync(default, ct);

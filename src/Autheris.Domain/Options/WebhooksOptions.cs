@@ -98,8 +98,7 @@ public sealed class WebhookSubscription
     public bool IsActive { get; init; } = true;
 
     /// <summary>
-    /// When true, outbound delivery requests include the W3C traceparent header of the triggering operation.
-    /// Defaults to false.
+    /// Has no effect: outbound deliveries carry no trace context.
     /// </summary>
     public bool PropagateTraceContext { get; init; }
 

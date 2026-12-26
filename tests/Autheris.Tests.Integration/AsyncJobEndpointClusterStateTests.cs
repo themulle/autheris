@@ -65,6 +65,7 @@ public sealed class AsyncJobEndpointClusterStateTests : IClassFixture<AsyncJobEn
             Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
             Autheris.Application.Common.Interfaces.ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
+            IServiceProvider? services = null,
             CancellationToken ct = default) =>
             jobId.StartsWith("nodelocal", StringComparison.Ordinal) ? throw new AsyncJobResultUnavailableException() : throw new ClusterStateUnavailableException();
 

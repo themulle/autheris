@@ -193,6 +193,7 @@ public sealed class ExternalCatalogProductOriginSecurityTests
             productRepository: products);
 
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             consents,
@@ -441,6 +442,7 @@ Autheris.Application.Catalog.Semantic.SemanticVirtualTables.Domain, "ledger_mode
             containerVisibility: visibilityProvider,
             productRepository: products);
         var reader = new ExternalCatalogReader(
+            new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
             tables,
             discovery,
             consents,

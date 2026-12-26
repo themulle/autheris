@@ -21,6 +21,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrade notes
+- Row writes over REST and GraphQL: a token that carries scopes (`scp` or `scope` claim, also an empty one) needs the scope `Sql.Write`, otherwise
+  it gets `403 READ_ONLY_TOKEN`. Give the scope to clients that write rows with such a token before the upgrade. Callers without a scope claim
+  (Kerberos, ForwardAuth, Basic, Entra application tokens with `AppOnlyTokens=ReadWrite`, agent identities with `AccessMode=ReadWrite`, realm
+  tokens without scopes) write as before, with their grants. The refusal is audited as `WEBSQL_DML_REJECTED`.
+  A token without a scope claim writes with its grants alone; whether a realm or AD FS leaves the claim out of a token is decided there.
+- HTTP API sync with a repository compares a commit with the tables of that repository in every domain. Two cases act on more tables than before:
+  a repository that syncs the same source name for two domains in separate requests deactivates the tables of the other domain each time (send
+  both domains in one request, or use two source names), and `retire` reaches the tables of that repository in every domain, whatever `domain`
+  says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
+  deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
+- Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
+
+### Changed
+- `requireResolvableApprover` of a workflow route is gone from the answers of the admin API. It had no effect, because Data Governance can decide
+  every request without another approver. The field is still accepted in requests and ignored.
+- An import of a semantic manifest that is not authorized to change the product of a model keeps the stored definition of that model and the
+  metrics over its measures. Before, only the product stayed as it was. This covers models that are part of the import. A model that the import
+  leaves out is still removed with its metrics, and a metric whose model was left out can be defined over another model.
+- HTTP API sync with a repository also finds the tables of that repository in domains the commit does not name. When a source moves to another
+  domain, its tables in the former domain are deactivated and count for the commit order. Like every deactivation this needs the hash of the plan.
+- When memory for finished statement results is needed, results that nobody fetches any longer are released before those of a large account that is in use.
+
+### Fixed
+- A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its
+  result when grants of others are written before it is fetched. It ends when a new query would be decided differently: after a change of the
+  definition, the column classes or the source masks of the product, also one of a base column that the product takes over only with its next
+  read, after a Deny on the semantic model, a metric or an input metric, and after a change of the minimum group size of the table. A caller whose
+  only grant is one on a metric keeps the result too.
+- The result of an asynchronous job over a data product can no longer be downloaded once a base column got another class or mask or a base table
+  became inactive, also before the product takes the change over.
+- Semantic SQL applies `NULLS FIRST` and `NULLS LAST`, also in window functions, and accepts the entity prefix of a grouped dimension in `ORDER BY`.
+- Ratio and derived metrics are rounded to six decimals only at the end. A derived metric over a very small ratio no longer returns 0.
+- Cached access decisions are kept per exact subject. Only Windows SIDs and GUIDs are compared without case.
+- Golden query examples of `examples://` follow the rules of `get_golden_queries` for withheld column texts and for tables without a decision.
+- The external catalog withholds the column texts from applications that the classification policy hides.
+- Federated result masking uses the column policy of the decision point, which includes local classifications and mask overrides.
+- Catalog search with an embedding model returns tables found by meaning next to those found by a word, and embeds a table again when its text changed
+  without a change of the table.
+- The effective filter and effective access reports name key set policies of another source, and policies next to a profile that denies.
+- SQL Server change tracking: a table without changes follows the current version, so its stream no longer reports an expired watermark.
+- A data source secret is always stored with the id of the key it was encrypted with, also when the key changes at that moment.
+- One audit entry that the database refuses no longer keeps the rest of its dead letter out of the audit chain.
+- The log names the tables of a statement that failed with `SQL_TYPE_MISMATCH`, and the start warns about two more settings without effect
+  (`PreAuthIpRateLimit:QueueLimit`, `Webhooks:Subscriptions:*:PropagateTraceContext`).
+- The runbook query for row filters that do not fit their column finds column types in capital letters on SQL Server with a case-sensitive collation.
+
 ## [3.5.0] - 2026-12-26
 
 ### Upgrade notes

@@ -156,7 +156,7 @@ public sealed class McpSemanticResourceSecurityTests
         var golden = Substitute.For<IGoldenQueryService>();
         golden.GetGoldenQueriesAsync(Arg.Any<GoldenQueryReadContext>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IReadOnlyList<GoldenQuery>>([new GoldenQuery("g1", "sales", "orders", "Orders", "d", "query { x }")]));
-        var compiler = Compiler([Table(Orders), Table(Payroll)], VisibleOnly(Orders, Payroll), golden);
+        var compiler = Compiler([Table(Orders), Table(Payroll)], VisibleOnly(Orders, Payroll), golden, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var item = await compiler.ReadSemanticResourceAsync(User(), "examples://sales/orders");
 

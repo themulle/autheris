@@ -539,7 +539,7 @@ public sealed class PermissionRequestEngineDecideTests
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTableAsync(
             TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, maxDurationDays, timeoutDays, true, WorkflowRouteScopeKind.Global));
+                ConsentWorkflowMode.Internal, null, maxDurationDays, timeoutDays, WorkflowRouteScopeKind.Global));
 
         public Task<Autheris.Application.ConsentRequests.Routing.ConsentWorkflowRouteResolution> ResolveForTablesAsync(
             IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>

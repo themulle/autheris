@@ -57,7 +57,23 @@ public static class SemanticMetricEvaluator
             }
         }
 
-        return (enrichedGroups, enrichedTotals);
+        return Rounded(enrichedGroups, enrichedTotals, orderedMetrics.Where(static m => IsCalculated(m.Type)).Select(static m => m.Name));
+    }
+
+    private static bool IsCalculated(string? metricType) =>
+        string.Equals(metricType, "ratio", StringComparison.OrdinalIgnoreCase) || string.Equals(metricType, "derived", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Calculated metrics are shown with six decimals. Only the finished values are rounded: a metric that uses another one works on its full precision.</summary>
+    private static (IReadOnlyList<AggregationGroupRow> Groups, AggregationGroupRow? Totals) Rounded(
+        List<AggregationGroupRow> groups, AggregationGroupRow? totals, IEnumerable<string> calculated)
+    {
+        var keys = calculated.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        AggregationGroupRow Round(AggregationGroupRow row) => row with
+        {
+            Aggregates = row.Aggregates.ToDictionary(
+                static v => v.Key, v => v.Value is decimal value && keys.Contains(v.Key) ? Math.Round(value, 6) : v.Value, StringComparer.OrdinalIgnoreCase),
+        };
+        return keys.Count == 0 ? (groups, totals) : (groups.ConvertAll(Round), totals is null ? null : Round(totals));
     }
 
     /// <summary>
@@ -115,7 +131,7 @@ public static class SemanticMetricEvaluator
                 astCache);
         }
 
-        return (enrichedGroups, enrichedTotals);
+        return Rounded(enrichedGroups, enrichedTotals, dependentSteps.Select(static s => s.TargetKey));
     }
 
     private static AggregationGroupRow ApplyPlanStepsToRow(
@@ -174,7 +190,7 @@ public static class SemanticMetricEvaluator
         {
             decimal num = DecimalConversions.ToDecimal(numObj);
             decimal den = DecimalConversions.ToDecimal(denObj);
-            return den == 0m ? null : Math.Round(num / den, 6);
+            return den == 0m ? null : num / den;
         }
         catch (OverflowException)
         {
@@ -257,7 +273,7 @@ public static class SemanticMetricEvaluator
                             try
                             {
                                 decimal den = DecimalConversions.ToDecimal(denVal);
-                                working[i][step.TargetKey] = den == 0m ? null : Math.Round(DecimalConversions.ToDecimal(numVal) / den, 6);
+                                working[i][step.TargetKey] = den == 0m ? null : DecimalConversions.ToDecimal(numVal) / den;
                             }
                             catch (OverflowException)
                             {
@@ -472,7 +488,7 @@ public static class SemanticMetricEvaluator
             {
                 decimal num = DecimalConversions.ToDecimal(numObj);
                 decimal den = DecimalConversions.ToDecimal(denObj);
-                return den == 0m ? null : Math.Round(num / den, 6);
+                return den == 0m ? null : num / den;
             }
             catch (OverflowException)
             {

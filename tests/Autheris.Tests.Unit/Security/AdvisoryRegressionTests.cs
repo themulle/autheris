@@ -145,7 +145,7 @@ public sealed partial class AdvisoryRegressionTests
         };
 
         var repo = new MutableTableRepo();
-        var catalog = new CatalogFederatedMaskingCatalog(repo, Options.Create(new GatewayOptions()));
+        var catalog = new CatalogFederatedMaskingCatalog(repo, Options.Create(new GatewayOptions()), new Autheris.Application.Policy.Classification.EffectiveColumnClassificationReader(new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore()));
 
         void Returns(params TableMetadata[] tables) =>
             repo.Tables = tables;
@@ -330,7 +330,8 @@ public sealed partial class AdvisoryRegressionTests
             NullLogger<Autheris.Application.Mcp.Services.SemanticMcpCompiler>.Instance,
             golden,
             consents,
-            graphQlCatalogMap: map);
+            graphQlCatalogMap: map,
+            decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "Bearer"));
 

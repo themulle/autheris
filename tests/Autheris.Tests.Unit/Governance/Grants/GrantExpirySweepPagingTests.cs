@@ -146,7 +146,7 @@ public sealed class GrantExpirySweepPagingTests
     {
         public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, table == TableA ? 365 : 30, true, WorkflowRouteScopeKind.Global));
+                ConsentWorkflowMode.Internal, null, 60, table == TableA ? 365 : 30, WorkflowRouteScopeKind.Global));
 
         public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
             ResolveForTableAsync(tables[0], ct);

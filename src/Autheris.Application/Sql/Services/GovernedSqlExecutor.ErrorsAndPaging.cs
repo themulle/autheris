@@ -79,8 +79,9 @@ public sealed partial class GovernedSqlExecutor
     /// are classified first (504, 503, 502). Non-driver errors pass through unchanged. The log carries the driver message, the inner
     /// exception and the provider error list with every bound value redacted; the exception object only when no caller value is bound.
     /// </summary>
-    private GovernedSqlException? SanitizeProviderError(Exception error, TargetSqlDialect dialect, string dataSourceName, CompiledSql compiled, IReadOnlyDictionary<string, object?> clientValues)
+    private GovernedSqlException? SanitizeProviderError(Exception error, TargetSqlDialect dialect, string dataSourceName, GovernedRewrite rewrite, IReadOnlyDictionary<string, object?> clientValues)
     {
+        var compiled = rewrite.Compiled;
         bool clientListsBound = BindsValueFromTheCaller(compiled, clientValues);
         if (error is GovernedSqlException || !IsProviderError(error))
         {
@@ -93,6 +94,12 @@ public sealed partial class GovernedSqlExecutor
         var mapped = DmlErrorSanitizer.Map(dialect, error);
         if (mapped.Code == GovernedSqlErrorCodes.ProviderError && classified == DataAccessErrorKind.StatementRejected)
             mapped = new GovernedSqlException(GovernedSqlErrorCodes.StatementRejected, dialect);
+
+        if (mapped.Code == GovernedSqlErrorCodes.TypeMismatch)
+        {
+            // The caller is told that his statement does not fit; a stored row policy can be the cause as well, so the log names the tables.
+            _logger?.LogWarning("WebSQL statement on data source {DataSource} compares a value with a column of another type; the statement or a row policy of these tables is the cause: {Tables}", dataSourceName, string.Join(", ", rewrite.AccessedTables));
+        }
 
         // a recursion limit (SQL Server 530, Oracle ORA-32044) is logged by type and number only, never with the driver message.
         var diagnostics = DataAccessErrorClassifier.Describe(error);

@@ -162,7 +162,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
         {
             var activeTables = tables.Where(static t => t != null && t.Table.IsActive && !t.Table.DiscoveryHidden).ToList();
             var prepared = await PrepareDocumentsAsync(activeTables, ct).ConfigureAwait(false);
-            var vectors = await ResolveEmbeddingsWithCacheAsync(prepared, existingVectorIndex: null, ct).ConfigureAwait(false);
+            var vectors = await ResolveEmbeddingsWithCacheAsync(prepared, ct).ConfigureAwait(false);
             var baseSnapshot = BuildCleanSnapshot(prepared, vectors, _timeProvider.GetUtcNow());
             ScheduleMissingVectorRetry(prepared, vectors);
 
@@ -220,7 +220,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
         try
         {
             preparedDocs = await PrepareDocumentsAsync(activeCandidates, ct).ConfigureAwait(false);
-            resolvedVectors = await ResolveEmbeddingsWithCacheAsync(preparedDocs, existingVectorIndex: null, ct).ConfigureAwait(false);
+            resolvedVectors = await ResolveEmbeddingsWithCacheAsync(preparedDocs, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -292,7 +292,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
 
             var activeTables = captured.MetadataMap.Values.Where(static t => t.Table.IsActive && !t.Table.DiscoveryHidden).ToList();
             var prepared = await PrepareDocumentsAsync(activeTables, ct).ConfigureAwait(false);
-            var vectors = await ResolveEmbeddingsWithCacheAsync(prepared, captured.VectorIndex, ct).ConfigureAwait(false);
+            var vectors = await ResolveEmbeddingsWithCacheAsync(prepared, ct).ConfigureAwait(false);
             var compactedBase = BuildCleanSnapshot(prepared, vectors, _timeProvider.GetUtcNow());
 
             lock (_stateLock)
@@ -398,9 +398,9 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
         return docs;
     }
 
+    /// <summary>A vector is reused only from the cache, whose key holds the text and the model it was computed from.</summary>
     private async Task<ReadOnlyMemory<float>[]> ResolveEmbeddingsWithCacheAsync(
         IReadOnlyList<PreparedDocument> docs,
-        VectorSearchIndex? existingVectorIndex,
         CancellationToken ct)
     {
         var results = new ReadOnlyMemory<float>[docs.Count];
@@ -425,16 +425,6 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
                 (dimension <= 0 || cached.Length == dimension))
             {
                 results[i] = cached;
-                continue;
-            }
-
-            if (existingVectorIndex != null &&
-                existingVectorIndex.TryGetVector(doc.Table.Identifier, out var snapshotVec) &&
-                !snapshotVec.IsEmpty &&
-                (dimension <= 0 || snapshotVec.Length == dimension))
-            {
-                results[i] = snapshotVec;
-                _documentEmbeddingCache.Set(providerName, modelId, dimension, doc.ContentSha256Hex, snapshotVec);
                 continue;
             }
 

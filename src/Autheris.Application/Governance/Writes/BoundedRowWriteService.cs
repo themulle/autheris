@@ -151,12 +151,15 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             throw new BoundedRowWriteException("UNAUTHORIZED", "Authentication is required.");
         }
 
-        if (principal.IsReadOnly())
+        var secContext = SecurityPrincipalContext.FromPrincipal(principal);
+
+        // The read-only marking wins, and a token that carries scopes needs the write scope. Callers whose sign-in has no scopes write with their grants.
+        if (principal.IsReadOnly() || principal.LacksWriteScope())
         {
-            throw new BoundedRowWriteException("READ_ONLY_TOKEN", "Read-only tokens cannot execute writes.");
+            await TryAuditDenialAsync(secContext.UserSid, table, operation, transport, BoundedRowWriteErrorCodes.ReadOnlyToken, idempotencyKey ?? string.Empty, ct).ConfigureAwait(false);
+            throw new BoundedRowWriteException("READ_ONLY_TOKEN", $"This token only permits read access; writes need the scope '{TokenAccessScope.WriteScope}'.");
         }
 
-        var secContext = SecurityPrincipalContext.FromPrincipal(principal);
         if (!secContext.IsAuthenticated || string.IsNullOrWhiteSpace(secContext.UserSid.Value))
         {
             throw new BoundedRowWriteException("UNAUTHORIZED", "A valid authenticated subject is required.");

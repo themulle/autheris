@@ -66,7 +66,7 @@ public sealed class PreAuthIpRateLimitOptions
     [Range(1, 100000)] public int PermitLimit { get; init; } = 100;
     [Range(1, 3600)] public int WindowSeconds { get; init; } = 60;
 
-    /// <summary>Maximum number of queued pre-auth requests permitted when the IP bucket is exhausted.</summary>
+    /// <summary>Has no effect: a request over the limit is refused, never queued.</summary>
     public int QueueLimit { get; init; }
 
     /// <summary>

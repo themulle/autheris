@@ -157,4 +157,22 @@ public sealed class RealmTokenScopePolicyTests
         await options.Events.OnTokenValidated(writableCtx);
         writablePrincipal.IsReadOnly().ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task RealmScheme_KeepsAnEmptyScopeArray()
+    {
+        var options = new JwtBearerOptions();
+        GatewayServiceCollectionExtensions.ConfigureGenericOidcJwtBearer(options, DefaultRealm(), staticKeys: null, new FakeHostEnvironment("Production"));
+        var principal = Token(null);
+        var token = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler().CreateToken("""{"sub":"loader","scp":[]}""");
+
+        await options.Events.OnTokenValidated(new TokenValidatedContext(new DefaultHttpContext(), new AuthenticationScheme("Bearer:realm:wl", null, typeof(JwtBearerHandler)), options)
+        {
+            Principal = principal,
+            SecurityToken = new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(token)
+        });
+
+        principal.LacksWriteScope().ShouldBeTrue();
+        principal.IsReadOnly().ShouldBeFalse();
+    }
 }
