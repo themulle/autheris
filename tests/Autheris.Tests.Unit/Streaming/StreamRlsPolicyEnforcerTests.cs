@@ -15,6 +15,7 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Autheris.Tests.Common.Fakes;
 using Shouldly;
 using Xunit;
 
@@ -82,6 +83,25 @@ public sealed class StreamRlsPolicyEnforcerTests
 
         result.IsAllowed.ShouldBeFalse();
         result.FilterReason.ShouldBe("Access denied by access policy");
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task EvaluateAndMaskAsync_ReadByTheProtectionClass_IsDeliveredAlsoWhenTheCountFails(bool failingCount, int counted)
+    {
+        var table = new TableIdentifier("sales", "crm", "customers");
+        SetupMetadata(table, ["id"]);
+        SetupDecision(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true) with { Grants = ClassReadProbe.Mark });
+        using var probe = new ClassReadProbe(failingCount);
+        var enforcer = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(_policyEnforcement, _metadataRepo, _maskingProvider, usage: probe.Aggregator);
+        var subscriber = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-BOB")]));
+
+        var result = await enforcer.EvaluateAndMaskAsync(
+            new CdcEvent("evt-9", table, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow), subscriber);
+
+        result.IsAllowed.ShouldBeTrue();
+        probe.Counted.Length.ShouldBe(counted);
     }
 
     [Fact]

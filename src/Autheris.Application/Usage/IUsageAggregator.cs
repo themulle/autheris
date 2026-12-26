@@ -2,6 +2,7 @@ namespace Autheris.Application.Usage;
 
 using System.Collections.Generic;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
 
@@ -39,6 +40,12 @@ public interface IUsageAggregator
         int statusCode,
         IReadOnlyList<UsageFact> facts,
         string? problemCode = null);
+
+    /// <summary>
+    /// Counts the marks of reads by the protection class among <paramref name="grants"/>, for reads without a usage fact of the table. Neither the
+    /// usage series nor the quotas change. It never throws: a count that fails is counted as a record error.
+    /// </summary>
+    void RecordClassReads(DataSourceTransportFlags transport, TableIdentifier table, IReadOnlyList<DecisionGrantRef>? grants);
 
     void RecordUnscoped(
         Sid actor,

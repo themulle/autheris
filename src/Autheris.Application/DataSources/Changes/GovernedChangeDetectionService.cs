@@ -360,7 +360,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
                 ["removed_count"] = removed.Count
             },
             ct,
-            grants: decision.Grants).ConfigureAwait(false);
+            grants: Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(decision)).ConfigureAwait(false);
 
         return new ChangesSinceResponse(
             Dataset: request.Table.ToString(),

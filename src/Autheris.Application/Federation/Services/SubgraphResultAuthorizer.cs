@@ -160,6 +160,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                 return TypeAccess.Denied;
             }
 
+            Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(decision);
             return new TypeAccess(true, decision, metadata);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

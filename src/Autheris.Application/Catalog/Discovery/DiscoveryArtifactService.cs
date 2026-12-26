@@ -14,6 +14,7 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Services;
 using Autheris.Application.Policy.Pdp;
+using Autheris.Application.Policy.Protection;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -313,7 +314,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 return new DiscoverySamplesReadResult(DiscoveryArtifactOutcome.Ok, unavailablePayload);
             }
 
-            await RecordSampleReadAuditBestEffortAsync(actorSid, id.ToString(), projected.Count, surface, ct).ConfigureAwait(false);
+            await RecordSampleReadAuditBestEffortAsync(actorSid, id.ToString(), projected.Count, surface, decision, ct).ConfigureAwait(false);
             return new DiscoverySamplesReadResult(
                 DiscoveryArtifactOutcome.Ok,
                 new DiscoverySamplesResponse(Available: true, Samples: projected));
@@ -366,7 +367,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                     : ProjectCatalogImportSamples(importArtifact.SamplesJson!, visible, take, principal, decision, protection);
                 if (importProjected.Count > 0)
                 {
-                    await RecordSampleReadAuditBestEffortAsync(actorSid, id.ToString(), importProjected.Count, surface, ct).ConfigureAwait(false);
+                    await RecordSampleReadAuditBestEffortAsync(actorSid, id.ToString(), importProjected.Count, surface, decision, ct).ConfigureAwait(false);
                     return new DiscoverySamplesReadResult(
                         DiscoveryArtifactOutcome.Ok,
                         new DiscoverySamplesResponse(Available: true, Samples: importProjected));
@@ -782,10 +783,12 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
         string datasetId,
         int rowCount,
         DiscoverySurface surface,
+        TableAccessDecision? decision,
         CancellationToken ct)
     {
         try
         {
+            var grants = decision is { IsAllowed: true } ? ProtectionClassReads.CountRead(decision) : [];
             var entry = new AuditLogEntry
             {
                 OccurredAt = _timeProvider.GetUtcNow(),
@@ -796,7 +799,8 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
                 DetailsJson = JsonSerializer.Serialize(new
                 {
                     surface = surface.ToString().ToLowerInvariant(),
-                    rowCount
+                    rowCount,
+                    grants = Autheris.Application.Policy.GovernedQueryStages.ToAuditGrants(grants)
                 })
             };
 

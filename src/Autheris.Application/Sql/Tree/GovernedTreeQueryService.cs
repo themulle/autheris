@@ -472,7 +472,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         {
             measuredRows = 1;
         }
-        RecordTreeUsage(rootAccess, Autheris.Application.Usage.UsageOutcome.Allow, measuredRows, true, statsBox.Value);
+        RecordTreeUsage(rootAccess, Autheris.Application.Usage.UsageOutcome.Allow, measuredRows, true, statsBox.Value, treeAccess);
 
         var crossListExecs = new List<CrossSourceListExecution>();
 

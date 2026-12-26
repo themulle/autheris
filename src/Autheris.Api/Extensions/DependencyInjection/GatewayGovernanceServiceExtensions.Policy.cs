@@ -70,6 +70,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Governance.TrustedDocuments.TrustedDocumentAdministrationService>();
         services.AddSingleton<IVirtualFilterPredicateBuilder, StructuredFilterSqlBuilder>();
         services.AddSingleton<Autheris.Application.Policy.RowFilterValueReport>();
+        services.AddScoped<Autheris.Application.Policy.Protection.ProtectionClassReadReport>();
         services.AddSingleton<MandatoryRowFilterResolver>();
         services.AddSingleton<IMandatoryRowFilterResolver>(sp => sp.GetRequiredService<MandatoryRowFilterResolver>());
         services.AddSingleton<IEffectiveFilterInspector, EffectiveFilterInspector>();

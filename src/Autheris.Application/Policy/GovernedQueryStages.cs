@@ -257,18 +257,19 @@ public static class GovernedQueryStages
         for (int i = 0; i < grants.Count; i++)
         {
             var grant = grants[i];
-            mapped[i] = new Autheris.Application.Usage.GrantRef(grant.GrantId, grant.ValidFrom, grant.ValidUntil);
+            mapped[i] = new Autheris.Application.Usage.GrantRef(grant.GrantId, grant.GrantedFrom, grant.ValidUntil);
         }
 
         return mapped;
     }
 
-    private readonly record struct AuditGrantEntry(
+    /// <summary>One entry of <c>grants</c> in audit details: every event with that field uses this shape.</summary>
+    internal readonly record struct AuditGrantEntry(
         [property: System.Text.Json.Serialization.JsonPropertyName("grantId")] string GrantId,
         [property: System.Text.Json.Serialization.JsonPropertyName("grantValidFrom")] DateTimeOffset? GrantValidFrom,
         [property: System.Text.Json.Serialization.JsonPropertyName("grantValidUntil")] DateTimeOffset? GrantValidUntil);
 
-    private static AuditGrantEntry[] ToAuditGrants(IReadOnlyList<DecisionGrantRef>? grants)
+    internal static AuditGrantEntry[] ToAuditGrants(IReadOnlyList<DecisionGrantRef>? grants)
     {
         if (grants is null || grants.Count == 0)
         {
@@ -279,7 +280,7 @@ public static class GovernedQueryStages
         for (int i = 0; i < grants.Count; i++)
         {
             var grant = grants[i];
-            mapped[i] = new AuditGrantEntry(grant.GrantId, grant.ValidFrom, grant.ValidUntil);
+            mapped[i] = new AuditGrantEntry(grant.GrantId, grant.GrantedFrom, grant.ValidUntil);
         }
 
         return mapped;

@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Autheris.Tests.Integration.Governance.Contract;
 
-/// <summary>Contract suite for <c>IUsageRepository</c> across PostgreSQL and SQL Server engines.</summary>
+/// <summary>Contract suite for <c>IUsageRepository</c> and <c>IClassReadStore</c> across PostgreSQL and SQL Server engines.</summary>
 public abstract class UsageContract : GovernanceContractBase
 {
     private static readonly DateOnly Day1 = new(2026, 11, 10);
@@ -262,6 +262,31 @@ public abstract class UsageContract : GovernanceContractBase
         await Store.Usage.AccumulateAsync(BuildSnapshot(Day1, "S-1-5-21-40-1", [], TableSales.ToString(), "g-cons"));
         var actors = await Store.Usage.QueryDistinctActorCountsAsync(TableSales, Day1.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), Day2.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
         actors["bi-app"].Should().BeGreaterOrEqualTo(1);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Class_reads_are_summed_per_table_and_series_and_never_include_a_grant()
+    {
+        if (!Store.IsAvailable) return;
+
+        var reads = (Autheris.Application.Policy.Protection.IClassReadStore)Store.Usage;
+        const string series = "CLASS:INTERNAL:EMPLOYEE_GROUP:REST";
+        foreach (var (day, table, grant) in new[]
+        {
+            (Day1, "Class.dbo.Orders", series), (Day2, "Class.dbo.Orders", series), (Day2, "Class.dbo.Orders", "CLASS:INTERNAL:GUEST:MCP"),
+            (Day2, "Class.dbo.Orders", "9f1b7b1e-8a55-4f0e-9a53-0d1c3f3f0a11"), (Day2, "class.dbo.items", series)
+        })
+        {
+            await Store.Usage.AccumulateAsync(BuildSnapshot(day, "S-1-5-21-60-1", [], table, grant));
+        }
+
+        var rows = await reads.GetByTableAsync(["class.dbo.orders"], Day1);
+        rows.OrderBy(r => r.GrantId, StringComparer.Ordinal).ToList().Should().Equal(
+            new Autheris.Application.Policy.Protection.ClassReadCount("Class.dbo.Orders", series, 2, Day2),
+            new Autheris.Application.Policy.Protection.ClassReadCount("Class.dbo.Orders", "CLASS:INTERNAL:GUEST:MCP", 1, Day2));
+        (await reads.GetByTableAsync(["class.dbo.orders"], Day2)).Sum(r => r.Reads).Should().Be(2);
+        (await reads.GetFirstDayAsync()).Should().NotBeNull();
+        (await reads.GetTotalsAsync(Day1)).Single(r => r.GrantId == series).Reads.Should().Be(3);
     }
 
     [Fact]

@@ -22,8 +22,19 @@ public static class InternalAudienceResolver
         InternalAudiencePolicy? criterion,
         IIdentityRealmRegistry? realmRegistry = null,
         IdentityRealm? realm = null,
+        TimeProvider? timeProvider = null) =>
+        IsInternal(subject, criterion, out _, realmRegistry, realm, timeProvider);
+
+    /// <summary>The same decision; <paramref name="byEmployeeGroup"/> says that an employee group (not the tenant) makes the caller internal.</summary>
+    public static bool IsInternal(
+        SecurityPrincipalContext? subject,
+        InternalAudiencePolicy? criterion,
+        out bool byEmployeeGroup,
+        IIdentityRealmRegistry? realmRegistry = null,
+        IdentityRealm? realm = null,
         TimeProvider? timeProvider = null)
     {
+        byEmployeeGroup = false;
         if (subject is null || criterion is null || !subject.IsAuthenticated)
         {
             return false;
@@ -43,7 +54,8 @@ public static class InternalAudienceResolver
             return false;
         }
 
-        if (IsInEmployeeGroup(subject.GroupSids, criterion.EmployeeGroupSids))
+        byEmployeeGroup = IsInEmployeeGroup(subject.GroupSids, criterion.EmployeeGroupSids);
+        if (byEmployeeGroup)
         {
             return true;
         }

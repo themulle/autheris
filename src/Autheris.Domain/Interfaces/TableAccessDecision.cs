@@ -779,6 +779,7 @@ public sealed record TableAccessDecision(
         IReadOnlyDictionary<string, ColumnAccessLevel> columnAccess,
         string? rowFilterSql,
         Autheris.Domain.Model.ConsentRowFilterRecipe? filterRecipe,
+        IReadOnlyList<DecisionGrantRef> grants,
         IReadOnlyList<DecisionReason> reasons,
         Autheris.Domain.Model.RestrictedScopeClearance? scopeClearance) =>
         this with
@@ -798,7 +799,7 @@ public sealed record TableAccessDecision(
             PerCellColumns = null,
             ColumnMasks = null,
             CallerAttributes = null,
-            Grants = IsAllowed ? Grants : [],
+            Grants = grants,
             Reasons = reasons,
             ScopeClearance = ScopeClearance ?? scopeClearance
         };
@@ -843,7 +844,10 @@ public enum GrantSourceKind
     Bulk = 3,
     Declarative = 4,
     AccessPlan = 5,
-    OpenMetadataSync = 6
+    OpenMetadataSync = 6,
+
+    /// <summary>No grant: the protection class of the table allows the read. The id names the class and the kind of caller.</summary>
+    ProtectionClass = 7
 }
 
 public readonly record struct DecisionReason(
@@ -857,7 +861,11 @@ public readonly record struct DecisionGrantRef(
     string GrantId,
     GrantSourceKind Source,
     DateTimeOffset ValidFrom,
-    DateTimeOffset? ValidUntil = null);
+    DateTimeOffset? ValidUntil = null)
+{
+    /// <summary>The start of the grant; null for a read by the protection class, which has none.</summary>
+    internal DateTimeOffset? GrantedFrom => Source == GrantSourceKind.ProtectionClass ? null : ValidFrom;
+}
 
 public sealed record MaskedColumnAuditEntry(
     [property: System.Text.Json.Serialization.JsonPropertyName("column")] string Column,

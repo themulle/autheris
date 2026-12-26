@@ -56,7 +56,7 @@ public sealed class ChangesSinceDisclosureTests
                 Table,
                 new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear },
                 rowFilter,
-                hasUnconstrainedColumnAllow: true));
+                hasUnconstrainedColumnAllow: true) with { Grants = Autheris.Tests.Common.Fakes.ClassReadProbe.Mark });
         var service = new GovernedChangeDetectionService(
             repo, pdp, provider, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IAuditLogRepository>(),
             options: Options.Create(new ChangeDetectionOptions { MaxChangesPerCall = maxChanges }),
@@ -87,10 +87,12 @@ public sealed class ChangesSinceDisclosureTests
         var store = new InMemoryChangeVersionStore();
         store.RecordChange(Table, Delete(7, 2));
         var (service, _, cursor) = Setup(store, Customers(), rowFilter: EuRowFilter);
+        using var probe = new Autheris.Tests.Common.Fakes.ClassReadProbe();
 
         var result = await service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, User()));
 
         result.Removed.Select(r => Convert.ToInt32(r["id"])).ShouldBe([7]);
+        probe.Counted.ShouldBe([$"{Table} CLASS:PUBLIC:NO_GROUP:REST=1"]);
     }
 
     [Fact]

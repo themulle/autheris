@@ -327,7 +327,7 @@ public sealed partial class GovernedAggregationService
                 Items: new Dictionary<string, object?>(StringComparer.Ordinal) { ["SkipScopeRowClamp"] = true });
 
             var rawRows = await executor.ExecuteAsync(execContext, ct).ConfigureAwait(false);
-
+            Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(decision);
             //  (F-1a): a read that fills the page cannot be told apart from a truncated read, and an aggregate over a truncated prefix is wrong.
             if (rawRows.Count >= InMemoryAggregationRowCap)
             {

@@ -128,7 +128,9 @@ public sealed class SubgraphResultAuthorizerSecurityTests
     [Fact]
     public async Task Subgraph_result_is_decided_by_the_decision_point_on_the_federation_transport()
     {
-        var pdp = new FakeDecisionPoint(_ => Allow(("email", ColumnAccessLevel.Mask), ("segment", ColumnAccessLevel.Clear), ("id", ColumnAccessLevel.Clear)));
+        using var probe = new Autheris.Tests.Common.Fakes.ClassReadProbe();
+        var pdp = new FakeDecisionPoint(_ => Allow(("email", ColumnAccessLevel.Mask), ("segment", ColumnAccessLevel.Clear), ("id", ColumnAccessLevel.Clear))
+            with { Grants = Autheris.Tests.Common.Fakes.ClassReadProbe.Mark });
 
         var (root, _) = await ExecuteAsync(Options(), pdp, "{ customer { id email segment } }");
 
@@ -136,6 +138,7 @@ public sealed class SubgraphResultAuthorizerSecurityTests
         customer.GetProperty("email").GetString().ShouldBe("[MASKED:REDACT]");
         customer.GetProperty("segment").GetString().ShouldBe("gold");
         customer.GetProperty("id").GetString().ShouldBe("c-1");
+        probe.Counted.ShouldHaveSingleItem().ShouldStartWith($"{CustomersTable} CLASS:PUBLIC:NO_GROUP:REST=");
         pdp.Requests.ShouldNotBeEmpty();
         pdp.Requests.ShouldAllBe(r => r.Transport == AccessTransport.Federation && r.Operation == AccessOperation.Read && r.Object.Identifier == CustomersTable);
     }

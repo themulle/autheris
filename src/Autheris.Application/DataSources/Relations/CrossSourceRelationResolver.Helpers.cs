@@ -269,6 +269,11 @@ public sealed partial class CrossSourceRelationResolver
         CancellationToken ct,
         IReadOnlyList<DecisionGrantRef>? grants = null)
     {
+        if (allowed)
+        {
+            Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(targetTable, grants);
+        }
+
         var actorSid = user.GetUserSid() ?? new Sid(user.Identity?.Name ?? "anonymous");
         var details = new Dictionary<string, object?>(StringComparer.Ordinal)
         {

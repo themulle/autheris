@@ -345,6 +345,7 @@ public sealed class IcebergRestCatalogFederationService : IIcebergRestCatalogFed
             throw new SecurityException($"Access to table '{@namespace}.{table}' denied by policy.");
         }
 
+        Autheris.Application.Policy.Protection.ProtectionClassReads.CountRead(decision);
         return tableMeta;
     }
 
