@@ -34,6 +34,7 @@ public sealed partial class WebSqlStatementManager
         ReleasedMetricName, description: "Finished statement results removed before they expired, by reason (memory, sessions) and by whether a client was still paging");
 
     private readonly ConcurrentDictionary<string, ReleasedStatement> _released = new(StringComparer.Ordinal);
+    private readonly TimeProvider _time = TimeProvider.System;
     private FinishedResultBudget? _finishedResults;
 
     private sealed record ReleasedStatement(string UserSid, DataSourceTransportFlags Ingress, DateTimeOffset CreatedAt, DateTimeOffset ReleasedAt);
@@ -71,7 +72,7 @@ public sealed partial class WebSqlStatementManager
             var capacity = (services.GetService<GlobalInFlightByteBudget>()?.MaxBytes
                 ?? GlobalInFlightByteBudget.DefaultMaxBytes) / 2;
             _finishedResults ??= new FinishedResultBudget(capacity, capacity / 4 * 3);
-            foreach (var (old, paging) in _finishedResults.Add(statementId, ownerSid, bytes, DateTimeOffset.UtcNow))
+            foreach (var (old, paging) in _finishedResults.Add(statementId, ownerSid, bytes, _time.GetUtcNow()))
             {
                 ReleaseEarly(old, "memory", paging);
             }
@@ -84,7 +85,7 @@ public sealed partial class WebSqlStatementManager
     /// </summary>
     private void ReleaseSessionsEarly(IEnumerable<StatementSession> completed, int count)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
         List<string> oldestFirst = [.. completed.OrderBy(static s => s.CreatedAt).Select(static s => s.StatementId)];
         foreach (var id in (_finishedResults?.ReleaseOrder(oldestFirst, now) ?? oldestFirst).Take(count))
         {
@@ -110,7 +111,7 @@ public sealed partial class WebSqlStatementManager
                 _released.TryRemove(_released.MinBy(static r => r.Value.ReleasedAt).Key, out _);
             }
 
-            _released[statementId] = new ReleasedStatement(session.UserSid, session.Ingress, session.CreatedAt, DateTimeOffset.UtcNow);
+            _released[statementId] = new ReleasedStatement(session.UserSid, session.Ingress, session.CreatedAt, _time.GetUtcNow());
             ReleasedResults.Add(1, new KeyValuePair<string, object?>("reason", reason), new KeyValuePair<string, object?>("paging", paging));
             _logger?.LogWarning("The result of statement {StatementId} was released before it expired ({Reason}); a client was still paging: {Paging}", statementId, reason, paging);
         }

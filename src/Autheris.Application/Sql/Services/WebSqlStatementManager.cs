@@ -493,7 +493,7 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         {
             lock (_capacityLock)
             {
-                _finishedResults?.Fetched(session.StatementId, DateTimeOffset.UtcNow);
+                _finishedResults?.Fetched(session.StatementId, _time.GetUtcNow());
             }
         }
 

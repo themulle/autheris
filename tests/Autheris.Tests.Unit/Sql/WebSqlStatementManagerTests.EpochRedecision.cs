@@ -109,11 +109,12 @@ public sealed partial class WebSqlStatementManagerTests
     /// <summary>The statement is asked again with everything the first answer depended on: the session of the client, its parameters and the described output.</summary>
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("SHOW TABLES", false, "t1,t2", true)]
-    [InlineData("SHOW TABLES", false, "t2", false)]
+    [InlineData("SELECT TABLE_NAME FROM jdbc.tables", false, "t1,t2", true)]
+    [InlineData("SELECT TABLE_NAME FROM jdbc.tables", false, "t2", false)]
     [InlineData("SELECT TABLE_NAME FROM system.jdbc.tables WHERE TABLE_NAME = @name", false, "t1", true)]
     [InlineData("SELECT TABLE_NAME FROM system.jdbc.tables WHERE TABLE_NAME = @name", false, "t2", false)]
-    [InlineData("SHOW TABLES", true, "t1,t2,t3", true)]
+    [InlineData("SELECT TABLE_NAME FROM jdbc.tables", true, "t1,t2,t3", true)]
+    [InlineData("SELECT TABLE_NAME FROM jdbc.tables", true, "t2", false)]
     public async Task Metadata_answer_is_asked_again_with_the_session_and_the_parameters(string sql, bool describeOutput, string visibleNow, bool served)
     {
         using var governance = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(new StubEpochStore());
@@ -122,7 +123,7 @@ public sealed partial class WebSqlStatementManagerTests
         ShowTables("t1", "t2");
         var request = new GovernedSqlQueryRequest(sql, Parameters: new Dictionary<string, object?> { ["name"] = "t1" }, Transport: SqlTransports.Trino)
         {
-            TrinoSession = new Autheris.Application.Sql.TrinoSession("sales", "dbo") { DescribeOutput = describeOutput }
+            TrinoSession = new Autheris.Application.Sql.TrinoSession("system", "jdbc") { DescribeOutput = describeOutput }
         };
         var first = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(10));
         first.State.ShouldBe("FINISHED", first.Failure?.ToString());
