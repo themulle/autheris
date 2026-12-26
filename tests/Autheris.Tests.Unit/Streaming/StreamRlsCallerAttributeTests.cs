@@ -13,6 +13,7 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Services;
 using Autheris.Application.Streaming.Services;
 using Autheris.Domain.Common;
+using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -83,11 +84,8 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
             .Returns(TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear, ["cost_center"] = ColumnAccessLevel.Clear }, rowFilterSql: legacyText, hasUnconstrainedColumnAllow: true)
                 with { ConsentFilterRecipe = recipe });
-        var policy = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll();
-        return StreamRlsPolicyEnforcerTestFactory.Create(
-            policy, metadataRepo, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IEpochValidationService>(),
-            consents, resolution, Substitute.For<IConsentCacheService>(),
-            callerAttributes: resolver, time: _time);
+        return StreamRlsPolicyEnforcerTestFactory.FromGrants(
+            metadataRepo, Substitute.For<IColumnMaskingProvider>(), consents, resolution, callerAttributes: resolver, time: _time);
     }
 
     private static CdcEvent Event(string costCenter) => new(
@@ -99,7 +97,9 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
         var claims = new List<(string, string)> { ("oid", oid) };
         claims.Add(("exp", (expires ?? _time.GetUtcNow().AddHours(1)).ToUnixTimeSeconds().ToString()));
         claims.AddRange(extra);
-        return CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, claims);
+        var principal = CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, claims);
+        ((ClaimsIdentity)principal.Identity!).AddClaims([GroupResolutionClaims.CreateMarker(), GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)]);
+        return principal;
     }
 
     private static ConsentRowFilterRecipe Allow(params ConsentRowFilter[] filters) => new([filters], []);
@@ -168,22 +168,6 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
     public async Task FeatureOff_AndNoResolver_KeepTheTextConstant_NothingIsDelivered()
     {
         (await Enforcer(Allow(Attr()), "1 = 0", resolverEnabled: false).EvaluateAndMaskAsync(Event("CC100"), Subscriber(OidA))).IsAllowed.ShouldBeFalse();
-        Should.Throw<ArgumentNullException>(() => new StreamRlsPolicyEnforcer(
-            Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
-            new InMemoryTableMetadataRepository(),
-            StubColumnMaskingProvider.Null,
-            new FakeEpochValidationService(),
-            NullLogger<StreamRlsPolicyEnforcer>.Instance,
-            new InMemoryConsentRepository(),
-            new ConsentResolutionService(),
-            new InMemoryConsentCacheService(),
-            NullClientIpResolver.Instance,
-            Options.Create(new GatewayOptions()),
-            Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance,
-            callerAttributes: null!,
-            _time,
-            AllowAllTransportGate.Instance,
-            Autheris.Domain.Model.IndividualGrantLimits.Unbounded)).ParamName.ShouldBe("callerAttributes");
     }
 
     [Fact]

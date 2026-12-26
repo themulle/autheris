@@ -38,6 +38,16 @@ public sealed record StreamSecurityDecision(
 
     /// <summary>True when the denial concerns the subscriber's identity or token and not a single table.</summary>
     public bool IsIdentityDenied { get; init; }
+
+    /// <summary>
+    /// A denial because the row rules of the subscriber cannot be evaluated on a change event of this table: no later event of the table is
+    /// delivered either while the rules stay.
+    /// </summary>
+    public static StreamSecurityDecision NotEnforceable(string reason) => new(false, null, reason) { IsNotEnforceable = true };
+
+    /// <summary>True when the row rules cannot be evaluated on change events of the table, whatever the event contains.</summary>
+    public bool IsNotEnforceable { get; init; }
+
     public static StreamSecurityDecision TransportDenied() => Denied(TransportDeniedReason);
 
     /// <summary>True when the denial came from the data source transport policy.</summary>

@@ -26,17 +26,27 @@ public static class EffectiveColumnClassifications
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(metadata);
+        return (await ReadAsync(repository, [metadata], ct).ConfigureAwait(false))[0];
+    }
+
+    /// <summary>The same for several tables with one read of the stored rows; one entry per table, in the order of <paramref name="tables"/>.</summary>
+    public static async ValueTask<IReadOnlyList<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>>> ReadAsync(
+        IClassificationRepository? repository,
+        IReadOnlyList<TableMetadata> tables,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
         IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>? persisted = null;
         if (repository is not null)
         {
-            var ids = metadata.Columns.Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
+            var ids = tables.SelectMany(static t => t.Columns).Where(static c => c.Id != Guid.Empty).Select(static c => c.Id.ToString()).ToList();
             if (ids.Count > 0)
             {
                 persisted = await repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
             }
         }
 
-        return Merge(metadata, persisted);
+        return [.. tables.Select(table => Merge(table, persisted))];
     }
 
     /// <summary>

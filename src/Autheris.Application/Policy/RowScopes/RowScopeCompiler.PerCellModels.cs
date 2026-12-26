@@ -343,7 +343,12 @@ public sealed class PerCellColumnPolicy : IPerCellColumnPolicy
                 }
             }
 
-            if (differs)
+            // A signature without a filter applies to every row: what it clears depends on no row.
+            if (differs && clear.Any(i => specs[i].IsUnfiltered))
+            {
+                colAccess[col] = ColumnAccessLevel.Clear;
+            }
+            else if (differs)
             {
                 colAccess[col] = ColumnAccessLevel.RowDependent;
                 rowDeps.Add(col);

@@ -39,6 +39,7 @@ public sealed class EdgeHeaderStrippingMiddleware
         "X-Autheris-Event-Type",
         "X-Autheris-Mode",
         "X-Autheris-Truncated",
+        Autheris.Application.Products.StaleReads.HeaderName,
         "X-Autheris-Cache",
         "X-Autheris-Debug",
         "X-Autheris-Internal",

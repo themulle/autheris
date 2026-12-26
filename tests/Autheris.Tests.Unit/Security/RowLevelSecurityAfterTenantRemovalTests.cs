@@ -238,16 +238,10 @@ public sealed class RowLevelSecurityAfterTenantRemovalTests
     private static StreamRlsPolicyEnforcer StreamEnforcer(IMandatoryRowFilterResolver? virtualFilters = null)
     {
         var chain = new PolicyChain();
-        return StreamRlsPolicyEnforcerTestFactory.Create(
-            chain.DecisionPoint,
-            chain.Metadata,
-            StubColumnMaskingProvider.Null,
-            new FakeEpochValidationService(),
-            chain.Consents,
-            chain.Resolution,
-            new InMemoryConsentCacheService(),
-            options: chain.Options,
-            mandatoryFilters: virtualFilters ?? NullMandatoryRowFilterResolver.Instance);
+        return virtualFilters is null
+            ? StreamRlsPolicyEnforcerTestFactory.Create(chain.DecisionPoint, chain.Metadata, StubColumnMaskingProvider.Null, options: chain.Options)
+            : StreamRlsPolicyEnforcerTestFactory.FromGrants(
+                chain.Metadata, StubColumnMaskingProvider.Null, chain.Consents, chain.Resolution, mandatoryFilters: virtualFilters);
     }
 
     private static CdcEvent ChangeEvent(int id, string region, CdcOperation operation = CdcOperation.Insert)

@@ -74,11 +74,10 @@ public sealed class VirtualFilterSideChannelTests
     {
         var metadata = Substitute.For<ITableMetadataRepository>();
         metadata.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta());
-        var enforcer = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
-            Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), metadata, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IEpochValidationService>(),
-            Substitute.For<IConsentRepository>(), AllowAll(), Substitute.For<IConsentCacheService>(),
+        var enforcer = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.FromGrants(
+            metadata, Substitute.For<IColumnMaskingProvider>(), Substitute.For<IConsentRepository>(), AllowAll(),
             mandatoryFilters: new FixedOutcome(Outcome(outcome)));
-        var subscriber = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-1"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "Test"));
+        var subscriber = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-1"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER"), Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(), Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)], "Test"));
         var cdcEvent = new CdcEvent("ev-1", Orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1, ["client_id"] = 7 }, DateTimeOffset.UtcNow);
 
         var result = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber);

@@ -173,7 +173,7 @@ public sealed class Issue143ScopeBlindPathTests
 
     private sealed class StreamFixture
     {
-        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 10, 18, 8, 0, 0, TimeSpan.Zero));
+        public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow); // the grants of the fixture are valid now
 
         public List<string?> ReadHashes { get; } = [];
 
@@ -190,12 +190,6 @@ public sealed class Issue143ScopeBlindPathTests
                 .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
             var masking = Substitute.For<IColumnMaskingProvider>();
             masking.MaskValue(default!, default, default!).ReturnsForAnyArgs("MASKED");
-            // The decision point answers like the real one for these consents: the columns the consent grants in clear stay clear.
-            var policy = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.From(request => TableAccessDecision.Allowed(
-                request.Object.Identifier,
-                new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear, ["grade"] = ColumnAccessLevel.Clear },
-                hasUnconstrainedColumnAllow: true));
-
             // A key/value cache keyed by the context hash, like the real one: a hit of a foreign key would show up as a wrong level.
             var store = new Dictionary<string, TableAccessDecision>();
             var cache = Substitute.For<IConsentCacheService>();
@@ -220,14 +214,13 @@ public sealed class Issue143ScopeBlindPathTests
                     return Task.CompletedTask;
                 });
 
-            return Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
-                policy, metadataRepo, masking, Substitute.For<IEpochValidationService>(),
-                consentRepo, new ConsentResolutionService(), cache, time: Time);
+            return Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.FromGrants(
+                metadataRepo, masking, consentRepo, new ConsentResolutionService(), cache, time: Time);
         }
 
         public ClaimsPrincipal Subscriber(string? scp, DateTimeOffset? expires = null)
         {
-            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid) };
+            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(), Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete) };
             if (scp != null)
             {
                 claims.Add(new Claim("scp", scp));

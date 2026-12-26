@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.Caching;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.State.Caching.TableCache;
@@ -47,7 +48,7 @@ public sealed class TableCacheManagerTests
         store.StageShadowGenerationAsync(table, Arg.Any<long>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<IAsyncEnumerable<IReadOnlyList<object?>>>(), Arg.Any<CancellationToken>())
             .Returns("staging_crm_public_customers_1");
 
-        store.SwapActiveGenerationAsync(table, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        store.SwapActiveGenerationAsync(table, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ci => new TableCacheEntryMetadata(
                 Table: table,
                 StorageTier: TableCacheStorageTier.DuckDbDisk,
@@ -154,7 +155,7 @@ public sealed class TableCacheManagerTests
         store.StageShadowGenerationAsync(table, Arg.Any<long>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<IAsyncEnumerable<IReadOnlyList<object?>>>(), Arg.Any<CancellationToken>())
             .Returns("staging_ok");
 
-        store.SwapActiveGenerationAsync(table, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        store.SwapActiveGenerationAsync(table, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new TableCacheEntryMetadata(
                 table, TableCacheStorageTier.DuckDbDisk, "/path", "view", 1, DateTimeOffset.UtcNow, null, 1, 100, null, true, null, ["id"], null, TableCacheOfflinePolicy.FailClosed));
 
@@ -188,7 +189,7 @@ public sealed class TableCacheManagerTests
         store.StageShadowGenerationAsync(table, Arg.Any<long>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<IAsyncEnumerable<IReadOnlyList<object?>>>(), Arg.Any<CancellationToken>())
             .Returns("shadow_view");
 
-        store.SwapActiveGenerationAsync(table, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        store.SwapActiveGenerationAsync(table, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<DateTimeOffset?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new TableCacheEntryMetadata(
                 table, TableCacheStorageTier.DuckDbDisk, "/path", "view", 200, timeProvider.GetUtcNow(), null, 2, 200, null, true, null, ["id"], null, TableCacheOfflinePolicy.FailClosed));
 
@@ -443,13 +444,46 @@ public sealed class TableCacheManagerTests
         Volatile.Read(ref calls).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task Sweep_keeps_a_generation_that_was_loaded_after_the_sweep_started()
+    {
+        var clock = new FakeTimeProvider();
+        var catalog = new TableCacheCatalog();
+        TableIdentifier[] tables = [new("crm", "public", "customers"), new("crm", "public", "orders")];
+        TableCacheEntryMetadata Generation(TableIdentifier table, long epoch, DateTimeOffset expiresAt) => new(
+            table, TableCacheStorageTier.Memory, "mem", "v", epoch, clock.GetUtcNow(), expiresAt, 1, 1, null, true, null, ["id"], null, TableCacheOfflinePolicy.FailClosed);
+        foreach (var table in tables)
+        {
+            catalog.Upsert(Generation(table, 1, clock.GetUtcNow()));
+        }
+
+        // While the first expired table is evicted, a load replaces the other one.
+        var evicted = new List<TableIdentifier>();
+        var store = new StubTableCacheStore(clock)
+        {
+            OnEvict = table =>
+            {
+                evicted.Add(table);
+                if (evicted.Count == 1)
+                {
+                    catalog.Upsert(Generation(tables.Single(t => t != table), 2, clock.GetUtcNow().AddMinutes(5)));
+                }
+            }
+        };
+
+        await new TableCacheManager(catalog, store, Options.Create(new TableCacheOptions()), timeProvider: clock).EvictExpiredAsync();
+
+        evicted.ShouldHaveSingleItem();
+        catalog.GetAll().ShouldHaveSingleItem().GenerationEpoch.ShouldBe(2);
+    }
+
     private sealed class StubTableCacheStore(TimeProvider? clock = null) : ITableCacheStore
     {
         public TableCacheStorageTier StorageTier => TableCacheStorageTier.DuckDbDisk;
         public Task InitializeTableAsync(TableCacheTargetOptions options, CancellationToken ct = default) => Task.CompletedTask;
         public Task<string> StageShadowGenerationAsync(TableIdentifier table, long epoch, IReadOnlyList<string> columns, IAsyncEnumerable<IReadOnlyList<object?>> rows, CancellationToken ct = default)
             => Task.FromResult($"shadow_{epoch}");
-        public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, CancellationToken ct = default)
+        public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, bool replaceWithEmpty = false, CancellationToken ct = default)
         {
             var now = (clock ?? TimeProvider.System).GetUtcNow();
             return Task.FromResult(new TableCacheEntryMetadata(
@@ -459,7 +493,12 @@ public sealed class TableCacheManagerTests
         public Task ApplyMutationsAsync(TableIdentifier table, IReadOnlyList<TableCacheMutation> mutations, CancellationToken ct = default) => Task.CompletedTask;
         public Task<System.Data.Common.DbConnection> LeaseReaderConnectionAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
         public void ReturnReaderConnection(TableIdentifier table, System.Data.Common.DbConnection connection) { }
-        public Task EvictAsync(TableIdentifier table, CancellationToken ct = default) => Task.CompletedTask;
+        public Action<TableIdentifier>? OnEvict { get; init; }
+        public Task EvictAsync(TableIdentifier table, CancellationToken ct = default)
+        {
+            OnEvict?.Invoke(table);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class GateUpstreamLoader : ITableCacheUpstreamLoader

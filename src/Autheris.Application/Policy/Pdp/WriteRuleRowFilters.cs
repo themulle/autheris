@@ -43,7 +43,6 @@ internal static class WriteRuleRowFilters
             : writtenColumns.Select(column => rules.Where(r => r.Rule.Columns.Contains(column, StringComparer.OrdinalIgnoreCase)).ToList()).ToList();
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var sequenceStart = 1000;
         foreach (var group in groups)
         {
             // A group without rules or with an unfiltered rule is unrestricted by write filters.
@@ -80,10 +79,8 @@ internal static class WriteRuleRowFilters
                     grants,
                     ObjectKind: query.ObjectKind,
                     AllUserSids: query.AllUserSids,
-                    IncludeHardPolicies: false,
-                    ParameterSequenceStart: sequenceStart),
+                    IncludeHardPolicies: false),
                 ct).ConfigureAwait(false);
-            sequenceStart += 1000;
             if (outcome.IsDenied)
             {
                 return TableAccessDecision.Denied(metadata.Identifier, outcome.DenyReason ?? "Denied by write rule row filter.") with

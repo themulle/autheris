@@ -54,9 +54,9 @@ public sealed class TrustedDocumentAppRegistry : ITrustedDocumentAppRegistry, ID
     private readonly TimeProvider _time;
     private readonly TimeSpan _interval;
     private readonly SemaphoreSlim _reload = new(1, 1);
-    private TrustedDocumentAppSnapshot? _snapshot;
+    private volatile TrustedDocumentAppSnapshot? _snapshot;
     private long _checkedAt;
-    private volatile bool _invalidated = true;
+    private readonly Autheris.Application.State.Caching.ReloadMark _mark = new();
 
     public TrustedDocumentAppRegistry(ITrustedDocumentRepository repository, IOptions<GatewayOptions>? options = null, TimeProvider? time = null)
     {
@@ -65,7 +65,7 @@ public sealed class TrustedDocumentAppRegistry : ITrustedDocumentAppRegistry, ID
         _interval = TimeSpan.FromSeconds((options?.Value ?? new GatewayOptions()).GraphQL.AppScopedTrustedDocuments.CacheRefreshSeconds);
     }
 
-    public void Invalidate() => _invalidated = true;
+    public void Invalidate() => _mark.Invalidate();
 
     public void Dispose() => _reload.Dispose();
 
@@ -84,7 +84,7 @@ public sealed class TrustedDocumentAppRegistry : ITrustedDocumentAppRegistry, ID
                 return fresh;   // another caller refreshed while this one waited (single flight)
             }
 
-            _invalidated = false;   // an Invalidate() during the load sets it again
+            var begun = _mark.Begin();
             long generation = await _repository.GetTrustedDocumentGenerationAsync(ct).ConfigureAwait(false);
             var current = _snapshot;
             if (current == null || current.Generation != generation)
@@ -93,12 +93,13 @@ public sealed class TrustedDocumentAppRegistry : ITrustedDocumentAppRegistry, ID
             }
 
             Interlocked.Exchange(ref _checkedAt, _time.GetTimestamp());
+            _mark.Loaded(begun);
             return current;
         }
         catch
         {
             _snapshot = null;       // nothing stale is kept after a failed check
-            _invalidated = true;
+            _mark.Invalidate();
             throw;
         }
         finally
@@ -109,8 +110,7 @@ public sealed class TrustedDocumentAppRegistry : ITrustedDocumentAppRegistry, ID
 
     private bool TryFresh(out TrustedDocumentAppSnapshot snapshot)
     {
-        var current = _snapshot;
-        if (current != null && !_invalidated && _time.GetElapsedTime(Interlocked.Read(ref _checkedAt), _time.GetTimestamp()) < _interval)
+        if (_mark.IsCurrent && _snapshot is { } current && _time.GetElapsedTime(Interlocked.Read(ref _checkedAt), _time.GetTimestamp()) < _interval)
         {
             snapshot = current;
             return true;

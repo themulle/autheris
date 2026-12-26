@@ -103,22 +103,15 @@ public sealed class RequiredConstructorCompositionTests
             pdp,
             new InMemoryTableMetadataRepository(),
             StubColumnMaskingProvider.Null,
-            new FakeEpochValidationService(),
             NullLogger<StreamRlsPolicyEnforcer>.Instance,
-            consentRepo,
-            resolution,
-            new InMemoryConsentCacheService(),
             NullClientIpResolver.Instance,
             options,
-            NullMandatoryRowFilterResolver.Instance,
-            DisabledCallerAttributeResolver.Instance,
             TimeProvider.System,
-            AllowAllTransportGate.Instance,
-            Autheris.Domain.Model.IndividualGrantLimits.Unbounded
+            AllowAllTransportGate.Instance
         ];
 
         var parameters = ctor.GetParameters();
-        parameters.Length.ShouldBe(15);
+        parameters.Length.ShouldBe(8);
 
         for (var i = 0; i < parameters.Length; i++)
         {

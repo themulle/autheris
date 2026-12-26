@@ -311,6 +311,7 @@ public static partial class WebSqlEndpoints
                     }))))),
                 ("rowCount", Prim("integer")),
                 ("truncated", Prim("boolean", "True when more rows existed than were returned.")),
+                (Autheris.Application.Products.StaleReads.FieldName, Obj(("type", "string"), ("format", "date-time"), ("description", "Load time of the oldest rows of a data product that could not be refreshed. Absent when all rows are current."))),
                 ("totalCount", Prim("integer", "Rows of the view before paging. Present only when the request asked for view.totalCount.")),
                 ("page", Ref("WebSqlPage")),
                 ("next", Ref("WebSqlNext")),
@@ -415,7 +416,8 @@ public static partial class WebSqlEndpoints
             ("responses", Obj(
                 ("200", Obj(
                     ("description", "Result set"),
-                    ("headers", Obj(("X-Autheris-Truncated", Obj(("schema", Prim("string")), ("description", "true when more rows existed."))))),
+                    ("headers", Obj(("X-Autheris-Truncated", Obj(("schema", Prim("string")), ("description", "true when more rows existed."))),
+                        (Autheris.Application.Products.StaleReads.HeaderName, Obj(("schema", Obj(("type", "string"), ("format", "date-time"))), ("description", "Present when rows of a data product could not be refreshed: the load time of the oldest of them."))))),
                     ("content", Obj(
                         ("application/json", Obj(("schema", Ref("WebSqlResult")))),
                         ("application/vnd.apache.parquet", Obj(("schema", Obj(("type", "string"), ("format", "binary")))))))))

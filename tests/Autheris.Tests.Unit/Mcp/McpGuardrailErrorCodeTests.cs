@@ -256,9 +256,9 @@ public sealed class McpGuardrailErrorCodeTests
     {
         private static InvalidOperationException Boom() => new("connection string password=hunter2 failed");
 
-        public Task<AdminPlanAccessResult> PlanAccessAsync(AdminPlanAccessRequest request, string adminSid, ClaimsPrincipal? caller = null, CancellationToken ct = default) => throw Boom();
+        public Task<AdminPlanAccessResult> PlanAccessAsync(AdminPlanAccessRequest request, string adminSid, ClaimsPrincipal caller, CancellationToken ct = default) => throw Boom();
         public Task<AdminConfirmPlanResult> ConfirmPlanAsync(string planId, string totpCode, string adminSid, CancellationToken ct = default) => throw Boom();
-        public Task<AdminApplyAccessResult> ApplyAccessAsync(AdminApplyAccessRequest request, string adminSid, ClaimsPrincipal? caller = null, CancellationToken ct = default) => throw Boom();
+        public Task<AdminApplyAccessResult> ApplyAccessAsync(AdminApplyAccessRequest request, string adminSid, ClaimsPrincipal caller, CancellationToken ct = default) => throw Boom();
         public Task<AdminPlanAccessResult> PlanAdminOperationAsync(string operation, string target, string argumentsDigest, string adminSid, CancellationToken ct = default) => throw Boom();
         public Task ConsumeAdminOperationAsync(AdminApplyAccessRequest request, string operation, string argumentsDigest, string adminSid, CancellationToken ct = default) => throw Boom();
         public Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(AdminRegisterDatasourceRequest request, string adminSid, CancellationToken ct = default) => throw Boom();

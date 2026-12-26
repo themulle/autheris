@@ -407,6 +407,7 @@ Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-indivi
 - **Before an upgrade or a change of `Gateway:Governance:IndividualGrants`:** list the affected grants with `GET /api/v1/grants?clamped=true&state=ALL` as an administrator or auditor (paged with `cursor` and `limit`), and plan renewals with the data owners.
 - **After a user reports lost access:** check the grant in `GET /api/v1/grants?granteeRef.id=<sid>&state=ALL` as an administrator or auditor (`effectiveValidTo`, `clamped`, `isActive`). Restore access through a renewal by an owner or delegate, or convert recurring needs into a group/role mapping. The grantee cannot renew its own grant.
 - **`Unmasked` profiles:** an `Unmasked` assignment is effective only as an approved group/role mapping, a four-eyes individual grant (≤ 30 days) or a break-glass exception (≤ 72 hours, approved within 24 hours). Unapproved assignments are ignored, so masking stays on.
+- **The queries of 4.ak1 to 4.ak4 and 4.ak6 on SQL Server:** expiry times are stored with an offset, and `CURRENT_TIMESTAMP` of SQL Server is the local time of the server without one. On a server that does not run in UTC write `SYSUTCDATETIME()` instead, otherwise the list is shifted by the offset of the server. On PostgreSQL the queries are right as they stand.
 
 ### 4.ak0 Owner grants of domains and data products
 
@@ -421,7 +422,7 @@ Every table of a governance domain, and every data product, carries one automati
 
 ### 4.ak1 Grants approved from access profile requests before 3.4.1
 
-Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server):
+Since 3.4.1 a grant that results from an approved access profile request carries the row scope of the profile, and a profile with the masking mode `Strict` or `Unmasked` is refused in this workflow. Grants approved earlier keep the content they were created with. After the upgrade, list the active grants whose profile defines a row scope they do not carry (PostgreSQL and SQL Server; [on SQL Server replace `CURRENT_TIMESTAMP`](#4ak-individual-grant-expiry-and-clamped-grants)):
 
 ```sql
 SELECT c.id, c.grantee_type, c.grantee_sid, c.table_id, c.object_pattern, c.valid_to, p.profile_id
@@ -519,6 +520,35 @@ The query is read-only. An unmask grant of a group the grantee belongs to is not
 **Finding the reason of a masked column.** The access explanation of the caller lists the reason `SNAPSHOT_CLEAR_MASKED` with the column. The grant list (`GET /api/v1/grants`) shows owners, reviewers, auditors and administrators `clearColumns` with the origin `RELEASE`, `SNAPSHOT` or `NOT_RECORDED` per column.
 
 **Rolling upgrade.** A replica of the previous version ignores the reason and keeps the former behaviour until it is replaced; rules it writes count as `SNAPSHOT`. The versions do not reuse each other's cached decisions.
+
+### 4.ak6 Grants created by access plans
+
+An access plan (`POST /api/v1/governance/plans`, MCP `admin_plan_access`) creates one grant per principal with explicit column rules. Since this version a plan with a `rowFilter` is refused (`ACCESS_PLAN_ROW_FILTER_UNSUPPORTED`), when it is made and when a plan stored before the upgrade is applied, and so is a grant without columns (`ACCESS_PLAN_COLUMNS_REQUIRED`). To restrict rows, use the row scope of a consent or of an access profile.
+
+Earlier versions accepted a `rowFilter` in a plan and did not apply it: the grant covers all rows of the table. An empty column map created a grant on all columns. The filter text is not stored with the grant or in the audit entry, so review the grants that came from plans and compare them with the request that led to the plan.
+
+Such a grant has no grant source of its own: it is stored as `CONSENT_REQUEST` without a request id. A consent that was granted again after a failed declarative commit looks the same; the audit entry `GITOPS_CONSENT_APPLY` with the decision `RESTORED` names its id (`ConsentId`), the consent and the request it goes back to. List the active ones (PostgreSQL and SQL Server; on SQL Server write `SYSUTCDATETIME()` for `CURRENT_TIMESTAMP`, see [4.ak](#4ak-individual-grant-expiry-and-clamped-grants)); `column_rules = 0` means all columns:
+
+```sql
+SELECT c.id, c.grantee_type, c.grantee_sid, t.source_name, t.schema_name, t.table_name, c.valid_from, c.valid_to, c.renewal_count,
+       (SELECT COUNT(*) FROM CONSENT_COLUMN_RULES r WHERE r.consent_id = c.id) AS column_rules
+FROM CONSENTS c
+JOIN TABLES t ON t.id = c.table_id
+WHERE c.grant_source = 'CONSENT_REQUEST' AND c.consent_request_id IS NULL AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'
+  AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+ORDER BY c.valid_from;
+```
+
+Each applied plan also has one audit event. Its `details_json` names the plan (`planId`), the reason and, per principal, the planned columns; `occurred_at` equals `valid_from` of the grants of that plan (a renewed grant starts at its renewal):
+
+```sql
+SELECT occurred_at, actor_sid, target_table, details_json
+FROM AUDIT_LOG_ENTRIES
+WHERE event_type = 'ADMIN_APPLY_ACCESS'
+ORDER BY seq;
+```
+
+Both queries are read-only. Where the rows should have been restricted, revoke the grant and grant the access again with a row scope. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 

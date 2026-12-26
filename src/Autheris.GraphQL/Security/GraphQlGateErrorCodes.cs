@@ -18,12 +18,13 @@ public static class GraphQlGateErrorCodes
     public const string UpgradeRequired = "UPGRADE_REQUIRED";
     public const string CdcResyncRequired = CdcResyncRequiredException.Code;
     public const string TokenRevocationUnavailable = "TOKEN_REVOCATION_UNAVAILABLE";
+    public const string ChangeEventsNotEnforceable = "CHANGE_EVENTS_NOT_ENFORCEABLE";
 
     /// <summary>Every code of this class.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         NotAuthenticated, GroupsDegraded, TokenExpired, TokenRevoked,
-        TableInQuarantine, FieldPermanentlyDecommissioned, UpgradeRequired, CdcResyncRequired, TokenRevocationUnavailable
+        TableInQuarantine, FieldPermanentlyDecommissioned, UpgradeRequired, CdcResyncRequired, TokenRevocationUnavailable, ChangeEventsNotEnforceable
     ];
 
     /// <summary>The fixed client text of <paramref name="code"/>; throws for a code outside this class.</summary>
@@ -38,6 +39,7 @@ public static class GraphQlGateErrorCodes
         UpgradeRequired => "A requested field is being sunset. Move to its replacement field.",
         CdcResyncRequired => "The subscription fell behind the change stream. Resubscribe.",
         TokenRevocationUnavailable => "The token revocation status could not be determined. Retry later.",
+        ChangeEventsNotEnforceable => "Your row rules for this table cannot be applied to change events. Query the table instead.",
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Not a GraphQL gate error code.")
     };
 }

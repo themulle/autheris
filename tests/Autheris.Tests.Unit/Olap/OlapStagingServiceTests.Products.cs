@@ -172,7 +172,9 @@ public sealed partial class OlapStagingServiceTests
     {
         public int Calls { get; private set; }
 
-        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default)
+        public Task EnsureUnchangedAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, string? decidedBinding, CancellationToken ct = default)
         {
             Calls++;
             return Task.FromResult(new TableCacheRoutingDecision(
@@ -290,7 +292,7 @@ public sealed partial class OlapStagingServiceTests
         public Task<string> StageShadowGenerationAsync(TableIdentifier table, long epoch, IReadOnlyList<string> columns, IAsyncEnumerable<IReadOnlyList<object?>> rows, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, CancellationToken ct = default) =>
+        public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, bool replaceWithEmpty = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task DropGenerationAsync(TableIdentifier table, long epoch, CancellationToken ct = default) => throw new NotSupportedException();

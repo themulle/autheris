@@ -82,14 +82,14 @@ internal sealed partial class CrossTransportParityGrantModelRows
                 [PatternGrant(1, "default.main.orders_*", now)], [], VirtualFilterSnapshot.Empty, false, false,
                 new(true, GrantIds: [GrantId(1)], RowSet: ParityRowSet.Unfiltered, ColumnState: Cols(ColumnAccessLevel.Mask)), plain),
 
-            // S34: uncovered Deny vs Skip -> both grants are in the match set (the decision lists every matching grant), but only the Skip
-            // grant shapes the row set: it becomes unfiltered, and the Deny grant's parameter never reaches the predicate.
+            // S34: uncovered Deny vs Skip -> the grant whose scope does not cover the table contributes nothing and is not listed; the Skip grant
+            // shapes the row set: it becomes unfiltered, and the parameter of the Deny grant never reaches the predicate.
             new(ParityScenarioId.S34_UncoveredDenyVersusSkip, principal, table,
                 [
                     GroupGrant(1, GroupA, now, [SegmentEntry("gold", UncoveredPolicy.Deny)]),
                     GroupGrant(2, GroupB, now, [SegmentEntry("gold", UncoveredPolicy.Skip)])
                 ], [], VirtualFilterSnapshot.Empty, false, false,
-                new(true, GrantIds: [GrantId(1), GrantId(2)], RowSet: ParityRowSet.Unfiltered, ColumnState: Cols(ColumnAccessLevel.Mask),
+                new(true, GrantIds: [GrantId(2)], RowSet: ParityRowSet.Unfiltered, ColumnState: Cols(ColumnAccessLevel.Mask),
                     PredicateParameterValues: []), plain),
 
             // S34b: every matching grant has UncoveredPolicy.Deny -> no grant contributes to the object -> denied with ROW_SCOPE_NO_CONTRIBUTING_GRANT and no row set; the table is unclassified (defaults to confidential) and the caller is not internal, so the protection gate also reports PROTECTION_CLASS_GRANT_REQUIRED.

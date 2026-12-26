@@ -15,6 +15,9 @@ public sealed class WebSqlMaterializedEntry
     public required string DataSourceName { get; init; }
     public required IReadOnlyList<TableIdentifier> AccessedTables { get; init; }
     public required ResultCacheEpochSnapshot EpochSnapshot { get; init; }
+
+    /// <summary>The policy the copy was made under; it is compared again before the copy is used. Without it the copy is not used.</summary>
+    internal Autheris.Application.Sql.Services.WebSqlStatementBinding? Binding { get; init; }
     public required IReadOnlyList<MaterializedColumnInfo> Columns { get; init; }
     public required IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows { get; init; }
     public required TableMetadata StagingMetadata { get; init; }

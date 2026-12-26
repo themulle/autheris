@@ -247,14 +247,15 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             },
         // Streaming cannot evaluate mandatory subquery filters on change events; it honors simple row filters and column masking/denial.
         // A row filter that matches no row (unresolved caller attribute) drops every event, so nothing is delivered.
+        // A delegated source evaluates row rules itself for its caller; an event does not pass there, so none is delivered.
         ParitySurface.Streaming =>
             baseline with
             {
-                Allowed = baseline.Allowed && !baseline.HasMandatoryFilter && !baseline.MatchesNoRows,
+                Allowed = baseline.Allowed && !baseline.DelegatedSource && !baseline.HasMandatoryFilter && !baseline.MatchesNoRows,
                 HasRowFilter = false,
                 HasMandatoryFilter = false,
-                SsnMasked = baseline.Allowed && !baseline.HasMandatoryFilter && !baseline.MatchesNoRows && baseline.SsnMasked,
-                SsnDenied = baseline.Allowed && !baseline.HasMandatoryFilter && !baseline.MatchesNoRows && baseline.SsnDenied,
+                SsnMasked = baseline.Allowed && !baseline.DelegatedSource && !baseline.HasMandatoryFilter && !baseline.MatchesNoRows && baseline.SsnMasked,
+                SsnDenied = baseline.Allowed && !baseline.DelegatedSource && !baseline.HasMandatoryFilter && !baseline.MatchesNoRows && baseline.SsnDenied,
                 MatchesNoRows = false
             },
         // The SQL surfaces report the ssn level from the returned values; a filter that matches no row returns none to inspect.
@@ -345,7 +346,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             ParitySurface.Olap => Normalize(await EvaluateOlapAsync(pdp, options, scenario), scenario.Table),
             ParitySurface.Federation => await EvaluateFederationAsync(pdp, metadataRepo, consentRepo, auditRepo, resolution, options, mandatoryResolver, profileRepo, typedPolicies, ipResolver, scenario, ct),
             ParitySurface.ArrowExport => await EvaluateArrowExportAsync(pdp, metadataRepo, scenario, ct),
-            ParitySurface.Streaming => await EvaluateStreamingAsync(pdp, metadataRepo, consentRepo, resolution, options, mandatoryResolver, ipResolver, scenario, ct),
+            ParitySurface.Streaming => await EvaluateStreamingAsync(pdp, metadataRepo, options, ipResolver, scenario, ct),
             ParitySurface.Lakehouse => await EvaluateLakehouseAsync(pdp, metadataRepo, consentRepo, auditRepo, options, scenario, ct),
             ParitySurface.EnvoyExtAuthz => await EvaluateEnvoyAsync(pdp, metadataRepo, scenario, ct),
             ParitySurface.Discovery => await EvaluateDiscoveryAsync(pdp, scenario, ct),
@@ -563,11 +564,12 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     }
 
     private static async Task<ParityOutcome> EvaluateStreamingAsync(
-        IAccessDecisionPoint pdp, ITableMetadataRepository metaRepo, IConsentRepository consentRepo,
-        IConsentResolutionService resolution, IOptions<GatewayOptions> options, IMandatoryRowFilterResolver mandatory,
+        IAccessDecisionPoint pdp, ITableMetadataRepository metaRepo, IOptions<GatewayOptions> options,
         IClientIpResolver? ipResolver, ParityScenario s, CancellationToken ct)
     {
-        var enforcer = new StreamRlsPolicyEnforcer(pdp, metaRepo, new PassthroughMaskingProvider(), new Autheris.Tests.Common.FakeEpochValidationService(), NullLogger<StreamRlsPolicyEnforcer>.Instance, consentRepo, resolution, NullConsentCacheService.Instance, ipResolver ?? Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance, options, mandatory, Autheris.Tests.Common.Fakes.DisabledCallerAttributeResolver.Instance, TimeProvider.System, AllowingTransportGate.Instance, Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
+        var enforcer = new StreamRlsPolicyEnforcer(
+            pdp, metaRepo, new PassthroughMaskingProvider(), NullLogger<StreamRlsPolicyEnforcer>.Instance,
+            ipResolver ?? Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance, options, TimeProvider.System, AllowingTransportGate.Instance);
         var evt = new CdcEvent("evt_1", s.Table.Identifier, CdcOperation.Insert,             null, new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789" }, DateTimeOffset.UtcNow);
         var decision = await enforcer.EvaluateAndMaskAsync(evt, s.Principal, ct);
         if (!decision.IsAllowed || decision.MaskedPayload is null)

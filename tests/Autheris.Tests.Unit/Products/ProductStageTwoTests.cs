@@ -37,6 +37,8 @@ public sealed class ProductStageTwoTests
         return await _h.Service.PutAsync(new ProductPutRequest(admin, "sales", "orders_view", DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob, load));
     }
 
+    private async Task<string> BindingAsync() => ProductResultBinding.Of((await _h.Store.GetProductAsync("sales", "orders_view"))!);
+
     [Fact]
     public async Task Caller_query_reads_only_the_cached_result()
     {
@@ -45,7 +47,7 @@ public sealed class ProductStageTwoTests
         var loaded = await loader.LoadAsync(product);
         var callsAfterLoad = _runner.Calls;
 
-        var decision = await new ProductResultRouter(_h.Store, loader, _catalog).RouteAsync(ProductObject);
+        var decision = await new ProductResultRouter(_h.Store, loader, _catalog).RouteAsync(ProductObject, await BindingAsync());
 
         decision.IsCached.ShouldBeTrue();
         decision.CanSatisfyFully.ShouldBeTrue();
@@ -65,10 +67,22 @@ public sealed class ProductStageTwoTests
         var product = await CreateAsync(new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromHours(1)));
         var router = new ProductResultRouter(_h.Store, Loader(), _catalog);
 
-        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject))).Code.ShouldBe(ProductErrorCodes.Unavailable);
-        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject))).Code.ShouldBe(ProductErrorCodes.Unavailable);
+        (await Should.ThrowAsync<ProductLoadException>(async () => await router.RouteAsync(ProductObject, await BindingAsync()))).Code.ShouldBe(ProductErrorCodes.Unavailable);
+        (await Should.ThrowAsync<ProductLoadException>(async () => await router.RouteAsync(ProductObject, await BindingAsync()))).Code.ShouldBe(ProductErrorCodes.Unavailable);
         _runner.Calls.ShouldBe(0);
         product.Status.ShouldBe(DataProductStatus.Active);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_read_without_a_decision_for_the_product_gets_nothing()
+    {
+        var product = await CreateAsync(new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromHours(1)));
+        var loader = Loader();
+        await loader.LoadAsync(product);
+
+        (await Should.ThrowAsync<ProductLoadException>(() => new ProductResultRouter(_h.Store, loader, _catalog).RouteAsync(ProductObject, null)))
+            .Code.ShouldBe(ProductErrorCodes.DefinitionChanged);
     }
 
     [Fact]
@@ -79,10 +93,10 @@ public sealed class ProductStageTwoTests
         await loader.LoadAsync(product);
         var router = new ProductResultRouter(_h.Store, loader, _catalog);
 
-        (await router.RouteAsync(ProductObject)).CanSatisfyFully.ShouldBeTrue();
+        (await router.RouteAsync(ProductObject, await BindingAsync())).CanSatisfyFully.ShouldBeTrue();
         _time.Advance(TimeSpan.FromMinutes(31));
 
-        (await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject))).Code.ShouldBe(ProductErrorCodes.Stale);
+        (await Should.ThrowAsync<ProductLoadException>(async () => await router.RouteAsync(ProductObject, await BindingAsync()))).Code.ShouldBe(ProductErrorCodes.Stale);
     }
 
     [Fact]
@@ -91,8 +105,8 @@ public sealed class ProductStageTwoTests
         await CreateAsync(new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10));
         var router = new ProductResultRouter(_h.Store, Loader(), _catalog);
 
-        await router.RouteAsync(ProductObject);
-        await router.RouteAsync(ProductObject);
+        await router.RouteAsync(ProductObject, await BindingAsync());
+        await router.RouteAsync(ProductObject, await BindingAsync());
 
         _runner.Calls.ShouldBe(1, "the first access loads, the second is served from the result");
     }

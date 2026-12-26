@@ -977,6 +977,8 @@ OData has its own entry that does not fall back to `WebSql`: `RowLimits:OData:De
 
 Results that reach the limit are reported as truncated: a `truncated` body flag and `X-Autheris-Truncated: true` on WebSQL (synchronous and asynchronous statements), procedures, SQL endpoints, REST data, OLAP, Arrow export and async jobs (status and download); for Parquet additionally `X-Export-Truncated`; OData sends the header only and keeps the standard payload. Trino reports the `AUTHERIS_ROW_LIMIT` warning, GraphQL `extensions.pagination.isTruncated`, MCP tools `truncated` with `rowCap`.
 
+Answers with rows of a data product that could not be refreshed are marked too. A `live` or `onDemand` product whose reload fails answers with its last result for a limited time: until `maxStaleness` when the product sets it, otherwise 1 minute for `live` and 15 minutes after the ttl for `onDemand`; after that the read answers `503 PRODUCT_STALE`. Every HTTP answer with such rows carries the header `X-Autheris-Stale-As-Of` with the UTC load time of the oldest of them. The JSON bodies of WebSQL (synchronous and asynchronous statements), REST data, async jobs and MCP tools also carry it as `staleAsOf`, GraphQL as `extensions.staleAsOf`, and Trino as the warning `AUTHERIS_STALE_DATA`. The field and the header are absent when all rows are current. After a failed load reads wait before one of them loads again: 10 seconds, doubled with every failure up to 5 minutes; 1 to 15 minutes when waiting does not repair the cause (a definition that the source refuses, missing rights, a load limit). A changed definition is loaded at once.
+
 ```json
 "RowLimits": {
   "Parquet": { "MaxAllowedRows": 1000000 },

@@ -4,6 +4,7 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Data.Common;
 using System.IO;
 using System.Linq;
@@ -212,7 +213,12 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
         return "st_" + GetSafeTableToken(table) + "_" + Math.Max(0, epoch);
     }
 
-    internal string GetAttachSql(TableIdentifier table, string dbPath, long epoch)
+    /// <summary>True when the staged generation has the columns of the active one, whose file still exists (and no declared key, which a copy would lose).</summary>
+    private bool KeepsColumns(TableIdentifier table, long epoch, [NotNullWhen(true)] TableCacheEntryMetadata? active) =>
+        active is not null && !_declaredPrimaryKeys.ContainsKey(table) && File.Exists(active.InternalStoragePath) &&
+        _stagedColumns.TryGetValue((table, epoch), out var staged) && staged.SequenceEqual(active.CachedColumns, StringComparer.Ordinal);
+
+    internal string GetAttachSql(TableIdentifier table, string dbPath, long epoch, string alias = "g")
     {
         var escapedPath = dbPath.Replace("'", "''", StringComparison.Ordinal);
         if (_options.Encryption.Enabled && _masterEncryptionKey != null)
@@ -222,10 +228,10 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
                 _masterEncryptionKey,
                 info: Encoding.UTF8.GetBytes($"duckdb-gen-{tableToken}-{epoch}"));
             var dekHex = Convert.ToHexStringLower(dek);
-            return $"ATTACH '{escapedPath}' AS g (ENCRYPTION_KEY '{dekHex}'); USE g;";
+            return $"ATTACH '{escapedPath}' AS {alias} (ENCRYPTION_KEY '{dekHex}'); USE {alias};";
         }
 
-        return $"ATTACH '{escapedPath}' AS g; USE g;";
+        return $"ATTACH '{escapedPath}' AS {alias}; USE {alias};";
     }
 
     public async Task InitializeTableAsync(TableCacheTargetOptions options, CancellationToken ct = default)
@@ -368,6 +374,7 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
         long rowCount,
         long sizeInBytes,
         DateTimeOffset? expiresAt,
+        bool replaceWithEmpty = false,
         CancellationToken ct = default)
     {
         var dir = GetTableDirectory(table);
@@ -379,7 +386,7 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
         try
         {
             // 07 Zero-Row Protection Guard:
-            if (_metadata.TryGetValue(table, out var existing) && existing.RowCount > 0 && rowCount == 0)
+            if (_metadata.TryGetValue(table, out var existing) && existing.RowCount > 0 && rowCount == 0 && !replaceWithEmpty)
             {
                 _logger?.LogWarning("SEC-BL04-07: Aborted persistent swap for table '{Table}' because shadow staging has 0 rows while active generation has {ActiveRows} rows.", table, existing.RowCount);
                 throw new InvalidOperationException($"Zero-state protection: shadow staging table '{shadow}' returned 0 rows but active generation has {existing.RowCount} rows.");
@@ -392,6 +399,13 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = DuckDbOlapEngine.SessionZoneSql + " " + attachSql;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                if (rowCount == 0 && KeepsColumns(table, epoch, existing))
+                {
+                    // Without rows the staged columns have no inferred types; they keep those of the replaced generation.
+                    cmd.CommandText = $"{GetAttachSql(table, existing.InternalStoragePath, existing.GenerationEpoch, "previous")} USE g; " +
+                        $"CREATE OR REPLACE TABLE \"{shadow}\" AS SELECT * FROM previous.\"{GetShadowTableName(table, existing.GenerationEpoch)}\" LIMIT 0; DETACH previous;";
+                    await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
 
                 cmd.CommandText = $"CREATE OR REPLACE VIEW \"{activeView}\" AS SELECT * FROM \"{shadow}\";";
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -656,11 +670,20 @@ public sealed class DuckDbPersistentTableCacheStore : ITableCacheStore, IDisposa
         }
     }
 
-    public async Task EvictAsync(TableIdentifier table, CancellationToken ct = default)
+    public Task EvictAsync(TableIdentifier table, CancellationToken ct = default) => EvictCoreAsync(table, null, ct);
+
+    public Task EvictGenerationAsync(TableIdentifier table, long epoch, CancellationToken ct = default) => EvictCoreAsync(table, epoch, ct);
+
+    private async Task EvictCoreAsync(TableIdentifier table, long? onlyEpoch, CancellationToken ct)
     {
         await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (onlyEpoch is { } epoch && _metadata.TryGetValue(table, out var active) && active.GenerationEpoch != epoch)
+            {
+                return;
+            }
+
             if (_connectionPools.TryRemove(table, out var pool))
             {
                 pool.Dispose();

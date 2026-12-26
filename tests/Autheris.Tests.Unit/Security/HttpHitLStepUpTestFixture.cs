@@ -407,6 +407,7 @@ internal sealed class HitLHttpTestFixture
             AuditWriter,
             Options,
             Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance,
+            new ServiceCollection().BuildServiceProvider(),
             new GovernanceEpochProvider(_govEpochStore, timeProvider: TimeProvider),
             _tableEpochs,
             TimeProvider,

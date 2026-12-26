@@ -39,7 +39,7 @@ internal sealed class RecordingCacheStore : ITableCacheStore
         return $"shadow-{epoch}";
     }
 
-    public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, CancellationToken ct = default) =>
+    public Task<TableCacheEntryMetadata> SwapActiveGenerationAsync(TableIdentifier table, long epoch, string shadowIdentifier, long rowCount, long sizeInBytes, DateTimeOffset? expiresAt, bool replaceWithEmpty = false, CancellationToken ct = default) =>
         Task.FromResult(new TableCacheEntryMetadata(table, TableCacheStorageTier.Memory, "mem", shadowIdentifier, epoch, DateTimeOffset.UnixEpoch, expiresAt, rowCount, sizeInBytes,
             null, true, null, [], null, TableCacheOfflinePolicy.FailClosed));
 

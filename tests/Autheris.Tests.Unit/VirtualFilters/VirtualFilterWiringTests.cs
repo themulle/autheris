@@ -60,6 +60,13 @@ public sealed class VirtualFilterWiringTests
             service = rewriterField.GetValue(service)!;
         }
 
+        // The enforcer of change events decides through the decision point only.
+        var pdpField = service.GetType().GetField("_decisionPoint", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (service is Autheris.Application.Streaming.Interfaces.IStreamRlsPolicyEnforcer && pdpField is not null)
+        {
+            service = pdpField.GetValue(service)!;
+        }
+
         return service.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(f => f.FieldType == typeof(IMandatoryRowFilterResolver)).GetValue(service);
     }

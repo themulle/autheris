@@ -431,6 +431,7 @@ public sealed class DecisionRowFilterTests
         public string Fingerprint => "unknown-fp";
         public bool IsDenyAll => false;
         public IRowPolicy And(IRowPolicy other) => throw new NotSupportedException();
+        public IRowPolicy DistinctFrom(TableAccessDecision decision) => this;
         public RowPolicyText Project() => new(sql, new Dictionary<string, object?>());
     }
 }

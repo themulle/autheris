@@ -17,7 +17,7 @@ public interface IAccessPlanningService
     Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        ClaimsPrincipal? caller = null,
+        ClaimsPrincipal caller,
         CancellationToken ct = default);
 
     /// <summary>
@@ -35,7 +35,7 @@ public interface IAccessPlanningService
     Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        ClaimsPrincipal? caller = null,
+        ClaimsPrincipal caller,
         CancellationToken ct = default);
 
     /// <summary>

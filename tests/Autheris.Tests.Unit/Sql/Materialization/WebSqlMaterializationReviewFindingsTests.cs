@@ -174,7 +174,7 @@ public sealed class WebSqlMaterializationReviewFindingsTests
         var tableEpochs = new StaticTableEpochService();
         var govProvider = new GovernanceEpochProvider(new StaticGovEpochStore(), timeProvider: time);
         var service = new WebSqlMaterializationService(
-            streamingService, duckDb, store, codec, new NoopAuditWriter(), opts, Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance, govProvider, tableEpochs, time, "node-01");
+            streamingService, duckDb, store, codec, new NoopAuditWriter(), opts, Autheris.Application.Common.Quota.NullScopeQueryExecutionGuard.Instance, Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()), govProvider, tableEpochs, time, "node-01");
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
         [

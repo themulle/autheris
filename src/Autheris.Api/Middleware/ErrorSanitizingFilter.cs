@@ -182,7 +182,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         GateCodes.UpgradeRequired,
         GateCodes.CdcResyncRequired,
         // Revocation lookup outage (fail closed): the code tells the client to retry; an outage, not an expected outcome, so it stays out of ExpectedOutcomeCodes.
-        GateCodes.TokenRevocationUnavailable
+        GateCodes.TokenRevocationUnavailable,
+        GateCodes.ChangeEventsNotEnforceable
     };
 
     /// <summary>
@@ -289,7 +290,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         [GateCodes.FieldPermanentlyDecommissioned] = GateCodes.FixedMessage(GateCodes.FieldPermanentlyDecommissioned),
         [GateCodes.UpgradeRequired] = GateCodes.FixedMessage(GateCodes.UpgradeRequired),
         [GateCodes.CdcResyncRequired] = GateCodes.FixedMessage(GateCodes.CdcResyncRequired),
-        [GateCodes.TokenRevocationUnavailable] = GateCodes.FixedMessage(GateCodes.TokenRevocationUnavailable)
+        [GateCodes.TokenRevocationUnavailable] = GateCodes.FixedMessage(GateCodes.TokenRevocationUnavailable),
+        [GateCodes.ChangeEventsNotEnforceable] = GateCodes.FixedMessage(GateCodes.ChangeEventsNotEnforceable)
     };
 
     /// <summary>Every code a GraphQL error can carry after this filter (for the error-code registry).</summary>
@@ -332,7 +334,8 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         GateCodes.TableInQuarantine,
         GateCodes.FieldPermanentlyDecommissioned,
         GateCodes.UpgradeRequired,
-        GateCodes.CdcResyncRequired
+        GateCodes.CdcResyncRequired,
+        GateCodes.ChangeEventsNotEnforceable
     };
 
     private static readonly string[] SensitivePatterns =

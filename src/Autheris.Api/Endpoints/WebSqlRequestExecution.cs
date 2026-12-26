@@ -512,6 +512,11 @@ internal static class WebSqlRequestExecution
             WebSqlResultJson.WriteDatasetFacts(writer, tables, truncated);
         }
 
+        if (Autheris.Application.Products.StaleReads.AsOf is { } staleAsOf)
+        {
+            writer.WriteString(Autheris.Application.Products.StaleReads.FieldName, Autheris.Application.Products.StaleReads.Format(staleAsOf));
+        }
+
         WebSqlResultJson.WriteIndexHints(writer, indexHints);
         if (semanticMetadata is { } semMeta)
         {
