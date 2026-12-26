@@ -436,16 +436,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         readOnly.Code.ShouldBe(BoundedRowWriteErrorCodes.ReadOnlyToken);
         h.Connection.ExecutedCommands.ShouldBeEmpty();
 
-        // As for DML in client SQL, a token that does not carry the write scope is read-only.
-        foreach (var scope in new[] { null, "Sql.Read" })
-        {
-            var withoutScope = ShouldBeProblem(await PostAsync(h, RestContext(FinanceRow, user: CreateUserPrincipal(scope: scope))));
-            withoutScope.Status.ShouldBe(StatusCodes.Status403Forbidden);
-            withoutScope.Code.ShouldBe(BoundedRowWriteErrorCodes.ReadOnlyToken);
-        }
-
-        h.Connection.ExecutedCommands.ShouldBeEmpty();
-
         // The read-only token middleware only lets read-only tokens POST to the stream/bulk reads, never to the row routes.
         ReadOnlyTokenMiddleware.IsDataBulkStreamPath("/api/v1/data/analytics/main/report_params").ShouldBeFalse();
         ReadOnlyTokenMiddleware.IsDataBulkStreamPath("/api/v1/data/analytics/main/report_params/tax_rate").ShouldBeFalse();

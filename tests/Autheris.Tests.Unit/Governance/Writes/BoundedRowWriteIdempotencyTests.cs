@@ -473,7 +473,6 @@ public sealed class BoundedRowWriteIdempotencyTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, AliceSid),
-            new("scp", TokenAccessScope.WriteScope),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };

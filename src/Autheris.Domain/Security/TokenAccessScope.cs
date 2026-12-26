@@ -111,6 +111,14 @@ public static class TokenAccessScope
     public static bool HasWriteScope(this ClaimsPrincipal? principal) =>
         principal != null && SplitScopeClaims(principal, OidcScopeClaimTypes).Any(IsWriteScope);
 
+    /// <summary>
+    /// Whether the caller authenticated with a token that carries scopes, and <see cref="WriteScope"/> is not one of them. A scope claim that
+    /// is empty or holds something else than scopes counts as well. Callers without a scope claim are not limited by it: sign-ins that know
+    /// no scopes (Kerberos, ForwardAuth, Basic) and application identities, which are limited by their access mode.
+    /// </summary>
+    public static bool LacksWriteScope(this ClaimsPrincipal? principal) =>
+        principal?.HasClaim(static c => IsScopeClaimType(c.Type)) == true && !principal.HasWriteScope();
+
     private static bool IsWriteScope(string scope) =>
         string.Equals(ScopeNames.ToBareName(scope), WriteScope, StringComparison.OrdinalIgnoreCase);
 

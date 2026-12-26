@@ -88,7 +88,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         string? groupSid = FinanceGroupSid,
         bool readOnly = false,
         bool degradedGroups = false,
-        string? scope = TokenAccessScope.WriteScope,
         params string[] roles)
     {
         var claims = new List<Claim>
@@ -104,11 +103,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         {
             claims.Add(new Claim("scope", "data.read"));
             claims.Add(new Claim(TokenAccessScope.ClaimType, TokenAccessScope.ReadOnlyValue, ClaimValueTypes.String, TokenAccessScope.Issuer));
-        }
-
-        if (scope is not null)
-        {
-            claims.Add(new Claim("scp", scope));
         }
 
         claims.Add(GroupResolutionClaims.CreateMarker());
