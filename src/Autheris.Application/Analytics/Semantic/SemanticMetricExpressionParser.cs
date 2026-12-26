@@ -157,7 +157,7 @@ public static class SemanticMetricExpressionParser
                 return b ? 1m : 0m;
             }
 
-            return Math.Round(DecimalConversions.ToDecimal(raw), 6);
+            return DecimalConversions.ToDecimal(raw);
         }
         catch (OverflowException)
         {
