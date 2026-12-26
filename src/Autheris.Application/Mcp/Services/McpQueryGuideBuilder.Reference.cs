@@ -279,6 +279,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- `" + GovernedSqlErrorCodes.InvalidIdentifierQualification + "` (400): Physical database- or server-qualified table name rejected.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.UnknownColumn + "` (400): Referenced column does not exist on fully visible tables (`columnName`, `hint`).");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.RequiredFilterColumnMissing + "` (400): A dataset-required filter column was not constrained.");
+        sb.AppendLine("- `" + GovernedSqlErrorCodes.TypeMismatch + "` (400): A comparison of types that do not match, such as a date column with a number.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.AggregationInvalidFunctionForType + "` (400): Aggregate function is invalid for its column type.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.TimeZoneInvalid + "` (400): Time zone name is not an allowed IANA identifier.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.PagingUnsupported + "` (400): Paging requested on a non-`SELECT`, with `wait_timeout`, or with Parquet.");

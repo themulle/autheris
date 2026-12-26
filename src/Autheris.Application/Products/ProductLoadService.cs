@@ -226,7 +226,8 @@ public sealed class ProductLoadService(
     /// <summary>
     /// The product with the classes its columns have by the classifications of now. A base column that was classified after the last load
     /// protects the cached rows from the next read on, not only from the next load on: the stricter class is stored, and the result (same
-    /// definition, same rows) stays usable for decisions that know it.
+    /// definition, same rows) stays usable for decisions that know it. When the masks of the source columns changed, the stored values were
+    /// masked by other rules: the result keeps its old binding and is not served any more.
     /// </summary>
     internal async Task<DataProduct> WithCurrentClassesAsync(DataProduct product, CancellationToken ct)
     {
@@ -234,7 +235,8 @@ public sealed class ProductLoadService(
         if (!ReferenceEquals(current, product)
             && catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null
             && ProductResultBinding.Matches(product, meta.DefinitionBinding)
-            && string.Equals(current.DefinitionHash, product.DefinitionHash, StringComparison.Ordinal))
+            && string.Equals(current.DefinitionHash, product.DefinitionHash, StringComparison.Ordinal)
+            && ProductResultBinding.SameSourceProtection(current, product))
         {
             catalog.TryReplace(meta, meta with { DefinitionBinding = ProductResultBinding.Of(current) });
         }

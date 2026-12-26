@@ -20,7 +20,7 @@ public sealed class ParitySqlServerCollection : ICollectionFixture<ParitySqlServ
 }
 
 /// <summary>
-/// Container dialect host (REQ-LB-10): a SQL Server 2022 Testcontainers instance seeded with the same rows as the SQLite file (SQL Server
+/// Container dialect host (REQ-LB-10): a SQL Server 2022 Testcontainers instance seeded with the same rows as <see cref="ParitySeed"/> (SQL Server
 /// DDL; <c>sold_at</c> is plain UTC wall time in <c>DATETIME2</c>), registered as source <c>default</c> in schema <c>dbo</c>. Used only by
 /// the <c>parity-dialects</c> job (trait <c>Dialect=Container</c>); it is never run locally. SEC-LB-12: generated per-run password, default
 /// loopback mapping, disposed here, connection string never logged. SEC-LB-13: seed values go through <see cref="SqlParameter"/> only.

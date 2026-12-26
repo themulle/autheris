@@ -209,7 +209,7 @@ public sealed class GovernedTreeQueryServiceProductTests
         request.Sql.ShouldBe("SELECT planned");
         request.Transport.ShouldBe(SqlTransports.Rest);
         request.PlannedTableRead.ShouldBeTrue();
-        request.Parameters!["p0"].ShouldBe(1);
+        request.GatewayParameters!["p0"].ShouldBe(1);
         doc.RootElement.GetArrayLength().ShouldBe(1);
         doc.RootElement[0].GetProperty("name").GetString().ShouldBe("a");
     }

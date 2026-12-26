@@ -8,7 +8,7 @@ using Autheris.Tests.Parity.Seed;
 namespace Autheris.Tests.Parity.Pairwise;
 
 /// <summary>Renders a <see cref="PairwiseCase"/> for WebSQL or GraphQL, runs it and compares with <see cref="ParityOracle"/> (or expects a stable rejection).</summary>
-public sealed class PairwiseExecutor(IParityHost host, string schema = "main")
+public sealed class PairwiseExecutor(IParityHost host, string schema = "public")
 {
     private const string Table = ParitySeed.SalesTable;
     private const string Invalid = "AGGREGATION_INVALID_FUNCTION_FOR_TYPE";
@@ -54,15 +54,12 @@ public sealed class PairwiseExecutor(IParityHost host, string schema = "main")
     }
 
     /// <summary>
-    /// WebSQL text of the grouping key. SQLite uses <c>strftime</c>; SQL Server uses <c>YEAR</c>/<c>FORMAT</c>; PostgreSQL uses <c>EXTRACT</c> (year) and <c>to_char</c> (month, day).
+    /// WebSQL text of the grouping key. SQL Server uses <c>YEAR</c>/<c>FORMAT</c>; PostgreSQL uses <c>EXTRACT</c> (year) and <c>to_char</c> (month, day).
     /// </summary>
     public static string? RenderGroupKey(string grouping, string dialect) => (grouping, dialect) switch
     {
         ("none", _) => null,
         ("column", _) => "region",
-        ("year", PairwiseModel.Sqlite) => "strftime('%Y', sale_date)",
-        ("month", PairwiseModel.Sqlite) => "strftime('%Y-%m', sale_date)",
-        ("day", PairwiseModel.Sqlite) => "strftime('%Y-%m-%d', sale_date)",
         ("year", PairwiseModel.SqlServer) => "YEAR(sale_date)",
         ("month", PairwiseModel.SqlServer) => "date_trunc('month', sale_date)",
         ("day", PairwiseModel.SqlServer) => "date_trunc('day', sale_date)",
@@ -78,7 +75,7 @@ public sealed class PairwiseExecutor(IParityHost host, string schema = "main")
         return _client.WebSqlAsync(sql, parameters);
     }
 
-    /// <summary>The WebSQL text (and parameters) of a case; plain SQL that SQLite executes as is.</summary>
+    /// <summary>The WebSQL text (and parameters) of a case.</summary>
     public static (string Sql, object? Parameters) RenderWebSql(PairwiseCase c)
     {
         var column = PairwiseModel.Column(c.Type);
@@ -114,7 +111,7 @@ public sealed class PairwiseExecutor(IParityHost host, string schema = "main")
     }
 
     /// <summary>The GraphQL document, result field and variables of a case.</summary>
-    public static (string Query, string Field, object? Variables) RenderGraphQl(PairwiseCase c, string schema = "main")
+    public static (string Query, string Field, object? Variables) RenderGraphQl(PairwiseCase c, string schema = "public")
     {
         var field = $"default_{schema}_{Table}_aggregate";
         var column = PairwiseModel.Column(c.Type);

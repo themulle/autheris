@@ -11,6 +11,7 @@ namespace Autheris.Tests.Parity.Boundary;
 /// Each case asserts the no-5xx/no-leak invariant (hard failure, never a gap) and the catalogue expectation (oracle result or stable 4xx).
 /// </summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed class BoundarySweepTests(ParityHostFixture host) : ParityTestBase
 {

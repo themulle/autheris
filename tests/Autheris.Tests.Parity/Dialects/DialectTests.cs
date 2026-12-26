@@ -1,47 +1,18 @@
 using Autheris.Tests.Parity.Infrastructure;
-using Autheris.Tests.Parity.Matrix;
 using Autheris.Tests.Parity.Pairwise;
 using Autheris.Tests.Parity.Robin;
 using Autheris.Tests.Parity.Seed;
 
 namespace Autheris.Tests.Parity.Dialects;
 
-/// <summary>
-/// Container dialect job (D-15): the matrix subset that does not use SQLite-only functions, the pairwise cases of the PostgreSQL dialect and
-/// Robin item 2 (#280) against a PostgreSQL Testcontainers host. Selected only by <c>Dialect=Container</c> in <c>parity-dialects</c>.
-/// SQL Server cells are registered Pending (no host yet). Unknown PostgreSQL behaviour is not pre-registered as a gap: the first nightly
-/// run decides, and a 5xx or leak is a hard failure (SEC-PAR-05).
-/// </summary>
-[Trait("Category", "Parity")]
-[Trait("Dialect", "Container")]
-[Collection(ParityPostgresCollection.Name)]
-public sealed class DialectMatrixTests(ParityPostgresHostFixture host) : ParityTestBase
-{
-    /// <summary>Capabilities whose WebSQL request text is written with the SQLite function <c>strftime</c>; the text has no PostgreSQL spelling, so the cell cannot be stated here.</summary>
-    private static readonly HashSet<string> SqliteOnlyText = ["group_date_year", "group_date_month", "group_date_day"];
-
-    /// <summary>Pending reason of those cells; validated by the <c>PendingReasons</c> rule in <c>DialectStructureTests</c>. This is not a product gap (PARITY-GAP-013 is resolved).</summary>
-    public const string SqliteOnlyReason = "inexpressible: the request text uses SQLite strftime and has no PostgreSQL spelling";
-
-    public static IEnumerable<object[]> Cells() =>
-        ParityMatrix.Capabilities.SelectMany(_ => ParityMatrix.Channels, (c, ch) => new object[] { c, ch.ToString() });
-
-    [ParityTheory]
-    [MemberData(nameof(Cells))]
-    public Task Matrix_Cell_Postgres(string capability, string channel) => ParityCell.RunAsync(
-        new ParityCellInfo("matrixpg", channel, capability, "cell", "postgres", GapId: MatrixKnownGaps.For(capability, Enum.Parse<MatrixChannel>(channel), "postgres")),
-        () => SqliteOnlyText.Contains(capability) && channel == "WebSql"
-            ? throw new PendingCellException(channel, capability, SqliteOnlyReason)
-            : new MatrixExecutor(host, ParityPostgresHostFixture.Schema).RunCellAsync(capability, Enum.Parse<MatrixChannel>(channel)));
-}
-
+/// <summary>The pairwise cases of every dialect against its container host (D-15).</summary>
 [Trait("Category", "Parity")]
 [Trait("Dialect", "Container")]
 [Collection(ParityPostgresCollection.Name)]
 public sealed class DialectPairwiseTests(ParityPostgresHostFixture host, ParitySqlServerHostFixture sqlServerHost) : ParityTestBase, IClassFixture<ParitySqlServerHostFixture>
 {
     public static IEnumerable<object[]> ContainerCases() =>
-        PairwiseModel.Cases().Where(c => c.Dialect != PairwiseModel.Sqlite).SelectMany(c => new[] { "WebSql", "GraphQl" }, (c, ch) => new object[] { ch, c.Id });
+        PairwiseModel.Cases().SelectMany(c => new[] { "WebSql", "GraphQl" }, (c, ch) => new object[] { ch, c.Id });
 
     [ParityTheory]
     [MemberData(nameof(ContainerCases))]

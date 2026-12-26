@@ -272,6 +272,7 @@ public class WebSqlViewComposerTests
 
         Plan($$"""{ "filter": { "column": "kunde", "op": "eq", "value": "{{new string('a', WebSqlViewComposer.MaxStringValueLength)}}" } }""");
         Refused($$"""{ "filter": { "column": "kunde", "op": "eq", "value": "{{new string('a', WebSqlViewComposer.MaxStringValueLength + 1)}}" } }""");
+        Refused("""{ "filter": { "column": "kunde", "op": "eq", "value": "a\u0000b" } }""");
 
         var sorts = new[] { "auftrag", "kunde", "werk", "betrag", "datum" };
         Plan($$"""{ "orderBy": [ {{string.Join(",", sorts.Select(c => $$"""{ "column": "{{c}}" }"""))}} ] }""");

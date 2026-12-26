@@ -58,3 +58,10 @@ public static class ConsentRowFilterShape
     public static InvalidOperationException Refuse(ConsentRowFilter filter, string rule) =>
         new($"The row filter on column '{filter.ColumnName}' is refused: {rule}.");
 }
+
+/// <summary>The value of a row filter cannot be compared with its column. The message names the column, never the value.</summary>
+public sealed class RowFilterValueException(string column)
+    : InvalidOperationException($"The row filter on column '{column}' is refused: the value does not fit the type of the column.")
+{
+    public string Column { get; } = column;
+}

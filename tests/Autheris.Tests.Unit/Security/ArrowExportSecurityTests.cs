@@ -353,7 +353,7 @@ public sealed class ArrowExportSecurityTests
     {
         var planner = new Autheris.Application.DataSources.Services.GovernedTableReadPlanner();
 
-        planner.BuildFullTableSelect(new TableIdentifier("sales", "public", "orders")).ShouldBe("SELECT * FROM public.orders");
+        planner.BuildFullTableSelect(new TableIdentifier("sales", "public", "orders")).ShouldBe("SELECT * FROM sales.public.orders");
     }
 
     [Fact]

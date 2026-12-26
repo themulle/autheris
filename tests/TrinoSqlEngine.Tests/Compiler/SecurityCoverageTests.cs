@@ -475,7 +475,7 @@ public class SecurityCoverageTests
         {
             if (type == typeof(AstSecurityVisitor)) continue; // creates the nodes; never re-enters them (tested below)
             // Producers that run before an expression is wrapped in a SecurityPredicateExpression need constructor arguments.
-            if (type.Name is "PolicySubqueryRewriter" or "PolicyShaper" or "PolicyColumnTypeAnnotator" or "LiteralColumnTypeAnnotator" or "IntegralOperandClassifier" or "RowPolicyCoercionGuard" or "ClientListExpander" or "OptionalFilterReducer" or "TimeZoneCallValidator" or "PostCompileTableTargetAssertionVisitor") continue;
+            if (type.Name is "PolicySubqueryRewriter" or "PolicyShaper" or "PolicyColumnTypeAnnotator" or "PolicyValueBinder" or "LiteralColumnTypeAnnotator" or "IntegralOperandClassifier" or "RowPolicyCoercionGuard" or "ClientListExpander" or "OptionalFilterReducer" or "TimeZoneCallValidator" or "PostCompileTableTargetAssertionVisitor") continue;
             var rewriter = (SqlAstRewriter)Activator.CreateInstance(type, BindingFlags.Default | BindingFlags.OptionalParamBinding, null, Array.Empty<object>(), null)!;
             var result = rewriter.Visit(stmt);
             Assert.True(ContainsStatementPredicate(result, injected), $"{type.Name} rewrote an injected security predicate");

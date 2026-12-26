@@ -1,12 +1,12 @@
 using System.Text.Json;
 using Autheris.Tests.Parity.Infrastructure;
 using Autheris.Tests.Parity.Seed;
-using Microsoft.Data.Sqlite;
 using Shouldly;
 
 namespace Autheris.Tests.Parity.Meta;
 
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class ParitySeedAndResultsTests : ParityTestBase
 {
     [Fact]
@@ -51,32 +51,13 @@ public sealed class ParitySeedAndResultsTests : ParityTestBase
     }
 
     [Fact]
-    public void ParitySeed_SqliteFileMatchesRows()
-    {
-        using var dir = new Autheris.Tests.Common.TempDirectory();
-        var path = Path.Combine(dir.Path, "seed.db");
-
-        ParitySeed.Create(path);
-
-        using var conn = new SqliteConnection($"Data Source={path};Mode=ReadOnly");
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*), SUM(amount) FROM parity_sales";
-        using var reader = cmd.ExecuteReader();
-        reader.Read().ShouldBeTrue();
-        reader.GetInt32(0).ShouldBe(ParityExpected.TotalRows);
-        ((decimal)reader.GetDouble(1)).ShouldBe(ParityExpected.SumAmount);
-        SqliteConnection.ClearAllPools();
-    }
-
-    [Fact]
     public void ParityResults_WritesOneLinePerCell()
     {
         using var dir = new Autheris.Tests.Common.TempDirectory();
         var writer = new ParityResultsWriter(dir.Path);
 
-        writer.Record(new ParityResult("agg.WebSql.count.basic", "agg", "WebSql", "count", "sqlite", ParityOutcome.Pass, null, "20261023"));
-        writer.Record(new ParityResult("agg.GraphQl.count.basic", "agg", "GraphQl", "count", "sqlite", ParityOutcome.Gap, "PARITY-GAP-001", "20261023"));
+        writer.Record(new ParityResult("agg.WebSql.count.basic", "agg", "WebSql", "count", "postgres", ParityOutcome.Pass, null, "20261023"));
+        writer.Record(new ParityResult("agg.GraphQl.count.basic", "agg", "GraphQl", "count", "postgres", ParityOutcome.Gap, "PARITY-GAP-001", "20261023"));
 
         var lines = File.ReadAllLines(writer.FilePath);
         lines.Length.ShouldBe(2);
@@ -94,7 +75,7 @@ public sealed class ParitySeedAndResultsTests : ParityTestBase
         using var dir = new Autheris.Tests.Common.TempDirectory();
         var writer = new ParityResultsWriter(dir.Path);
 
-        Should.Throw<ArgumentException>(() => writer.Record(new ParityResult("bad id|x", "b", "c", "d", "sqlite", ParityOutcome.Pass, null, "1")));
+        Should.Throw<ArgumentException>(() => writer.Record(new ParityResult("bad id|x", "b", "c", "d", "postgres", ParityOutcome.Pass, null, "1")));
         File.Exists(writer.FilePath).ShouldBeFalse();
     }
 

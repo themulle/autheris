@@ -7,6 +7,7 @@ using Xunit.Sdk;
 namespace Autheris.Tests.Parity.Meta;
 
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class ParityMachineryTests : ParityTestBase
 {
 #pragma warning disable xUnit1000 // sample classes for the scanner self-check; never discovered

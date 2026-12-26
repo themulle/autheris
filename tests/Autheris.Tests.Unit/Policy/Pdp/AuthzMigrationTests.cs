@@ -86,7 +86,7 @@ public sealed class AuthzMigrationTests
         repo.GetDeactivatedAssignmentsAsync(Arg.Any<CancellationToken>())
             .Returns([new DeactivatedProfileAssignment("p1", Grantee, "User", "OD32_PROFILE_ASSIGNMENT_REQUIRES_APPROVAL")]);
 
-        var result = await AuthzMigrationReportEndpoints.GetAsync(Context("ClusterAdmin"), repo, CancellationToken.None);
+        var result = await AuthzMigrationReportEndpoints.GetAsync(Context("ClusterAdmin"), repo, NoStoredValues(), CancellationToken.None);
 
         var ok = result.ShouldBeAssignableTo<IValueHttpResult>()!;
         var json = System.Text.Json.JsonSerializer.Serialize(ok.Value);
@@ -101,11 +101,13 @@ public sealed class AuthzMigrationTests
     {
         var repo = Substitute.For<IAccessProfileRepository>();
 
-        var result = await AuthzMigrationReportEndpoints.GetAsync(Context(role), repo, CancellationToken.None);
+        var result = await AuthzMigrationReportEndpoints.GetAsync(Context(role), repo, NoStoredValues(), CancellationToken.None);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         await repo.DidNotReceiveWithAnyArgs().GetDeactivatedAssignmentsAsync(default);
     }
+
+    private static Autheris.Application.Policy.RowFilterValueReport NoStoredValues() => Autheris.Tests.Unit.Policy.RowFilterValueReportTests.Report([], []);
 
     private static DefaultHttpContext Context(string role) => new()
     {

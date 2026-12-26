@@ -88,6 +88,29 @@ public sealed class StreamingRowFilterCollationTests
         StreamingRowFilterAstEvaluator.Matches(keyOnly, filter, DatabaseDialect.PostgreSql).ShouldBeFalse();
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("day >= '2024-10-01'", true)]
+    [InlineData("day < '2024-10-01'", false)]
+    [InlineData("day IN ('2024-10-01', '2024-10-02')", true)]
+    [InlineData("day NOT IN ('2024-10-01', 'some day')", false)]
+    [InlineData("day <> 'some day'", false)]
+    [InlineData("ref = '6F9619FF-8B86-D011-B42D-00CF4FC964FF'", true)]
+    [InlineData("ref IN ('6f9619ff-8b86-d011-b42d-00cf4fc964ff')", true)]
+    [InlineData("ref <> '6f9619ff-8b86-d011-b42d-00cf4fc964ff'", false)]
+    [InlineData("at BETWEEN '2025-02-01T00:00:00' AND '2025-02-01 13:00:00'", true)]
+    public void Typed_values_compare_with_the_text_of_the_filter(string filter, bool expected)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["day"] = new System.DateTime(2024, 10, 2),
+            ["ref"] = System.Guid.Parse("6f9619ff-8b86-d011-b42d-00cf4fc964ff"),
+            ["at"] = new System.DateTime(2025, 2, 1, 12, 30, 0),
+        };
+
+        StreamingRowFilterAstEvaluator.Matches(payload, filter, DatabaseDialect.PostgreSql).ShouldBe(expected);
+    }
+
     [Fact]
     public void IsNull_ColumnPresentWithNull_Matches()
     {

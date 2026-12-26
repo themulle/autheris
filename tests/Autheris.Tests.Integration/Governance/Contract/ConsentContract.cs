@@ -97,7 +97,7 @@ public abstract partial class ConsentContract : GovernanceContractBase
                     ColumnName = "id",
                     Operator = "GT",
                     ValueType = "int",
-                    ValueJson = "[\"0\"]"
+                    ValueJson = "0"
                 }
             ],
             ColumnRules =

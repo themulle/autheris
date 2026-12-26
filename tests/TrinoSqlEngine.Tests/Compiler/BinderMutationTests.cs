@@ -58,7 +58,7 @@ public class BinderMutationTests
         public FakeOtherEnum OracleDbType { get; set; }
     }
 
-    private sealed class NpgsqlParameter : RecParameter
+    internal sealed class NpgsqlParameter : RecParameter
     {
         public FakeNpgsqlDbType NpgsqlDbType { get; set; } = FakeNpgsqlDbType.Text;
     }

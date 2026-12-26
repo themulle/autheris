@@ -66,7 +66,7 @@ public sealed partial class ParityResultsWriter(string directory)
     }
 }
 
-public sealed record ParityCellInfo(string Block, string Channel, string Capability, string CaseId, string Dialect = "sqlite", string? GapId = null, ParityAspect Aspect = ParityAspect.None)
+public sealed record ParityCellInfo(string Block, string Channel, string Capability, string CaseId, string Dialect = "postgres", string? GapId = null, ParityAspect Aspect = ParityAspect.None)
 {
     public string CellId => Sanitize($"{Block}.{Channel}.{Capability}.{CaseId}");
 

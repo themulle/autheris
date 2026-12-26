@@ -38,32 +38,35 @@ public sealed class ProductCatalogColumns(ITableMetadataRepository metadata, Eff
     public async Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
         (await GetColumnsBatchAsync([table], ct).ConfigureAwait(false))[table];
 
-    /// <summary>One read of the metadata and one of the classifications, however many objects a product is made of.</summary>
+    /// <summary>One read of the metadata, of the classifications and of the mask overrides, however many objects a product is made of.</summary>
     public async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<CatalogColumnInfo>?>> GetColumnsBatchAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var found = await _metadata.GetTableMetadataBatchAsync(tables, ct).ConfigureAwait(false);
         var active = found.OfType<TableMetadata>().Where(static m => m.Table.IsActive).ToList();
-        var effective = classifications is null || active.Count == 0 ? null : await classifications.ReadAsync(active, ct).ConfigureAwait(false);
+        IReadOnlyList<EffectiveColumnPolicy> policies = classifications is null || active.Count == 0
+            ? [.. active.Select(EffectiveColumnPolicy.Of)]
+            : await classifications.ReadPoliciesAsync(active, ct).ConfigureAwait(false);
+        var catalog = classifications is not null && policies.Any(static p => p.Classifications.Count > 0)
+            ? await classifications.ReadCatalogAsync(ct).ConfigureAwait(false)
+            : ClassificationAccessResolver.BuiltInCatalog();
         var result = new Dictionary<TableIdentifier, IReadOnlyList<CatalogColumnInfo>?>();
         for (var i = 0; i < tables.Count; i++)
         {
-            result[tables[i]] = found[i] is { Table.IsActive: true } meta
-                ? ColumnsOf(meta, effective?[active.IndexOf(meta)] ?? EffectiveColumnClassifications.Merge(meta, null))
-                : null;
+            result[tables[i]] = found[i] is { Table.IsActive: true } meta ? ColumnsOf(meta, policies[active.IndexOf(meta)], catalog) : null;
         }
 
         return result;
     }
 
-    private static List<CatalogColumnInfo> ColumnsOf(TableMetadata meta, IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> effective)
+    private static List<CatalogColumnInfo> ColumnsOf(TableMetadata meta, EffectiveColumnPolicy policy, ClassificationPolicyCatalog catalog)
     {
-        // The global and the local classifications decide: a column carrying any classification other than PUBLIC, a hidden column and a
-        // column whose classifications cannot be read count as PII. Unclassified columns fall back to the name heuristic.
+        // The column policy of the decision point decides: a column carrying any classification other than PUBLIC, a masking rule (also one of a
+        // local override) and a hidden column count as PII. Unclassified columns fall back to the name heuristic.
         var protectedColumns = EffectiveColumnClassifications.ProtectedColumns(
-            meta, effective, static c => CatalogPiiDetector.IsPii(c.ColumnName, false));
+            policy.ApplyTo(meta), policy.Classifications, static c => CatalogPiiDetector.IsPii(c.ColumnName, false));
         return meta.Columns
-            .Select(c => new CatalogColumnInfo(c.ColumnName, c.DataType, protectedColumns.Contains(c.ColumnName)))
+            .Select(c => new CatalogColumnInfo(c.ColumnName, c.DataType, protectedColumns.Contains(c.ColumnName)) { Protection = ColumnProtectionFingerprint.Of(policy, catalog, c.ColumnName) })
             .ToList();
     }
 }

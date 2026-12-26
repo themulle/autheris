@@ -3,8 +3,9 @@ using Shouldly;
 
 namespace Autheris.Tests.Parity.Matrix;
 
-/// <summary>Block A: structure tests of the matrix (no host) and one theory row per capability x channel cell against the in-process SQLite host.</summary>
+/// <summary>Block A: structure tests of the matrix (no host) and one theory row per capability x channel cell against the PostgreSQL host.</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed class MatrixTests(ParityHostFixture host) : ParityTestBase
 {

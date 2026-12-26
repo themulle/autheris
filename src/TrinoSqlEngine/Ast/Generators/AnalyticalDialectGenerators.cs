@@ -524,7 +524,8 @@ public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
             throw new System.Security.SecurityException("A typed column mask requires the catalog data type of the column.");
         }
 
-        var match = NativeTypeRegex.Match(dataType.Trim());
+        // information_schema names the type in words; both spellings are the same type.
+        var match = NativeTypeRegex.Match(dataType.Trim() is var trimmed && string.Equals(trimmed, "timestamp with time zone", StringComparison.OrdinalIgnoreCase) ? "timestamptz" : trimmed);
         if (!match.Success)
         {
             throw new System.Security.SecurityException("The catalog data type of a masked column is not permitted.");

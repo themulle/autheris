@@ -15,5 +15,6 @@ public enum SqlParameterType
     TimestampTz,
     Time,
     Binary,
+    Uuid,
     Null
 }

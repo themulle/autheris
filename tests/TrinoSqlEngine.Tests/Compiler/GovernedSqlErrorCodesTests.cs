@@ -62,6 +62,7 @@ public class GovernedSqlErrorCodesTests
         [GovernedSqlErrorCodes.FunctionNotPermitted, "The statement calls a function that is not permitted for this data source."],
         [GovernedSqlErrorCodes.CommentNotPermitted, "The statement contains a comment that is not permitted."],
         [GovernedSqlErrorCodes.UnknownColumn, "The statement references a column that does not exist."],
+        [GovernedSqlErrorCodes.TypeMismatch, "The statement compares or combines values of types that do not match. Use a literal or a parameter of the type of the column."],
     ];
 
     [Theory]
@@ -95,6 +96,7 @@ public class GovernedSqlErrorCodesTests
         {
             ["ConstraintViolation"] = "DML_CONSTRAINT_VIOLATION",
             ["DataError"] = "SQL_DATA_ERROR",
+            ["TypeMismatch"] = "SQL_TYPE_MISMATCH",
             ["ProviderError"] = "SQL_PROVIDER_ERROR",
             ["CheckOptionViolation"] = "DML_CHECK_OPTION_VIOLATION",
             ["CheckedExecutionRequired"] = "DML_CHECKED_EXECUTION_REQUIRED",

@@ -13,7 +13,6 @@ public sealed record PairwiseCase(string Aggregate, string Grouping, string Filt
 
 public static class PairwiseModel
 {
-    public const string Sqlite = "sqlite";
     public const string Postgres = "postgres";
     public const string SqlServer = "sqlserver";
 
@@ -21,7 +20,7 @@ public static class PairwiseModel
     public static readonly IReadOnlyList<string> Groupings = ["none", "column", "year", "month", "day", "expression"];
     public static readonly IReadOnlyList<string> Filters = ["none", "empty", "eq", "range", "like", "is_null", "in_list", "in_empty", "param"];
     public static readonly IReadOnlyList<string> Types = ["int", "decimal", "string", "date", "timestamp", "bool"];
-    public static readonly IReadOnlyList<string> Dialects = [Sqlite, Postgres, SqlServer];
+    public static readonly IReadOnlyList<string> Dialects = [Postgres, SqlServer];
 
     /// <summary>The four dialect-independent factors; the case list of each dialect is generated over these (see <see cref="Cases"/>).</summary>
     public static readonly IReadOnlyList<Factor> BaseFactors =
@@ -36,7 +35,7 @@ public static class PairwiseModel
 
     /// <summary>
     /// Pairwise cases over aggregate x grouping x filter x type, replicated for every dialect: each dialect receives the full pairwise set
-    /// (so a SQLite-only run still covers all pairs), and every pair that involves the dialect factor is covered by construction.
+    /// (so a run on one dialect still covers all pairs), and every pair that involves the dialect factor is covered by construction.
     /// </summary>
     public static IReadOnlyList<PairwiseCase> Cases(int seed)
     {

@@ -1,10 +1,10 @@
-namespace Autheris.Tests.Integration;
+namespace Autheris.Tests.Common;
 
 using Autheris.Application.Common.Interfaces;
 using Autheris.Infrastructure.Idempotency;
 
 /// <summary>Test-only: a single in-process host stands in for a cluster, so its store may carry the cluster-wide marker.</summary>
-internal sealed class ClusterWideTestIdempotencyStore : IClusterWideIdempotencyStore
+public sealed class ClusterWideTestIdempotencyStore : IClusterWideIdempotencyStore
 {
     private readonly InMemoryIdempotencyStore _inner = new();
 

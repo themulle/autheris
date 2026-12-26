@@ -3,6 +3,7 @@ namespace Autheris.Application.Products;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
@@ -74,6 +75,32 @@ public static class ProductColumnClassifier
 
             result ??= [.. columns];
             result[i] = column with { Class = ProductColumnClass.PiiMasked };
+        }
+
+        return result ?? columns;
+    }
+
+    /// <summary>
+    /// The columns with the masks of their source columns (<see cref="DataProductColumn.SourceProtection"/>), declassified ones included: they
+    /// hold masked values too. <paramref name="infoOf"/> returns null for a source column that is not known (then the stored state stays).
+    /// Returns <paramref name="columns"/> itself when nothing changes.
+    /// </summary>
+    public static IReadOnlyList<DataProductColumn> WithSourceProtection(IReadOnlyList<DataProductColumn> columns, Func<ColumnLineage, CatalogColumnInfo?> infoOf)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(infoOf);
+        List<DataProductColumn>? result = null;
+        for (var i = 0; i < columns.Count; i++)
+        {
+            var sources = columns[i].Lineage.Select(l => (Name: $"{l.Table}.{l.Column}".ToLowerInvariant(), Info: infoOf(l))).ToList();
+            var protection = sources.Any(static s => s.Info is null)
+                ? columns[i].SourceProtection
+                : ColumnProtectionFingerprint.Combine(sources.Select(static s => (s.Name, s.Info!.Protection)));
+            if (!string.Equals(protection, columns[i].SourceProtection, StringComparison.Ordinal))
+            {
+                result ??= [.. columns];
+                result[i] = columns[i] with { SourceProtection = protection };
+            }
         }
 
         return result ?? columns;

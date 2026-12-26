@@ -15,6 +15,7 @@ namespace Autheris.Tests.Parity.Spec;
 /// Each call must succeed or answer a stable 4xx code; a 5xx or internal fault is a hard failure (SEC-PAR-05/07).
 /// </summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class SpecGraphQlSubscriptionTests : ParityTestBase
 {
     [ParityFact]

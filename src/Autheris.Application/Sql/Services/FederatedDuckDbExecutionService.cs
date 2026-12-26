@@ -347,14 +347,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             throw new WebSqlPolicyException("Cross-catalog queries across multiple data sources are not supported in WebSQL.");
         }
 
-        if (request.GatewayParameters is { Count: > 0 })
-        {
-            throw new WebSqlPolicyException("Gateway-planned parameters are not supported on the federated path.");
-        }
-
         GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters);
 
-        var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, request.Parameters, out _);
+        // The values that a planned read of a data product bound itself (a typed filter) take the way of client values, under their alias.
+        var bindNames = GovernedSqlExecutionService.MergeGatewayParameters(request);
+        var sqlForAnalysis = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, bindNames, request.GatewayParameters, out _);
+        request = request with { Parameters = bindNames };
         var metadata = await _sqlEngine.AnalyzeAsync(sqlForAnalysis.AsMemory(), AnalysisTokenOptions, ct).ConfigureAwait(false);
 
         if (!transportListed &&
@@ -668,19 +666,23 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 continue;
             }
 
-            // Every column the effective (global and local) classifications protect is masked for the definer too; a classification that
-            // cannot be read fails the load.
-            var effective = _classificationReader is null
-                ? Autheris.Application.Policy.Classification.EffectiveColumnClassifications.Merge(resolved.Metadata, null)
-                : await _classificationReader.ReadAsync(resolved.Metadata, ct).ConfigureAwait(false);
-            var columnAccess = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
-            foreach (var protectedColumn in Autheris.Application.Policy.Classification.EffectiveColumnClassifications.ProtectedColumns(resolved.Metadata, effective))
+            // The load applies the column policy of the decision point (classifications, mask overrides and masking rules, global and local); a policy
+            // that cannot be read fails the load.
+            var columnPolicy = _classificationReader is null
+                ? EffectiveColumnPolicy.Of(resolved.Metadata)
+                : await _classificationReader.ReadPolicyAsync(resolved.Metadata, ct).ConfigureAwait(false);
+            var effective = columnPolicy.ApplyTo(resolved.Metadata);
+            var columnAccess = Autheris.Application.Policy.Classification.EffectiveColumnClassifications.ProtectedColumns(effective, columnPolicy.Classifications)
+                .ToDictionary(static column => column, static _ => ColumnAccessLevel.Mask, StringComparer.OrdinalIgnoreCase);
+            var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, columnAccess, rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true, ColumnPolicy = columnPolicy };
+            if (_typedPolicies?.MaskPolicies is { } maskPolicies)
             {
-                columnAccess[protectedColumn] = ColumnAccessLevel.Mask;
+                // The read of the source needs the masks in their typed form; without them it refuses a table that has a protected column.
+                var classified = _typedPolicies.ClassificationResolver is { } resolver ? await resolver.ResolveUnreleasedMasksAsync(effective, columnPolicy, ct).ConfigureAwait(false) : null;
+                decision = decision with { ColumnMasks = maskPolicies.ForDecision(decision, effective, classified) };
             }
 
-            var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, columnAccess, rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
-            GovernedSqlExecutionService.EnforceMaskedColumnGuardrails(resolved.Target, resolved.Metadata, decision, metadata);
+            GovernedSqlExecutionService.EnforceMaskedColumnGuardrails(resolved.Target, effective, decision, metadata);
             decisions[decisionKey] = decision;
         }
 

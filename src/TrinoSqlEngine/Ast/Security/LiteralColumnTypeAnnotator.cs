@@ -9,7 +9,7 @@ using TrinoSqlEngine.Ast.Visitors;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
-/// WP-X0q / 16 item 2: records the catalog data type of the column a user literal is compared with
+/// WP-X0q / 16 item 2: records the catalog data type of the column a user literal or a client parameter is compared with
 /// (<c>col = 5</c>, <c>5 &lt; col</c>, <c>col IN (...)</c>, <c>col BETWEEN ... AND ...</c>), so the generator can reject a
 /// cross-family comparison and the binder can follow the column type. It runs on the user tree before the security injection and
 /// resolves a column only when that is unambiguous: through the alias or table name of a catalog table of the same query block, or
@@ -17,7 +17,9 @@ using TrinoSqlEngine.Governance;
 /// correlated references and ambiguous names stay unannotated (the literal keeps its type). It only annotates; it never changes
 /// structure or values.
 /// </summary>
-internal sealed class LiteralColumnTypeAnnotator(ITableCatalog catalog) : ColumnScopeTracker(catalog)
+/// <param name="catalog">The catalog that resolves the columns.</param>
+/// <param name="clientParameters">Client parameters too: only PostgreSQL needs the column to bind them.</param>
+internal sealed class LiteralColumnTypeAnnotator(ITableCatalog catalog, bool clientParameters = false) : ColumnScopeTracker(catalog)
 {
     private (bool Resolved, string? DataType) TypeOf(Expression expression) =>
         ResolveColumn(expression) is { } column ? (true, column.DataType) : (false, null);
@@ -32,6 +34,11 @@ internal sealed class LiteralColumnTypeAnnotator(ITableCatalog catalog) : Column
 
     private Expression Annotate(Expression expression, (bool Resolved, string? DataType) column)
     {
+        if (clientParameters && column.Resolved && expression is ParameterReference { IsSynthetic: true, ColumnType: null } parameter)
+        {
+            return parameter with { ColumnType = ColumnBindAdapter.ClientBindType(column.DataType) };
+        }
+
         if (!column.Resolved || LiteralOf(expression) is not { ColumnType: null, ColumnTypeUnknown: false } literal) return expression;
 
         var annotated = ColumnBindAdapter.Classify(column.DataType) == ColumnTypeClass.Unknown

@@ -35,7 +35,7 @@ public enum ColumnBindStyle
     SqlServer,
     /// <summary>Oracle: the bind follows the column (a numeric value against a VARCHAR2 column is bound as text, a numeric-looking string against a NUMBER column as a number), so the column is never converted (no ORA-01722 side channel).</summary>
     Oracle,
-    /// <summary>PostgreSQL: a string user literal compared with a non-text column is sent untyped, so the server types it from the column (the column is never cast and a text bind never fails with "operator does not exist").</summary>
+    /// <summary>PostgreSQL: a string user literal, and a string or null client value, compared with a non-text column is sent untyped, so the server types it from the column (the column is never cast and a text bind never fails with "operator does not exist").</summary>
     PostgreSql
 }
 
@@ -115,7 +115,7 @@ public static class ColumnBindAdapter
                 return unchanged;
 
             case ColumnBindStyle.PostgreSql:
-                // The caller applies this style to user literals only: a policy value keeps its text bind (a citext column must
+                // The caller applies this style to user literals and client values only: a policy value keeps its text bind (a citext column must
                 // be compared as text, an inferred citext bind would be case-insensitive).
                 return type == SqlParameterType.String && cls is ColumnTypeClass.Numeric or ColumnTypeClass.Other
                     ? unchanged with { ServerInferredType = true }
@@ -125,6 +125,28 @@ public static class ColumnBindAdapter
                 return unchanged;
         }
     }
+
+    /// <summary>A null of the client takes the type of a column that is no text: PostgreSQL does not compare a null typed as text with it.</summary>
+    internal static bool NullFollowsColumn(string? columnType) => Classify(columnType) is ColumnTypeClass.Numeric or ColumnTypeClass.Other;
+
+    /// <summary>
+    /// The column type as part of the identity of a client bind. All numeric types bind alike, so one parameter that is compared with several
+    /// numeric columns stays one bind.
+    /// </summary>
+    internal static string? ClientBindType(string? columnType) => Classify(columnType) == ColumnTypeClass.Numeric ? "numeric" : columnType;
+
+    /// <summary>
+    /// A typed client value in the form of the column it is compared with: a uuid as a uuid, and an instant in UTC as such for a column with a zone
+    /// or as its wall time (PostgreSQL refuses a UTC value for a column without a zone).
+    /// </summary>
+    internal static (object? Value, SqlParameterType Type) ClientValue(object? value, SqlParameterType type, TargetSqlDialect dialect, string? columnType) => value switch
+    {
+        Guid when Security.CatalogValueNormalizer.KindOf(columnType) == Security.CatalogValueNormalizer.Kind.Uuid => (value, SqlParameterType.Uuid),
+        DateTime { Kind: DateTimeKind.Utc } instant => TemporalKind(dialect, columnType) == ColumnTemporalKind.WithZone
+            ? ((object?)new DateTimeOffset(instant), SqlParameterType.TimestampTz)
+            : ((object?)DateTime.SpecifyKind(instant, DateTimeKind.Unspecified), type),
+        _ => (value, type),
+    };
 
     private static bool IsAsciiText(object? value) =>
         (value is string text ? text : Convert.ToString(value, CultureInfo.InvariantCulture)) is { } str &&

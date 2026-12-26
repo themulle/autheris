@@ -16,6 +16,7 @@ namespace Autheris.Tests.Parity.Robin;
 /// A new Robin issue adds one scenario here (plan section 7).
 /// </summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestBase
 {
@@ -31,17 +32,17 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         return ParityCell.RunAsync(new ParityCellInfo("robin", channel, capability, id, GapId: gap), body);
     }
 
-    private static string List(string table, string args, string selection) => "{ default_main_" + table + "(" + args + ") { " + selection + " } }";
+    private static string List(string table, string args, string selection) => "{ default_public_" + table + "(" + args + ") { " + selection + " } }";
 
     private static string Aggregate(string table, string args, string keys = "") =>
-        "{ default_main_" + table + "_aggregate(" + args + ") { groups { " + (keys.Length > 0 ? "key { " + keys + " } " : string.Empty) +
+        "{ default_public_" + table + "_aggregate(" + args + ") { groups { " + (keys.Length > 0 ? "key { " + keys + " } " : string.Empty) +
         "rowCount aggregates { " + RobinClient.AggregateSelection + " } } } }";
 
-    private static string Field(string table) => "default_main_" + table + "_aggregate";
+    private static string Field(string table) => "default_public_" + table + "_aggregate";
 
     private Task<ChannelResult> GqlAggregate(string args, string keys = "", string table = Sales) => _robin.GraphQlAsync(Aggregate(table, args, keys), Field(table));
 
-    private Task<ChannelResult> GqlList(string args, string selection = "id", string table = Sales) => _robin.GraphQlAsync(List(table, args, selection), "default_main_" + table);
+    private Task<ChannelResult> GqlList(string args, string selection = "id", string table = Sales) => _robin.GraphQlAsync(List(table, args, selection), "default_public_" + table);
 
     private Task<ChannelResult> Sql(string sql, object? parameters = null) => _robin.WebSqlAsync(sql, parameters);
 
@@ -115,7 +116,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
     // ---------------------------------------------------------------------------------------------------------------------
 
     [ParityTheory]
-    [InlineData("strftime", "strftime('%Y', sale_date)")]
+    [InlineData("to_char", "to_char(sale_date, 'YYYY')")]
     [InlineData("extract", "EXTRACT(YEAR FROM sale_date)")]
     [InlineData("year_function", "year(sale_date)")]
     [InlineData("date_trunc", "date_trunc('year', sale_date)")]
@@ -129,12 +130,12 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
     }, variant);
 
     [ParityTheory]
-    [InlineData("strftime")]
+    [InlineData("to_char")]
     [InlineData("extract")]
     public Task Robin_Proactive_GroupByYearAndMonthWebSql(string variant) => Run("WebSql", "group_by_month", async () =>
     {
-        var (y, m) = variant == "strftime"
-            ? ("strftime('%Y', sale_date)", "strftime('%m', sale_date)")
+        var (y, m) = variant == "to_char"
+            ? ("to_char(sale_date, 'YYYY')", "to_char(sale_date, 'MM')")
             : ("EXTRACT(YEAR FROM sale_date)", "EXTRACT(MONTH FROM sale_date)");
         var r = await Sql($"SELECT {y} AS y, {m} AS m, COUNT(*) AS n FROM parity_sales GROUP BY {y}, {m} ORDER BY y, m");
         r.RowsShouldBe(
@@ -184,7 +185,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
     public Task Robin_27_FragmentsKeepMasking(string variant) => Run("GraphQl", "masked_fragments", async () =>
     {
         const string masked = ParitySeed.MaskedTable;
-        var field = "default_main_" + masked;
+        var field = "default_public_" + masked;
         var typeProbe = await GqlList(AllRows, "__typename id", masked);
         var typeName = typeProbe.Ok().Rows[0]["__typename"] as string ?? throw new XunitException("__typename missing in the type probe.");
         var (document, amountKey) = variant switch
@@ -256,8 +257,8 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         var r = channel == "WebSql"
             ? await Sql("SELECT id FROM parity_sales WHERE id IN (@ids) ORDER BY id", new { ids = list })
             : await _robin.GraphQlAsync(
-                "query($ids: [Int!]) { default_main_parity_sales(where: { id: { in: $ids } }, " + AllRows + ") { id } }",
-                "default_main_parity_sales",
+                "query($ids: [Int!]) { default_public_parity_sales(where: { id: { in: $ids } }, " + AllRows + ") { id } }",
+                "default_public_parity_sales",
                 new { ids = list });
         r.IdsShouldBe(expected);
     }, size.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -270,8 +271,8 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         var r = channel == "WebSql"
             ? await Sql("SELECT id FROM parity_sales WHERE id IN (@ids) ORDER BY id", new { ids = Array.Empty<int>() })
             : await _robin.GraphQlAsync(
-                "query($ids: [Int!]) { default_main_parity_sales(where: { id: { in: $ids } }, " + AllRows + ") { id } }",
-                "default_main_parity_sales",
+                "query($ids: [Int!]) { default_public_parity_sales(where: { id: { in: $ids } }, " + AllRows + ") { id } }",
+                "default_public_parity_sales",
                 new { ids = Array.Empty<int>() });
         // An empty list matches nothing: 200 with zero rows on every channel.
         r.IdsShouldBe();
@@ -289,9 +290,8 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         // Row 10 is 2024-12-31T23:30:00Z (Berlin 2025-01-01 00:30); row 6 is 2024-03-31T00:30:00Z (Berlin 01:30, same day).
         if (channel == "WebSql")
         {
-            // convert_timezone is not advertised on SQLite (PARITY-GAP-019 resolved by removal): a documented fail-closed rejection.
             (await Sql("SELECT CAST(convert_timezone('UTC', 'Europe/Berlin', CAST(sold_at AS timestamp)) AS date) AS d FROM parity_sales WHERE id IN (6, 10)"))
-                .Rejected("SQL_FUNCTION_NOT_PERMITTED");
+                .RowsShouldBe(["d"], [["2024-03-31"], ["2025-01-01"]]);
             return;
         }
 
@@ -310,7 +310,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
     {
         // Source "second" holds rows 1..4 (all North).
         var r = await Sql(
-            "SELECT COUNT(*) AS n FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id WHERE a.region = @region",
+            "SELECT COUNT(*) AS n FROM default.public.parity_sales a JOIN second.public.parity_sales b ON a.id = b.id WHERE a.region = @region",
             new { region = "North" });
         r.RowsShouldBe(["n"], [[4]]);
     });
@@ -319,7 +319,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
     public Task Robin_131_FederatedAggregationGroupBy() => Run("WebSql", "federated_group_by", async () =>
     {
         var r = await Sql(
-            "SELECT a.product AS product, COUNT(*) AS n, SUM(b.amount) AS total FROM default.main.parity_sales a JOIN second.main.parity_sales b ON a.id = b.id " +
+            "SELECT a.product AS product, COUNT(*) AS n, SUM(b.amount) AS total FROM default.public.parity_sales a JOIN second.public.parity_sales b ON a.id = b.id " +
             "GROUP BY a.product ORDER BY a.product");
         r.RowsShouldBe(["product", "n", "total"], [["Gadget", 2, 400.00m], ["Widget", 2, 150.50m]], ordered: true);
     });
@@ -338,7 +338,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         {
             var r = channel == "GraphQl"
                 ? await GqlList($"first: 100, offset: {page * 100}, orderBy: [{{ id: ASC }}]", "id", ParitySeed.BigTable)
-                : await _robin.RestAsync($"/api/v1/data/default/main/{ParitySeed.BigTable}?select=id&orderBy=id&limit=100&offset={page * 100}");
+                : await _robin.RestAsync($"/api/v1/data/default/public/{ParitySeed.BigTable}?select=id&orderBy=id&limit=100&offset={page * 100}");
             r.Ok();
             seen.AddRange(r.Rows.Select(row => Convert.ToInt32(row["id"], System.Globalization.CultureInfo.InvariantCulture)));
         }
@@ -361,7 +361,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
                 (await GqlList($"first: {requested}, orderBy: [{{ id: ASC }}]", "id", ParitySeed.BigTable)).Rejected("INVALID_QUERY_OPTION");
                 break;
             case "Rest":
-                var rest = await _robin.RestAsync($"/api/v1/data/default/main/{ParitySeed.BigTable}?select=id&orderBy=id&limit={requested}");
+                var rest = await _robin.RestAsync($"/api/v1/data/default/public/{ParitySeed.BigTable}?select=id&orderBy=id&limit={requested}");
                 rest.IdsShouldBeInOrder(all);
                 RobinClient.IsTruncatedSignal(rest.RawBody).ShouldBeFalse(RobinAssert.Snippet(rest.RawBody));
                 break;
@@ -384,7 +384,7 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
     // ---------------------------------------------------------------------------------------------------------------------
 
     [ParityTheory]
-    [InlineData("WebSql", "strftime")]
+    [InlineData("WebSql", "to_char")]
     [InlineData("WebSql", "extract")]
     [InlineData("GraphQl", "timebucket")]
     public Task Robin_112_DashboardRevenuePerRegionAndMonth(string channel, string variant) => Run(channel, "dashboard_region_month", async () =>
@@ -399,8 +399,8 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         ];
         if (channel == "WebSql")
         {
-            var (y, m) = variant == "strftime"
-                ? ("strftime('%Y', sale_date)", "strftime('%m', sale_date)")
+            var (y, m) = variant == "to_char"
+                ? ("to_char(sale_date, 'YYYY')", "to_char(sale_date, 'MM')")
                 : ("EXTRACT(YEAR FROM sale_date)", "EXTRACT(MONTH FROM sale_date)");
             var sql = await Sql(
                 $"SELECT region, {y} AS y, {m} AS m, SUM(amount) AS revenue FROM parity_sales WHERE region IS NOT NULL GROUP BY region, {y}, {m} ORDER BY y, m, region LIMIT 5");
@@ -428,12 +428,12 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         return (channel, variant) switch
         {
             ("WebSql", "federated") => Sql(
-                "SELECT s.id AS id FROM default.main.parity_scoped s JOIN second.main.parity_sales b ON s.id = b.id" + (filtered ? " WHERE s.region = 'North'" : string.Empty) + " ORDER BY s.id"),
+                "SELECT s.id AS id FROM default.public.parity_scoped s JOIN second.public.parity_sales b ON s.id = b.id" + (filtered ? " WHERE s.region = 'North'" : string.Empty) + " ORDER BY s.id"),
             ("WebSql", _) => Sql("SELECT id FROM parity_scoped" + (filtered ? " WHERE region = 'North'" : string.Empty) + " ORDER BY id"),
             ("GraphQl", "aggregate") => GqlAggregate((filtered ? "where: { region: { eq: \"North\" } }, " : string.Empty) + "aggregates: [{ fn: COUNT, alias: \"n\" }]", table: scoped),
             ("GraphQl", _) => GqlList((filtered ? "where: { region: { eq: \"North\" } }, " : string.Empty) + AllRows, "id", scoped),
-            ("Rest", _) => _robin.RestAsync($"/api/v1/data/default/main/{scoped}?select=id&orderBy=id&limit=100" + (filtered ? "&filter=" + Uri.EscapeDataString("region eq 'North'") : string.Empty)),
-            _ => _robin.PostAsync($"/api/v1/export/arrow?table=default.main.{scoped}"),
+            ("Rest", _) => _robin.RestAsync($"/api/v1/data/default/public/{scoped}?select=id&orderBy=id&limit=100" + (filtered ? "&filter=" + Uri.EscapeDataString("region eq 'North'") : string.Empty)),
+            _ => _robin.PostAsync($"/api/v1/export/arrow?table=default.public.{scoped}"),
         };
     }
 
@@ -527,8 +527,8 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
                 Denied(await Sql("SELECT * FROM pragma_table_info('parity_sales')"), "pragma_table_info", "SQL_SYNTAX_ERROR");
                 break;
             default:
-                var restProbe = Denied(await _robin.RestAsync("/api/v1/data/default/main/sqlite_master?select=name"), "sqlite_master", "ACCESS_DENIED");
-                var restUnknown = Denied(await _robin.RestAsync("/api/v1/data/default/main/parity_nope?select=name"), "unknown table", "ACCESS_DENIED");
+                var restProbe = Denied(await _robin.RestAsync("/api/v1/data/default/public/sqlite_master?select=name"), "sqlite_master", "ACCESS_DENIED");
+                var restUnknown = Denied(await _robin.RestAsync("/api/v1/data/default/public/parity_nope?select=name"), "unknown table", "ACCESS_DENIED");
                 restProbe.Status.ShouldBe(restUnknown.Status);
                 BodyShape(restProbe.RawBody).ShouldBe(BodyShape(restUnknown.RawBody));
                 break;
@@ -777,8 +777,8 @@ public sealed partial class RobinScenarios(ParityHostFixture host) : ParityTestB
         var r = channel == "WebSql"
             ? await Sql("SELECT id FROM parity_sales WHERE region = @p", new { p = (string?)null })
             : await _robin.GraphQlAsync(
-                "query($p: String) { default_main_parity_sales(where: { region: { eq: $p } }, " + AllRows + ") { id } }",
-                "default_main_parity_sales",
+                "query($p: String) { default_public_parity_sales(where: { region: { eq: $p } }, " + AllRows + ") { id } }",
+                "default_public_parity_sales",
                 new { p = (string?)null });
         r.IdsShouldBe();
     });

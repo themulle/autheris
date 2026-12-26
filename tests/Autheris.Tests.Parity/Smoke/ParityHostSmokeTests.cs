@@ -8,6 +8,7 @@ namespace Autheris.Tests.Parity.Smoke;
 
 /// <summary>WP1 smoke: the host, seed and the WebSql/GraphQl channels agree on the hand-computed seed values.</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed class ParityHostSmokeTests(ParityHostFixture host) : ParityTestBase
 {

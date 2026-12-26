@@ -240,6 +240,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   result answers with the error `WEBSQL_RESULT_RELEASED`,
   and `autheris_websql_results_released_total` counts them. The configuration guide (2.19) explains the limits.
 - SQL Server: `NULLS FIRST` and `NULLS LAST` are refused with a hint for `SELECT DISTINCT` and set operations, which the source cannot execute.
+- A row filter value that does not fit the type of its column (for example `yesterday` for a date) is refused with status 400 when the grant
+  or the consent manifest is saved, also in a dry run. A stored value of that kind denies the table (#2066). **Before the upgrade, run the
+  query in section 4.ak8 of the runbook.** Afterwards `GET /api/v1/admin/authz/migration-report` lists such grants, write rules and row
+  policies.
+- A number in a row filter on a text column is compared as text, on every database (#2066). SQL Server, DuckDB and Databricks converted the
+  column before. A number is therefore valid only with `EQ` and `IN` in an allow grant, where it selects the rows with exactly its text;
+  `LT`, `LTE`, `GT`, `GTE`, `NEQ` and every deny grant need a text value.
+- A statement that compares values of different types gets status 400 with the code `SQL_TYPE_MISMATCH` instead of 502 (#2066). A filter
+  text with a zero character is refused with status 400.
 
 ### Removed
 - The signature policy for Podman in the `deploy` directory. The policy format of Podman cannot name a workflow as signer; `SECURITY.md` shows
@@ -465,6 +474,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tables, join a derived table, start with the table of another source, use a parameter, reuse an alias or select `alias.*`.
 - Cross-source queries resolve names by the SQL scope rules: an alias that equals the name of another table selects its own table, and a
   table that is read twice under the same alias is read whole.
+- Row scopes and row policies on date, timestamp and uuid columns work on PostgreSQL, on every channel and for writes, and on HTTP and
+  plugin tables, relations and change events (#2066). The value takes the type of the catalog column.
+- A mask that shows a number in steps, and a mask on a column of type `timestamp with time zone`, produce valid SQL on PostgreSQL, DuckDB
+  and Oracle (#2066). A coordinate mask on a column of whole numbers redacts the value.
+- PostgreSQL: null and text values of client parameters compare with date, time, number and uuid columns; OData filters on dates and uuids
+  and GraphQL filters on uuids and on data products no longer end in a server error (#2066).
+- A row scope of one grant may use a column that another grant masks or hides (#2066).
+- Row writes work for callers whose row policy reads its keys from another table (#2066).
+- A data product over a table with protected columns loads the masked values. The load of a data product applies the same column policy as a
+  query, and a result belongs to the masks it was loaded with (#2066).
+- Subgraph results and catalog samples use the masking rule of the access decision (#2066).
+- An Arrow export with `?table=` reads the data source that the table name contains (#2066).
 
 ## [3.4.0] - 2026-12-20
 

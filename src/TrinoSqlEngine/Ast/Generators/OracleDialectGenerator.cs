@@ -346,7 +346,7 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
     // ---- typed column masks ----
 
     private static readonly System.Text.RegularExpressions.Regex NativeTypeRegex = new(
-        @"\A(?<name>[a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*)*?)(?:\((?<args>[0-9]{1,4}(?:, ?[0-9]{1,4})?)\))?\z",
+        @"\A(?<name>[a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*)*?)(?:\((?<args>[0-9]{1,4}(?:, ?[0-9]{1,4})?)\)(?<zone> with(?: local)? time zone)?)?\z",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(100));
 
@@ -374,15 +374,17 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
             throw new System.Security.SecurityException("The catalog data type of a masked column is not permitted.");
         }
 
+        // Oracle writes the precision of a timestamp before its zone: TIMESTAMP(6) WITH TIME ZONE.
+        string zone = match.Groups["zone"].Value.ToLowerInvariant();
         string name = match.Groups["name"].Value.ToLowerInvariant();
-        bool numeric = NumericOrTemporalTypes.Contains(name);
+        bool numeric = NumericOrTemporalTypes.Contains(name + zone);
         if (!numeric && !TextTypes.Contains(name))
         {
             throw new System.Security.SecurityException("The catalog data type of a masked column is not permitted.");
         }
 
         string args = match.Groups["args"].Success ? "(" + match.Groups["args"].Value.Replace(" ", string.Empty, StringComparison.Ordinal) + ")" : string.Empty;
-        return (name.ToUpperInvariant() + args, numeric);
+        return (name.ToUpperInvariant() + args + zone.ToUpperInvariant(), numeric);
     }
 
     // Mask templates contain reviewed constants (types with digits) and markers; they are registered as structural text.

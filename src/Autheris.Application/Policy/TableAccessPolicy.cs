@@ -224,7 +224,7 @@ public sealed partial class TableAccessPolicy
     internal IContainerOwnership? OwnershipRepository => _ownershipRepository;
 
     private async Task<TableAccessDecision> DecideCoreAsyncInternal(TableAccessQuery query, CancellationToken ct) =>
-        AttachTypedMasks((await DecideCoreAsync(query, ct).ConfigureAwait(false)).WithSettledColumns(query.Metadata), query);
+        AttachTypedMasks(ColumnTypedRowPolicies.Apply((await DecideCoreAsync(query, ct).ConfigureAwait(false)).WithSettledColumns(query.Metadata), query.Metadata), query);
 
     /// <summary>
     /// The typed masks come from the final column levels, with the catalog rules of the same

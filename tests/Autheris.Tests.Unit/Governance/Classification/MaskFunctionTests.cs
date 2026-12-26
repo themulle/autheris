@@ -453,4 +453,16 @@ public sealed class MaskFunctionTests
         public MaskSpec GetMask(TableIdentity table, string col) =>
             HasMask(table, col) ? spec : throw new KeyNotFoundException(col);
     }
+
+    /// <summary>Rounding to decimals leaves a whole number as it is, however the column type says that it holds whole numbers.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("bigint", true)]
+    [InlineData("numeric(10,0)", true)]
+    [InlineData("decimal(18, 0)", true)]
+    [InlineData("NUMBER(10)", true)]
+    [InlineData("numeric(10,2)", false)]
+    [InlineData("numeric", false)]
+    [InlineData("double precision", false)]
+    public void Column_of_whole_numbers_is_recognised(string type, bool whole) => MaskFunctionCatalog.HoldsWholeNumbers(type).ShouldBe(whole);
 }

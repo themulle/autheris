@@ -8,14 +8,16 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Autheris.Domain.Model;
 using TrinoSqlEngine.Ast.Nodes;
+using TrinoSqlEngine;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
 /// evaluates the typed<see cref="PolicyPredicate"/> of a row policy against in-memory rows with SQL three-valued logic
 /// (a row passes only when the predicate is TRUE). No SQL text is read or parsed. The evaluator is deliberately small and fail closed:
 /// a node it does not implement, a comparison between values of different kinds (no implicit coercion) or a value that has no
-/// comparable form makes the whole predicate unenforceable, and every row is denied. A row that lacks a column the predicate
-/// reads is denied individually.
+/// comparable form makes the whole predicate unenforceable, and every row is denied. The values of the predicate and of the row have the
+/// catalog type of the column (<see cref="PolicyValueTypes"/>), so a date, a timestamp or a uuid compares as in the database. A row that
+/// lacks a column the predicate reads, or whose value does not fit the type of the column, is denied individually.
 /// </summary>
 internal static class PolicyPredicateRowEvaluator
 {
@@ -43,10 +45,14 @@ internal static class PolicyPredicateRowEvaluator
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(metadata);
         kept = [];
-        var context = new Context(predicate, ColumnsOf(metadata));
+        if (Prepare(predicate, metadata) is not { } context)
+        {
+            return RowPredicateOutcome.Unsupported;
+        }
+
         try
         {
-            Validate(predicate.Expression, context);
+            Validate(context.Predicate.Expression, context);
             foreach (var row in rows)
             {
                 if (Passes(row, context))
@@ -70,10 +76,14 @@ internal static class PolicyPredicateRowEvaluator
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(metadata);
-        var context = new Context(predicate, ColumnsOf(metadata));
+        if (Prepare(predicate, metadata) is not { } context)
+        {
+            return false;
+        }
+
         try
         {
-            Validate(predicate.Expression, context);
+            Validate(context.Predicate.Expression, context);
             return Passes(row, context);
         }
         catch (UnsupportedPredicateException)
@@ -82,12 +92,27 @@ internal static class PolicyPredicateRowEvaluator
         }
     }
 
-    private static Dictionary<string, string> ColumnsOf(TableMetadata metadata)
+    /// <summary>Null when a value of the predicate does not fit the type of its column.</summary>
+    private static Context? Prepare(PolicyPredicate predicate, TableMetadata metadata)
     {
-        var columns = new Dictionary<string, string>(metadata.Columns.Count, StringComparer.OrdinalIgnoreCase);
+        var columns = ColumnsOf(metadata);
+        var dialect = Autheris.Application.Policy.ColumnTypedRowPolicies.DialectOf(metadata);
+        try
+        {
+            return new Context(PolicyValueTypes.Bind(predicate, name => columns.TryGetValue(name, out var column) ? column.DataType : null, dialect), columns, dialect);
+        }
+        catch (PolicyValueTypeException)
+        {
+            return null;
+        }
+    }
+
+    private static Dictionary<string, TableColumn> ColumnsOf(TableMetadata metadata)
+    {
+        var columns = new Dictionary<string, TableColumn>(metadata.Columns.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var column in metadata.Columns)
         {
-            columns[column.ColumnName] = column.ColumnName;
+            columns[column.ColumnName] = column;
         }
 
         return columns;
@@ -115,11 +140,13 @@ internal static class PolicyPredicateRowEvaluator
     {
     }
 
-    private sealed class Context(PolicyPredicate predicate, Dictionary<string, string> columns)
+    private sealed class Context(PolicyPredicate predicate, Dictionary<string, TableColumn> columns, TargetSqlDialect dialect)
     {
+        public TargetSqlDialect Dialect { get; } = dialect;
+
         public PolicyPredicate Predicate { get; } = predicate;
 
-        public Dictionary<string, string> Columns { get; } = columns;
+        public Dictionary<string, TableColumn> Columns { get; } = columns;
 
         public IReadOnlyDictionary<string, object?> Row { get; set; } = new Dictionary<string, object?>();
 
@@ -247,12 +274,12 @@ internal static class PolicyPredicateRowEvaluator
 
     private static object? ReadColumn(ColumnReference column, Context context)
     {
-        if (!context.Columns.TryGetValue(column.Name.SimpleName, out var canonical))
+        if (!context.Columns.TryGetValue(column.Name.SimpleName, out var catalogColumn))
         {
             throw new UnsupportedPredicateException();
         }
 
-        if (!context.Row.TryGetValue(canonical, out var value))
+        if (!context.Row.TryGetValue(catalogColumn.ColumnName, out var value) || !PolicyValueTypes.TryReadRowValue(value, catalogColumn.DataType, context.Dialect, out value))
         {
             throw new MissingColumnException();
         }

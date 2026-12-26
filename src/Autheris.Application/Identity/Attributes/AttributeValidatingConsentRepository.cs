@@ -127,7 +127,7 @@ public sealed class AttributeValidatingConsentRepository : IConsentRepository, I
     private async Task ValidateAsync(Consent consent, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        await _guard.EnsureMayMaterializeAsync(consent.TableIdentifier, consent.RowFilters, ct).ConfigureAwait(false);
+        await _guard.EnsureMayMaterializeAsync(consent, ct).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>

@@ -246,6 +246,37 @@ public sealed partial class ClassificationAccessResolver
     }
 
     /// <summary>
+    /// The masks of the classified columns of <paramref name="metadata"/> for a reader that holds a grant for the whole table and no unmask grant,
+    /// by the same rules as for a query. A column whose classification or mask cannot be resolved, which a query denies, is redacted completely.
+    /// </summary>
+    internal async ValueTask<ColumnMaskPolicy> ResolveUnreleasedMasksAsync(TableMetadata metadata, EffectiveColumnPolicy policy, CancellationToken ct)
+    {
+        var specs = new Dictionary<string, MaskSpec>(StringComparer.OrdinalIgnoreCase);
+        if (policy.Classifications.Count > 0)
+        {
+            var catalog = await LoadCatalogAsync(ct).ConfigureAwait(false);
+            var grant = new Consent { TableIdentifier = metadata.Identifier, Effect = ConsentEffect.Allow };
+            foreach (var column in metadata.Columns)
+            {
+                if (!policy.Classifications.TryGetValue(column.ColumnName, out var classifications) || classifications.Count == 0)
+                {
+                    continue;
+                }
+
+                var outcome = ResolveColumnForGrant(
+                    grant, column.ColumnName, column.DataType, ColumnAccessLevel.Clear, classifications,
+                    policy.MaskOverrides.GetValueOrDefault(column.ColumnName) ?? [], catalog, PolicyParameterNamer.ToTargetDialect(metadata.Dialect));
+                if (outcome.AccessLevel != ColumnAccessLevel.Clear)
+                {
+                    specs[column.ColumnName] = outcome.MaskSpec ?? _maskProvider.GetMaskSpec(null, column.ColumnName, column.DataType, metadata.Dialect);
+                }
+            }
+        }
+
+        return new ColumnMaskPolicy(specs);
+    }
+
+    /// <summary>
     /// Resolves one column under one grant. A column classification other than <c>PUBLIC</c> masks the column unless
     /// <paramref name="unmasked"/> (an active unmask grant covers the column); <c>CREDENTIALS</c> stays masked even then. An unknown
     /// or inactive classification denies the column (fail closed).

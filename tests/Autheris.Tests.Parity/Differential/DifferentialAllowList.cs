@@ -8,7 +8,7 @@ namespace Autheris.Tests.Parity.Differential;
 public sealed record AllowEntry(string Name, Func<DifferentialCase, bool> Matches, string Reason, Func<ChannelResult, bool>? ProductMatches = null);
 
 /// <summary>
-/// Intentional differences between the product and the SQLite reference (D-16). A matching case may mismatch without failing; it is
+/// Intentional differences between the product and the PostgreSQL reference (D-16). A matching case may mismatch without failing; it is
 /// recorded as an allowed difference. Every entry needs a reason that starts with <c>documented:</c> or is a <c>PARITY-GAP-NNN</c> id.
 /// </summary>
 public static class DifferentialAllowList
@@ -18,7 +18,7 @@ public static class DifferentialAllowList
         new(
             "typed_aggregation_rejects_type_invalid_aggregate",
             c => c.Channel is "GraphQl" or "WebSql" && c.RejectedByTypedAggregation,
-            "documented: the typed aggregation contract rejects an aggregate function that is invalid for the column type (AGGREGATION_INVALID_FUNCTION_FOR_TYPE); SQLite coerces the values",
+            "documented: the typed aggregation contract rejects an aggregate function that is invalid for the column type (AGGREGATION_INVALID_FUNCTION_FOR_TYPE); PostgreSQL rejects it too",
             // GraphQL answers HTTP 200 with errors[], WebSQL a 400 with the same code; only a rejection by that exact code is the contract, a wrong value or another code is a real mismatch
             r => ParityAssert.IsError(r) && r.Status < 500 && r.Code == "AGGREGATION_INVALID_FUNCTION_FOR_TYPE"),
     ];

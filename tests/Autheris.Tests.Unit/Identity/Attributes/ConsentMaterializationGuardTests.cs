@@ -28,13 +28,42 @@ public sealed class ConsentMaterializationGuardTests
             ("subjectKeyColumn", "person_oid"), ("valueColumn", "cost_center"), ("tenantColumn", "tenant_id"))
     ], []);
 
-    private static CallerAttributeConsentGuard Guard(Func<CallerAttributeSnapshot> snapshot, CallerAttributeOptions? options = null)
+    private static CallerAttributeConsentGuard Guard(Func<CallerAttributeSnapshot> snapshot, CallerAttributeOptions? options = null, TableMetadata? metadata = null)
     {
         var registry = Substitute.For<ICallerAttributeRegistry>();
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<CallerAttributeSnapshot>(snapshot()));
         var tables = Substitute.For<ITableMetadataRepository>();
+        tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(metadata);
         return new CallerAttributeConsentGuard(
             () => registry, () => tables, Microsoft.Extensions.Options.Options.Create(new GatewayOptions { CallerAttributes = options ?? Options(true) }));
+    }
+
+    [Fact]
+    public async Task LiteralThatDoesNotFitItsColumn_Refused_WithAndWithoutCallerAttributes()
+    {
+        var metadata = new TableMetadata { Identifier = Source, Columns = [new TableColumn { ColumnName = "day", DataType = "date" }] };
+        ConsentRowFilter Day(string json) => new() { ColumnName = "day", Operator = "GTE", ValueJson = json, ValueSource = "LITERAL" };
+
+        foreach (var enabled in new[] { false, true })
+        {
+            var guard = Guard(() => CallerAttributeSnapshot.Empty, Options(enabled), metadata);
+
+            await guard.EnsureMayMaterializeAsync(Source, [Day("\"2024-10-01\"")]);
+            var refused = await Should.ThrowAsync<InvalidOperationException>(async () => await guard.EnsureMayMaterializeAsync(Source, [Day("\"yesterday\"")]));
+            refused.Message.ShouldContain("day");
+        }
+    }
+
+    /// <summary>A number excludes too few rows of a text column, so a deny consent with one is refused while the same allow consent is stored.</summary>
+    [Fact]
+    public async Task NumberForATextColumn_InADenyConsent_Refused()
+    {
+        var metadata = new TableMetadata { Identifier = Source, Columns = [new TableColumn { ColumnName = "code", DataType = "varchar" }] };
+        Consent With(ConsentEffect effect) => new() { TableIdentifier = Source, Effect = effect, RowFilters = [new ConsentRowFilter { ColumnName = "code", Operator = "EQ", ValueJson = "5" }] };
+        var guard = Guard(() => CallerAttributeSnapshot.Empty, Options(false), metadata);
+
+        await guard.EnsureMayMaterializeAsync(With(ConsentEffect.Allow));
+        (await Should.ThrowAsync<RowFilterValueException>(async () => await guard.EnsureMayMaterializeAsync(With(ConsentEffect.Deny)))).Column.ShouldBe("code");
     }
 
     [Fact]

@@ -603,6 +603,75 @@ ORDER BY t.source_name, t.schema_name, t.table_name, tc.column_name, u.grantee_s
 
 `protected_since` is the last edit of the override. Where the column must stay masked for the grantee, revoke the grant and request one that names the intended columns. Do not edit the grant rows: revocation writes the ledger record and the audit entry.
 
+### 4.ak8 Row filter values that do not fit the type of their column
+
+The value of a row filter is compared with the type of the catalog column. A value that does not fit is refused when a grant or a consent manifest is saved. A stored value of that kind denies the table to the callers of the grant, also when other grants of the caller fit. The decision has the reason `ROW_POLICY_VALUE_TYPE`; the log names the table, the column and the grants, never the value.
+
+| Column | Values that fit |
+|---|---|
+| Date | `yyyy-MM-dd`, `yyyyMMdd`, or a timestamp at midnight |
+| Timestamp | an ISO 8601 text; an offset other than zero only for a column that holds an instant (`timestamptz`, `datetimeoffset`, `TIMESTAMP` of Databricks) |
+| UUID | the form with four hyphens, without braces |
+| Boolean | `true`, `false`, and the numbers 0 and 1 |
+| Number | a number, also written as a text with a decimal point |
+| Text | a text. A number only with `EQ` or `IN` in an allow grant: it selects the rows that hold exactly its text |
+
+**A number on a text column needs attention before the upgrade.** Up to 3.4.0 the database decided how to compare them. SQL Server, DuckDB and Databricks converted the column, so `GTE 1000` compared numbers and `EQ 5` also found `005`. As a text, `10000` lies between `1000` and `1999`, and a grant that excludes `5` misses `005`. Therefore `LT`, `LTE`, `GT`, `GTE` and `NEQ` with a number, and any number in a deny grant, do not fit a text column. `EQ` and `IN` of an allow grant find only rows with exactly this text. Remedy: write the value as a text and check the result, or filter on a numeric column.
+
+**Before the upgrade**, list the grants whose value does not fit (from version 3.4.0 on). PostgreSQL:
+
+```sql
+SELECT DISTINCT c.id, c.effect, t.source_name, t.schema_name, t.table_name, f.column_name, tc.data_type, f.operator, f.value_json
+FROM CONSENT_ROW_FILTERS f
+JOIN CONSENTS c ON c.id = f.consent_id AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+JOIN TABLES t ON t.id = c.table_id
+JOIN TABLE_COLUMNS tc ON tc.table_id = t.id AND LOWER(tc.column_name) = LOWER(f.column_name)
+CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(f.value_json::jsonb) = 'array' THEN f.value_json::jsonb ELSE jsonb_build_array(f.value_json::jsonb) END) AS v(e)
+WHERE UPPER(f.value_source) = 'LITERAL' AND f.filter_type = 0 AND UPPER(f.operator) <> 'LIKE' AND jsonb_typeof(e) <> 'null'
+  AND ((tc.data_type ~* 'date|timestamp' AND (jsonb_typeof(e) <> 'string'
+          OR e #>> '{}' !~ '^(\d{8}|\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})?)?)?)$'))
+    OR (tc.data_type ~* '^date$' AND e #>> '{}' ~ '[T ]\d' AND e #>> '{}' !~ '[T ]00:00(:00(\.0+)?)?(Z|[+-]00:00)?$')
+    OR (tc.data_type ~* 'date|timestamp' AND tc.data_type !~* 'offset|timestamptz|timestamp_ltz|with time zone|with local time zone'
+          AND NOT (UPPER(t.source_type) = 'DATABRICKS' AND tc.data_type ~* '^timestamp$')
+          AND e #>> '{}' ~ '\d[+-]\d{2}:\d{2}$' AND e #>> '{}' !~ '[+-]00:00$')
+    OR (tc.data_type ~* 'uuid|uniqueidentifier' AND e #>> '{}' !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+    OR (tc.data_type ~* '^(bit|bool|boolean)$' AND jsonb_typeof(e) = 'string' AND e #>> '{}' !~* '^\s*(true|false)\s*$')
+    OR (tc.data_type ~* '^(tinyint|smallint|int|integer|bigint|decimal|numeric|number|money|float|real|double)' AND jsonb_typeof(e) = 'string'
+          AND e #>> '{}' !~ '^[+-]?(\d+\.?\d*|\.\d+)$')
+    OR (tc.data_type ~* 'char|text|string|clob' AND jsonb_typeof(e) = 'number' AND (UPPER(f.operator) NOT IN ('EQ', 'IN') OR c.effect = 'DENY')))
+ORDER BY t.source_name, t.schema_name, t.table_name, f.column_name;
+```
+
+SQL Server:
+
+```sql
+SELECT DISTINCT c.id, c.effect, t.source_name, t.schema_name, t.table_name, f.column_name, tc.data_type, f.operator, f.value_json
+FROM CONSENT_ROW_FILTERS f
+JOIN CONSENTS c ON c.id = f.consent_id AND c.is_revoked = 0 AND c.valid_to > CURRENT_TIMESTAMP
+JOIN TABLES t ON t.id = c.table_id
+JOIN TABLE_COLUMNS tc ON tc.table_id = t.id AND LOWER(tc.column_name) = LOWER(f.column_name)
+CROSS APPLY OPENJSON(CASE WHEN LEFT(LTRIM(f.value_json), 1) = '[' THEN f.value_json ELSE CONCAT('[', f.value_json, ']') END) v
+WHERE UPPER(f.value_source) = 'LITERAL' AND f.filter_type = 0 AND UPPER(f.operator) <> 'LIKE' AND v.[type] <> 0
+  AND (((tc.data_type LIKE '%date%' OR tc.data_type LIKE '%timestamp%') AND (v.[type] <> 1 OR TRY_CONVERT(datetimeoffset, REPLACE(v.[value], ' ', 'T')) IS NULL
+          OR (v.[value] NOT LIKE REPLICATE('[0-9]', 8) AND v.[value] NOT LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+              AND v.[value] NOT LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]%')))
+    OR (tc.data_type = 'date' AND v.[value] LIKE '%[T ][0-9][0-9]:%' AND CAST(TRY_CONVERT(datetimeoffset, REPLACE(v.[value], ' ', 'T')) AS time) <> '00:00')
+    OR ((tc.data_type LIKE '%date%' OR tc.data_type LIKE '%timestamp%') AND tc.data_type NOT LIKE '%offset%' AND tc.data_type NOT LIKE '%timestamptz%'
+          AND tc.data_type NOT LIKE '%timestamp[_]ltz%' AND tc.data_type NOT LIKE '%with%time zone%' AND NOT (UPPER(t.source_type) = 'DATABRICKS' AND tc.data_type = 'timestamp')
+          AND v.[value] LIKE '%[0-9][+-][0-9][0-9]:[0-9][0-9]' AND v.[value] NOT LIKE '%[+-]00:00')
+    OR ((tc.data_type LIKE '%uuid%' OR tc.data_type LIKE '%uniqueidentifier%') AND (LEN(v.[value]) <> 36 OR TRY_CONVERT(uniqueidentifier, v.[value]) IS NULL))
+    OR (tc.data_type IN ('bit', 'bool', 'boolean') AND v.[type] = 1 AND LOWER(LTRIM(RTRIM(v.[value]))) NOT IN ('true', 'false'))
+    OR ((tc.data_type LIKE '%int' OR tc.data_type LIKE 'int%' OR tc.data_type LIKE 'dec%' OR tc.data_type LIKE 'num%' OR tc.data_type LIKE '%money' OR tc.data_type LIKE 'float%'
+          OR tc.data_type LIKE 'real%' OR tc.data_type LIKE 'double%') AND v.[type] = 1 AND (v.[value] LIKE '%[^0-9.+-]%' OR TRY_CONVERT(decimal(38, 10), v.[value]) IS NULL))
+    OR ((tc.data_type LIKE '%char%' OR tc.data_type LIKE '%text%' OR tc.data_type LIKE 'string%' OR tc.data_type LIKE '%clob%') AND v.[type] = 2
+          AND (UPPER(f.operator) NOT IN ('EQ', 'IN') OR c.effect = 'DENY')))
+ORDER BY t.source_name, t.schema_name, t.table_name, f.column_name;
+```
+
+Both queries are read-only. They list grants on a named table. They do not cover pattern grants and named row policies, and the PostgreSQL query does not find a date that does not exist (`2024-02-30`). Drop the condition on operator and effect in the last line to list the `EQ` and `IN` filters with a number on a text column too: they stay valid, but can select fewer rows than before.
+
+**After the upgrade**, `GET /api/v1/admin/authz/migration-report` (GatewayAdmin) lists everything that denies a table, in `rowFilterValuesThatDoNotFit`: grants including pattern grants (`GRANT`), row policies that a grant uses with parameters (`GRANT_ROW_POLICY`), row policies of write rules (`WRITE_RULE`) and mandatory row policies (`ROW_POLICY`), each with its id, table and column. `rowFilterValuesTruncated` is true above 1000 entries. Correct a value by saving the grant or the policy again.
+
 ### 4.al Aggregation group-key refusal (AGGREGATE_QUERY details)
 
 A governed aggregation that groups by a column whose type cannot be grouped is refused with the fixed `AGGREGATION_NOT_SUPPORTED` answer. Every refusal writes one Required-tier audit entry with event type `AGGREGATE_QUERY` and decision `DENY`. The details of that entry carry, in this order, `is_allowed`, `reasons`, `group_by`, `filter`, `refusal_reason` and `group_key_type_family`.

@@ -122,6 +122,16 @@ public sealed class PerCellColumnPolicy : IPerCellColumnPolicy
         return new PerCellColumnPolicy(nextTyped, Signatures, RowDependentColumns, _implicitClearMaskedPerSignature, _dialect);
     }
 
+    /// <summary>The same policy with every row scope and the narrowing predicate replaced by <paramref name="map"/>.</summary>
+    internal PerCellColumnPolicy MapScopes(Func<PolicyPredicate, PolicyPredicate> map)
+    {
+        var scopes = TypedPolicy.Signatures.Select(s => s.IsUnfiltered ? s : s with { Scope = map(s.Scope) }).ToList();
+        var narrowing = TypedPolicy.NarrowingPredicate is { } n ? map(n) : null;
+        var signatures = Signatures.Select(s => s.ScopePolicy is PolicyPredicateRowPolicy p ? s with { ScopePolicy = p.Map(map) } : s).ToList();
+        return new PerCellColumnPolicy(
+            new PerCellTablePolicy(scopes, TypedPolicy.Columns, narrowing), signatures, RowDependentColumns, _implicitClearMaskedPerSignature, _dialect);
+    }
+
     internal (
         IReadOnlyDictionary<string, ColumnAccessLevel> ColumnAccess,
         IReadOnlySet<string>? RowDependentColumns,

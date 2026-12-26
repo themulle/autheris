@@ -156,7 +156,9 @@ public sealed partial class DataProductService(
         var now = _time.GetUtcNow();
         var hash = ProductDefinitions.Hash(command.Definition);
         // A declassification belongs to one definition: any change of the definition falls back to the lineage default.
-        var columns = ProductColumnClassifier.Classify(analysis.Columns, analysis.IsPii, existing is not null && existing.DefinitionHash == hash ? existing.Columns : null);
+        var columns = ProductColumnClassifier.WithSourceProtection(
+            ProductColumnClassifier.Classify(analysis.Columns, lineage => analysis.SourceOf(lineage) is not { IsPii: false }, existing is not null && existing.DefinitionHash == hash ? existing.Columns : null),
+            analysis.SourceOf);
         var visibility = command.Visibility ?? existing?.Visibility ?? await ResolveDefaultVisibilityAsync(ct).ConfigureAwait(false);
         var defaultClass = command.DefaultClass ?? existing?.DefaultClass;
         var sourceMeta = caller.ViaSyncPath && command.SourceMeta is not null

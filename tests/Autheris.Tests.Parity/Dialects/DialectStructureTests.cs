@@ -1,11 +1,11 @@
 using Autheris.Tests.Parity.Infrastructure;
-using Autheris.Tests.Parity.Matrix;
 using Shouldly;
 
 namespace Autheris.Tests.Parity.Dialects;
 
-/// <summary>No container needed: guards that every test class bound to a container host is excluded from the SQLite job by its trait (D-15).</summary>
+/// <summary>Every test class of this project must be selected by the nightly filter (<c>Category=Parity&amp;Dialect=Container</c>); a class without the traits would run nowhere.</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class DialectStructureTests : ParityTestBase
 {
     private static IEnumerable<Type> ContainerClasses() =>
@@ -17,10 +17,10 @@ public sealed class DialectStructureTests : ParityTestBase
             && d.ConstructorArguments.Count == 2 && (string?)d.ConstructorArguments[0].Value == name && (string?)d.ConstructorArguments[1].Value == value);
 
     [Fact]
-    public void Dialect_EveryClassUsingAContainerHostCarriesTheContainerTrait()
+    public void Dialect_EveryTestClassIsSelectedByTheNightly()
     {
-        var classes = ContainerClasses().ToList();
-        classes.ShouldNotBeEmpty();
+        var classes = typeof(ParityPostgresHostFixture).Assembly.GetTypes().Where(t => t is { IsAbstract: false, IsNested: false } && t.IsSubclassOf(typeof(ParityTestBase))).ToList();
+        classes.Count.ShouldBeGreaterThan(10);
         foreach (var type in classes)
         {
             HasTrait(type, "Dialect", "Container").ShouldBeTrue(type.Name);
@@ -29,19 +29,10 @@ public sealed class DialectStructureTests : ParityTestBase
     }
 
     [Fact]
-    public void Dialect_ClassesWithoutAContainerHostDoNotCarryTheContainerTrait()
-    {
-        var container = ContainerClasses().ToHashSet();
-        typeof(ParityPostgresHostFixture).Assembly.GetTypes()
-            .Where(t => !container.Contains(t) && HasTrait(t, "Dialect", "Container"))
-            .ShouldBeEmpty();
-    }
-
-    [Fact]
     public void Dialect_SqlServerIsRegisteredPendingForEveryPairwiseCase()
     {
         var cases = Pairwise.PairwiseModel.Cases().Where(c => c.Dialect == Pairwise.PairwiseModel.SqlServer).ToList();
-        cases.Count.ShouldBe(Pairwise.PairwiseModel.Cases().Count(c => c.Dialect == Pairwise.PairwiseModel.Sqlite));
+        cases.Count.ShouldBe(Pairwise.PairwiseModel.Cases().Count(c => c.Dialect == Pairwise.PairwiseModel.Postgres));
         DialectPairwiseTests.ContainerCases().Count(r => ((string)r[1]).EndsWith("_sqlserver", StringComparison.Ordinal)).ShouldBe(cases.Count * 2);
     }
 
@@ -61,24 +52,5 @@ public sealed class DialectStructureTests : ParityTestBase
 
         ContainerClasses().ShouldContain(typeof(DialectTimeBucketSqlServerTests));
         ContainerClasses().ShouldContain(typeof(DialectTimeBucketPostgresTests));
-    }
-
-    [Fact]
-    public void Dialect_SqliteOnlyPendingReasonPassesThePendingRule()
-    {
-        PendingReasons.IsValid(DialectMatrixTests.SqliteOnlyReason, PendingReasons.FollowUpIds(PendingReasons.ReadPlan())).ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData("postgres")]
-    [InlineData("sqlserver")]
-    [InlineData("duckdb")]
-    public void Dialect_MatrixGapsAreSqliteOnly(string dialect)
-    {
-        var gaps = new Dictionary<string, string> { ["agg_sum_text|WebSql"] = "PARITY-GAP-021" };
-
-        MatrixKnownGaps.For(gaps, "agg_sum_text", MatrixChannel.WebSql, "sqlite").ShouldBe("PARITY-GAP-021");
-        MatrixKnownGaps.For(gaps, "agg_sum_text", MatrixChannel.WebSql, dialect).ShouldBeNull();
-        MatrixKnownGaps.For("agg_sum_text", MatrixChannel.WebSql, dialect).ShouldBeNull();
     }
 }

@@ -228,10 +228,10 @@ public sealed class GraphQlBoundaryChannel : IBoundaryChannel
     };
 }
 
-/// <summary>REST channel (WP2): <c>GET /api/v1/data/default/main/parity_sales</c> with <c>select</c>, <c>filter</c>, <c>orderBy</c>, <c>limit</c>, <c>offset</c>.</summary>
+/// <summary>REST channel (WP2): <c>GET /api/v1/data/default/public/parity_sales</c> with <c>select</c>, <c>filter</c>, <c>orderBy</c>, <c>limit</c>, <c>offset</c>.</summary>
 public sealed class RestChannel : IBoundaryChannel
 {
-    private const string Path = "/api/v1/data/default/main/" + ParitySeed.SalesTable;
+    private const string Path = "/api/v1/data/default/public/" + ParitySeed.SalesTable;
 
     public string Name => "Rest";
 

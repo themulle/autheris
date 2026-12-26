@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -29,8 +30,16 @@ public sealed class CallerAttributeConsentGuard : IConsentMaterializationGuard
         _options = options?.Value?.CallerAttributes ?? new CallerAttributeOptions();
     }
 
-    public async ValueTask EnsureMayMaterializeAsync(
-TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default)
+    public ValueTask EnsureMayMaterializeAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToken ct = default) =>
+        EnsureAsync(table, filters, deny: false, ct);
+
+    public ValueTask EnsureMayMaterializeAsync(Consent consent, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(consent);
+        return EnsureAsync(consent.TableIdentifier, consent.RowFilters, consent.Effect == ConsentEffect.Deny, ct);
+    }
+
+    private async ValueTask EnsureAsync(TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, bool deny, CancellationToken ct)
     {
         filters ??= Array.Empty<ConsentRowFilter>();
         ConsentRowFilterAttributeValidator.ValidateShape(filters);
@@ -43,10 +52,20 @@ TableIdentifier table, IReadOnlyList<ConsentRowFilter> filters, CancellationToke
             throw new ConsentOnAttributeSourceException();
         }
 
+        if (!hasAttribute && !filters.Any(ColumnTypedRowPolicies.IsLiteral))
+        {
+            return;
+        }
+
+        var metadata = await _tables().GetTableMetadataAsync(table, ct).ConfigureAwait(false);
         if (hasAttribute)
         {
-            var metadata = await _tables().GetTableMetadataAsync(table, ct).ConfigureAwait(false);
             ConsentRowFilterAttributeValidator.ValidateAgainstRegistry(filters, snapshot, _options, metadata);
+        }
+
+        if (metadata is not null)
+        {
+            ColumnTypedRowPolicies.EnsureFits(filters, metadata, deny);
         }
     }
 }

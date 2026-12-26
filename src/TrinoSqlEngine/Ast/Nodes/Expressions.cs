@@ -61,12 +61,17 @@ public sealed record MaskExpression(
     MaskArguments Arguments,
     string? DataType = null) : Expression;
 
+/// <summary>
+/// A named value of the client. <paramref name="ColumnType"/> is the catalog data type of the column it is compared with, set only by the
+/// governed compiler; the binder follows it where the database does not convert a text or a null by itself.
+/// </summary>
 public sealed record ParameterReference(
     string Name,
     int? PositionalIndex = null,
     bool IsSynthetic = false,
     int? ListIndex = null,
-    int? ListCount = null) : Expression;
+    int? ListCount = null,
+    string? ColumnType = null) : Expression;
 
 /// <summary>
 /// A literal of the user's query. <paramref name="ColumnType"/> is the catalog data type of the column the literal is compared with

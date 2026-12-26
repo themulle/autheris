@@ -1,6 +1,7 @@
 using System.Globalization;
 using Autheris.Application.Analytics;
 using Autheris.Domain.Exceptions;
+using TrinoSqlEngine.Ast.Security;
 
 namespace Autheris.Application.Sql.Tree;
 
@@ -144,6 +145,24 @@ public static class FilterValueCoercion
                 : throw new GatewayInvalidQueryException(InvalidValueMessage),
             _ => str
         };
+    }
+
+    /// <summary>A text with a zero character is no value of any text column (PostgreSQL cannot store it, other providers would cut the text there).</summary>
+    public static object? RejectUnstorable(object? value) =>
+        value is string text && text.Contains('\0', StringComparison.Ordinal) ? throw new GatewayInvalidQueryException(InvalidValueMessage) : value;
+
+    /// <summary>
+    /// The value a database command binds for a column of <paramref name="dataType"/>: a uuid is typed, because a database with strict types does
+    /// not compare it with a text.
+    /// </summary>
+    public static object? ForColumnType(object? value, string? dataType)
+    {
+        if (RejectUnstorable(value) is not string text || CatalogValueNormalizer.KindOf(dataType) != CatalogValueNormalizer.Kind.Uuid)
+        {
+            return value;
+        }
+
+        return Guid.TryParseExact(text, "D", out var uuid) ? uuid : throw new GatewayInvalidQueryException(InvalidValueMessage);
     }
 
     private static DateOnly CoerceDateOnly(object val)

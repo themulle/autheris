@@ -882,7 +882,8 @@ public static partial class TreeSqlCompiler
     {
         public string Column(string column) => $"{target}.{Q(context, metadata.GetColumn(column)!.ColumnName)}";
 
-        public string AddParameter(object? value) => context.AddParameter(value);
+        public string AddParameter(string column, object? value) =>
+            context.AddParameter(FilterValueCoercion.ForColumnType(value, metadata.GetColumn(column)!.DataType));
 
         public char LikeEscape => '\\';
 

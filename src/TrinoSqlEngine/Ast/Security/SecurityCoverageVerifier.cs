@@ -696,12 +696,14 @@ public sealed partial class SecurityCoverageVerifier
 
                 if (perCell is not null &&
                     column.Alias is { } colAlias &&
-                    perCell.Columns.ContainsKey(colAlias.Value) &&
+                    perCell.Columns.TryGetValue(colAlias.Value, out var coverage) &&
                     column.Expression is CaseExpression cs)
                 {
                     foreach (var when in cs.WhenClauses)
                     {
-                        if (ContainsRawMaskedColumn(when.Condition, masked))
+                        // The row scope of a grant may use a column that another grant masks or hides, like the row filter in the WHERE does. Only the
+                        // scope itself, unchanged, may do that.
+                        if (ContainsRawMaskedColumn(when.Condition, masked) && !IsGrantScope(when.Condition, coverage))
                         {
                             throw new SecurityCoverageException("A masked column is referenced inside a CASE branch condition.");
                         }
@@ -716,6 +718,11 @@ public sealed partial class SecurityCoverageVerifier
                 }
             }
         }
+
+        private static bool IsGrantScope(Expression condition, PerCellColumnCoverage coverage) =>
+            condition is SecurityPredicateExpression scope && AstReflection.Fingerprint(scope.Predicate) is { } fingerprint &&
+            (string.Equals(fingerprint, coverage.ClearConditionFingerprint, StringComparison.Ordinal) ||
+             string.Equals(fingerprint, coverage.MaskConditionFingerprint, StringComparison.Ordinal));
 
         private static bool ContainsRawMaskedColumn(SqlNode root, ImmutableHashSet<string> masked)
         {

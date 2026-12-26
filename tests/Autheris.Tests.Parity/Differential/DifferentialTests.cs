@@ -3,11 +3,12 @@ using Autheris.Tests.Parity.Infrastructure;
 namespace Autheris.Tests.Parity.Differential;
 
 /// <summary>
-/// Block E against the in-process SQLite host (D-16): the same question through the product and directly on the seed database.
+/// Block E against the PostgreSQL host (D-16): the same question through the product and directly on the seed database.
 /// The host principal has no row filter or masking on <c>parity_sales</c> and the k-anonymity minimum group size is lifted
 /// (<see cref="ParityHostSettings"/>), so the reference needs no policy of its own.
 /// </summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 [Collection(ParityHostCollection.Name)]
 public sealed class DifferentialTests(ParityHostFixture host) : ParityTestBase
 {
@@ -29,7 +30,7 @@ public sealed class DifferentialTests(ParityHostFixture host) : ParityTestBase
     [MemberData(nameof(TlpPredicates))]
     public Task Differential_Tlp(string predicateId) => ParityCell.RunAsync(
         new ParityCellInfo("differential", "WebSql", "tlp", predicateId, GapId: TlpGaps.For(predicateId)),
-        () => Tlp.RunProductAsync(host, new SqliteReference(host.DataPath), predicateId));
+        () => Tlp.RunProductAsync(host, new PostgresReference(host.DataConnectionString), predicateId));
 }
 
 /// <summary>Known gaps of the TLP cells (strict xfail); empty until a nightly run registers one.</summary>

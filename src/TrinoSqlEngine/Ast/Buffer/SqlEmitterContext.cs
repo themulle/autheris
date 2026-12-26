@@ -216,7 +216,8 @@ public sealed class SqlEmitterContext
         // The element index is part of the identity: the elements of one list are distinct slots, the same element of a list that is
         // used twice is one slot.
         long listKey = parameter.ListIndex is { } element ? element + 1L : 0L;
-        return Bind(new DedupKey(DedupKind.Client, 0, 0, parameter.Name, null, listKey, null), null, SqlParameterType.String, ParameterOrigin.ClientNamed, parameter.Name, null, parameter.ListIndex, parameter.ListCount);
+        // The compared column's type is part of it too, as for a policy value.
+        return Bind(new DedupKey(DedupKind.Client, 0, 0, parameter.Name, parameter.ColumnType, listKey, null), null, SqlParameterType.String, ParameterOrigin.ClientNamed, parameter.Name, parameter.ColumnType, parameter.ListIndex, parameter.ListCount);
     }
 
     /// <summary>

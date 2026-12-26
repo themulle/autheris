@@ -28,7 +28,7 @@ public sealed class DeclarativeRowFilterValidationTests
     {
         Table = new Table { Id = Guid.NewGuid() },
         Identifier = Orders,
-        Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "region" }],
+        Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "region" }, new TableColumn { ColumnName = "code", DataType = "varchar" }, new TableColumn { ColumnName = "day", DataType = "date" }],
     });
 
     private static DeclarativeConsentManifest Manifest(params DeclarativeRowFilter[] filters) => new("1",
@@ -67,6 +67,32 @@ public sealed class DeclarativeRowFilterValidationTests
         repo.ReplaceCalls.ShouldBe(0);
         repo.Active(DateTimeOffset.UtcNow).ShouldBeEmpty();
         audit.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>The value is judged with the type of the column and the effect of the policy, in a dry run too.</summary>
+    [Theory]
+    [InlineData("day", "EQ", "\"soon\"", "Allow", false)]
+    [InlineData("day", "EQ", "\"2024-10-01\"", "Allow", true)]
+    [InlineData("day", "LIKE", "\"2024%\"", "Allow", false)]
+    [InlineData("code", "GTE", "1000", "Allow", false)]
+    [InlineData("code", "EQ", "5", "Allow", true)]
+    [InlineData("code", "EQ", "5", "Deny", false)]
+    public async Task ValueThatDoesNotFitTheColumn_IsRejected(string column, string op, string valueJson, string effect, bool accepted)
+    {
+        var svc = new DeclarativeConsentApplyService(Tables(), new FakeConsentRepository(), new InMemoryAuditLogRepository());
+        var manifest = Manifest(new DeclarativeRowFilter(column, op, "string", valueJson));
+        manifest = manifest with { Policies = [manifest.Policies[0] with { Effect = effect }] };
+
+        var error = await Record.ExceptionAsync(() => svc.ApplyManifestAsync(Admin(), manifest, dryRun: true));
+
+        if (accepted)
+        {
+            error.ShouldBeNull();
+        }
+        else
+        {
+            error.ShouldBeOfType<DeclarativeManifestValidationException>().Violation.ShouldBe(DeclarativeManifestViolation.RowFilterValue);
+        }
     }
 
     [Fact]

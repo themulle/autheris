@@ -5,6 +5,7 @@ namespace Autheris.Tests.Parity.Pairwise;
 
 /// <summary>Generator and model tests (no host): determinism, pair coverage, budget, constraints (D-14).</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class PairwiseTests : ParityTestBase
 {
     private const int Seed = 20261023;
@@ -44,7 +45,6 @@ public sealed class PairwiseTests : ParityTestBase
         PairwiseExecutor.RenderGroupKey("year", PairwiseModel.Postgres).ShouldBe("EXTRACT(YEAR FROM sale_date)");
         PairwiseExecutor.RenderGroupKey("month", PairwiseModel.Postgres)!.ShouldContain("to_char");
         PairwiseExecutor.RenderGroupKey("day", PairwiseModel.Postgres)!.ShouldContain("YYYY-MM-DD");
-        PairwiseExecutor.RenderGroupKey("year", PairwiseModel.Sqlite)!.ShouldContain("strftime");
         PairwiseExecutor.RenderGroupKey("none", PairwiseModel.Postgres).ShouldBeNull();
     }
 
@@ -54,7 +54,7 @@ public sealed class PairwiseTests : ParityTestBase
         var cases = PairwiseModel.Cases(Seed);
         cases.Count.ShouldBeLessThanOrEqualTo(400);
         cases.Select(c => c.Id).Distinct().Count().ShouldBe(cases.Count);
-        // far fewer than the full cartesian product (6 x 6 x 9 x 6 x 3 = 5832)
+        // far fewer than the full cartesian product (6 x 6 x 9 x 6 x 2 = 3888)
         cases.Count.ShouldBeLessThan(PairwiseModel.AllFactors.Aggregate(1, (n, f) => n * f.Values.Count) / 10);
         Console.WriteLine($"pairwise: {cases.Count} cases, seed {ParityEnvironment.Seed}");
     }
@@ -95,7 +95,7 @@ public sealed class PairwiseTests : ParityTestBase
     [Fact]
     public void Pairwise_EveryCaseHasAnOracleExpectation()
     {
-        foreach (var c in PairwiseModel.Cases(Seed).Where(c => c.Dialect == PairwiseModel.Sqlite && !PairwiseModel.IsInvalidCombination(c.Aggregate, c.Type)))
+        foreach (var c in PairwiseModel.Cases(Seed).Where(c => c.Dialect == PairwiseModel.Postgres && !PairwiseModel.IsInvalidCombination(c.Aggregate, c.Type)))
         {
             var (columns, actual, rows) = PairwiseExecutor.Expected(c, web: true);
             actual.Length.ShouldBe(columns.Length, c.Id);

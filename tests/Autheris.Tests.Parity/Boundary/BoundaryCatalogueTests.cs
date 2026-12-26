@@ -6,6 +6,7 @@ namespace Autheris.Tests.Parity.Boundary;
 
 /// <summary>Pure unit tests of the shared boundary catalogue (D-10). No host needed.</summary>
 [Trait("Category", "Parity")]
+[Trait("Dialect", "Container")]
 public sealed class BoundaryCatalogueTests : ParityTestBase
 {
     [ParityFact]

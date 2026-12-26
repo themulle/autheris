@@ -535,7 +535,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return [];
         }
 
-        return ExtractProjectedRows(samplesJson, maxRows, visibleColumns, maskColumns.Count > 0 ? maskColumns : null, table);
+        return ExtractProjectedRows(samplesJson, maxRows, visibleColumns, maskColumns.Count > 0 ? maskColumns : null, effective);
     }
 
     private static bool IsRestrictedImportColumn(
@@ -620,7 +620,7 @@ public sealed class DiscoveryArtifactService : IDiscoveryArtifactService
             return [];
         }
 
-        return ExtractProjectedRows(samplesJson, maxRows, visibleColumns, maskColumns, table);
+        return ExtractProjectedRows(samplesJson, maxRows, visibleColumns, maskColumns, decision.ColumnPolicy?.ApplyTo(table) ?? table);
     }
 
     private IReadOnlyList<IReadOnlyDictionary<string, object?>> ExtractProjectedRows(

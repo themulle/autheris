@@ -52,6 +52,25 @@ public class DmlErrorSanitizerTests
         Assert.DoesNotContain("FK_", mapped.ToString());
     }
 
+    private sealed class PostgresError(string sqlState, string routine) : DbException("operator does not exist: date = VICTIM-KEY-42")
+    {
+        public override string? SqlState { get; } = sqlState;
+
+        public string Routine { get; } = routine;
+    }
+
+    [Fact]
+    public void Operands_whose_types_do_not_match_are_an_error_of_the_statement()
+    {
+        AssertGeneric(DmlErrorSanitizer.Map(TargetSqlDialect.PostgreSql, new PostgresError("42883", "op_error")), GovernedSqlErrorCodes.TypeMismatch);
+        AssertGeneric(DmlErrorSanitizer.Map(TargetSqlDialect.PostgreSql, new PostgresError("42804", "select_common_type")), GovernedSqlErrorCodes.TypeMismatch);
+        AssertGeneric(DmlErrorSanitizer.Map(TargetSqlDialect.SqlServer, new NumberedException(206, Leaky)), GovernedSqlErrorCodes.TypeMismatch);
+        AssertGeneric(DmlErrorSanitizer.Map(TargetSqlDialect.Oracle, new NumberedException(932, Leaky)), GovernedSqlErrorCodes.TypeMismatch);
+
+        // A function that does not exist has the same SQLSTATE; it is a defect of the gateway or the source.
+        AssertGeneric(DmlErrorSanitizer.Map(TargetSqlDialect.PostgreSql, new PostgresError("42883", "ParseFuncOrColumn")), GovernedSqlErrorCodes.ProviderError);
+    }
+
     [Fact]
     public void SqlServer547_WithAnUnknownMessageClass_IsNotGuessed_ButStillMapsToAGenericError()
     {

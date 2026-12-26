@@ -3,7 +3,7 @@ using Autheris.Tests.Parity.Matrix;
 namespace Autheris.Tests.Parity.Differential;
 
 /// <summary>
-/// One differential case (D-16): the question as plain SQLite SQL for the reference and as a channel request for the product.
+/// One differential case (D-16): the question as plain PostgreSQL for the reference and as a channel request for the product.
 /// <paramref name="ProductColumns"/> names the product columns when they differ from the reference aliases (GraphQL group keys).
 /// </summary>
 public sealed record DifferentialCase(

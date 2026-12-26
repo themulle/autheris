@@ -164,6 +164,19 @@ public sealed class SubgraphResultAuthorizerSecurityTests
         root.GetProperty("data").GetProperty("customer").GetProperty("reach").GetString().ShouldBe("[MASKED:MASK_PHONE]");
     }
 
+    /// <summary>The mask is the one of the decision, which knows the overrides of the deployment; the catalog entry knows the global rule only.</summary>
+    [Fact]
+    public async Task Masked_field_uses_the_masking_rule_of_the_decision()
+    {
+        var overridden = EffectiveColumnPolicy.Of(CustomersMetadata()) with { MaskingRules = new Dictionary<string, MaskingRule> { ["phone_number"] = new() { RuleType = "NULLIFY" } } };
+        var pdp = new FakeDecisionPoint(_ => Allow(("phone_number", ColumnAccessLevel.Mask)) with { ColumnPolicy = overridden });
+        var options = Options(new Dictionary<string, string>(StringComparer.Ordinal) { ["contact"] = "phone_number" });
+
+        var (root, _) = await ExecuteAsync(options, pdp, "{ customer { contact } }");
+
+        root.GetProperty("data").GetProperty("customer").GetProperty("contact").GetString().ShouldBe("[MASKED:NULLIFY]");
+    }
+
     [Fact]
     public async Task Field_without_catalog_column_is_redacted_not_returned_clear()
     {

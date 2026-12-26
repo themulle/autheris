@@ -46,6 +46,7 @@ public sealed class ProductAvailabilityTests : IDisposable
     private readonly IDistributedClusterStateProvider _cluster;
     private int _leaseAttempts;
     private bool _segmentIsProtected;
+    private string? _segmentMask;
     private TableCacheManager _cache;
 
     public ProductAvailabilityTests()
@@ -337,6 +338,34 @@ public sealed class ProductAvailabilityTests : IDisposable
         stale.AsOf.ShouldBe(loadedAt);
     }
 
+    /// <summary>The stored rows were masked by the old rule, so they are loaded again and never serve as a fallback, although no class changed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Result_is_not_served_after_the_mask_of_a_base_column_changed(bool sourceDown)
+    {
+        await _h.Service.PutAsync(new ProductPutRequest(
+            _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_view", DataProductKind.View, "SELECT id, segment FROM crm.public.customers", ProductHarness.Bob,
+            new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10)));
+        (await ReadAsync()).ShouldBe("1,2");
+        (await ReadAsync()).ShouldBe("1,2");
+        var loads = _runner.Calls;
+
+        _segmentMask = "another mask";
+        _runner.Failure = _ => sourceDown ? new InvalidOperationException("source down") : null;
+
+        (await ReadAsync()).ShouldBe(ProductErrorCodes.DefinitionChanged);
+        if (sourceDown)
+        {
+            (await ReadAsync()).ShouldNotBe("1,2");
+        }
+        else
+        {
+            (await ReadAsync()).ShouldBe("1,2");
+            _runner.Calls.ShouldBe(loads + 1);
+        }
+    }
+
     [Theory]
     [InlineData(LoadMode.Live, false)]
     [InlineData(LoadMode.Live, true)]
@@ -571,7 +600,7 @@ public sealed class ProductAvailabilityTests : IDisposable
             store,
             new ProductLoadService(
                 _h.Store, _runner, store, catalog, _cluster, _h.Audit, _time, catalogStore: _h.CatalogObjects, baseObjects: _baseObjects,
-                escalator: new ProductColumnClassEscalator(new SwitchableColumns(() => _segmentIsProtected))),
+                escalator: new ProductColumnClassEscalator(new SwitchableColumns(() => _segmentIsProtected, () => _segmentMask))),
             new TableCacheManager(catalog, store, Options.Create(_options), timeProvider: _time));
     }
 
@@ -658,10 +687,10 @@ public sealed class ProductAvailabilityTests : IDisposable
             inner.EnsureUnchangedAsync(table, decidedBinding, ct);
     }
 
-    private sealed class SwitchableColumns(Func<bool> segmentIsProtected) : IProductCatalogColumns
+    private sealed class SwitchableColumns(Func<bool> segmentIsProtected, Func<string?> segmentMask) : IProductCatalogColumns
     {
         public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<CatalogColumnInfo>?>(
-                [new("id", "bigint", false), new("total", "numeric", false), new("segment", "varchar", segmentIsProtected())]);
+                [new("id", "bigint", false), new("total", "numeric", false), new("segment", "varchar", segmentIsProtected()) { Protection = segmentMask() }]);
     }
 }

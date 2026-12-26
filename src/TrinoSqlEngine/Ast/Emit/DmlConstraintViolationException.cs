@@ -90,8 +90,35 @@ public static class DmlErrorSanitizer
             if (IsDataError(dialect, current)) return new GovernedSqlException(GovernedSqlErrorCodes.DataError, dialect);
         }
 
+        for (Exception? current = error; current is not null; current = current.InnerException)
+        {
+            if (IsTypeMismatch(dialect, current)) return new GovernedSqlException(GovernedSqlErrorCodes.TypeMismatch, dialect);
+        }
+
         return new GovernedSqlException(GovernedSqlErrorCodes.ProviderError, dialect);
     }
+
+    /// <summary>
+    /// Provider codes of operands whose types the database does not relate: SQL Server 206 (operand type clash), 402 and 529, Oracle ORA-00932,
+    /// PostgreSQL 42804, 42846 and 42883 of an operator, the DuckDB binder message and the Databricks DATATYPE_MISMATCH error class.
+    /// </summary>
+    private static bool IsTypeMismatch(TargetSqlDialect dialect, Exception error) => dialect switch
+    {
+        TargetSqlDialect.SqlServer => Number(error) is 206 or 402 or 529,
+        TargetSqlDialect.Oracle => Number(error) == 932,
+        // 42883 also reports a function that does not exist, which is a defect of the gateway or the source: only the operator routine counts.
+        TargetSqlDialect.PostgreSql => (error is DbException db ? db.SqlState : StringProperty(error, "SqlState")) switch
+        {
+            "42804" or "42846" => true,
+            "42883" => StringProperty(error, "Routine") == "op_error",
+            _ => false
+        },
+        TargetSqlDialect.DuckDb => error.Message.Contains("Binder Error", StringComparison.Ordinal) &&
+                                   (error.Message.Contains("Cannot compare values of type", StringComparison.Ordinal) ||
+                                    error.Message.Contains("Cannot mix values of type", StringComparison.Ordinal)),
+        TargetSqlDialect.Databricks => error.Message.Contains("DATATYPE_MISMATCH", StringComparison.Ordinal),
+        _ => false
+    };
 
     /// <summary>
     /// Provider error numbers and codes of an unknown column: SQL Server 207, Oracle ORA-00904, PostgreSQL 42703, a generic provider result code with

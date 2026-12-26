@@ -18,7 +18,7 @@ public sealed class ParityPostgresCollection : ICollectionFixture<ParityPostgres
 }
 
 /// <summary>
-/// Container dialect host (D-15, block B): a PostgreSQL 16 Testcontainers instance seeded with the same rows as the SQLite file (PostgreSQL
+/// Container dialect host (D-15, block B): a PostgreSQL 16 Testcontainers instance seeded with the same rows as <see cref="ParitySeed"/> (PostgreSQL
 /// DDL), registered as source <c>default</c> in schema <c>public</c>. Used only by the <c>parity-dialects</c> job (trait
 /// <c>Dialect=Container</c>); it is never run locally. SQL Server is registered Pending (plan section 6).
 /// </summary>

@@ -470,6 +470,7 @@ public static class SqlCompilerErrorMapper
         GovernedSqlErrorCodes.ConstraintViolation => Of(409, code),
         GovernedSqlErrorCodes.AffectedRowsLimit => Of(422, code),
         GovernedSqlErrorCodes.DataError => Of(422, code),
+        GovernedSqlErrorCodes.TypeMismatch => Of(400, code),
         // Issue #277: SQL Server MAXRECURSION (530) and Oracle cycle detection (ORA-32044) end a recursive statement; a limit, like the
         // compile-time limits (422), with the fixed message and no limit kind.
         GovernedSqlErrorCodes.LimitExceeded => Of(422, code),

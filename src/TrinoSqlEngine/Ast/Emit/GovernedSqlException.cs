@@ -8,6 +8,9 @@ public static class GovernedSqlErrorCodes
     public const string ConstraintViolation = "DML_CONSTRAINT_VIOLATION";
     public const string DataError = "SQL_DATA_ERROR";
     public const string ProviderError = "SQL_PROVIDER_ERROR";
+
+    /// <summary>The statement compares or combines values whose types the database does not relate, for example a date with a number (400).</summary>
+    public const string TypeMismatch = "SQL_TYPE_MISMATCH";
     public const string CheckOptionViolation = "DML_CHECK_OPTION_VIOLATION";
     public const string CheckedExecutionRequired = "DML_CHECKED_EXECUTION_REQUIRED";
 
@@ -110,6 +113,7 @@ public static class GovernedSqlErrorCodes
         CheckOptionViolation => "The statement wrote a row that the row policy does not permit.",
         CheckedExecutionRequired => "The statement must run through the checked DML executor.",
         ProviderError => "The data source could not execute the statement.",
+        TypeMismatch => "The statement compares or combines values of types that do not match. Use a literal or a parameter of the type of the column.",
         SyntaxError => "Invalid SQL syntax.",
         ParameterMissing => "A required statement parameter was not supplied.",
         ConstructNotSupported => "The statement uses a construct that is not supported.",

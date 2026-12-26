@@ -227,7 +227,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         if (request.Operation is AccessOperation.Insert or AccessOperation.Update or AccessOperation.Delete)
         {
-            return (await RowPolicyConflict.DenyAsync(table, DecideWriteAsync(request, ct)).ConfigureAwait(false)).WithSettledColumns(metadata) with { ColumnPolicy = columnPolicy };
+            return ColumnTypedRowPolicies.Apply((await RowPolicyConflict.DenyAsync(table, DecideWriteAsync(request, ct)).ConfigureAwait(false)).WithSettledColumns(metadata), metadata).LoggedMisfit(_logger) with { ColumnPolicy = columnPolicy };
         }
 
         var roles = subject.Roles;
@@ -267,7 +267,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 ColumnPolicy = columnPolicy
             };
 
-            var decision = await RowPolicyConflict.DenyAsync(table, new(_policy.DecideAsync(query, ct))).ConfigureAwait(false);
+            var decision = (await RowPolicyConflict.DenyAsync(table, new(_policy.DecideAsync(query, ct))).ConfigureAwait(false)).LoggedMisfit(_logger);
             if (isProduct)
             {
                 // Definer semantics: the policy above only looked at grants, denies and hard row policies of the product object itself.

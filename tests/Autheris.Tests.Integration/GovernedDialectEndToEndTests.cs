@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Tests.Common;
 using Autheris.Application.DataSources;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Application.Common.Interfaces;

@@ -3,13 +3,13 @@ using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Autheris.Tests.Parity.Infrastructure;
 
-/// <summary>A running parity host (SQLite in-process or a container dialect); channels only need an authenticated client.</summary>
+/// <summary>A running parity host (PostgreSQL or SQL Server); channels only need an authenticated client.</summary>
 public interface IParityHost
 {
     HttpClient CreateClient();
 }
 
-/// <summary>Settings shared by every parity host (SQLite and container dialects). Test auth is enabled only here (SEC-PAR-03).</summary>
+/// <summary>Settings shared by every parity host . Test auth is enabled only here (SEC-PAR-03).</summary>
 public static class ParityHostSettings
 {
     public static void Apply(IWebHostBuilder b, string governanceConnectionString)
@@ -35,6 +35,14 @@ public static class ParityHostSettings
         b.UseSetting("Gateway:Insecure:danger_bypass_consent_checks", "true");
         b.UseSetting("Gateway:Mcp:Enabled", "true");
         b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
+    }
+
+    /// <summary>A PostgreSQL source whose tables lie in <see cref="Seed.ParitySeed.Schema"/>.</summary>
+    public static void AddPostgresSource(IWebHostBuilder b, string name, string connectionString)
+    {
+        b.UseSetting($"Gateway:DataSources:Connections:{name}:Provider", "PostgreSql");
+        b.UseSetting($"Gateway:DataSources:Connections:{name}:DefaultSchema", Seed.ParitySeed.Schema);
+        b.UseSetting($"Gateway:DataSources:Connections:{name}:ConnectionString", connectionString);
     }
 
     public static HttpClient CreateClient(WebApplicationFactory<Program> factory, string roles = "Reader", string tenant = "tenant_parity")

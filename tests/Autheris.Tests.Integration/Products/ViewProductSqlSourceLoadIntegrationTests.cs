@@ -49,6 +49,45 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task View_product_over_a_table_with_a_protected_column_loads_the_masked_values()
+    {
+        var product = await _host.SeedViewAsync("customer_view", "SELECT id, iban FROM default.main.customers", grant: true);
+
+        (await _host.ReadIdsAsync(product)).ShouldBe(["1", "2"]);
+        var (status, body) = await _host.SqlAsync($"SELECT id, iban FROM {product.ObjectName}");
+        using (body)
+        {
+            status.ShouldBe(HttpStatusCode.OK, body.RootElement.ToString());
+            body.RootElement.ToString().ShouldNotContain("DE8937040044053201");
+        }
+    }
+
+    /// <summary>
+    /// The load applies the same column policy as a query, with the mask overrides of the deployment: a column that only such an override masks,
+    /// and a column whose rule it makes stricter. The column is declassified so that the reader sees what the load stored.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("staff", "margin", "4711")]
+    [InlineData("partners", "iban", "3001")]
+    public async Task Load_applies_the_mask_overrides_of_the_deployment(string table, string column, string shown)
+    {
+        await _host.OverrideMaskAsync(table, column, MaskFunction.Nullify);
+        var product = await _host.SeedViewAsync($"{table}_view", $"SELECT id, {column} FROM default.main.{table}", grant: false, load: false);
+        product.Created.Columns.Single(c => c.Name == column).Class.ShouldBe(ProductColumnClass.PiiMasked);
+
+        await _host.DeclassifyAsync(product, column);
+        var (status, body) = await _host.SqlAsync($"SELECT id, {column} FROM {product.ObjectName}");
+        using (body)
+        {
+            status.ShouldBe(HttpStatusCode.OK, body.RootElement.ToString());
+            body.RootElement.ToString().ShouldNotContain(shown);
+            FederatedVirtualFilterWebApiFixture.RowsOf(body.RootElement).Select(r => r[column]?.ToString()).ShouldAllBe(v => string.IsNullOrEmpty(v));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Caller_without_a_product_grant_cannot_read_the_loaded_product()
     {
         var product = await _host.SeedViewAsync("sales_view_ungranted", "SELECT id, region, amount FROM default.main.sales", grant: false);
@@ -145,6 +184,12 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             var source = PostgresDataSource.Create("vpsrc", """
                 CREATE TABLE sales (id INTEGER PRIMARY KEY, region TEXT, amount NUMERIC(12,2));
                 INSERT INTO sales VALUES (1, 'North', 10.00), (2, 'South', 20.00), (3, 'North', 30.00);
+                CREATE TABLE customers (id INTEGER PRIMARY KEY, iban TEXT);
+                INSERT INTO customers VALUES (1, 'DE89370400440532013000'), (2, 'DE89370400440532013001');
+                CREATE TABLE staff (id INTEGER PRIMARY KEY, margin TEXT);
+                INSERT INTO staff VALUES (1, '4711');
+                CREATE TABLE partners (id INTEGER PRIMARY KEY, iban TEXT);
+                INSERT INTO partners VALUES (1, 'DE89370400440532013001');
                 CREATE TABLE secrets (id INTEGER PRIMARY KEY, secret TEXT);
                 INSERT INTO secrets VALUES (1, 'hidden');
                 """);
@@ -176,6 +221,9 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
             await RegisterCatalogAsync("sales", ("id", "integer"), ("region", "varchar"), ("amount", "decimal"));
             await RegisterCatalogAsync("secrets", ("id", "integer"), ("secret", "varchar"));
+            await RegisterCatalogAsync("staff", ("id", "integer"), ("margin", "varchar"));
+            await RegisterMaskedAsync("partners", new() { ["iban"] = new MaskingRule { RuleType = "PARTIAL_MASK", KeepSuffix = 4 } }, ("id", "integer"), ("iban", "varchar"));
+            await RegisterMaskedAsync("customers", new() { ["iban"] = new MaskingRule { RuleType = "PARTIAL_MASK", KeepSuffix = 4 } }, ("id", "integer"), ("iban", "varchar"));
         }
 
         public Task DisposeAsync()
@@ -217,7 +265,9 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             }
         }
 
-        private async Task RegisterCatalogAsync(string table, params (string Name, string Type)[] columns)
+        private Task RegisterCatalogAsync(string table, params (string Name, string Type)[] columns) => RegisterMaskedAsync(table, [], columns);
+
+        private async Task RegisterMaskedAsync(string table, Dictionary<string, MaskingRule> masks, params (string Name, string Type)[] columns)
         {
             using var scope = Services.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
@@ -236,6 +286,7 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 },
                 Identifier = new TableIdentifier("default", "main", table),
                 Columns = columns.Select(c => new TableColumn { TableId = id, ColumnName = c.Name, DataType = c.Type }).ToList(),
+                ColumnMaskingRules = masks,
             });
         }
 
@@ -257,6 +308,33 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             }
 
             return handle;
+        }
+
+        public async Task OverrideMaskAsync(string table, string column, MaskFunction function)
+        {
+            var metadata = (await Services.GetRequiredService<ITableMetadataRepository>().GetTableMetadataAsync(new TableIdentifier("default", "main", table)))!;
+            await Services.GetRequiredService<IClassificationRepository>().UpsertColumnMaskOverrideAsync(new ColumnMaskOverride
+            {
+                Scope = ClassificationScopes.Local,
+                TableColumnId = metadata.GetColumn(column)!.Id.ToString(),
+                MaskFunction = function,
+                UpdatedBy = "test",
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+        }
+
+        /// <summary>Shows the stored values of a column to every reader of the product, loads it and grants it to the test caller.</summary>
+        public async Task DeclassifyAsync(ProductHandle handle, string column)
+        {
+            var name = handle.Created.Name;
+            var declassified = handle.Created with
+            {
+                Version = handle.Created.Version + 1,
+                Columns = [.. handle.Created.Columns.Select(c => c.Name != column ? c : c with { Class = ProductColumnClass.NonPii, DeclassifiedBy = Admin.Value, DeclassificationReason = "Reviewed for this report." })],
+            };
+            (await Services.GetRequiredService<IDataProductRepository>().ReplaceProductAsync(declassified, handle.Created.Version, definitionRevision: null)).ShouldNotBeNull();
+            await Services.GetRequiredService<ProductLoadService>().LoadAsync(declassified);
+            await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.DomainSchema(), ProductSchema + ProductSource.Separator + name));
         }
 
         public Task LoadAsync(ProductHandle handle) => Services.GetRequiredService<ProductLoadService>().LoadAsync(handle.Created);

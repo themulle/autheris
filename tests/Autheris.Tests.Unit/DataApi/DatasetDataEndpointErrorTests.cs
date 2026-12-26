@@ -59,6 +59,17 @@ public sealed class DatasetDataEndpointErrorTests
         raw.ShouldNotContain("paramNameXyz");
     }
 
+    /// <summary>A filter above the length limit of the parser arrives as this exception.</summary>
+    [Fact]
+    public async Task InvalidFilter_Is400InvalidQuery_WithFixedMessage()
+    {
+        var (status, body, raw) = await RunAsync(new GatewayInvalidQueryException("The filter exceeds 65536 characters."));
+
+        status.ShouldBe(400);
+        body.GetProperty("code").GetString().ShouldBe("INVALID_QUERY");
+        raw.ShouldNotContain("65536");
+    }
+
     [Fact]
     public async Task TableNotFound_Is403AccessDenied_WithoutExceptionText_SEC_PG_14()
     {

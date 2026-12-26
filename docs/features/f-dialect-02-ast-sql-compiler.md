@@ -258,6 +258,7 @@ The client message is always the fixed message of the code; it never contains `E
 | `DmlConstraintViolationException` | 409 | `DML_CONSTRAINT_VIOLATION` |
 | `DmlAffectedRowsLimitException` | 422 | `DML_AFFECTED_ROWS_LIMIT` |
 | `GovernedSqlException` `SQL_DATA_ERROR` | 422 | `SQL_DATA_ERROR` |
+| `GovernedSqlException` `SQL_TYPE_MISMATCH` | 400 | `SQL_TYPE_MISMATCH` |
 | `GovernedSqlException` `SQL_PROVIDER_ERROR` | 502 | `SQL_PROVIDER_ERROR` |
 | `CheckedExecutionRequiredException` (gateway defect) | 500 | `DML_CHECKED_EXECUTION_REQUIRED` |
 | `WebSqlPolicyException` `DML_NOT_SUPPORTED_FOR_SOURCE` (DML on a source without a transaction, Databricks) | 403 | `DML_NOT_SUPPORTED_FOR_SOURCE` |
@@ -280,9 +281,10 @@ The client message is always the fixed message of the code; it never contains `E
 |---|---|---|---|---|
 | `DML_CONSTRAINT_VIOLATION` | 2627, 2601 (unique); 547 (check or foreign key, by message class); 515 (not null); 8672 (merge) | SQLSTATE 23505, 23503, 23502, 23514, 21000 | 1, 2291, 2292, 1400, 1407, 2290, 30926 | `DELTA_*` constraint and merge classes |
 | `SQL_DATA_ERROR` | 2628, 8152, 245, 8114, 8115, 242, 241, 220, 232, 295, 9803 | SQLSTATE class 22 | 12899, 1722, 1858, 1861, 1840, 1843, 1438, 1401, 1476, 6502, 1830 | `CAST_INVALID_INPUT`, `CAST_OVERFLOW`, `ARITHMETIC_OVERFLOW`, `NUMERIC_VALUE_OUT_OF_RANGE`, `INVALID_ARRAY_INDEX`, `DELTA_EXCEED_CHAR_VARCHAR_LIMIT` |
+| `SQL_TYPE_MISMATCH` | 206, 402, 529 | SQLSTATE 42804, 42846, and 42883 of an operator | 932 | `DATATYPE_MISMATCH` |
 | `SQL_PROVIDER_ERROR` | every other error | every other error | every other error | every other error |
 
-DuckDB errors are classified by their provider error classes and message patterns into the same three results.
+DuckDB errors are classified by their provider error classes and message patterns into the same four results.
 
 ## 6. Audit and Startup
 

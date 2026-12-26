@@ -81,7 +81,8 @@ public sealed class GraphQlSpecModel
             return string.Empty;
         }
 
-        var leaf = named.Fields.FirstOrDefault(f => _types.GetValueOrDefault(f.Type.NamedType) is not { Kind: "OBJECT" or "INTERFACE" or "UNION" });
+        // A row of a flat aggregation needs an aggregate, not only group columns; its count exists for every table.
+        var leaf = (type.NamedType.EndsWith("_group_row", StringComparison.Ordinal) ? named.Fields.FirstOrDefault(f => f.Name == "count") : null) ?? named.Fields.FirstOrDefault(f => _types.GetValueOrDefault(f.Type.NamedType) is not { Kind: "OBJECT" or "INTERFACE" or "UNION" });
         return leaf is null ? " { __typename }" : $" {{ {leaf.Name} }}";
     }
 
