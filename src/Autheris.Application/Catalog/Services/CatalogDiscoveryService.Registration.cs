@@ -60,7 +60,7 @@ public sealed partial class CatalogDiscoveryService
              !string.IsNullOrEmpty(request.Auth.ClientSecret) ||
              !string.IsNullOrEmpty(request.Auth.SecretRef));
 
-        var datasourceId = $"ds-{Guid.NewGuid():N}";
+        var datasourceId = $"ds-{Guid.NewGuid():D}";
 
         var resolvedConn = Autheris.Application.Sql.Services.SqlDataSourceResolver.ResolveConnectionOptions(_gatewayOptions, request.Domain)
             ?? Autheris.Application.Sql.Services.SqlDataSourceResolver.ResolveConnectionOptions(_gatewayOptions, request.Name);

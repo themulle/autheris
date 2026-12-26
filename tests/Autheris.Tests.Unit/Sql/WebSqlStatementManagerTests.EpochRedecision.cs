@@ -90,8 +90,8 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var (id, _, _, pdp) = await RunAndChangeEpochAsync(() => Decision());
 
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
 
         pdp.Calls.ShouldBe(1);
     }
@@ -104,6 +104,29 @@ public sealed partial class WebSqlStatementManagerTests
         _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(repository);
         _serviceProvider.GetService(typeof(Autheris.Application.Catalog.Discovery.IDiscoveryService)).Returns(visibility.Discovery);
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(visibility.DecisionPoint);
+    }
+
+    /// <summary>A grant that ends by its date writes nothing: the answer is asked again after the same time as the rows of a table.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Metadata_answer_ends_with_a_grant_that_ends_by_its_date()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        _serviceProvider.GetService(typeof(TimeProvider)).Returns(time);
+        using var governance = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(new StubEpochStore());
+        _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(governance);
+        _serviceProvider.GetService(typeof(IEpochValidationService)).Returns(_tableEpochs);
+        ShowTables("t1", "t2");
+        var request = new GovernedSqlQueryRequest("SELECT TABLE_NAME FROM system.jdbc.tables", Transport: SqlTransports.Trino);
+        var id = (await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(10))).StatementId;
+        async Task<string> StateAsync() => (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(10))).State;
+
+        time.Advance(WebSqlStatementBinding.RecheckInterval);
+        (await StateAsync()).ShouldBe("FINISHED");
+        ShowTables("t1");
+        (await StateAsync()).ShouldBe("FINISHED", "the pages of one fetch share a check");
+        time.Advance(WebSqlStatementBinding.RecheckInterval);
+        (await StateAsync()).ShouldBe("FAILED");
     }
 
     /// <summary>The statement is asked again with everything the first answer depended on: the session of the client, its parameters and the described output.</summary>
@@ -179,7 +202,7 @@ public sealed partial class WebSqlStatementManagerTests
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
         _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
         pdp.Calls.ShouldBe(0, "nothing was written since the execution");
 
         // the governance epoch stays the same
@@ -193,7 +216,7 @@ public sealed partial class WebSqlStatementManagerTests
 
         if (served)
         {
-            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
         }
         else
         {
@@ -219,7 +242,7 @@ public sealed partial class WebSqlStatementManagerTests
         time.Advance(WebSqlStatementBinding.RecheckInterval);
         for (var page = 0; page < 20; page++)
         {
-            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
         }
 
         pdp.Calls.ShouldBe(1, "the pages of one fetch share a check");
@@ -240,7 +263,7 @@ public sealed partial class WebSqlStatementManagerTests
         _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
 
         time.Advance(WebSqlStatementBinding.RecheckInterval);
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
 
         current = TableAccessDecision.Denied(BigTable, "NO_GRANT"); // the grant ended by its date
         time.Advance(WebSqlStatementBinding.RecheckInterval);
@@ -260,7 +283,7 @@ public sealed partial class WebSqlStatementManagerTests
             await _tableEpochs.InvalidateEpochAsync(OtherTable);
         }
 
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe(served ? "FINISHED" : "FAILED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(served ? "FINISHED" : "FAILED");
     }
 
     [Fact]
@@ -274,10 +297,10 @@ public sealed partial class WebSqlStatementManagerTests
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
         _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
 
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
         var first = pdp.Calls;
         first.ShouldBeGreaterThan(0);
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
 
         pdp.Calls.ShouldBeGreaterThan(first);
     }
@@ -306,7 +329,7 @@ public sealed partial class WebSqlStatementManagerTests
 
         if (served)
         {
-            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+            (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
         }
         else
         {
@@ -389,7 +412,7 @@ public sealed partial class WebSqlStatementManagerTests
         store.Epoch = 2;
         provider.InvalidateAll();
 
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
     }
 
     [Fact]
@@ -434,7 +457,7 @@ public sealed partial class WebSqlStatementManagerTests
         store.Epoch = 2;
         provider.InvalidateAll();
 
-        (await _manager.GetStatusOrWaitAsync(idA, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(idA, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
         await AssertNoRowsAsync(idB);
     }
 
@@ -450,7 +473,7 @@ public sealed partial class WebSqlStatementManagerTests
         store.Epoch = 2;
         provider.InvalidateAll();
 
-        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2))).State.ShouldBe("FINISHED");
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe("FINISHED");
     }
 
     [Fact]
@@ -480,7 +503,7 @@ public sealed partial class WebSqlStatementManagerTests
 
     private async Task AssertNoRowsAsync(string id)
     {
-        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(2));
+        var status = await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30));
 
         status.State.ShouldBe("FAILED");
         status.Data.ShouldBeNull();

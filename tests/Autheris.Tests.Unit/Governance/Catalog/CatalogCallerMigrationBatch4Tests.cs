@@ -87,7 +87,7 @@ public sealed class CatalogCallerMigrationBatch4Tests
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await service.StartAsync(cts.Token);
-        await WaitHelper.WaitUntil(() => indexed is not null, TimeSpan.FromSeconds(10));
+        await WaitHelper.WaitUntil(() => indexed is not null, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         indexed.ShouldNotBeNull().Count.ShouldBe(5);

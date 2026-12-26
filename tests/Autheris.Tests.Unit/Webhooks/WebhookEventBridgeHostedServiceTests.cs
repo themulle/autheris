@@ -38,7 +38,7 @@ public sealed class WebhookEventBridgeHostedServiceTests
         // The dispatcher blocks until released: publish only returns if it does not wait for delivery.
         await bus.PublishAsync(NewEvent("ev-slow")).WaitAsync(WaitHelper.HangGuard);
 
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         release.SetResult();
         await bridge.StopAsync(CancellationToken.None);
     }

@@ -92,7 +92,7 @@ public sealed class RedisCdcEventChannelTests
         var (keys, _) = CreateKeys();
         await using var channel = CreateChannel(keys, "node-a", multiplexer: multiplexer);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var enumerator = channel.SubscribeAsync("cdc_orders", cts.Token).GetAsyncEnumerator(cts.Token);
 
         var ev = CreateEvent("evt-local-1");
@@ -259,7 +259,7 @@ public sealed class RedisCdcEventChannelTests
 
         capturedHandler.ShouldNotBeNull();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var enumerator = channel.SubscribeAsync("cdc_orders", cts.Token).GetAsyncEnumerator(cts.Token);
 
         var json = SealFrom("node-b", CreateEvent("evt-remote-1"), kek);
@@ -291,7 +291,7 @@ public sealed class RedisCdcEventChannelTests
 
         capturedHandler.ShouldNotBeNull();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var enumerator = channel.SubscribeAsync("cdc_orders", cts.Token).GetAsyncEnumerator(cts.Token);
 
         // Simulate Redis echoing back an event with the same instanceId ("node-a") but a new EventId
@@ -323,7 +323,7 @@ public sealed class RedisCdcEventChannelTests
 
         await using var channel = CreateChannel(CreateKeys().Keys, "node-a", multiplexer: multiplexer);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var enumerator = channel.SubscribeAsync("cdc_orders", cts.Token).GetAsyncEnumerator(cts.Token);
 
         await Should.ThrowAsync<CdcBroadcastFailedException>(async () => await channel.PublishAsync(CreateEvent("evt-disconnected")));

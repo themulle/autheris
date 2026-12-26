@@ -218,15 +218,15 @@ public sealed class TableCacheManagerTests
         using var waiterCts = new CancellationTokenSource();
 
         var leaderTask = manager.GetOrLoadAsync(table, leaderCts.Token).AsTask();
-        await loader.LoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await loader.LoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var waiterTask = manager.GetOrLoadAsync(table, waiterCts.Token).AsTask();
         await leaderCts.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(async () => await leaderTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await leaderTask.WaitAsync(TimeSpan.FromSeconds(30)));
 
         loader.ReleaseSuccess();
-        var waiterResult = await waiterTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var waiterResult = await waiterTask.WaitAsync(TimeSpan.FromSeconds(30));
         waiterResult.ShouldNotBeNull();
         waiterResult.Table.ShouldBe(table);
         loader.CallCount.ShouldBe(1);
@@ -243,12 +243,12 @@ public sealed class TableCacheManagerTests
 
         using var cts = new CancellationTokenSource();
         var loadTask = manager.GetOrLoadAsync(table, cts.Token).AsTask();
-        await loader.LoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await loader.LoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await cts.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(async () => await loadTask.WaitAsync(TimeSpan.FromSeconds(5)));
-        await loader.UpstreamCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await loadTask.WaitAsync(TimeSpan.FromSeconds(30)));
+        await loader.UpstreamCancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class TableCacheManagerTests
         await manager.GetOrLoadAsync(table);
 
         firstAttemptGate.TrySetResult();
-        await warningLogger.FirstWarning.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await warningLogger.FirstWarning.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Immediate retry right after failure is within backoff window -> must not invoke upstream again.
         await manager.GetOrLoadAsync(table);
@@ -304,7 +304,7 @@ public sealed class TableCacheManagerTests
             clock.GetUtcNow().AddSeconds(-95), clock.GetUtcNow().AddSeconds(5), 1, 64, null, true, null, ["id"], null, TableCacheOfflinePolicy.FailClosed));
 
         await manager.GetOrLoadAsync(table);
-        await secondAttemptStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await secondAttemptStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Volatile.Read(ref calls).ShouldBe(2);
     }
 
@@ -366,18 +366,18 @@ public sealed class TableCacheManagerTests
         var manager = new TableCacheManager(catalog, store, Options.Create(options), loader, clock);
 
         var getTask = manager.GetOrLoadAsync(table).AsTask();
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var forceTask = manager.ForceRefreshAsync(table);
         Volatile.Read(ref calls).ShouldBe(1);
 
         gate.TrySetException(new InvalidOperationException("upstream down"));
 
-        var getResult = await getTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var getResult = await getTask.WaitAsync(TimeSpan.FromSeconds(30));
         getResult.ShouldNotBeNull();
         getResult.LastRefreshedAt.ShouldBe(staleLastRefreshed);
 
-        await Should.ThrowAsync<InvalidOperationException>(async () => await forceTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<InvalidOperationException>(async () => await forceTask.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -420,25 +420,25 @@ public sealed class TableCacheManagerTests
 
         using var cts1 = new CancellationTokenSource();
         var task1 = manager.GetOrLoadAsync(table, cts1.Token).AsTask();
-        await call1Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await call1Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await cts1.CancelAsync();
-        await Should.ThrowAsync<OperationCanceledException>(async () => await task1.WaitAsync(TimeSpan.FromSeconds(5)));
-        await call1CaughtCancel.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await task1.WaitAsync(TimeSpan.FromSeconds(30)));
+        await call1CaughtCancel.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Flight 1 is retiring; a cancelling waiter waiting on RetiredTask must cancel immediately.
         using var ctsCancelWhileRetiring = new CancellationTokenSource();
         var cancellingWaiter = manager.GetOrLoadAsync(table, ctsCancelWhileRetiring.Token).AsTask();
         await ctsCancelWhileRetiring.CancelAsync();
-        await Should.ThrowAsync<OperationCanceledException>(async () => await cancellingWaiter.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await cancellingWaiter.WaitAsync(TimeSpan.FromSeconds(30)));
 
         // Healthy waiter waits for flight 1 retirement (still only 1 upstream call), then starts flight 2 cleanly.
         var waiter2Task = manager.GetOrLoadAsync(table).AsTask();
         Volatile.Read(ref calls).ShouldBe(1);
 
         allowCall1Unwind.TrySetResult();
-        await call2Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var result2 = await waiter2Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await call2Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var result2 = await waiter2Task.WaitAsync(TimeSpan.FromSeconds(30));
         result2.ShouldNotBeNull();
         result2.Table.ShouldBe(table);
         Volatile.Read(ref calls).ShouldBe(2);

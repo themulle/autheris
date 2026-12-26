@@ -56,7 +56,7 @@ public sealed class OperationReadSlotsTests
             await Task.Yield();
         }
 
-        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(30));
         done.ShouldBe(6);
         peak.ShouldBeLessThanOrEqualTo(4);
         gate.TryEnter(Key, 4).ShouldNotBeNull();

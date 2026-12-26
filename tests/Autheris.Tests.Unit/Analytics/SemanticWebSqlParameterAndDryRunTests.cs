@@ -89,6 +89,14 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
             "expr": "amount",
             "metric_aggregation_params": { "semantic_model": "orders_kpis", "agg": "sum", "agg_time_dimension": "order_date" }
           }
+        },
+        {
+          "name": "largest_order",
+          "type": "simple",
+          "type_params": {
+            "expr": "amount",
+            "metric_aggregation_params": { "semantic_model": "orders_kpis", "agg": "max", "agg_time_dimension": "order_date" }
+          }
         }
       ]
     }
@@ -340,6 +348,23 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
         h.Sql.Calls.ShouldBe(reads);
     }
 
+    /// <summary>With a minimum group size, the largest value of a group is refused by the dry run as by the execution.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("region")]
+    [InlineData("customer__segment")]
+    public async Task DryRun_OfAnExtremeValue_IsRefusedLikeTheExecution(string dimension)
+    {
+        var h = await Harness.CreateAsync(minGroupSize: 5);
+        var request = Request($"SELECT {dimension}, MEASURE(largest_order) AS u FROM semantic.metrics GROUP BY {dimension}");
+
+        var executed = await Should.ThrowAsync<ArgumentException>(() => h.WebSql.ExecuteQueryBufferedAsync(request, Caller()));
+        var dryRun = await Should.ThrowAsync<ArgumentException>(() => h.WebSql.DryRunAsync(request, Caller()));
+
+        dryRun.Message.Split(" (Parameter")[0].ShouldBe(executed.Message.Split(" (Parameter")[0]);
+        await Should.NotThrowAsync(async () => await (await Harness.CreateAsync()).WebSql.DryRunAsync(request, Caller()));
+    }
+
     // ---- #1754 follow-up: semantic grant without base-table consent ----------------------------------------------------------------
 
     [Theory]
@@ -387,7 +412,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
 
         public sealed record PlannedRead(GovernedSqlQueryRequest Request, CompiledSql Compiled);
 
-        public static async Task<Harness> CreateAsync()
+        public static async Task<Harness> CreateAsync(int minGroupSize = 1)
         {
             var opts = Options.Create(new GatewayOptions
             {
@@ -422,7 +447,7 @@ public sealed class SemanticWebSqlParameterAndDryRunTests
                 consentRepository: consentRepo);
             await ingestion.ParseAndIngestAsync(ManifestJson);
 
-            var analyticsOpts = Options.Create(new AnalyticsOptions { MinimumGroupSize = 1, Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = 1 } });
+            var analyticsOpts = Options.Create(new AnalyticsOptions { MinimumGroupSize = minGroupSize, Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = minGroupSize } });
             var rewriter = new GovernedSqlRewriter(
                 opts,
                 consentResolution: resolution,

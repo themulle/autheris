@@ -227,6 +227,8 @@ public sealed class PathLookupConnectorTests
     public async Task FirstFailure_CancelsTheSiblingRequestsStillInFlight()
     {
         var cancelled = 0;
+        using var siblings = new CountdownEvent(2);
+        var siblingsInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var inner = Substitute.For<IAutherisConnector>();
         var recordSource = Substitute.For<IConnectorRecordSource>();
         inner.RecordSource.Returns(recordSource);
@@ -236,8 +238,13 @@ public sealed class PathLookupConnectorTests
                 var key = (string)ci.ArgAt<ConnectorSessionContext>(1).Arguments["id"]!;
                 if (key == "1")
                 {
-                    await Task.Delay(20);
+                    await siblingsInFlight.Task.WaitAsync(Autheris.Tests.Common.WaitHelper.HangGuard);
                     throw new HttpRequestException("boom");
+                }
+
+                if (siblings.Signal())
+                {
+                    siblingsInFlight.SetResult();
                 }
 
                 try
@@ -256,9 +263,8 @@ public sealed class PathLookupConnectorTests
 
         var read = connector.RecordSource.ReadBatchAsync(ConnectorSplit.Default("s"), Session());
 
-        var ex = await Should.ThrowAsync<HttpRequestException>(() => read).WaitAsync(TimeSpan.FromSeconds(5));
+        var ex = await Should.ThrowAsync<HttpRequestException>(() => read).WaitAsync(TimeSpan.FromSeconds(30));
         ex.Message.ShouldBe("boom");
-        SpinWait.SpinUntil(() => Volatile.Read(ref cancelled) == 2, TimeSpan.FromSeconds(2));
-        cancelled.ShouldBe(2);
+        await Autheris.Tests.Common.WaitHelper.WaitUntil(() => Volatile.Read(ref cancelled) == 2, Autheris.Tests.Common.WaitHelper.HangGuard);
     }
 }

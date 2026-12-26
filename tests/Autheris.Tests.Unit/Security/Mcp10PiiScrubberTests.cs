@@ -51,11 +51,9 @@ public sealed class Mcp10PiiScrubberTests
         var payloadWithTrailingAt = $"{{\"text\":\"{dottedPrefix}@invalid\"}}";
         var payloadWithEmail = $"{{\"text\":\"{dottedPrefix} alice@example.com\"}}";
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
         var resNoAt = AiDataGuardrailService.ScrubPiiAndSensitiveData(payloadWithoutAt, out var modNoAt);
         var resTrailingAt = AiDataGuardrailService.ScrubPiiAndSensitiveData(payloadWithTrailingAt, out var modTrailingAt);
         var resWithEmail = AiDataGuardrailService.ScrubPiiAndSensitiveData(payloadWithEmail, out var modWithEmail);
-        sw.Stop();
 
         modNoAt.ShouldBeFalse();
         resNoAt.ShouldBe(payloadWithoutAt);
@@ -64,6 +62,12 @@ public sealed class Mcp10PiiScrubberTests
         modWithEmail.ShouldBeTrue();
         resWithEmail.ShouldContain("a***@example.com");
         resWithEmail.ShouldNotContain("alice@example.com");
-        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+        Autheris.Tests.Common.WallClockLimit.ShouldHoldFor(TimeSpan.FromSeconds(2), () =>
+        {
+            foreach (var payload in new[] { payloadWithoutAt, payloadWithTrailingAt, payloadWithEmail })
+            {
+                AiDataGuardrailService.ScrubPiiAndSensitiveData(payload, out _);
+            }
+        });
     }
 }

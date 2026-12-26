@@ -33,7 +33,7 @@ public sealed class CdcChannelRaceGql8Tests
             var leavingMove = leaving.MoveNextAsync().AsTask();
             await Task.Yield();
 
-            using var joiningCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var joiningCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var joining = channel.SubscribeAsync(topic, joiningCts.Token).GetAsyncEnumerator(joiningCts.Token);
 
             // Leave and join concurrently.

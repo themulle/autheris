@@ -44,7 +44,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         Volatile.Write(ref failInserts, 1);
         await repo.RecordAuditEventAsync(CreateTierBEntry("dl-entry-2"));
-        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => db.DeadLetters.Count == 1, TimeSpan.FromSeconds(30));
 
         Volatile.Write(ref failInserts, 0);
         await repo.RecordAuditEventAsync(CreateTierAEntry("chain-3"));

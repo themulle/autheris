@@ -15,6 +15,7 @@ using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Tests.Common;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TrinoSqlEngine.Ast.Nodes;
@@ -190,15 +191,14 @@ public sealed class SemanticPostProcessorLikeTests
         notLikeResult.Rows.Select(r => r["region"]).ShouldBe(["EU\nNorth", "EU\n"]);
 
         // HAVING with pathological LIKE pattern over long text must finish cleanly without regex timeout.
-        var sw = Stopwatch.StartNew();
-        var pathologicalResult = await webSql.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(
-                "SELECT region, total_revenue FROM semantic.metrics GROUP BY region HAVING region LIKE '%a%a%a%a%a%a%a%a%b'"),
-            user);
-        sw.Stop();
-
-        pathologicalResult.RowCount.ShouldBe(0);
-        sw.ElapsedMilliseconds.ShouldBeLessThan(500);
+        await WallClockLimit.ShouldHoldForAsync(TimeSpan.FromMilliseconds(500), async () =>
+        {
+            var pathologicalResult = await webSql.ExecuteQueryBufferedAsync(
+                new GovernedSqlQueryRequest(
+                    "SELECT region, total_revenue FROM semantic.metrics GROUP BY region HAVING region LIKE '%a%a%a%a%a%a%a%a%b'"),
+                user);
+            pathologicalResult.RowCount.ShouldBe(0);
+        });
     }
 
     private sealed class StubMetricQueryService(IReadOnlyList<AggregationGroupRow> rows) : ISemanticMetricQueryService

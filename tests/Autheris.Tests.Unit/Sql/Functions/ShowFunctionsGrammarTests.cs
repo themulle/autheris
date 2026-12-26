@@ -1,9 +1,9 @@
 namespace Autheris.Tests.Unit.Sql.Functions;
 
 using System;
-using System.Diagnostics;
 using System.Linq;
 using Autheris.Application.Sql.Services;
+using Autheris.Tests.Common;
 using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Functions;
@@ -63,17 +63,15 @@ public sealed class ShowFunctionsGrammarTests
     public void LikeMatcher_PathologicalPattern_IsLinearTime()
     {
         var name = new string('a', 39) + "b";
-        var sw = Stopwatch.StartNew();
-        for (var i = 0; i < 100; i++)
+        WallClockLimit.ShouldHoldFor(TimeSpan.FromMilliseconds(500), () =>
         {
-            TrinoMetadataQueryHandler.MatchesWildcard(name, "%a%a%a%a%a%a%a%a%").ShouldBeTrue();
-            TrinoMetadataQueryHandler.MatchesWildcard(name, "%a%a%a%a%a%a%a%a%c").ShouldBeFalse();
-        }
-
-        sw.ElapsedMilliseconds.ShouldBeLessThan(500);
-        sw.Restart();
-        TrinoMetadataQueryHandler.MatchesWildcard(name, "%a%a%a%a%a%a%a%a%c");
-        sw.ElapsedMilliseconds.ShouldBeLessThan(100);
+            for (var i = 0; i < 100; i++)
+            {
+                TrinoMetadataQueryHandler.MatchesWildcard(name, "%a%a%a%a%a%a%a%a%").ShouldBeTrue();
+                TrinoMetadataQueryHandler.MatchesWildcard(name, "%a%a%a%a%a%a%a%a%c").ShouldBeFalse();
+            }
+        });
+        WallClockLimit.ShouldHoldFor(TimeSpan.FromMilliseconds(100), () => TrinoMetadataQueryHandler.MatchesWildcard(name, "%a%a%a%a%a%a%a%a%c").ShouldBeFalse());
     }
 
     [Theory]

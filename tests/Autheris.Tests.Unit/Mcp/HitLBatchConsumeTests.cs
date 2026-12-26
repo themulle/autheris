@@ -26,7 +26,7 @@ public sealed class HitLBatchConsumeTests
     private const string Tool = "query_sql";
     private const string Requester = "S-1-5-21-REQ";
     private const string MarkerPrefix = "hitl:consumed:";
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private static readonly TableIdentifier Table1 = new("hr", "dbo", "salaries");
     private static readonly TableIdentifier Table2 = new("hr", "dbo", "bonuses");

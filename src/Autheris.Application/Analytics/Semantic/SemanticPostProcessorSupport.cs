@@ -47,7 +47,7 @@ internal static class SemanticPostProcessorSupport
 
     /// <summary>
     /// Every name that is evaluated over the result has a value there: the select list uses requested metrics and grouped dimensions, HAVING the
-    /// selected columns, ORDER BY either, and the filter and order of an outer view the selected columns. Any other name, for example a measure
+    /// selected columns, ORDER BY see <see cref="ResolveOrderBy"/>, and the filter and order of an outer view the selected columns. Any other name, for example a measure
     /// behind a metric, would silently evaluate to NULL and is refused. ORDER BY items are supported expressions and not positions.
     /// </summary>
     internal static void EnsureNamesHaveValues(
@@ -75,13 +75,44 @@ internal static class SemanticPostProcessorSupport
         {
             EnsureSupported(element.Expression, "ORDER BY clause");
             EnsureOrderItemIsNotPosition(element.Expression);
-            EnsureNamesAreIn(element.Expression, [.. outputs, .. values], "ORDER BY may use only selected columns, metrics of the statement and grouped dimensions.");
         }
 
-        foreach (var expression in (outerOrderBy?.Elements.Select(static e => e.Expression) ?? []).Concat(outerWhere is null ? [] : [outerWhere]))
+        foreach (var element in outerOrderBy?.Elements ?? [])
         {
-            EnsureNamesAreIn(expression, outputs, "The filter and the order of a view over a semantic query may use only the selected columns.");
+            EnsureSupported(element.Expression, "ORDER BY clause");
+            EnsureOrderItemIsNotPosition(element.Expression);
+            EnsureNamesAreIn(element.Expression, outputs, OuterNamesMessage);
         }
+
+        if (outerWhere is not null)
+        {
+            EnsureNamesAreIn(outerWhere, outputs, OuterNamesMessage);
+        }
+    }
+
+    /// <summary>The metric of <c>MEASURE(x)</c>, or null for any other expression.</summary>
+    internal static string? MeasureName(Expression expression) =>
+        expression is FunctionCallExpression { Window: null, Arguments: [ColumnReference metric] } fn && string.Equals(fn.Name.SimpleName, "measure", StringComparison.OrdinalIgnoreCase)
+            ? metric.Name.SimpleName
+            : null;
+
+    /// <summary>
+    /// The ORDER BY over the selected columns, the only values the sort of the result sees: a metric or dimension that is selected under another
+    /// name is replaced by that name. Null when a key is not selected and the metric query sorts by it (<paramref name="pushed"/>); a key that
+    /// neither side can compute is refused, because it would sort by NULL.
+    /// </summary>
+    internal static OrderByClause? ResolveOrderBy(OrderByClause? orderBy, IReadOnlyList<SemanticProjectionColumn> projections, bool pushed)
+    {
+        if (orderBy is null)
+        {
+            return null;
+        }
+
+        var resolver = new OutputNameResolver(projections);
+        List<OrderByElement> elements = [.. orderBy.Elements.Select(e => e with { Expression = (Expression)resolver.Visit(e.Expression) })];
+        return !resolver.HasUnknownName ? orderBy with { Elements = elements }
+            : pushed ? null
+            : throw Refusal("ORDER BY may use only selected columns, or a metric or grouped dimension without an expression around it; select the column.");
     }
 
     /// <summary>A GROUP BY item must be a dimension name; a position or an expression is not evaluated and is refused.</summary>
@@ -134,7 +165,55 @@ internal static class SemanticPostProcessorSupport
         return false;
     }
 
+    private const string OuterNamesMessage = "The filter and the order of a view over a semantic query may use only the selected columns.";
+
     private static WebSqlPolicyException Refusal(string message) => new(message, UnsupportedCode);
+
+    /// <summary>Replaces the names of an expression by the names of the selected columns that hold their values.</summary>
+    private sealed class OutputNameResolver : SqlAstRewriter
+    {
+        private readonly HashSet<string> _outputs;
+        private readonly Dictionary<string, string> _outputOfSource = new(StringComparer.OrdinalIgnoreCase);
+
+        public OutputNameResolver(IReadOnlyList<SemanticProjectionColumn> projections)
+        {
+            _outputs = new(projections.Select(static p => p.OutputName), StringComparer.OrdinalIgnoreCase);
+            foreach (var projection in projections)
+            {
+                if ((MeasureName(projection.Expression) ?? (projection.Expression as ColumnReference)?.Name.SimpleName) is { } source)
+                {
+                    _outputOfSource.TryAdd(source, projection.OutputName);
+                }
+            }
+        }
+
+        public bool HasUnknownName { get; private set; }
+
+        public override SqlNode Visit(SqlNode node)
+        {
+            switch (node)
+            {
+                case FunctionCallExpression function when MeasureName(function) is { } metric:
+                    return Output(metric) ?? node;
+                case ColumnReference column:
+                    var name = column.Name.SimpleName;
+                    return name.StartsWith("__param_", StringComparison.OrdinalIgnoreCase) || _outputs.Contains(name) ? node : Output(name) ?? node;
+                default:
+                    return base.Visit(node);
+            }
+        }
+
+        private ColumnReference? Output(string source)
+        {
+            if (_outputOfSource.TryGetValue(source, out var output))
+            {
+                return new ColumnReference(new SqlQualifiedName([new SqlIdentifier(output)]));
+            }
+
+            HasUnknownName = true;
+            return null;
+        }
+    }
 
     private sealed class ColumnCollector : SqlAstRewriter
     {
@@ -178,6 +257,11 @@ internal static class SemanticPostProcessorSupport
             if (fn.Distinct || fn.Filter is not null || fn.OrderWithin is not null)
             {
                 throw Refusal($"DISTINCT, FILTER and ORDER BY inside a function are not supported in the {clause} of a semantic query.");
+            }
+
+            if (fn.Window is not null && clause != "select list")
+            {
+                throw Refusal($"Window functions are not supported in the {clause} of a semantic query; select the function and use its alias.");
             }
 
             if (fn.Window is null)

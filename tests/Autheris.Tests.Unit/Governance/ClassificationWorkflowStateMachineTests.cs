@@ -302,7 +302,24 @@ public sealed class ClassificationWorkflowStateMachineTests
         var result = await machine.TransitionAsync(proposal, request);
 
         result.RequiresStepUpAuth.ShouldBe(downgrade, result.Message);
-        f.Store.Writes.Count.ShouldBe(downgrade ? 0 : 1);
+        f.Store.Writes.Count(w => !w.DryRun).ShouldBe(downgrade ? 0 : 1);
+    }
+
+    /// <summary>The mask an owner has set is not overwritten by a proposal, so a proposal with another one weakens nothing.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Approve_AnotherMaskOfAColumnThatAProposalCannotOverwrite_IsNoDowngrade()
+    {
+        var f = ColumnClassificationFixture.Create(columnOverride: ProtectionClass.Confidential, columnMask: ClassificationScopes.FinancialCode);
+        f.Store.Respond = write => RecordingColumnStore.DefaultApplied(write) with { Outcome = ColumnWriteOutcome.SkippedByPrecedence };
+        using var epochs = new GovernanceEpochProvider(Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceEpochStore>());
+        using var protection = new ProtectionSnapshotProvider(f.Tables, f.Domains, epochs, StaticCatalogVersionProvider.Instance);
+        var (machine, proposal, request) = ApprovalOver(f, f.Service, protection: protection);
+
+        var result = await machine.TransitionAsync(proposal, request);
+
+        result.RequiresStepUpAuth.ShouldBeFalse(result.Message);
+        result.Success.ShouldBeTrue(result.Message);
     }
 
     [Fact]

@@ -27,7 +27,7 @@ Ad-hoc SQL queries are compiled by the governed AST compiler ([F-DIALECT-02](f-d
 - **Deep AST SQL Injection Protection**: Prevents multi-statement attacks, system function execution, and comment-based evasion.
 - **Granular Transport Row Limits & Truncation Accuracy**: Configurable row limits per egress transport (`RowLimits:Trino`, `RowLimits:Parquet`, `RowLimits:ArrowExport`) with accurate truncation reporting (only reported as truncated when rows were actually cut by the limit).
 - **Cross-Channel Virtual Filters Pushdown**: Seamlessly integrates relation-scoped Virtual Filters ([`F-GOV-09`](f-gov-09-virtual-filters.md)) into the AST compiler along with data-owner consents.
-- **Controlled DML Guardrails**: High-risk statements (`INSERT`, `UPDATE`, `DELETE`) require explicit approved write grants (`WriteRules` with operation and column scope), are bounded by max affected row limits and write budgets, and are logged to the cryptographic WORM audit chain.
+- **Controlled DML Guardrails**: High-risk statements (`INSERT`, `UPDATE`, `DELETE`) require explicit approved write grants (`WriteRules` with operation and column scope), are bounded by max affected row limits and write budgets, and are logged to the hash-chained audit log.
 
 ---
 
@@ -134,11 +134,12 @@ with engine.connect() as connection:
 **Known differences from Trino.**
 
 - Write statements, DDL, `CALL`, `EXPLAIN`, `SHOW STATS`, `SHOW GRANTS`, `SHOW ROLES` and `SHOW CREATE VIEW` are refused.
+- The stop button of Apache Superset has no effect, because Superset cancels with `CALL system.runtime.kill_query(...)`: the statement runs until it ends or reaches its time limit.
 - There are no transactions and no session properties: `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `SET SESSION`, `SET ROLE` and `SET TIME ZONE` answer `NOT_SUPPORTED`. Clients must stay in autocommit mode, which is the default of all three clients. The time zone of the client has no effect.
 - A query on a missing or forbidden table answers `PERMISSION_DENIED`, never `TABLE_NOT_FOUND`, so the answer does not tell the two apart.
 - `USING` accepts no expressions, arrays, maps, rows, `infinity()` or `nan()`. `DESCRIBE INPUT` reports every parameter type as `unknown`. `DESCRIBE OUTPUT` runs the statement with `NULL` parameters and one row at most, and leaves catalog, schema, table and `Aliased` empty. Its audit entry has `describeOutput: true`, and on a table with step-up approval it needs its own approval.
 - `DECIMAL` values with more than 28 digits are refused (Trino: 38), and a parameter is not accepted where the grammar needs a literal, for example `INTERVAL ? DAY`.
-- A column may repeat the schema of its table (`dbo.orders.id`). It is refused with `AMBIGUOUS_NAME` when another relation anywhere in the statement has the same last name (`hr.orders`, an alias, a derived table or a common table expression `orders`); use an alias.
+- A column may repeat the schema of its table (`dbo.orders.id`). It is refused with `AMBIGUOUS_NAME` when another relation of the same query, or of a subquery between the column and the table, has the same last name (`hr.orders`, an alias, a derived table or a common table expression `orders`); use an alias.
 - Everything else over metadata relations is refused with `NOT_SUPPORTED`: joins, subqueries, grouping, aggregates, `DISTINCT`, `OFFSET` and other functions and expressions. A metadata statement has at most 65,536 characters (a longer one is refused with a message that names the limit), 32 nested levels of parentheses and `NOT`, 64 select items, 1,000 terms in one chain of `AND` or `OR`, and as many sort keys as the relation has columns. Its result is limited to 64 MiB and its run time to `WebSql:ExecutionTimeoutSeconds`. Metadata filters ignore upper and lower case. `information_schema.tables` does not list the metadata relations themselves, and view definitions are not published.
 - `SHOW SCHEMAS`, `SHOW TABLES` and `information_schema` without a session catalog list all visible catalogs instead of failing. `SHOW TABLES` of a missing or hidden schema returns an empty list.
 - Character types are reported as `varchar` without a length, and times with three fractional digits.

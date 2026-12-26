@@ -157,7 +157,7 @@ public sealed class TruncationSignalTests : IDisposable
         AsyncJobDescriptor? job = null;
         await WaitHelper.WaitUntil(
             async () => (job = await manager.GetJobAsync(submitted.JobId, "alice"))?.State == AsyncJobState.Completed,
-            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(30),
             pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
 

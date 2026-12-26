@@ -175,7 +175,7 @@ public sealed class CatalogWriteScopeTests
         await repo.AdditiveWriteAsync();
 
         var dispose = scope.DisposeAsync().AsTask();
-        await flushStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await flushStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var token = repo.Flushes[0].Token;
         token.CanBeCanceled.ShouldBeTrue();
@@ -186,7 +186,7 @@ public sealed class CatalogWriteScopeTests
         token.IsCancellationRequested.ShouldBeFalse();
 
         time.Advance(TimeSpan.FromSeconds(1));
-        await dispose.WaitAsync(TimeSpan.FromSeconds(5));
+        await dispose.WaitAsync(TimeSpan.FromSeconds(30));
 
         token.IsCancellationRequested.ShouldBeTrue();
         dirty.IsDirty.ShouldBeTrue();

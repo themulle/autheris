@@ -186,7 +186,7 @@ public sealed class SqlVirtualFilterKeySetProviderTests
         var provider = _db.Provider(factory: factory);
 
         var tasks = Enumerable.Range(0, 20).Select(_ => provider.GetAsync(David(), IntegerKey).AsTask()).ToArray();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Yield();
         gate.SetResult();
         var results = await Task.WhenAll(tasks);

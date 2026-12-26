@@ -138,25 +138,28 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         return true;
     }
 
-    /// <summary>A metadata answer: valid while nothing at all was written since it was asked for; after any write the statement is asked again.</summary>
+    /// <summary>
+    /// A metadata answer: the statement is asked again after any write to the governance data and at the latest after
+    /// <see cref="RecheckInterval"/>, because a grant also ends without a write.
+    /// </summary>
     private async Task<bool> AnswersTheSameAsync(
         Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>> repeat, IServiceProvider services, ClaimsPrincipal user, GovernanceStamp? stamp, CancellationToken ct)
     {
-        if (stamp is not null && Volatile.Read(ref _start) is { } start && start.IsUnchanged(stamp, services, tables: null))
+        var time = TimeOf(services);
+        if (stamp is not null && Volatile.Read(ref _lastCheck) is { } last && last.Stamp.IsUnchanged(stamp, services, tables: null)
+            && time.GetElapsedTime(last.At) < RecheckInterval)
         {
             return true;
         }
 
+        // The stamp was read before the repeat: a write during it is seen by the next check.
+        var checkedAt = time.GetTimestamp();
         if (!await repeat(services, user, ct).ConfigureAwait(false))
         {
             return false;
         }
 
-        if (stamp is not null)
-        {
-            Volatile.Write(ref _start, stamp); // read before the repeat: a write during it is seen by the next check
-        }
-
+        Volatile.Write(ref _lastCheck, stamp is null ? null : new Check(stamp, checkedAt));
         return true;
     }
 

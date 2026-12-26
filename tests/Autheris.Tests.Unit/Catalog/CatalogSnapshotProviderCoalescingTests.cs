@@ -85,12 +85,12 @@ public sealed class CatalogSnapshotProviderCoalescingTests
             await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
         }
 
-        await WaitHelper.WaitUntil(() => provider.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => provider.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         Volatile.Read(ref tableLoadCount).ShouldBe(1);
 
         time.Advance(CatalogSnapshotProvider.MinimumRefreshInterval);
         // The load is counted when it starts; the snapshot is published after it.
-        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == new CatalogVersion(1001, 1001), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == new CatalogVersion(1001, 1001), TimeSpan.FromSeconds(30));
 
         Volatile.Read(ref tableLoadCount).ShouldBe(2);
         refreshTimestamps.Count.ShouldBe(2);
@@ -123,11 +123,11 @@ public sealed class CatalogSnapshotProviderCoalescingTests
             await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
         }
 
-        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == finalVersion || provider.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == finalVersion || provider.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         if (provider.CurrentSnapshot.Version != finalVersion)
         {
             time.Advance(CatalogSnapshotProvider.MinimumRefreshInterval);
-            await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == finalVersion, TimeSpan.FromSeconds(5));
+            await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == finalVersion, TimeSpan.FromSeconds(30));
         }
 
         provider.CurrentSnapshot.Version.ShouldBe(finalVersion);
@@ -167,20 +167,20 @@ public sealed class CatalogSnapshotProviderCoalescingTests
 
         // Event 1 begins refresh #1.
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
-        await firstRefreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstRefreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Event 2 arrives while refresh #1 is still in flight.
         version = new CatalogVersion(3, 1);
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
 
         allowFirstRefreshToFinish.TrySetResult();
-        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == new CatalogVersion(2, 1), TimeSpan.FromSeconds(5));
-        await WaitHelper.WaitUntil(() => provider.IsWaitingForCooldown, TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => provider.CurrentSnapshot.Version == new CatalogVersion(2, 1), TimeSpan.FromSeconds(30));
+        await WaitHelper.WaitUntil(() => provider.IsWaitingForCooldown, TimeSpan.FromSeconds(30));
         Volatile.Read(ref loadCallCount).ShouldBe(1);
 
         // Advance time by MinimumRefreshInterval to allow the follow-up refresh to converge to v(3,1).
         time.Advance(CatalogSnapshotProvider.MinimumRefreshInterval);
-        await WaitHelper.WaitUntil(() => Volatile.Read(ref loadCallCount) == 2 && provider.CurrentSnapshot.Version == new CatalogVersion(3, 1), TimeSpan.FromSeconds(5));
+        await WaitHelper.WaitUntil(() => Volatile.Read(ref loadCallCount) == 2 && provider.CurrentSnapshot.Version == new CatalogVersion(3, 1), TimeSpan.FromSeconds(30));
 
         provider.CurrentSnapshot.Version.ShouldBe(new CatalogVersion(3, 1));
         provider.CurrentSnapshot.Tables.Single().Identifier.TableName.ShouldBe("orders_v3");

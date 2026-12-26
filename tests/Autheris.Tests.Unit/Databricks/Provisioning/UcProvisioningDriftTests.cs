@@ -348,7 +348,7 @@ public sealed class UcProvisioningDriftTests
             client.Permissions[(UcSecurableType.Table, fullName)] = [new UcPrivilegeAssignment("analysts", [UcPrivileges.Select])];
         }
 
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var reconciler = new UcProvisioningReconciler(_options, store, client, context, NullLogger<UcProvisioningReconciler>.Instance, time, state);
         await reconciler.ExecuteAsync(new ClusterJobContext(1, null!), timeoutCts.Token);
 

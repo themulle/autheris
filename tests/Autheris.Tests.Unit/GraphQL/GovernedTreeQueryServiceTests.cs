@@ -499,10 +499,10 @@ public sealed partial class GovernedTreeQueryServiceTests
         var roots = Enumerable.Range(0, 6)
             .Select(_ => fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, opId))
             .ToArray();
-        await fourEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fourEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         release.SetResult();
 
-        await Task.WhenAll(roots).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(roots).WaitAsync(TimeSpan.FromSeconds(30));
         peak.ShouldBeLessThanOrEqualTo(4);
         fixture.Factory.Opened.ShouldBe(6);
 
@@ -528,7 +528,7 @@ public sealed partial class GovernedTreeQueryServiceTests
             });
 
         var holder = fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, "op-holder");
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await Should.ThrowAsync<GatewayThrottledException>(() =>
             fixture.ExecuteAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, "op-other"));

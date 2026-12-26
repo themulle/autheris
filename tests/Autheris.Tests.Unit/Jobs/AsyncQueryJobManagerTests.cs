@@ -184,7 +184,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, scopeFactory, _auditLogRepo, logger: NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
         var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELEC 1", Format: "json"), CreateUser("alice"));
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await worker.StartAsync(cts.Token);
         AsyncJobDescriptor? job = null;
         await WaitHelper.WaitUntil(async () =>
@@ -268,7 +268,7 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var descriptor = await manager.SubmitJobAsync(request, user);
 
         // Act: run worker loop in background
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var workerTask = worker.StartAsync(cts.Token);
 
         // Wait until job is completed

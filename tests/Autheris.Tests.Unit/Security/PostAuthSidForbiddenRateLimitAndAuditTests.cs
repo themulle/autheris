@@ -34,13 +34,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
 {
-    private sealed class ManualTimeProvider(DateTimeOffset initialUtc) : TimeProvider
-    {
-        private DateTimeOffset _utcNow = initialUtc;
-        public override DateTimeOffset GetUtcNow() => _utcNow;
-        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
-    }
-
     private sealed class RecordingAuditRepository : IAuditLogRepository
     {
         private readonly List<AuditLogEntry> _entries = [];
@@ -121,7 +114,8 @@ public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
     public async Task Authenticated403Loop_ThroughAuthorizationAndReadOnlyMiddleware_IsThrottledWith429AndAggregatedInAudit()
     {
         var auditRepo = new RecordingAuditRepository();
-        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        // The limiter refills by the monotonic clock, which this fake stops too: the loop takes no time, however slow the machine is.
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
         var gatewayOptions = new GatewayOptions
         {
             RateLimiting = new RateLimitingOptions
@@ -226,7 +220,7 @@ public sealed class PostAuthSidForbiddenRateLimitAndAuditTests
     public async Task AuthFailureAggregator_RecordForbiddenAsync_AggregatesByActorPathAndMinute()
     {
         var repo = new RecordingAuditRepository();
-        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 1, 14, 10, 0, TimeSpan.Zero));
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 14, 10, 0, TimeSpan.Zero));
         var aggregator = new AuthFailureAggregator(
             repo,
             Options.Create(new GatewayOptions()),

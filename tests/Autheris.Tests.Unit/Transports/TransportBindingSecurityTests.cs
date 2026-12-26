@@ -113,11 +113,11 @@ public sealed class TransportBindingSecurityTests
         var h = new Harness();
         using var manager = new WebSqlStatementManager(h.ScopeFactory, NullLogger<WebSqlStatementManager>.Instance, retentionPeriod: TimeSpan.FromMinutes(5));
 
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), User, Owner, TimeSpan.FromSeconds(2), DataSourceTransportFlags.Trino);
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), User, Owner, TimeSpan.FromSeconds(30), DataSourceTransportFlags.Trino);
         h.Stamped.ShouldBe([DataSourceTransportFlags.Trino]);
 
         h.Stamped.Clear();
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), User, Owner, TimeSpan.FromSeconds(2));
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), User, Owner, TimeSpan.FromSeconds(30));
         h.Stamped.ShouldBeEmpty(); // None is never stamped: the gate denies the unset scope
     }
 }

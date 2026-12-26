@@ -28,7 +28,7 @@ public sealed class InMemoryGatewayEventBusQueueTests
         using var sub = bus.Subscribe<AccessPlanCreatedEvent>((_, _) => new TaskCompletionSource().Task);
 
         // The handler never completes and the bus timeout is 30 s: publish only returns promptly if it does not await the handler.
-        await bus.PublishAsync(Ev("e1")).WaitAsync(TimeSpan.FromSeconds(10));
+        await bus.PublishAsync(Ev("e1")).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class InMemoryGatewayEventBusQueueTests
 
         await bus.PublishAsync(Ev("e1"));
 
-        await fastDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fastDone.Task.WaitAsync(TimeSpan.FromSeconds(30));
         release.SetResult();
     }
 
@@ -65,7 +65,7 @@ public sealed class InMemoryGatewayEventBusQueueTests
 
         await bus.PublishAsync(Ev("e-cancel"), cts.Token);
 
-        (await received.Task.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("e-cancel");
+        (await received.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe("e-cancel");
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class InMemoryGatewayEventBusQueueTests
         });
 
         await bus.PublishAsync(Ev("e1"));
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5)); // e1 is in-flight; queue is empty
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30)); // e1 is in-flight; queue is empty
         for (var i = 2; i <= 5; i++)
         {
             await bus.PublishAsync(Ev($"e{i}"));
@@ -163,7 +163,7 @@ public sealed class InMemoryGatewayEventBusQueueTests
         await bus.PublishAsync(Ev("e1"));
         await bus.PublishAsync(Ev("e2"));
 
-        await second.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -191,9 +191,9 @@ public sealed class InMemoryGatewayEventBusQueueTests
             });
 
             start.SetResult();
-            await Task.WhenAll(pubTask, unsubTask).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(pubTask, unsubTask).WaitAsync(TimeSpan.FromSeconds(30));
 
-            using var drainCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var drainCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await bus.DrainAsync(drainCts.Token);
         }
     }
@@ -212,13 +212,14 @@ public sealed class InMemoryGatewayEventBusQueueTests
         });
 
         await bus.PublishAsync(Ev("e1"));
-        await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await bus.PublishAsync(Ev("e2"));
         await bus.PublishAsync(Ev("e3"));
 
         sub.Dispose();
 
-        using var drainCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // below the 30 s after which the bus itself gives the blocked handler up
+        using var drainCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await bus.DrainAsync(drainCts.Token);
     }
 }

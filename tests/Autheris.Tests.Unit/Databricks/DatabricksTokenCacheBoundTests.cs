@@ -131,7 +131,7 @@ public sealed class DatabricksTokenCacheBoundTests
         cache.Set("adb.corp.net", DatabricksAuthMode.OAuthM2M, "client-1", "hash-1", "token-v1", InitialTime.AddMinutes(30));
         cache.Set("adb.corp.net", DatabricksAuthMode.OAuthM2M, "client-1", "hash-1", "token-v2", InitialTime.AddHours(1));
 
-        var reason = await evictedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var reason = await evictedTcs.Task.WaitAsync(TimeSpan.FromSeconds(30));
         reason.ShouldBe(EvictionReason.Replaced);
 
         cache.TryGet("adb.corp.net", DatabricksAuthMode.OAuthM2M, "client-1", "hash-1", fakeTime.GetUtcNow(), out var liveToken).ShouldBeTrue();

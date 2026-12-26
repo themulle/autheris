@@ -205,7 +205,7 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
     /// PostgreSQL functions) therefore receive every value at the position the declaration (and, in catalog mode, the
     /// validated signature) defines; a context argument can never be shifted onto a client argument or vice versa.
     /// </summary>
-    private static List<string> BuildArguments(
+    internal static List<string> BuildArguments(
         DbCommand cmd,
         ProcedureDefinition definition,
         IReadOnlyDictionary<string, object?> clientValues,
@@ -258,7 +258,7 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
             var p = parametersByName[argName];
             if (clientValues.TryGetValue(p.Name, out var value) && value != null)
             {
-                var dbParam = AddParameter(cmd, paramPrefix + p.Name, MapDbType(p.SqlType), value);
+                var dbParam = AddParameter(cmd, paramPrefix + p.Name, MapDbType(p.SqlType), Sql.Tree.GovernedTreeQueryService.ToProviderValue(value, dialect));
                 ApplyShape(dbParam, p);
                 arguments.Add(((namedNotation ? p.Name + " => " : string.Empty) + marker + p.Name, dbParam, false));
             }

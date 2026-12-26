@@ -236,7 +236,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `tableConsumers` tells callers who are neither owner nor administrator the day of the last access, and below three readers no number of
   readers or queries: `activeReadersCount` is 0 with `suppressedSmallGroups: true`.
 - Finished statement results have their own memory budget: 256 MiB per replica, 192 MiB per user. Results that were fetched to the end give
-  way first and results a client is still paging through last. Fetching a released result answers with the error `WEBSQL_RESULT_RELEASED`,
+  way first and results in use last; an account that holds more than an equal part gives way when others need room. Fetching a released
+  result answers with the error `WEBSQL_RESULT_RELEASED`,
   and `autheris_websql_results_released_total` counts them. The configuration guide (2.19) explains the limits.
 - SQL Server: `NULLS FIRST` and `NULLS LAST` are refused with a hint for `SELECT DISTINCT` and set operations, which the source cannot execute.
 
@@ -303,6 +304,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The access explanation and the effective access report accept users of realms without Windows SIDs (`realm|key`).
 - `queryMetrics.count` is the sum of the returned group sizes for every query, not 0 for time grains, joins and metric views. It stays 0 for
   a metric view without a count measure.
+- Semantic WebSQL: `ORDER BY MEASURE(metric)` and an expression over a selected metric sort by the value also when the metric is selected
+  under an alias. An order that cannot be computed is refused; until now such rows kept their order and `LIMIT` could return the wrong ones.
+- The dry run of a semantic statement refuses `MIN`, `MAX` and `COUNT(DISTINCT)` like the execution.
+- A finished Trino metadata statement is asked again at the latest every 5 seconds, so a grant that ended by its date ends it too.
+- Answers to agent tokens keep the trace id and the correlation id of an error. Rarely, the output filter took one for an IBAN. New ids of
+  data sources (`ds-...`) and stored data contracts (`odcs-...`) contain hyphens for the same reason; existing ids are unchanged.
+- The audit entry of a cross-source statement names the Trino client and `DESCRIBE OUTPUT` like the entry of a statement on one source.
+- Trino: a column that repeats the schema of its table is accepted when another query of the statement uses the same name, for example inside
+  of a common table expression with the name of the table.
+- PostgreSQL procedures and functions accept a timestamp with an offset other than UTC.
 - Among groups of the same size, the group that is withheld together with groups below the minimum no longer depends on the order of a request.
 - Metric queries with an unknown dimension or grain answer like an unknown metric when the caller may not read the metric, and
   the denial is audited.

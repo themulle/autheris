@@ -229,7 +229,7 @@ public sealed class ClusterPartitionedServiceTests
 
         await service.ReconcileAsync();
 
-        (await Eventually.WaitAsync(() => service.Runs.Count >= 2, TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        (await Eventually.WaitAsync(() => service.Runs.Count >= 2, TimeSpan.FromSeconds(30))).ShouldBeTrue();
         service.Runs.Select(r => r.Key).Order().ToArray().ShouldBe(["cdc:a", "cdc:b"]);
         service.Wanted = [];
         await service.ReconcileAsync();

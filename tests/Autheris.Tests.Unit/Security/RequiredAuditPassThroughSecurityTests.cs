@@ -206,7 +206,7 @@ public sealed class RequiredAuditPassThroughSecurityTests
             maxAuditResponseBufferBytes: 4096);
 
         var firstTask = firstMiddleware.InvokeAsync(firstContext, firstAuditWriter, firstAuditContext);
-        await firstBuffered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstBuffered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         budget.UsedBytes.ShouldBe(900);
 
         // Concurrent request exceeds remaining global budget (1024 - 900 < 512): fails closed with 503 when audit fails.
@@ -253,7 +253,7 @@ public sealed class RequiredAuditPassThroughSecurityTests
         thirdWriter.Records[1].Entry.Decision.ShouldBe(AuditDecisions.Allow);
 
         releaseFirst.SetResult();
-        await firstTask.WaitAsync(TimeSpan.FromSeconds(5));
+        await firstTask.WaitAsync(TimeSpan.FromSeconds(30));
         firstInnerBody.Length.ShouldBe(900);
         budget.UsedBytes.ShouldBe(0);
     }

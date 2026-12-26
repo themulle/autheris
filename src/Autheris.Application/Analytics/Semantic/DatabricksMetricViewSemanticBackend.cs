@@ -91,7 +91,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
         var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
             .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, table, ct)
             .ConfigureAwait(false);
-        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, effectiveMinGroup.Value, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan), ResolveMeasureColumn, ParseAggregateFunction);
+        EnforceExtremeAggregateRule(plan, effectiveMinGroup.Value, SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan));
         // The statement on the view keeps the minimum of the view itself, also for a caller whose access to the tables behind it lowers the one of
         // the plan. The groups are split at the same size here, or the source would drop small groups that nobody accounts for.
         if (!(mapping.CallerHasRowReadEquivalent && effectiveMinGroup.Value == 1))
@@ -361,6 +361,10 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         return measure.Name;
     }
+
+    /// <summary>The rule for MIN, MAX and COUNT DISTINCT with the measure columns of this backend.</summary>
+    internal static void EnforceExtremeAggregateRule(SemanticQueryPlan plan, int minGroupSize, SmallGroupStrategy strategy) =>
+        SemanticGroupSizePolicy.EnforceExtremeAggregateRule(plan, minGroupSize, strategy, ResolveMeasureColumn, ParseAggregateFunction);
 
     /// <summary>The column access and masking checks of this backend's plan, without reading (the plan-only path of the dry run).</summary>
     internal static void ValidatePlanColumnsWithoutReading(SemanticQueryPlan plan) =>

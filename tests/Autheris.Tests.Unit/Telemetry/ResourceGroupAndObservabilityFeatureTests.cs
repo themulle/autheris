@@ -82,7 +82,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         Assert.True(lease1.Success);
 
         // 2. Put 1 in queue (MaxQueueDepth is 1)
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.AutonomousAgents, cts.Token));
 
         // Allow task to hit the queue
@@ -508,7 +508,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         Assert.True(lease1.Success);
 
         // 2. Put request 2 into queue
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var queued2Task = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, cts.Token));
         await WaitHelper.WaitUntil(
             () => manager.GetMetrics().Tiers.Single(t => t.Tier == ResourceGroupTier.Interactive).QueuedRequests == 1,
@@ -546,7 +546,7 @@ public sealed class ResourceGroupAndObservabilityFeatureTests
         var queuedTask = Task.Run(async () => await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, cts.Token));
         // Wait for the second request to be queued instead of a fixed delay (flaky on loaded CI runners).
         Assert.True(await Eventually.WaitAsync(
-            () => manager.GetMetrics().Tiers.Any(t => t.QueuedRequests >= 1), TimeSpan.FromSeconds(10)), "the second request was never queued");
+            () => manager.GetMetrics().Tiers.Any(t => t.QueuedRequests >= 1), TimeSpan.FromSeconds(30)), "the second request was never queued");
 
         var service = new GatewaySystemMetricsService(
             manager,

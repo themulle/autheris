@@ -16,8 +16,8 @@ public sealed partial class SemanticMetricQueryService
 {
     /// <summary>
     /// The answer of a plan-only request (<see cref="MetricQueryRequest.PlanOnly"/>). Every prepared filter group is validated as its backend
-    /// validates it before the read (column access and masking of the group-by, measure and filter columns, then the negated-filter guard at
-    /// the effective minimum group size); a refusal is the same exception the execution throws. No backend, result cache or time spine is
+    /// validates it before the read (column access and masking of the group-by, measure and filter columns, then the rule for extreme values and the
+    /// negated-filter guard at the effective minimum group size); a refusal is the same exception the execution throws. No backend, result cache or time spine is
     /// contacted, no success audit is written (nothing was read) and the result carries no groups.
     /// </summary>
     private async Task<MetricQueryResult> BuildPlanOnlyResultAsync(
@@ -37,7 +37,8 @@ public sealed partial class SemanticMetricQueryService
         foreach (var prepared in preparedGroups)
         {
             var plan = prepared.QueryPlan;
-            if (prepared.Backend is DatabricksMetricViewSemanticBackend)
+            var onMetricView = prepared.Backend is DatabricksMetricViewSemanticBackend;
+            if (onMetricView)
             {
                 DatabricksMetricViewSemanticBackend.ValidatePlanColumnsWithoutReading(plan);
             }
@@ -49,6 +50,16 @@ public sealed partial class SemanticMetricQueryService
             var minGroup = await SemanticGroupSizePolicy
                 .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, ct)
                 .ConfigureAwait(false);
+            var strategy = SemanticGroupSizePolicy.ResolveEffectiveStrategy(_analyticsOptions, plan);
+            if (onMetricView)
+            {
+                DatabricksMetricViewSemanticBackend.EnforceExtremeAggregateRule(plan, minGroup.Value, strategy);
+            }
+            else
+            {
+                SqlEngineSemanticBackend.EnforceExtremeAggregateRule(plan, minGroup.Value, strategy);
+            }
+
             SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, minGroup.Value, _analyticsOptions.Privacy.RestrictNegatedFilters);
             if (strictest is null || minGroup.Value > strictest.Value.Value)
             {
