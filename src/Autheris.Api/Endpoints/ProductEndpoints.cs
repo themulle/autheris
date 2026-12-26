@@ -158,7 +158,7 @@ public static partial class ProductEndpoints
         {
             return ApiProblems.Unprocessable(
                 ApiErrorCodes.ProductSyncRejected,
-                $"The commit was rejected ({ex.Reason}{(ex.FileIndex >= 0 ? $", file {ex.FileIndex}" : string.Empty)}{(ex.ProductCode is null ? string.Empty : $", {ex.ProductCode}")}); nothing was applied.",
+                $"The commit was rejected ({ex.Reason}{(ex.FileIndex >= 0 ? $", file {ex.FileIndex}" : string.Empty)}{(ex.ProductCode is null ? string.Empty : $", {ex.ProductCode}")}{(ex.Detail is null ? string.Empty : $": {ex.Detail}")}); nothing was applied.",
                 context,
                 SyncRejectionProblem.Extensions(ex.Reason, ex.FileIndex));
         }

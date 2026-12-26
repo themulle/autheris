@@ -220,6 +220,9 @@ public sealed partial class OlapStagingService(
             case GatewaySecurityException:
                 logger.Warning(ex, "OLAP read denied by the governed pipeline. ({Code})", "OLAP_ACCESS_DENIED");
                 return new OlapStagingOutcome(403, "Access denied.", ErrorCode: "OLAP_ACCESS_DENIED");
+            case HttpTableLimitExceededException pages:
+                logger.LogWarning("OLAP request rejected: {Message}", pages.Message);
+                return new OlapStagingOutcome(400, pages.Message, ErrorCode: pages.ErrorCode);
             default:
                 logger.Error(ex, "OLAP request failed. ({Code})", "OLAP_FAILED");
                 return new OlapStagingOutcome(502, "The analytical request could not be completed.", ErrorCode: "OLAP_FAILED");

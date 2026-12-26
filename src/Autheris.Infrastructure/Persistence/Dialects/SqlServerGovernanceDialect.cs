@@ -244,13 +244,30 @@ public sealed class SqlServerGovernanceDialect : IGovernanceSqlDialect
         public override void Open()
         {
             _inner.Open();
-            AssertQuotedIdentifier(_inner);
+            try
+            {
+                AssertQuotedIdentifier(_inner);
+            }
+            catch
+            {
+                _inner.Close();
+                throw;
+            }
         }
 
         public override async Task OpenAsync(CancellationToken cancellationToken)
         {
             await _inner.OpenAsync(cancellationToken).ConfigureAwait(false);
-            await AssertQuotedIdentifierAsync(_inner, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await AssertQuotedIdentifierAsync(_inner, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A caller treats a failed open as "no connection" and does not dispose it, so an open one would keep its pool slot.
+                await _inner.CloseAsync().ConfigureAwait(false);
+                throw;
+            }
         }
 
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>

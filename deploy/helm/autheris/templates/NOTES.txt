@@ -5,3 +5,11 @@ WARNING: gateway.authentication.entraId.allowedClientIds is empty. The gateway r
 {{- if and $auth.adfs.enabled (not $auth.adfs.allowedClientIds) }}
 WARNING: gateway.authentication.adfs.allowedClientIds is empty. The gateway refuses to start outside Development without at least one client id; set it before the pods can become ready.
 {{- end }}
+{{- range $id, $r := $auth.realms }}
+{{- if and (hasKey $r "allowedClientIds") (not $r.allowedClientIds) }}
+WARNING: gateway.authentication.realms.{{ $id }}.allowedClientIds is empty. The realm accepts the tokens of every client of its issuers; list the client ids to restrict it, or remove the key.
+{{- end }}
+{{- if and (hasKey $r "admission") (not (($r.admission | default dict).claimName)) }}
+WARNING: gateway.authentication.realms.{{ $id }}.admission is empty. The realm admits every principal; set claimName and allowedValues to restrict it, or remove the key.
+{{- end }}
+{{- end }}

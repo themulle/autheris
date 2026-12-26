@@ -173,7 +173,7 @@ public static partial class GatewayServiceCollectionExtensions
         ConfigureForwardAuth(authBuilder, services);
         ConfigureNegotiateAndDevAuth(authBuilder, gatewayOptions, environment, out var isDevAuthAllowed);
         ConfigureJwtBearerAndMcpAuth(authBuilder, gatewayOptions, environment);
-        var genericOidc = ConfigureGenericOidcRealmSchemes(authBuilder, services, environment, configuration);
+        var genericOidc = ConfigureGenericOidcRealmSchemes(authBuilder, services, environment, configuration, gatewayOptions.Authentication);
         ConfigureDefaultPolicyScheme(authBuilder, gatewayOptions, isBasicSessionAllowed, basicSessionCookieName, isDevAuthAllowed, genericOidc);
         ConfigureAuthorizationAndErrorHandling(services, gatewayOptions, environment);
 
@@ -281,9 +281,9 @@ public static partial class GatewayServiceCollectionExtensions
 
     // One JwtBearer scheme per GenericOidc realm that lists issuers: issuers, audiences and signing keys (metadata or a static JWKS file)
     // come from the realm only. A token whose issuer no realm lists never selects such a scheme and is rejected by issuer validation.
-    private static GenericOidcSchemeMap ConfigureGenericOidcRealmSchemes(AuthenticationBuilder authBuilder, IServiceCollection services, IHostEnvironment environment, IConfiguration? configuration)
+    private static GenericOidcSchemeMap ConfigureGenericOidcRealmSchemes(AuthenticationBuilder authBuilder, IServiceCollection services, IHostEnvironment environment, IConfiguration? configuration, Autheris.Domain.Options.AuthenticationOptions providers)
     {
-        var map = new GenericOidcSchemeMap();
+        var map = new GenericOidcSchemeMap(providers);
         services.AddSingleton(map);
         // Startup fails when a realm that needs a scheme has none (for example when the registration-time configuration was not available).
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, GenericOidcSchemeCoverageValidator>();
@@ -298,9 +298,7 @@ public static partial class GatewayServiceCollectionExtensions
         var any = false;
         foreach (var (realmId, realm) in realms)
         {
-            // Only realms that opt in (workload subject roles or a static JWKS) get their own scheme; every other GenericOidc realm keeps its current path.
-            if (realm.Kind != Autheris.Domain.Identity.IdentityRealmKind.GenericOidc || realm.Issuers is not { Count: > 0 }
-                || (realm.SubjectRoles is not { Count: > 0 } && realm.Jwks is null))
+            if (!map.RequiresScheme(realm))
             {
                 continue;
             }

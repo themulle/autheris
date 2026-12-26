@@ -82,4 +82,8 @@ public sealed record DeclarativeApplyResult(
 {
     /// <summary>The ids of the consents the apply created; null for a plan or a dry run.</summary>
     public IReadOnlyList<Guid>? CreatedConsentIds { get; init; }
+
+    /// <summary>The consents each created consent replaced (created id to revoked ids), so an undo can put them back. Not part of an answer.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? ReplacedConsentIds { get; init; }
 }

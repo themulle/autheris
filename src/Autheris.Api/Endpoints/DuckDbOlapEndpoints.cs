@@ -141,6 +141,8 @@ public static class DuckDbOlapEndpoints
 
             var detail = string.Equals(outcome.ErrorCode, Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code, StringComparison.Ordinal)
                 ? Autheris.Domain.Exceptions.HitLStepUpRequiredException.FixedMessage
+                // built from the table and its paging settings only
+                : outcome.ErrorCode is ApiErrorCodes.HttpPageLimitExceeded or ApiErrorCodes.HttpStagingLimitExceeded && outcome.Error is { } pages ? pages
                 : CodeDetail(outcome.ErrorCode) ?? OutcomeDetail(outcome.StatusCode);
             await ApiProblems.WriteAsync(httpContext, outcome.StatusCode, outcome.ErrorCode ?? string.Empty, detail, ct, ext);
         }

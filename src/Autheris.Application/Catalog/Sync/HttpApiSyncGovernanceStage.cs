@@ -269,7 +269,7 @@ public sealed class HttpApiSyncGovernancePlan
 
     internal string Digest { get; }
 
-    /// <summary>What the apply wrote that an undo reverts: owner container assignments and created consents.</summary>
+    /// <summary>What the apply wrote that an undo reverts: owner container assignments and the consents it created or replaced.</summary>
     internal GovernanceUndoLog Undo { get; } = new();
 
     /// <summary>
@@ -285,7 +285,7 @@ internal sealed class GovernanceUndoLog
 {
     public List<TableIdentifier> Assigned { get; } = [];
 
-    public List<Guid> Consents { get; } = [];
+    public List<Autheris.Domain.Model.DeclarativeApplyResult> Consents { get; } = [];
 
     public bool IsEmpty => Assigned.Count == 0 && Consents.Count == 0;
 }

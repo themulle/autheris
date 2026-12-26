@@ -55,19 +55,34 @@ public sealed class PluginTrustList
         return false;
     }
 
-    /// <summary>The configured entries that no discovered assembly corresponds to (by relative path or file name).</summary>
-    public IReadOnlyList<string> ListedEntriesWithoutAssembly(IEnumerable<string> assemblyFullPaths)
+    /// <summary>
+    /// The configured entries without a file (by relative path or file name). A <c>.dll</c> has to be among the discovered assemblies; any
+    /// other entry (a native library such as <c>libname.so</c>, which is loaded on demand) has to exist in the directory.
+    /// </summary>
+    public IReadOnlyList<string> ListedEntriesWithoutFile(IEnumerable<string> assemblyFullPaths)
     {
         ArgumentNullException.ThrowIfNull(assemblyFullPaths);
-        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var fullPath in assemblyFullPaths)
+        var assemblies = KeysOf(assemblyFullPaths);
+        HashSet<string>? files = null;
+        return _hashes.Keys
+            .Where(key => !(key.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                ? assemblies
+                : files ??= KeysOf(Directory.EnumerateFiles(_rootDirectory, "*", SearchOption.AllDirectories))).Contains(key))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private HashSet<string> KeysOf(IEnumerable<string> fullPaths)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fullPath in fullPaths)
         {
             var full = Path.GetFullPath(fullPath);
-            present.Add(NormalizeKey(Path.GetRelativePath(_rootDirectory, full)));
-            present.Add(Path.GetFileName(full));
+            keys.Add(NormalizeKey(Path.GetRelativePath(_rootDirectory, full)));
+            keys.Add(Path.GetFileName(full));
         }
 
-        return _hashes.Keys.Where(key => !present.Contains(key)).Order(StringComparer.Ordinal).ToList();
+        return keys;
     }
 
     /// <summary>Reads the file once, verifies its hash and returns exactly the verified bytes.</summary>

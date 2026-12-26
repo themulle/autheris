@@ -9,7 +9,8 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Converts the tenant-scoped token revocations written before the single-domain conversion into non-admin revocations at startup, so no
-/// revoked token becomes valid again. Startup fails when Redis cannot be read (fail closed): an unconverted revocation would be lost.
+/// revoked token becomes valid again. When Redis cannot be read the gateway starts all the same, and the conversion is repeated with the first
+/// token checks: until it is done they fail closed as during any Redis outage (<see cref="RedisTokenRevocationService.IsRevokedAsync"/>).
 /// </summary>
 public sealed class TokenRevocationKeyConversionHostedService(
     ITokenRevocationService revocationService,
@@ -22,10 +23,18 @@ public sealed class TokenRevocationKeyConversionHostedService(
             return;
         }
 
-        var converted = await redis.ConvertLegacyTenantScopedKeysAsync(cancellationToken).ConfigureAwait(false);
-        if (converted > 0)
+        try
         {
-            logger.LogInformation("Converted {Count} legacy tenant-scoped token revocations to non-admin revocations.", converted);
+            var converted = await redis.ConvertLegacyTenantScopedKeysAsync(cancellationToken).ConfigureAwait(false);
+            if (converted > 0)
+            {
+                logger.LogInformation("Converted {Count} legacy tenant-scoped token revocations to non-admin revocations.", converted);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            redis.DeferLegacyConversion(ex);
+            logger.LogWarning(ex, "The legacy token revocations could not be read; token checks fail closed until Redis is reachable.");
         }
     }
 

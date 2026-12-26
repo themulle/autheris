@@ -813,47 +813,6 @@ internal static partial class AuditSqlCore
         }
     }
 
-    public static async Task<int> ReplayDeadLettersAsync(
-        DbConnection conn,
-        IGovernanceSqlDialect dialect,
-        int maxBatches,
-        Func<IReadOnlyList<AuditLogEntry>, CancellationToken, Task> recordBatchAsync,
-        CancellationToken ct)
-    {
-        var results = new List<(string Id, IReadOnlyList<AuditLogEntry> Batch)>();
-        await using (var selectCmd = conn.CreateCommand())
-        {
-            selectCmd.CommandText = dialect is SqlServerGovernanceDialect
-                ? "SELECT TOP (@lim) id, batch_json FROM dbo.AUDIT_DEAD_LETTER ORDER BY failed_at ASC, id ASC"
-                : "SELECT id, batch_json FROM AUDIT_DEAD_LETTER ORDER BY failed_at ASC, id ASC LIMIT @lim";
-            selectCmd.AddBound("@lim", maxBatches, System.Data.DbType.Int32);
-            await using var reader = await selectCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                results.Add((reader.GetString(0), AuditDeadLetterSerializer.DeserializeBatch(reader.GetString(1))));
-            }
-        }
-
-        int replayed = 0;
-        foreach (var (id, batch) in results)
-        {
-            if (batch.Count > 0)
-            {
-                await recordBatchAsync(AuditDeadLetterSerializer.PrepareReplayBatch(batch), ct).ConfigureAwait(false);
-            }
-
-            await using var deleteCmd = conn.CreateCommand();
-            deleteCmd.CommandText = dialect is SqlServerGovernanceDialect
-                ? "DELETE FROM dbo.AUDIT_DEAD_LETTER WHERE id = @id"
-                : "DELETE FROM AUDIT_DEAD_LETTER WHERE id = @id";
-            deleteCmd.AddBound("@id", id, System.Data.DbType.String);
-            await deleteCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            replayed++;
-        }
-
-        return replayed;
-    }
-
     /// <summary>
     /// Deletes one batch of the purgeable audit prefix through the definer-rights routine <c>autheris_audit_purge_batch</c> of the base schema.
     /// The runtime connection holds no DELETE right on the audit table: the routine runs in the owner context, deletes only rows below the

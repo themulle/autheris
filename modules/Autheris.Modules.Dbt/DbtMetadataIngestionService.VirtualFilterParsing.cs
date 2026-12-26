@@ -288,7 +288,11 @@ public sealed partial class DbtMetadataIngestionService
         return ImmutableArray<string>.Empty;
     }
 
-    private static ImmutableArray<ImmutableArray<string>>? ParseJsonRequiredFilterColumnGroups(JsonElement item)
+    /// <summary>
+    /// The groups a governance import declares, read by the parser of the manifest: a flat list or a comma list is one group. A declaration that is
+    /// neither rejects the import; it must not pass as "no requirement".
+    /// </summary>
+    private static ImmutableArray<ImmutableArray<string>>? ParseJsonRequiredFilterColumnGroups(JsonElement item, TableIdentifier table, List<string> rejections)
     {
         if (!item.TryGetProperty("required_filter_column_groups", out var prop) &&
             !item.TryGetProperty("requiredFilterColumnGroups", out prop))
@@ -296,25 +300,21 @@ public sealed partial class DbtMetadataIngestionService
             return null;
         }
 
-        if (prop.ValueKind == JsonValueKind.Array)
+        var meta = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            var outer = new List<ImmutableArray<string>>();
-            foreach (var groupEl in prop.EnumerateArray())
+            ["required_filter_column_groups"] = prop.ValueKind switch
             {
-                if (groupEl.ValueKind == JsonValueKind.Array)
-                {
-                    var inner = new List<string>();
-                    foreach (var el in groupEl.EnumerateArray())
-                    {
-                        var s = el.GetString();
-                        if (!string.IsNullOrWhiteSpace(s)) inner.Add(s);
-                    }
-                    outer.Add(inner.ToImmutableArray());
-                }
+                JsonValueKind.Null => string.Empty,
+                JsonValueKind.String => prop.GetString()!,
+                _ => prop.GetRawText()
             }
-            return outer.ToImmutableArray();
+        };
+        if (!DbtSourceMetaMerger.IsColumnGroupDeclaration(prop) || DbtSourceMetaMerger.IsMalformedRequiredFilterColumnGroups(meta))
+        {
+            rejections.Add($"Table '{table}': required_filter_column_groups must be a list of column names or of lists of column names.");
+            return null;
         }
 
-        return ImmutableArray<ImmutableArray<string>>.Empty;
+        return DbtSourceMetaMerger.ParseMetaRequiredFilterColumnGroups(meta);
     }
 }

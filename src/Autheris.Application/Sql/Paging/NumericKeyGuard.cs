@@ -16,11 +16,14 @@ internal static class NumericKeyGuard
     /// <summary>Throws <see cref="SqlNumericNotRepresentableException"/> when <paramref name="value"/> is a decimal with 28 or more significant digits.</summary>
     public static void EnsureExact(object? value)
     {
-        if (value is decimal number && HasRefusedDigits(number))
+        if (MayBeRounded(value))
         {
             throw new SqlNumericNotRepresentableException();
         }
     }
+
+    /// <summary>Whether the reader may have rounded <paramref name="value"/>. Trailing zeros count: rounding can produce them.</summary>
+    public static bool MayBeRounded(object? value) => value is decimal number && HasRefusedDigits(number);
 
     internal static bool HasRefusedDigits(decimal value)
     {

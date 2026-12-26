@@ -309,25 +309,29 @@ public sealed class RedisCdcEventChannelTests
         enumerator.Current.EventId.ShouldBe("evt-from-b");
     }
 
-    [Fact]
-    public async Task PublishAsync_WhenRedisDisconnected_DeliversLocallyWithoutThrowing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublishAsync_WhenTheBroadcastFails_DeliversLocallyAndTellsTheSender(bool connected)
     {
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         var subscriber = Substitute.For<ISubscriber>();
-        multiplexer.IsConnected.Returns(false);
+        multiplexer.IsConnected.Returns(connected);
         multiplexer.GetSubscriber(Arg.Any<object?>()).Returns(subscriber);
+        subscriber.PublishAsync(Arg.Any<RedisChannel>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
+            .Returns(Task.FromException<long>(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "failover", innerException: null, CommandStatus.Unknown)));
 
         await using var channel = CreateChannel(CreateKeys().Keys, "node-a", multiplexer: multiplexer);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var enumerator = channel.SubscribeAsync("cdc_orders", cts.Token).GetAsyncEnumerator(cts.Token);
 
-        await channel.PublishAsync(CreateEvent("evt-disconnected"));
+        await Should.ThrowAsync<CdcBroadcastFailedException>(async () => await channel.PublishAsync(CreateEvent("evt-disconnected")));
 
         (await enumerator.MoveNextAsync()).ShouldBeTrue();
         enumerator.Current.EventId.ShouldBe("evt-disconnected");
 
-        await subscriber.DidNotReceiveWithAnyArgs().PublishAsync(default, default, default);
+        await subscriber.Received(connected ? 1 : 0).PublishAsync(Arg.Any<RedisChannel>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>());
     }
 
     [Fact]

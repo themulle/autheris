@@ -153,12 +153,13 @@ public sealed class ResponseSizeLimitingHandlerTests
     [Theory]
     [InlineData(2, true)]
     [InlineData(1, false)]
-    public async Task PagedExecutor_EndingAtThePageLimitWhileMorePagesFollow_ReturnsTheRowsAndMarksThemPartial(int rowsPerPage, bool expectLimitError)
+    public async Task PagedExecutor_EndingAtThePageLimitWhileMorePagesFollow_FailsInsteadOfReturningAPrefix(int rowsPerPage, bool expectLimitError)
     {
+        var first = 1 - rowsPerPage;
         using var client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
-                "[" + string.Join(",", Enumerable.Range(1, rowsPerPage).Select(i => "{\"id\":" + i + "}")) + "]", Encoding.UTF8, "application/json")
+                "[" + string.Join(",", Enumerable.Range(first += rowsPerPage, rowsPerPage).Select(i => "{\"id\":" + i + "}")) + "]", Encoding.UTF8, "application/json")
         });
         var factory = new SingleClientFactory(client);
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
@@ -189,14 +190,11 @@ public sealed class ResponseSizeLimitingHandlerTests
 
         if (expectLimitError)
         {
-            (await executor.ExecuteAsync(context)).ShouldNotBeEmpty();
-            context.Items[DeclarativeHttpDataSourceExecutor.PartialResultItemKey].ShouldBe(true);
-            Should.Throw<Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException>(() => DeclarativeHttpDataSourceExecutor.EnsureComplete(context));
+            await Should.ThrowAsync<Autheris.Domain.Exceptions.HttpTableLimitExceededException>(() => executor.ExecuteAsync(context));
         }
         else
         {
-            (await executor.ExecuteAsync(context)).ShouldNotBeNull();
-            context.Items.ContainsKey(DeclarativeHttpDataSourceExecutor.PartialResultItemKey).ShouldBeFalse();
+            (await executor.ExecuteAsync(context)).ShouldHaveSingleItem();
         }
     }
 

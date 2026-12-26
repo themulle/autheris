@@ -77,7 +77,8 @@ public sealed class NumericKeyGuardTests
 
         using var wide = Keys(1234567890123456789012345678m).CreateDataReader();
         var refusing = new KeysetCaptureReader(wide, key);
-        await Should.ThrowAsync<SqlNumericNotRepresentableException>(() => refusing.ReadAsync(CancellationToken.None));
+        (await refusing.ReadAsync(CancellationToken.None)).ShouldBeTrue("the row itself is delivered; only a token built from it is refused");
+        NumericKeyGuard.MayBeRounded(refusing.LastKeyValues![0]).ShouldBeTrue();
     }
 
     [Fact]

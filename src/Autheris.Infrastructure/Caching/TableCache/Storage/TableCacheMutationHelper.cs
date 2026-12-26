@@ -36,6 +36,15 @@ internal static class TableCacheMutationHelper
         string Sql,
         IReadOnlyList<(string Name, object? Value)> Parameters);
 
+    /// <summary>
+    /// The storage name of a table: a digest of its three name parts, each with its length, so <c>a_b.c.t</c> and <c>a.b_c.t</c> differ.
+    /// </summary>
+    public static string GetSafeTableToken(TableIdentifier table)
+    {
+        var raw = $"{table.Domain.Length}:{table.Domain}{table.Schema.Length}:{table.Schema}{table.TableName.Length}:{table.TableName}".ToLowerInvariant();
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)))[..16].ToLowerInvariant();
+    }
+
     public static string SanitizeIdentifier(string identifier)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identifier);

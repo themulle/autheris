@@ -100,6 +100,137 @@ Rendered as the entries of a ConfigMap "data" block.
 {{- end }}
 
 {{/*
+Fails the render when a map of the values holds a key the chart does not pass on. Input: path, map, known (list of keys).
+Without this check a misspelled or missing key would disappear and the gateway would start with a wider configuration than intended.
+*/}}
+{{- define "autheris.onlyKnownKeys" -}}
+{{- $known := .known }}
+{{- $path := .path }}
+{{- if not (kindIs "map" .map) }}
+{{- fail (printf "%s must be a map" $path) }}
+{{- end }}
+{{- range $key, $_ := .map }}
+{{- if not (has $key $known) }}
+{{- fail (printf "%s.%s is not a known setting (known: %s)" $path $key (join ", " $known)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+One line "<prefix>__<Key>: <value>" per scalar key of a map. A key that is set to false or 0 is passed on as well.
+Input: prefix, map, keys.
+*/}}
+{{- define "autheris.scalarEntries" -}}
+{{- $map := .map }}
+{{- $prefix := .prefix }}
+{{- range $key := .keys }}
+{{- if hasKey $map $key }}
+{{- $value := index $map $key }}
+{{- if kindIs "float64" $value }}{{ $value = int64 $value }}{{ end }}
+{{- if not (or (kindIs "invalid" $value) (eq (toString $value) "")) }}
+{{ $prefix }}__{{ $key | title }}: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Authentication:Realms (DT-A-11 / DT-SC-14). Input: realms (id -> realm), settings (gateway.authentication.realmSettings).
+Every option of a realm is passed on or refused, never dropped; an empty or null value counts as not set. The SCIM bearer secrets come from a Secret (autheris.realmSecretEnv).
+*/}}
+{{- define "autheris.realmConfigEntries" -}}
+{{- $settings := .settings }}
+{{- include "autheris.onlyKnownKeys" (dict "path" "gateway.authentication.realmSettings" "map" $settings "known" (list "defaultRealm" "allowMixedAudiences" "scim")) }}
+{{- include "autheris.scalarEntries" (dict "prefix" "Authentication__Realms" "map" $settings "keys" (list "defaultRealm" "allowMixedAudiences")) }}
+{{- with $settings.scim }}
+{{- include "autheris.onlyKnownKeys" (dict "path" "gateway.authentication.realmSettings.scim" "map" . "known" (list "allowedIpRanges" "requestsPerMinute" "massChangeProtection")) }}
+{{- include "autheris.scalarEntries" (dict "prefix" "Authentication__Realms__Scim" "map" . "keys" (list "requestsPerMinute")) }}
+{{- range $i, $v := .allowedIpRanges }}
+Authentication__Realms__Scim__AllowedIpRanges__{{ $i }}: {{ $v | quote }}
+{{- end }}
+{{- with .massChangeProtection }}
+{{- $keys := list "enabled" "maxDestructiveOperations" "windowMinutes" }}
+{{- include "autheris.onlyKnownKeys" (dict "path" "gateway.authentication.realmSettings.scim.massChangeProtection" "map" . "known" $keys) }}
+{{- include "autheris.scalarEntries" (dict "prefix" "Authentication__Realms__Scim__MassChangeProtection" "map" . "keys" $keys) }}
+{{- end }}
+{{- end }}
+{{- $scalars := list "userKeyClaim" "upnClaim" "groupSource" "metadataAddress" "delegable" "allowPrivilegedSubjectRoles" }}
+{{- $lists := list "issuers" "audiences" "resolverChain" "allowedClientIds" "readOnlyScopes" "allowedGatewayRoles" }}
+{{- $known := concat (list "kind" "provisioning" "admission" "subjectRoles" "jwks" "scim") $scalars $lists }}
+{{- range $id, $r := .realms }}
+{{- $path := printf "gateway.authentication.realms.%s" $id }}
+{{- $prefix := printf "Authentication__Realms__Realms__%s" $id }}
+{{- include "autheris.onlyKnownKeys" (dict "path" $path "map" $r "known" $known) }}
+{{ $prefix }}__Kind: {{ required (printf "%s.kind is required" $path) $r.kind | quote }}
+{{ $prefix }}__Provisioning: {{ $r.provisioning | default "None" | quote }}
+{{- include "autheris.scalarEntries" (dict "prefix" $prefix "map" $r "keys" $scalars) }}
+{{- range $list := $lists }}
+{{- $values := index $r $list }}
+{{- if and $values (not (kindIs "slice" $values)) }}
+{{- fail (printf "%s.%s must be a list" $path $list) }}
+{{- end }}
+{{- range $i, $v := ($values | default list) }}
+{{ $prefix }}__{{ $list | title }}__{{ $i }}: {{ $v | toString | quote }}
+{{- end }}
+{{- end }}
+{{- with $r.admission }}
+{{- $admission := . }}
+{{- include "autheris.onlyKnownKeys" (dict "path" (printf "%s.admission" $path) "map" $admission "known" (list "claimName" "allowedValues")) }}
+{{- if or $admission.claimName $admission.allowedValues }}
+{{- if not (and $admission.claimName $admission.allowedValues) }}
+{{- fail (printf "%s.admission needs claimName and allowedValues; remove the key to admit every principal of the realm" $path) }}
+{{- end }}
+{{ $prefix }}__Admission__ClaimName: {{ $admission.claimName | quote }}
+{{- range $i, $v := $admission.allowedValues }}
+{{ $prefix }}__Admission__AllowedValues__{{ $i }}: {{ $v | toString | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $i, $entry := $r.subjectRoles }}
+{{- include "autheris.onlyKnownKeys" (dict "path" (printf "%s.subjectRoles[%d]" $path $i) "map" $entry "known" (list "subject" "roles")) }}
+{{ $prefix }}__SubjectRoles__{{ $i }}__Subject: {{ required (printf "%s.subjectRoles[%d].subject is required" $path $i) $entry.subject | quote }}
+{{- range $k, $role := $entry.roles }}
+{{ $prefix }}__SubjectRoles__{{ $i }}__Roles__{{ $k }}: {{ $role | quote }}
+{{- end }}
+{{- end }}
+{{- with $r.jwks }}
+{{- $keys := list "file" "reloadIntervalMinutes" }}
+{{- include "autheris.onlyKnownKeys" (dict "path" (printf "%s.jwks" $path) "map" . "known" $keys) }}
+{{- include "autheris.scalarEntries" (dict "prefix" (printf "%s__Jwks" $prefix) "map" . "keys" $keys) }}
+{{- end }}
+{{- with $r.scim }}
+{{- $keys := list "allowUpnCorrelation" "requireCorrelation" "maxSyncAgeMinutes" "staleSyncBehavior" "requestsPerMinute" }}
+{{- include "autheris.onlyKnownKeys" (dict "path" (printf "%s.scim" $path) "map" . "known" (concat $keys (list "existingSecret" "primarySecretKey" "secondarySecretKey"))) }}
+{{- include "autheris.scalarEntries" (dict "prefix" (printf "%s__Scim" $prefix) "map" . "keys" $keys) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+The SCIM bearer secrets of the realms as container environment entries.
+*/}}
+{{- define "autheris.realmSecretEnv" -}}
+{{- range $id, $r := .Values.gateway.authentication.realms }}
+{{- with $r.scim }}
+{{- if .existingSecret }}
+- name: Authentication__Realms__Realms__{{ $id }}__Scim__PrimarySecret
+  valueFrom:
+    secretKeyRef:
+      name: {{ .existingSecret }}
+      key: {{ .primarySecretKey | default "primarySecret" }}
+{{- if .secondarySecretKey }}
+- name: Authentication__Realms__Realms__{{ $id }}__Scim__SecondarySecret
+  valueFrom:
+    secretKeyRef:
+      name: {{ $r.scim.existingSecret }}
+      key: {{ .secondarySecretKey }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
 The entries of the gateway ConfigMap without the render guards (the guards read these keys to protect them from extraEnv).
 */}}
 {{- define "autheris.configDataEntries" -}}
@@ -197,31 +328,7 @@ Gateway__Authentication__ForwardAuth__SharedSecretKeyVaultRef: {{ . | quote }}
 {{- fail (printf "gateway.authentication.realms needs a realm of kind %s when gateway.authentication.%s is enabled (no implicit realm exists)" $kind $name) }}
 {{- end }}
 {{- end }}
-{{- range $id, $r := $realms }}
-Authentication__Realms__Realms__{{ $id }}__Kind: {{ required (printf "gateway.authentication.realms.%s.kind is required" $id) $r.kind | quote }}
-{{- with $r.admission }}
-{{- if .claimName }}
-Authentication__Realms__Realms__{{ $id }}__Admission__ClaimName: {{ .claimName | quote }}
-{{- range $i, $v := .allowedValues }}
-Authentication__Realms__Realms__{{ $id }}__Admission__AllowedValues__{{ $i }}: {{ $v | quote }}
-{{- end }}
-{{- end }}
-{{- end }}
-Authentication__Realms__Realms__{{ $id }}__Provisioning: {{ $r.provisioning | default "None" | quote }}
-{{- range $key := list "userKeyClaim" "upnClaim" "groupSource" "metadataAddress" }}
-{{- if index $r $key }}
-Authentication__Realms__Realms__{{ $id }}__{{ $key | title }}: {{ index $r $key | quote }}
-{{- end }}
-{{- end }}
-{{- range $list := list "issuers" "audiences" "resolverChain" }}
-{{- range $i, $v := index $r $list }}
-Authentication__Realms__Realms__{{ $id }}__{{ $list | title }}__{{ $i }}: {{ $v | quote }}
-{{- end }}
-{{- end }}
-{{- range $i, $role := $r.allowedGatewayRoles }}
-Authentication__Realms__Realms__{{ $id }}__AllowedGatewayRoles__{{ $i }}: {{ $role | quote }}
-{{- end }}
-{{- end }}
+{{- include "autheris.realmConfigEntries" (dict "realms" $realms "settings" ($auth.realmSettings | default dict)) }}
 {{- end }}
 
 {{/*
@@ -279,6 +386,7 @@ Rendered as the entries of a container "env" list.
       name: {{ .Values.gateway.authentication.forwardAuth.sharedSecret.existingSecret }}
       key: {{ .Values.gateway.authentication.forwardAuth.sharedSecret.key | default "sharedSecret" }}
 {{- end }}
+{{- include "autheris.realmSecretEnv" . }}
 - name: Gateway__GovernanceDb__ConnectionString
   valueFrom:
     secretKeyRef:

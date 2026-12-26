@@ -295,7 +295,8 @@ public sealed partial class GovernedSqlExecutor
     }
 
     /// <summary>
-    /// The keyset token of the page that follows a truncated page, or null when none can be issued (the caller then applies the offset rules).
+    /// The keyset token of the page that follows a truncated page, or null when none can be issued (the caller then applies the offset rules),
+    /// also when a sort value may have been rounded by the reader: the page itself is right, only a token built from it could skip rows.
     /// Only the continuation that would pass the offset limit, or one that continues a keyset page, is a keyset token.
     /// </summary>
     private string? TryEncodeKeysetNextToken(
@@ -314,6 +315,7 @@ public sealed partial class GovernedSqlExecutor
             || capture.RowsRead != page.Size
             || capture.Key is not { } key
             || values.Length != key.Columns.Length
+            || Array.Exists(values, NumericKeyGuard.MayBeRounded)
             || user.GetUserSid() == null)
         {
             return null;
@@ -347,7 +349,8 @@ public sealed partial class GovernedSqlExecutor
     {
         if (capture?.Key is not { } key || request.Page is not { } page
             || capture.KeyValuesOfRow(rowsKept) is not { } values
-            || values.Length != key.Columns.Length)
+            || values.Length != key.Columns.Length
+            || Array.Exists(values, NumericKeyGuard.MayBeRounded))
         {
             return null;
         }

@@ -13,11 +13,32 @@ namespace Autheris.Infrastructure.Persistence.Migrations;
 /// string and the batches executed are cut from the same string, so hash and execution cannot diverge (I388-SC-01).
 /// Header lines: <c>-- guard: SELECT ...</c> (1 = already applied, statements skipped), <c>-- phase3: ID</c> and
 /// <c>-- online-index: name</c> (an online index step: one index build that runs without a transaction, see <see cref="StepSqlLint"/>).
+/// <c>-- min-compatible-version: NNNN (reason)</c> states the oldest schema version whose build may keep serving next to the step. A step that
+/// brings a rule older builds would not enforce, or that changes or removes something they use, names itself. Any other step (tables and columns
+/// that older builds do not read) repeats the value of the step before it, not the number of that step: a replica compares its version with the
+/// highest value of all steps it does not know, so the number of the previous step would refuse every replica that is two steps behind.
+/// The header is mandatory after step <see cref="LastStepWithoutCompatibilityHeader"/>.
 /// </summary>
 internal sealed partial class SqlMigrationStep
 {
     internal const string ResourcePrefix = "governance-step.";
     private const string BatchMarker = "-- batch";
+
+    /// <summary>Steps up to this version were written before the header existed; their files are immutable.</summary>
+    internal const int LastStepWithoutCompatibilityHeader = 12;
+
+    /// <summary>
+    /// What the header would say for the steps written before it existed. 0008 brings the origin of clear columns, which decides whether a later
+    /// mask applies: an older build ignores it. 0009 to 0012 add tables and columns that a build without them does not read; data contracts (0009)
+    /// affect no read. Earlier steps state nothing.
+    /// </summary>
+    private static readonly Dictionary<int, (int Version, string Reason)> StatedCompatibility = new()
+    {
+        [8] = (8, "older builds ignore the origin of a clear column and show a column that a later mask covers"),
+        [9] = (8, AddsOnly), [10] = (8, AddsOnly), [11] = (8, AddsOnly), [12] = (8, AddsOnly)
+    };
+
+    private const string AddsOnly = "adds tables and columns that older builds do not read";
 
     /// <summary><see cref="Exception.Data"/> key that carries the 1-based number of the batch that failed.</summary>
     internal const string FailedBatchDataKey = "autheris.migration.failed-batch";
@@ -59,8 +80,10 @@ internal sealed partial class SqlMigrationStep
 
     private SqlMigrationStep(
         string engine, int version, string name, string sql, string checksum, string? guardSql, string? phase3Marker, string? onlineIndex,
-        IReadOnlyList<string> batches, GovernanceSchemaShapeDelta shapeDelta)
+        IReadOnlyList<string> batches, GovernanceSchemaShapeDelta shapeDelta, (int Version, string Reason)? compatibility)
     {
+        MinCompatibleVersion = compatibility?.Version;
+        CompatibilityReason = compatibility?.Reason;
         Engine = engine;
         Version = version;
         Name = name;
@@ -92,6 +115,12 @@ internal sealed partial class SqlMigrationStep
     public string? OnlineIndex { get; }
 
     public IReadOnlyList<string> Batches { get; }
+
+    /// <summary>See <see cref="MigrationStep.MinCompatibleVersion"/>.</summary>
+    public int? MinCompatibleVersion { get; }
+
+    /// <summary>See <see cref="MigrationStep.CompatibilityReason"/>.</summary>
+    public string? CompatibilityReason { get; }
 
     public GovernanceSchemaShapeDelta ShapeDelta { get; }
 
@@ -129,7 +158,7 @@ internal sealed partial class SqlMigrationStep
             }).Select(b => b.ToString().Trim()).Where(b => b.Length > 0).ToArray();
     }
 
-    public static SqlMigrationStep Parse(string engine, int version, string name, string rawSql, string shapeDeltaJson)
+    public static SqlMigrationStep Parse(string engine, int version, string name, string rawSql, string shapeDeltaJson, bool requireCompatibility = true)
     {
         ArgumentException.ThrowIfNullOrEmpty(engine);
         ArgumentNullException.ThrowIfNull(rawSql);
@@ -143,6 +172,7 @@ internal sealed partial class SqlMigrationStep
         string? guard = null;
         string? marker = null;
         string? onlineIndex = null;
+        string? compatibility = null;
         foreach (var line in sql.Split('\n'))
         {
             var t = line.Trim();
@@ -169,9 +199,18 @@ internal sealed partial class SqlMigrationStep
             {
                 onlineIndex = header["online-index:".Length..].Trim();
             }
+            else if (header.StartsWith("min-compatible-version:", StringComparison.OrdinalIgnoreCase))
+            {
+                compatibility = header["min-compatible-version:".Length..].Trim();
+            }
         }
 
-        var violations = StepSqlLint.Validate(sql, guard, marker, onlineIndex, engine);
+        var minCompatible = StatedCompatibility.TryGetValue(version, out var stated) ? stated : ((int Version, string Reason)?)null;
+        IReadOnlyList<string> violations =
+        [
+            .. StepSqlLint.Validate(sql, guard, marker, onlineIndex, engine),
+            .. StepSqlLint.ValidateCompatibility(version, compatibility, required: requireCompatibility && version > LastStepWithoutCompatibilityHeader, ref minCompatible)
+        ];
         if (violations.Count > 0)
         {
             throw new InvalidOperationException(
@@ -183,7 +222,7 @@ internal sealed partial class SqlMigrationStep
 
         return new SqlMigrationStep(
             engine, version, name, sql, ComputeChecksum(engine, version, name, sql), guard, marker, onlineIndex, batches,
-            GovernanceSchemaShapeDelta.Parse(shapeDeltaJson, $"{version:D4}_{name}"));
+            GovernanceSchemaShapeDelta.Parse(shapeDeltaJson, $"{version:D4}_{name}"), minCompatible);
     }
 
     /// <summary>Loads every step of an engine from the embedded resources (an empty list while no step beyond the baseline exists).</summary>
@@ -225,7 +264,7 @@ internal sealed partial class SqlMigrationStep
     }
 
     /// <summary>Builds steps from file names and a reader; used by the embedded loader and by tests.</summary>
-    internal static IReadOnlyList<SqlMigrationStep> Load(string engine, IReadOnlyCollection<string> files, Func<string, string> read)
+    internal static IReadOnlyList<SqlMigrationStep> Load(string engine, IReadOnlyCollection<string> files, Func<string, string> read, bool requireCompatibility = true)
     {
         var sqlFiles = files.Where(f => f.EndsWith(".sql", StringComparison.Ordinal)).ToArray();
         var deltaFiles = files.Where(f => f.EndsWith(".shape.json", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
@@ -249,7 +288,7 @@ internal sealed partial class SqlMigrationStep
                 throw new InvalidOperationException($"The governance migration '{file}' has no shape delta '{deltaFile}' (fail closed).");
             }
 
-            steps.Add(Parse(engine, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), match.Groups[2].Value, read(file), read(deltaFile)));
+            steps.Add(Parse(engine, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), match.Groups[2].Value, read(file), read(deltaFile), requireCompatibility));
         }
 
         if (deltaFiles.Count > 0)
@@ -266,7 +305,7 @@ internal sealed partial class SqlMigrationStep
     /// the shape check after it reports a failed build (an invalid PostgreSQL index) as a missing index.
     /// </summary>
     public MigrationStep ToMigrationStep() =>
-        new(Version, Name, Checksum, ApplyAsync, Transactional: OnlineIndex is null) { ShapeDelta = ShapeDelta };
+        new(Version, Name, Checksum, ApplyAsync, Transactional: OnlineIndex is null) { ShapeDelta = ShapeDelta, MinCompatibleVersion = MinCompatibleVersion, CompatibilityReason = CompatibilityReason };
 
     private async Task ApplyAsync(MigrationContext ctx)
     {

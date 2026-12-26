@@ -28,6 +28,11 @@ public sealed class UsageStoreTests
 
         public List<string> ReaderCommands { get; } = [];
 
+        public List<(string Sql, string? Row, bool InTransaction)> Writes { get; } = [];
+
+        /// <summary>The affected rows of the next writes; 1 when it is empty.</summary>
+        public Queue<int> Affected { get; } = new();
+
         public int Commits { get; private set; }
 
         public int Rollbacks { get; private set; }
@@ -54,6 +59,7 @@ public sealed class UsageStoreTests
                     UpsertAttempts++;
                     var command = call.Arg<DbCommand>();
                     var values = command.Parameters.Cast<DbParameter>().ToDictionary(p => p.ParameterName.TrimStart('@'), p => (object?)p.Value);
+                    Writes.Add((command.CommandText, string.Join('|', values.Where(v => v.Key is "table_id" or "group_set_id" or "group_sid").Select(v => v.Value)), command.Transaction is not null));
                     if (fault?.Invoke(values) is { } failure)
                     {
                         throw failure;
@@ -64,7 +70,7 @@ public sealed class UsageStoreTests
                         throw new StubDbException("value too long");
                     }
 
-                    return Task.FromResult(1);
+                    return Task.FromResult(Affected.TryDequeue(out var affected) ? affected : 1);
                 });
             Db.CommitTransactionAsync(Arg.Any<DbTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => { Commits++; return Task.CompletedTask; });
             Db.RollbackTransactionAsync(Arg.Any<DbTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => { Rollbacks++; return Task.CompletedTask; });
@@ -150,17 +156,45 @@ public sealed class UsageStoreTests
     [InlineData(true)]
     public async Task AccumulateAsync_HandsBackOnlyTheUnstoredRows_WhenAFaultStopsTheRowByRowPass(bool cancel)
     {
-        var tooLong = new string('x', 200);
+        // Whatever the order of a pass is, its second row is refused; the pass row by row then stores the first one and fails at the third.
+        var order = new List<string>();
+        var rowByRow = false;
+        int PositionOf(IReadOnlyDictionary<string, object?> values)
+        {
+            if (values.GetValueOrDefault("table_id") is not string id)
+            {
+                return -1;
+            }
+
+            if (!order.Contains(id))
+            {
+                order.Add(id);
+            }
+
+            return order.IndexOf(id);
+        }
+
         var session = new Session(
             new SqlServerGovernanceDialect("Server=unused"),
-            values => values.TryGetValue("table_id", out var id) && id is string s && s.Length > 128,
-            values => Names(values, "sales.dbo.items") ? (cancel ? new OperationCanceledException() : new TransientDbException()) : null);
-        var snapshot = Snapshot("sales.dbo.orders", tooLong, "sales.dbo.items");
+            values =>
+            {
+                var refused = PositionOf(values) == 1;
+                if (refused && !rowByRow)
+                {
+                    rowByRow = true;
+                    order.Clear();
+                }
+
+                return refused;
+            },
+            values => PositionOf(values) == 2 ? (cancel ? new OperationCanceledException() : new TransientDbException()) : null);
+        var snapshot = Snapshot("sales.dbo.orders", "sales.dbo.regions", "sales.dbo.items");
 
         await Should.ThrowAsync<Exception>(() => UsageStore.AccumulateAsync(session.Db, snapshot, CancellationToken.None));
 
         // the stored row is not handed back, so the retry cannot count it twice
-        snapshot.Series.Keys.Select(k => k.TableId).ShouldBe([tooLong, "sales.dbo.items"], ignoreOrder: true);
+        order.Count.ShouldBe(3);
+        snapshot.Series.Keys.Select(k => k.TableId).ShouldBe(order.Skip(1), ignoreOrder: true);
     }
 
     [Fact]
@@ -179,5 +213,56 @@ public sealed class UsageStoreTests
         await UsageStore.AccumulateAsync(session.Db, Snapshot("sales.dbo.orders", "sales.dbo.items"), CancellationToken.None);
 
         session.Commits.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AccumulateAsync_WritesTheRowsOfEveryReplicaInTheSameOrder()
+    {
+        string[] tables = ["sales.dbo.orders", "sales.dbo.items", "sales.dbo.customers", "sales.dbo.regions"];
+
+        async Task<List<string?>> WriteAsync(IEnumerable<string> order)
+        {
+            var session = new Session(new SqlServerGovernanceDialect("Server=unused"));
+            var rows = Snapshot([.. order]);
+            var groupSets = order.ToDictionary(t => "set-" + t, _ => (IReadOnlyList<Autheris.Domain.Common.Sid>)[.. order.Select(g => new Autheris.Domain.Common.Sid(g))]);
+            await UsageStore.AccumulateAsync(session.Db, new UsageGenerationSnapshot(rows.Series, rows.GrantSeries, groupSets, rows.GrantRefs), CancellationToken.None);
+            return [.. session.Writes.Select(w => w.Row)];
+        }
+
+        var first = await WriteAsync(tables);
+        first.Count.ShouldBe((4 * 4) + 4 + 4);
+        (await WriteAsync(tables.Reverse())).ShouldBe(first);
+    }
+
+    [Theory]
+    [InlineData("SqlServer")]
+    [InlineData("PostgreSql")]
+    public async Task PurgeAsync_CommitsEveryBatchOnItsOwn(string dialectName)
+    {
+        IGovernanceSqlDialect dialect = dialectName == "SqlServer"
+            ? new SqlServerGovernanceDialect("Server=unused")
+            : new PostgreSqlGovernanceDialect("Host=unused");
+        var session = new Session(dialect);
+
+        foreach (var affected in new[] { 1, 1, 0, 1, 0 })
+        {
+            session.Affected.Enqueue(affected);
+        }
+
+        (await UsageStore.PurgeAsync(session.Db, Day, batchSize: 1, CancellationToken.None)).ShouldBe(3);
+
+        session.Writes.ShouldAllBe(w => !w.InTransaction);
+        session.Writes.Count(w => w.Sql.Contains("day < @cutoff", StringComparison.Ordinal)).ShouldBe(5, "three batches of one table and two of the other");
+    }
+
+    [Fact]
+    public async Task QuotaSnapshot_ReadsSumsInsteadOfEveryStoredRow()
+    {
+        var session = new Session(new PostgreSqlGovernanceDialect("Host=unused"));
+
+        await UsageStore.GetQuotaSnapshotAsync(session.Db, Day, Day, CancellationToken.None);
+
+        session.ReaderCommands[0].ShouldContain("SUM(requests)");
+        session.ReaderCommands[0].ShouldContain("GROUP BY day, user_key, group_set_id, billing_group, data_source");
     }
 }

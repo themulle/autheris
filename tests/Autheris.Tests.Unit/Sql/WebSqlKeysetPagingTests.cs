@@ -114,6 +114,31 @@ public sealed class WebSqlKeysetPagingTests
     }
 
     [Fact]
+    public async Task SortValueThatFillsTheDigitsOfDecimal_StillPagesByOffset()
+    {
+        using var pipeline = Create(maxOffset: 4);
+        pipeline.SourceFor = (_, _) =>
+        {
+            var table = new DataTable();
+            table.Columns.Add("id", typeof(decimal));
+            table.Columns.Add("name", typeof(string));
+            for (var i = 0; i < 10; i++)
+            {
+                table.Rows.Add(1234567890.500000000000000000m + i, $"name{i:000}"); // numeric(38,18) as a driver returns it: 28 digits
+            }
+
+            return table.CreateDataReader();
+        };
+
+        var runs = await WalkAsync(pipeline);
+
+        runs.Count.ShouldBe(3);
+        runs.SelectMany(r => r.Rows).Count().ShouldBe(6);
+        runs[^1].Page!.NextToken.ShouldBeNull();
+        runs[^1].Page!.PagingUnavailable.ShouldBe("offset_limit", "a token built from such a value could skip rows, and the caller is told that the pages end");
+    }
+
+    [Fact]
     public async Task Continuation_ReadsBeyondMaxOffset_ToLastPage()
     {
         using var pipeline = Create(rows: 9, maxOffset: 4);

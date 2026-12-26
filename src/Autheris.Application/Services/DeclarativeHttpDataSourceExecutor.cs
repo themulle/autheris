@@ -69,6 +69,19 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         DataSourceExecutionContext context,
         CancellationToken ct = default)
     {
+        try
+        {
+            return await ExecuteCoreAsync(context, ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "The upstream of table '{Table}' did not answer in time.", context.Metadata.Identifier);
+            throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.GatewayTimeout);
+        }
+    }
+
+    private async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteCoreAsync(DataSourceExecutionContext context, CancellationToken ct)
+    {
         var descriptor = context.Metadata.HttpEndpoint;
         if (descriptor == null)
         {
@@ -99,18 +112,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return await ExecuteSingleRequestAsync(descriptor, context, context.Arguments, ct);
     }
 
-    /// <summary>Set in the execution context items when the page limit ended a paged read while the upstream still had pages.</summary>
-    public const string PartialResultItemKey = "Autheris.HttpPagedResultPartial";
-
-    /// <summary>For a caller that cannot carry the partial mark (an aggregate over a prefix, a read without a truncation flag): fails instead of answering from a prefix.</summary>
-    public static void EnsureComplete(DataSourceExecutionContext context)
-    {
-        if (context.Items.TryGetValue(PartialResultItemKey, out var partial) && partial is true)
-        {
-            throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(context.Metadata.Identifier, context.Metadata.Table.HttpEndpoint?.Pagination?.MaxStagedRows ?? 0);
-        }
-    }
-
+    /// <summary>
+    /// Reads all pages. A read that the page limit ends while the upstream still has rows fails: a prefix of a table answers counts, joins and
+    /// filters wrongly, and no caller could tell it from the whole table. Page numbers and offsets do not tell whether a page follows a full
+    /// one, so after a full last page one more page is requested: when it has no new rows, the table is complete.
+    /// </summary>
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecutePagedRequestsAsync(
         HttpEndpointDescriptor descriptor,
         DataSourceExecutionContext context,
@@ -132,11 +138,21 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
         var client = _httpClientFactory.CreateClient(HttpClientName);
 
-        // True when the last page read signalled that more pages follow; the page limit then ends the read with data missing.
-        bool morePagesSignalled = false;
-        for (int page = 0; page < config.MaxPages; page++)
+        bool pagesAreLists = false;
+        bool countsPages = config.Strategy is HttpPaginationStrategy.OffsetLimit or HttpPaginationStrategy.PageNumber;
+        for (int page = 0; ; page++)
         {
-            morePagesSignalled = false;
+            if (page >= config.MaxPages)
+            {
+                // A next link or cursor names a further page; page numbers and offsets do not, so there the source is asked.
+                if (countsPages && !await HasRowsAfterTheLimitAsync(client, descriptor, config, context, pageIndex, pagesAreLists, previousFirstRowFingerprint, ct))
+                {
+                    break;
+                }
+
+                throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Pages(context.Metadata.Identifier, config.MaxPages, config.DefaultPageSize);
+            }
+
             ct.ThrowIfCancellationRequested();
 
             string url;
@@ -157,7 +173,15 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 url = BuildPageUrl(descriptor, config, context, pageIndex, currentCursor);
             }
 
-            await ValidateDestinationUrl(url, ct);
+            // A declared timeout covers one request, so it applies to each page.
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (DeclaredPageTimeout(descriptor) is { } limit)
+            {
+                timeoutCts.CancelAfter(limit);
+            }
+
+            var pageCt = timeoutCts.Token;
+            await ValidateDestinationUrl(url, pageCt);
             var method = new HttpMethod(descriptor.Method ?? "GET");
 
             using var response = await SendWithAuthAndRetryAsync(
@@ -165,19 +189,28 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 () => new HttpRequestMessage(method, url),
                 descriptor,
                 context,
-                ct);
+                pageCt);
+            if (IsPastTheLastPage(response, page, countsPages, context))
+            {
+                break;
+            }
+
             ThrowIfUpstreamFailed(response);
 
             var rawBytes = response.Content.Headers.ContentLength ?? 0;
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(pageCt);
+            using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: pageCt);
 
             totalBytes += rawBytes > 0 ? rawBytes : ResponseSizeLimitingHandler.BytesRead(stream);
             if (totalBytes > config.MaxStagedBytes)
             {
-                throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
-                    context.Metadata.Identifier,
-                    config.MaxStagedRows);
+                throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Bytes(context.Metadata.Identifier, config.MaxStagedBytes);
+            }
+
+            pagesAreLists |= page == 0 && HttpPageRows.TryFind(jsonDoc.RootElement, descriptor.JsonRootPath, out var list) && list.ValueKind == JsonValueKind.Array;
+            if (page > 0 && EndsTheData(jsonDoc.RootElement, descriptor, context, page, pagesAreLists))
+            {
+                break;
             }
 
             var rows = ExtractRowsFromJson(jsonDoc.RootElement, descriptor.JsonRootPath);
@@ -186,7 +219,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 break;
             }
 
-            var firstRowFingerprint = ComputeFirstRowFingerprint(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField);
+            var firstRowFingerprint = HttpRowFingerprint.Compute(rows[0], context.Metadata.PrimaryKeyColumns, descriptor.PrimaryKeyField);
             if (page > 0 && string.Equals(firstRowFingerprint, previousFirstRowFingerprint, StringComparison.Ordinal))
             {
                 _logger.LogWarning(
@@ -202,9 +235,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             allRows.AddRange(rows);
             if (allRows.Count > config.MaxStagedRows)
             {
-                throw new Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException(
-                    context.Metadata.Identifier,
-                    config.MaxStagedRows);
+                throw Autheris.Domain.Exceptions.HttpTableLimitExceededException.Rows(context.Metadata.Identifier, config.MaxStagedRows);
             }
 
             // Extract NextLink or Cursor if applicable
@@ -216,8 +247,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 {
                     break;
                 }
-
-                morePagesSignalled = true;
             }
             else if (config.Strategy == HttpPaginationStrategy.Cursor)
             {
@@ -228,23 +257,15 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     break;
                 }
                 currentCursor = nextCursor;
-                morePagesSignalled = true;
             }
-            else if (config.Strategy == HttpPaginationStrategy.OffsetLimit || config.Strategy == HttpPaginationStrategy.PageNumber)
+            else if (countsPages)
             {
                 if (rows.Count < config.DefaultPageSize)
                 {
                     break; // Last page reached
                 }
                 pageIndex++;
-                morePagesSignalled = true;
             }
-        }
-
-        if (morePagesSignalled)
-        {
-            // The page limit ended the read while the upstream still had pages: the rows read so far are returned and marked partial.
-            context.Items[PartialResultItemKey] = true;
         }
 
         return allRows;
@@ -890,22 +911,9 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         JsonElement root,
         string? jsonRootPath)
     {
-        var targetElement = root;
-
-        if (!string.IsNullOrWhiteSpace(jsonRootPath))
+        if (!HttpPageRows.TryFind(root, jsonRootPath, out var targetElement))
         {
-            var segments = jsonRootPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (var segment in segments)
-            {
-                if (targetElement.ValueKind == JsonValueKind.Object && targetElement.TryGetProperty(segment, out var prop))
-                {
-                    targetElement = prop;
-                }
-                else
-                {
-                    return Array.Empty<IReadOnlyDictionary<string, object?>>();
-                }
-            }
+            return Array.Empty<IReadOnlyDictionary<string, object?>>();
         }
 
         var results = new List<IReadOnlyDictionary<string, object?>>();

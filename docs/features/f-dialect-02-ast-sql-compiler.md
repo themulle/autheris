@@ -354,7 +354,7 @@ Removed or inert settings:
 | `Gateway:WebSql:SqlRewriterEngine` | Removed; configuring it fails the start |
 | `Gateway:WebSql:PlanCache` | Removed; configuring the section fails the start. The engine template cache has a fixed size of 512 (section 2.3) |
 | `Gateway:Insecure:danger_bypass_websql_governance` | Removed; a configured key fails the start in every environment |
-| `RowFilters:SubqueryStrategy` | Ignored on the governed path; policy subqueries are always correlated. A non-default value is reported as a startup warning; the setting still applies to row filters built as SQL text (REST, staging, aggregations, procedures) |
+| `RowFilters:SubqueryStrategy` | Removed; policy subqueries are always correlated |
 
 ## 8. Verification
 
@@ -429,7 +429,7 @@ Reference for operators and API clients moving from a release with the legacy to
 | `AuditKeyStartupCheck` stops the host outside Development and Test without a usable audit key | Configure `GovernanceDb:AuditHmacKeyVaultRef` or `DataMasking:HmacSecretKeyVaultRef` (at least 32 bytes) |
 | `RequireDefaultSchema` defaults to `true` | Set `DefaultSchema` for every PostgreSQL and Oracle source, or `RequireDefaultSchema = false` for a source that no WebSQL path reaches |
 | Admitted dialects are exactly PostgreSQL, SQL Server, Oracle and Databricks | Snowflake is never executable; SQLite data sources are rejected |
-| `RowFilters.SubqueryStrategy` is ignored | Policy subqueries are always correlated |
+| `RowFilters:SubqueryStrategy` was removed | Remove it; policy subqueries are always correlated |
 | Startup | Review the `DeniedTablesStartupReporter` (`PolicyPredicateLinter`) startup report for any unparsable production predicates or denied tables |
 
 **API behavior**

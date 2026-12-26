@@ -1,3 +1,5 @@
+# Kyverno 1.13 or later. Checked with the Kyverno CLI 1.13.6, 1.16.2 and 1.17.1 against the published images:
+#   kyverno apply kyverno-verify-images.yaml --resource <pod manifest> --registry
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -10,8 +12,8 @@ metadata:
       Verifies that Autheris container images are signed by the official GitHub Actions workflow
       using Sigstore Cosign keyless OIDC tokens.
 spec:
-  validationFailureAction: Enforce
-  webhookTimeoutSeconds: 30
+  webhookConfiguration:
+    timeoutSeconds: 30
   rules:
     - name: verify-signature
       match:
@@ -20,13 +22,18 @@ spec:
               kinds:
                 - Pod
       verifyImages:
-        - imageReferences:
+        # The images are signed with Cosign 3, which stores a Sigstore bundle as an OCI referrer. The default type (Cosign) looks for the
+        # former .sig tag and finds no signature.
+        - type: SigstoreBundle
+          failureAction: Enforce
+          imageReferences:
             - "ghcr.io/themulle/autheris*"
           mutateDigest: true
           attestors:
             - entries:
                 - keyless:
                     issuer: https://token.actions.githubusercontent.com
-                    subject: "^https://github\\.com/themulle/autheris/\\.github/workflows/docker-publish\\.yml@refs/(heads/main|tags/v.+)$"
+                    # A regular expression belongs in subjectRegExp; subject is compared as text.
+                    subjectRegExp: ^https://github\.com/themulle/autheris/\.github/workflows/docker-publish\.yml@refs/(heads/main|tags/v.+)$
                     rekor:
                       url: https://rekor.sigstore.dev

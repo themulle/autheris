@@ -2,12 +2,11 @@ namespace Autheris.Api.Security;
 
 using System;
 using System.Collections.Generic;
-using Autheris.Domain.Identity;
 using Autheris.Domain.Options.Security;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// A GenericOidc realm with subject roles or a static JWKS authenticates only through its own realm scheme. When such a realm has no scheme
+/// A GenericOidc realm that needs its own scheme (<see cref="GenericOidcSchemeMap.RequiresScheme"/>) authenticates only through it. When such a realm has no scheme
 /// (the realm scheme registration reads the host configuration), startup fails instead of leaving the realm unauthenticated or unmapped.
 /// </summary>
 public sealed class GenericOidcSchemeCoverageValidator(GenericOidcSchemeMap map) : IValidateOptions<IdentityRealmsOptions>
@@ -18,7 +17,7 @@ public sealed class GenericOidcSchemeCoverageValidator(GenericOidcSchemeMap map)
         var failures = new List<string>();
         foreach (var (realmId, realm) in options.Realms)
         {
-            if (realm.Kind != IdentityRealmKind.GenericOidc || (realm.SubjectRoles is not { Count: > 0 } && realm.Jwks is null))
+            if (!map.RequiresScheme(realm))
             {
                 continue;
             }

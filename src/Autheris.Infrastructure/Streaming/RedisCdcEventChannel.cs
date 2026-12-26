@@ -129,8 +129,7 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
 
         if (!_multiplexer.IsConnected)
         {
-            _logger.LogDebug("Redis multiplexer is disconnected; CDC event '{EventId}' published locally only.", cdcEvent.EventId);
-            return;
+            throw LocalOnly(cdcEvent, null);
         }
 
         try
@@ -138,7 +137,7 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
             var subscriber = _subscriber ?? _multiplexer.GetSubscriber();
             if (subscriber is null)
             {
-                return;
+                throw LocalOnly(cdcEvent, null);
             }
 
             var kekId = _keys.ActiveKekId;
@@ -146,16 +145,22 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
             {
                 // Fail closed: the event is not sent in clear text; local subscribers already received it.
                 _logger.LogError("No usable CDC KEK is available; CDC event '{EventId}' was not published to Redis channel '{Channel}'.", cdcEvent.EventId, PubSubChannelName);
-                return;
+                throw LocalOnly(cdcEvent, null);
             }
 
             var payload = Seal(cdcEvent, _instanceId, kekId, kek.Span, _time.GetUtcNow().ToUnixTimeMilliseconds());
             await subscriber.PublishAsync(PubSubChannel, payload, CommandFlags.None).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not CdcBroadcastFailedException)
         {
-            _logger.LogWarning(ex, "Failed to publish CDC event '{EventId}' to Redis channel '{Channel}'; local subscribers already received the event.", cdcEvent.EventId, PubSubChannelName);
+            throw LocalOnly(cdcEvent, ex);
         }
+    }
+
+    private CdcBroadcastFailedException LocalOnly(CdcEvent cdcEvent, Exception? failure)
+    {
+        _logger.LogWarning(failure, "CDC event '{EventId}' was not published to Redis channel '{Channel}'; only the subscribers of this replica received it.", cdcEvent.EventId, PubSubChannelName);
+        return new CdcBroadcastFailedException("The event did not reach the other replicas.", failure);
     }
 
     public IAsyncEnumerable<CdcEvent> SubscribeAsync(string topic, CancellationToken ct = default)

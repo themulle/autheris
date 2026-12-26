@@ -39,7 +39,8 @@ services:
     volumes:
       - ./sql/01-init-schema.sql:/docker-entrypoint-initdb.d/01-init-schema.sql:ro,Z
       - ./sql/02-seed-data.sh:/docker-entrypoint-initdb.d/02-seed-data.sh:ro,Z
-      - postgres-data:/var/lib/postgresql/data:Z
+      # PostgreSQL 18 and later keep the data in a version directory below this path and refuse a mount on .../data.
+      - postgres-data:/var/lib/postgresql:Z
     ports:
       - "${BIND_ADDR:-127.0.0.1}:5432:5432"
     healthcheck:
@@ -209,6 +210,7 @@ services:
       # ASPNETCORE_ENVIRONMENT=Development disables production TLS, auth and secret enforcement (ConnectionTlsPolicy, SR-L-02).
       # Never copy this block into a shared, staging or production deployment; use PostgreSQL with SSL Mode=VerifyFull instead.
       ASPNETCORE_ENVIRONMENT: Development
+      AUTHERIS_ALLOW_DEV_IN_CONTAINER: "true"
       ASPNETCORE_URLS: http://+:5050
       # MISC-05: this service has no memory limit, so the OLAP memory budget is set explicitly (fail-closed validator).
       Gateway__DuckDbOlap__MemoryBudgetBytes: "2147483648"
@@ -219,8 +221,9 @@ services:
       HMAC_SECRET_KEY: "${GATEWAY_HMAC_SECRET:?set GATEWAY_HMAC_SECRET in .env}"
       GQL_PROD_BENCHMARK_SECRET_KEY: "${BENCHMARK_SECRET_KEY:?set BENCHMARK_SECRET_KEY in .env (see .env.example)}"
       Gateway__Authentication__ForwardAuth__SharedSecret: "${FORWARD_AUTH_SHARED_SECRET:?set FORWARD_AUTH_SHARED_SECRET in .env (see .env.example)}"
-      Gateway__Lakehouse__Storage__S3AccessKey: "${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env (see .env.example)}"
-      Gateway__Lakehouse__Storage__S3SecretKey: "${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (see .env.example)}"
+      # Required with a shared Redis: every replica signs and verifies access plans with the same key.
+      Gateway__Governance__AccessPlanning__SigningKeyRef: ACCESS_PLAN_SIGNING_KEY
+      ACCESS_PLAN_SIGNING_KEY: "${ACCESS_PLAN_SIGNING_KEY:?set ACCESS_PLAN_SIGNING_KEY in .env (see .env.example)}"
       DOTNET_RUNNING_IN_CONTAINER: "true"
       # Governance store: PostgreSQL (the only supported governance providers are PostgreSql and SqlServer).
       Gateway__GovernanceDb__Provider: PostgreSql
@@ -230,9 +233,9 @@ services:
       Gateway__DataSources__Connections__finance__ConnectionString: "Host=postgres;Port=5432;Database=governancedb;Username=gqluser;Password=${GQL_PG_PASSWORD:?set GQL_PG_PASSWORD in .env (see .env.example)};Pooling=true;Minimum Pool Size=5;Maximum Pool Size=100"
       Gateway__DataSources__Connections__crm__ConnectionString: "Server=sqlserver,1433;Database=crmdb;User Id=crm_user;Password=${MSSQL_CRM_PASSWORD:-${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env (see .env.example)}};Encrypt=Mandatory;TrustServerCertificate=False;HostNameInCertificate=sqlserver;ServerCertificate=/certs/sqlserver.crt;Connect Timeout=15;Pooling=true;Min Pool Size=3;Max Pool Size=50"
       Gateway__Caching__Redis__Configuration: "redis:6379,password=${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (see .env.example)},abortConnect=false"
-      # Extension feature flags toggled per scenario
-      Gateway__Lakehouse__Enabled: "${ENABLE_LAKEHOUSE:-true}"
     volumes:
+      # The settings of this stack (ForwardAuth realm, trust lists, data sources) take the place of the development defaults.
+      - ./containers/gqlgateway-api/appsettings.Benchmark.json:/app/appsettings.Development.json:ro,z
       # SR-D-08: pinned SQL Server certificate (ServerCertificate in the crm connection string).
       - ./certs/sqlserver.crt:/certs/sqlserver.crt:ro,z
     ports:
