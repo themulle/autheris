@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging;
 
 public sealed partial class DeclarativeHttpDataSourceExecutor
 {
