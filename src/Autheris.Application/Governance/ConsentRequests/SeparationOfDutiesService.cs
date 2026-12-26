@@ -127,6 +127,13 @@ public sealed class SeparationOfDutiesService(
             return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: the requested service principal grantee cannot decide their own request.");
         }
 
+        // A group of the decider that was submitted under a personal grantee type never makes the request somebody else's.
+        if (request.RequestedGranteeType is GranteeType.User or GranteeType.ServicePrincipal
+            && AnyOverlap(CollectGroupForms(decider, granteeGroupMembersOfDecider), request.RequestedGranteeRef))
+        {
+            return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: the requested grantee reference is a group of the decider.");
+        }
+
         if (request.RequestedGranteeType == GranteeType.Group)
         {
             if (granteeGroupMembersOfDecider is null)
@@ -141,25 +148,7 @@ public sealed class SeparationOfDutiesService(
                 return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: target group reference is missing.");
             }
 
-            var combinedGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var g in decider.GroupSids)
-            {
-                AddIdentifierForms(combinedGroups, g.Value);
-            }
-
-            if (decider.Principal is not null)
-            {
-                foreach (var g in decider.Principal.GetGroupSids())
-                {
-                    AddIdentifierForms(combinedGroups, g.Value);
-                }
-            }
-
-            foreach (var g in granteeGroupMembersOfDecider)
-            {
-                AddIdentifierForms(combinedGroups, g.Value);
-            }
-
+            var combinedGroups = CollectGroupForms(decider, granteeGroupMembersOfDecider);
             if (combinedGroups.Overlaps(targetForms))
             {
                 return SodDecision.SelfGrant("Decider belongs to the requested grantee group.");
@@ -174,6 +163,26 @@ public sealed class SeparationOfDutiesService(
 
         return SodDecision.Allow();
     }
+
+    private static HashSet<string> CollectGroupForms(SecurityPrincipalContext decider, IReadOnlySet<Sid>? resolvedGroups)
+    {
+        var forms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var g in decider.GroupSids.Concat(decider.Principal?.GetGroupSids() ?? []).Concat(resolvedGroups ?? new HashSet<Sid>()))
+        {
+            AddIdentifierForms(forms, g.Value);
+        }
+
+        return forms;
+    }
+
+    /// <summary>
+    /// Whether the group store can add to the verdict: for a group grantee, and for a personal grantee whose reference can be a group. A user
+    /// reference with a Windows SID is not looked up, because users have such identifiers and every decision would read the store.
+    /// </summary>
+    private static bool NeedsStoredGroups(ConsentRequest request) =>
+        request.RequestedGranteeType == GranteeType.Group
+        || SidFormat.IsRealmGroupKey(request.RequestedGranteeRef?.Trim())
+        || (request.RequestedGranteeType == GranteeType.ServicePrincipal && SidFormat.IsGroupSid(request.RequestedGranteeRef?.Trim()));
 
     public async Task<SodDecision> CheckPermissionDecisionAsync(
         SecurityPrincipalContext? decider,
@@ -194,7 +203,7 @@ public sealed class SeparationOfDutiesService(
         }
 
         var members = new HashSet<Sid>(decider.GroupSids);
-        if (request.RequestedGranteeType == GranteeType.Group && _groupStore is not null)
+        if (NeedsStoredGroups(request) && _groupStore is not null)
         {
             var realmId = ResolveRealmId(decider.Principal, decider.UserSid, decider, _realmRegistry);
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

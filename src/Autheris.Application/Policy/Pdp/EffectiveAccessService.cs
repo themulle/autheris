@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
@@ -40,12 +39,6 @@ public sealed class EffectiveAccessService(
 {
     private readonly IIndividualGrantLimits _grantLimits = individualGrantLimits ?? IndividualGrantLimits.Unbounded;
 
-    private const int MaxSubjectLength = 256;
-    private static readonly Regex SubjectIdFormat = new(
-        @"^[A-Za-z0-9._:@\-]+$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant,
-        TimeSpan.FromMilliseconds(50));
-
     private readonly IAccessDecisionPoint _decisionPoint = decisionPoint ?? throw new ArgumentNullException(nameof(decisionPoint));
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly ICatalogVisibilityService _visibility = visibility ?? throw new ArgumentNullException(nameof(visibility));
@@ -76,9 +69,7 @@ public sealed class EffectiveAccessService(
         CancellationToken ct)
     {
         var sidText = query.SubjectSid?.Trim();
-        if (string.IsNullOrEmpty(sidText) ||
-            sidText.Length > MaxSubjectLength ||
-            !SubjectIdFormat.IsMatch(sidText))
+        if (!EffectiveAccessDefaults.IsSubjectId(sidText))
         {
             return (EffectiveAccessOutcome.BadRequest, null, null);
         }

@@ -2,6 +2,7 @@ namespace TrinoSqlEngine.Ast.Generators;
 
 using System;
 using System.Globalization;
+using System.Linq;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Buffer;
 using TrinoSqlEngine.Ast.Emit;
@@ -60,6 +61,7 @@ public sealed partial class SqlServerDialectGenerator
             throw UnsupportedLateral("LATERAL subquery with WITH clause on SQL Server");
         }
 
+        EnsureNullPlacementIsExecutable(statement);
         if (statement.Body is QuerySpecification spec && statement.Pagination is { Limit: not null, Offset: null } pagination)
         {
             if (pagination.WithTies && statement.OrderBy == null)
@@ -81,7 +83,7 @@ public sealed partial class SqlServerDialectGenerator
             if (statement.OrderBy != null)
             {
                 builder.Append(' ');
-                GenerateOrderBy(statement.OrderBy, ref builder, context);
+                GenerateOrderBy(statement.OrderBy, spec.Projections, ref builder, context);
             }
 
             return;
@@ -94,6 +96,20 @@ public sealed partial class SqlServerDialectGenerator
             builder.Append(" OFFSET ");
             AppendInlineInteger(ref builder, 0, context);
             builder.Append(" ROWS");
+        }
+    }
+
+    /// <summary>
+    /// T-SQL sorts distinct rows and the rows of a set operation by output columns only, never by the CASE that places NULL. Where the default
+    /// place of NULL (first ascending, last descending) is asked for, no CASE is needed.
+    /// </summary>
+    private static void EnsureNullPlacementIsExecutable(SelectStatement statement)
+    {
+        if (statement.OrderBy is { } orderBy && statement.Body is SetOperationQuery or QuerySpecification { Distinct: true }
+            && orderBy.Elements.Any(static e => e.NullOrder == (e.Direction == SortDirection.Descending ? NullOrdering.First : NullOrdering.Last)))
+        {
+            throw new TrinoSqlEngine.Ast.Builder.AstBuildException(
+                "NULLS FIRST or NULLS LAST is not supported on SQL Server for SELECT DISTINCT and set operations; put the query into a subquery and sort its result.");
         }
     }
 

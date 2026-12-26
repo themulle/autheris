@@ -332,7 +332,7 @@ public static class DatasetRowWriteEndpoints
 
     /// <summary>
     /// Parses a row body into the column map of the bounded write service with the value types of the GraphQL <c>RowFieldInput</c>:
-    /// string, integer (<see cref="long"/>), other number (<see cref="double"/>), boolean, null. Anything but a flat JSON object of scalars,
+    /// string, integer (<see cref="long"/>), other number (<see cref="decimal"/> or <see cref="double"/>), boolean, null. Anything but a flat JSON object of scalars,
     /// and a column named twice (case-insensitive, as the service compares columns), is rejected.
     /// </summary>
     internal static bool TryParseRow(string body, out IReadOnlyDictionary<string, object?> row)
@@ -368,12 +368,6 @@ public static class DatasetRowWriteEndpoints
         return true;
     }
 
-    private static bool RoundTripsThroughDouble(decimal exact)
-    {
-        var asDouble = (double)exact;
-        return double.IsFinite(asDouble) && (decimal)asDouble == exact;
-    }
-
     private static bool TryConvert(JsonElement element, out object? value)
     {
         value = null;
@@ -389,17 +383,10 @@ public static class DatasetRowWriteEndpoints
                 // An integer outside the 64-bit range would silently become a rounded double and could address or write a different
                 // key or value than the caller sent (the GraphQL Long scalar refuses it as well).
                 return false;
-            case JsonValueKind.Number when element.TryGetDecimal(out var exact):
-                // A decimal literal keeps its full precision up to the decimal range; the database converts it to the column type.
-                value = exact;
-                return true;
-            case JsonValueKind.Number when element.TryGetDecimal(out var exact) && !RoundTripsThroughDouble(exact):
-                // A decimal literal that a double cannot hold exactly keeps its full precision; the database converts it to the column type.
-                value = exact;
-                return true;
-            case JsonValueKind.Number when element.TryGetDouble(out var number) && double.IsFinite(number):
-                value = number;
-                return true;
+            case JsonValueKind.Number:
+                // The database converts the number to the column type.
+                value = Autheris.Application.Common.Serialization.JsonNumbers.DecimalOrDouble(element);
+                return value is not null;
             case JsonValueKind.True:
                 value = true;
                 return true;

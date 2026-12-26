@@ -472,11 +472,13 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
                             restrictedScores, (table, projected) => DiscoveryVisibleTextMatcher.DirectVisibleTermMatchCount(table, projected, trimmed)).ConfigureAwait(false);
                     }
 
-                    if (matchedTables.Count == 0 && sourceOnlyCandidates.Count > 0)
+                    // No direct match is left for this caller: a table that matched on text the caller may not see is tried on its source text as well.
+                    List<TableMetadata> sourceCandidates = matchedTables.Count == 0 ? [.. directCandidates, .. sourceOnlyCandidates] : [];
+                    if (sourceCandidates.Count > 0)
                     {
                         restrictedScores.Clear();
                         matchedTables = await KeepCallerVisibleMatchesAsync(
-                            caller, sid, scopeKey, sourceOnlyCandidates, options.Language,
+                            caller, sid, scopeKey, sourceCandidates, options.Language,
                             (table, projected) => DiscoveryVisibleTextMatcher.MatchesAnyTerm(table, projected, trimmed), ct,
                             restrictedScores, (table, projected) => DiscoveryVisibleTextMatcher.VisibleTermMatchCount(table, projected, trimmed)).ConfigureAwait(false);
                     }
@@ -523,6 +525,7 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
 
                     if (matchedTables.Count == 0)
                     {
+                        // Also the tables that matched directly, but on text this caller may not see.
                         var sourceOnlyFallback = scopedList
                             .Where(t => DiscoveryTextSanitizer.MatchesSourceText(t.Table.SourceDescription, t.Table.SourceMeta, trimmed))
                             .ToList();

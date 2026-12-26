@@ -20,8 +20,16 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(100));
 
+    // SQL Server averages only these as integers; it averages decimal(p,0) exactly as decimal(38,6).
+    private static readonly Regex MachineIntegerTypeRegex = new(
+        @"\A(?:tinyint|smallint|int|integer|bigint|int2|int4|int8)(?:\s*\(\s*\d{1,5}\s*\))?\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+        TimeSpan.FromMilliseconds(100));
+
     private HashSet<OrderByClause>? _selectOrderBys;
-    private HashSet<Expression>? _integralNodes;
+
+    /// <summary>The integral arithmetic nodes; true when every operand has a machine integer type.</summary>
+    private Dictionary<Expression, bool>? _integralNodes;
 
     public override SqlNode VisitSelectStatement(SelectStatement node)
     {
@@ -51,7 +59,7 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
     }
 
     /// <summary>
-    /// SQL Server averages an integral operand as an integer (the average of 1 and 2 is 1); Trino returns a fraction. With
+    /// SQL Server averages an operand of a machine integer type as an integer (the average of 1 and 2 is 1); Trino returns a fraction. With
     /// <c>widenIntegralAverages</c> such an <c>avg</c> is marked, and the dialect generator casts its operand to floating point (after the security passes).
     /// </summary>
     public override SqlNode VisitFunctionCallExpression(FunctionCallExpression node)
@@ -61,7 +69,7 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
             && visited.Name.Parts.Count == 1
             && string.Equals(visited.Name.Parts[0].Value, "avg", StringComparison.OrdinalIgnoreCase)
             && visited.Arguments.Count == 1
-            && IsIntegral(visited.Arguments[0]))
+            && IsIntegral(visited.Arguments[0], machineOnly: true))
         {
             return visited with { WidenIntegralOperand = true };
         }
@@ -115,7 +123,7 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
 
         if (isIntegral)
         {
-            (_integralNodes ??= new(ReferenceEqualityComparer.Instance)).Add(result);
+            (_integralNodes ??= new(ReferenceEqualityComparer.Instance))[result] = IsIntegral(left, machineOnly: true) && IsIntegral(right, machineOnly: true);
         }
 
         return result;
@@ -124,13 +132,13 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
     private static bool IsArithmeticIntegralOperator(BinaryOperator op) =>
         op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply or BinaryOperator.Divide or BinaryOperator.Modulo;
 
-    private bool IsIntegral(Expression expr)
+    private bool IsIntegral(Expression expr, bool machineOnly = false)
     {
         while (true)
         {
-            if (_integralNodes is not null && _integralNodes.Contains(expr))
+            if (_integralNodes is not null && _integralNodes.TryGetValue(expr, out var machine))
             {
-                return true;
+                return machine || !machineOnly;
             }
 
             switch (expr)
@@ -144,9 +152,9 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
                 case LiteralExpression { Type: LiteralType.Integer }:
                     return true;
                 case CastExpression cast:
-                    return IsIntegralTypeName(cast.TargetType);
+                    return IsType(cast.TargetType);
                 case ColumnReference:
-                    return ResolveColumn(expr) is { } resolved && IsIntegralTypeName(resolved.DataType);
+                    return ResolveColumn(expr) is { } resolved && IsType(resolved.DataType);
                 case BinaryExpression b when b.Operator == BinaryOperator.Divide:
                     return b.IsIntegralDivision;
                 case FunctionCallExpression call:
@@ -155,6 +163,8 @@ internal sealed class IntegralOperandClassifier(ITableCatalog catalog, bool wide
                     return false;
             }
         }
+
+        bool IsType(string? dataType) => IsIntegralTypeName(dataType) && (!machineOnly || MachineIntegerTypeRegex.IsMatch(dataType!.Trim()));
     }
 
     /// <summary>Functions whose result is an integer in Trino whatever their operand: counts and string lengths.</summary>

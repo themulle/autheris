@@ -301,6 +301,7 @@ internal static class WebSqlRequestExecution
                     CancellationToken.None);
                 capture.Position = 0;
                 await capture.CopyToAsync(originalBody, ct);
+                statementManager.ResultDelivered(status);
                 return;
             }
 
@@ -310,6 +311,7 @@ internal static class WebSqlRequestExecution
             }
 
             await WebSqlEndpoints.WriteWebSqlStatementResponseAsync(httpContext, status, ct, isSubmit: true);
+            statementManager.ResultDelivered(status);
         }
         catch (Exception ex)
         {

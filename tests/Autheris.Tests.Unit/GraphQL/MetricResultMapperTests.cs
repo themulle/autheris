@@ -61,7 +61,7 @@ public sealed class MetricResultMapperTests
         g.Values[0].DecimalValue.ShouldBe(120.5m);
         g.Values[1].IntValue.ShouldBe(9L);
         g.RowCount.ShouldBe(9L);
-        dto.Count.ShouldBe(40L);
+        dto.Count.ShouldBe(9L, "the sum of the group row counts, not a total that only some plans have");
         dto.ManifestVersion.ShouldBe("v7");
         dto.Metrics.ShouldBe(["revenue", "orders"]);
     }

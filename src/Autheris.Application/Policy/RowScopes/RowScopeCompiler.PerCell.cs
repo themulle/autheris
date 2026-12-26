@@ -59,7 +59,7 @@ public sealed partial class RowScopeCompiler
         var hardDenied = restrictions.DeniedColumns;
         var hardMasked = restrictions.MaskedColumns;
         var denyRowFilters = restrictions.DenyRowFilters;
-        var unmasked = await ColumnReleaseRule.CoverageForRulesAsync(contributingAllows, query, ct).ConfigureAwait(false);
+        var unmasked = await ColumnReleaseRule.CoverageForRulesAsync(query, ct).ConfigureAwait(false);
         var columnUniverse = CollectColumnUniverse(metadata, contributingAllows);
         var groups = new Dictionary<string, SignatureGroup>(StringComparer.Ordinal);
         var orderedKeys = new List<string>();

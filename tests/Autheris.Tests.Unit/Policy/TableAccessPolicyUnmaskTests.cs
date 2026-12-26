@@ -240,8 +240,8 @@ public sealed class TableAccessPolicyUnmaskTests
     private sealed class FakeUnmaskResolver(Func<IReadOnlyCollection<Sid>, bool, UnmaskCoverage> factory) : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
-            ValueTask.FromResult(factory(subjects, groupsComplete));
+IReadOnlySet<Sid> userSids, IReadOnlySet<Sid> groupSids, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+            ValueTask.FromResult(factory([.. userSids, .. groupSids], groupsComplete));
     }
 
     private sealed class StubProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider

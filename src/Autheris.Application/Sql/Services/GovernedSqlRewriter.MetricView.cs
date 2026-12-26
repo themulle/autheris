@@ -24,7 +24,8 @@ public sealed partial class GovernedSqlRewriter
         DatabaseDialect targetDatabaseDialect,
         CancellationToken ct,
         int? plannedMinGroupSize = null,
-        bool plannedMetricViewRowReadEquivalent = false)
+        bool plannedMetricViewRowReadEquivalent = false,
+        bool plannedSmallGroupsReturned = false)
     {
         int minGroupSize = 0;
         var metricViews = decidedTableMetadata.Values.Where(static t => t.Table.ObjectKind == DiscoveryObjectKind.MetricView).ToList();
@@ -55,7 +56,8 @@ public sealed partial class GovernedSqlRewriter
             decisions,
             targetDatabaseDialect,
             minGroupSize,
-            _analyticsOptions.Privacy.RestrictNegatedFilters);
+            _analyticsOptions.Privacy.RestrictNegatedFilters,
+            callerEnforcedGroupSize: plannedSmallGroupsReturned && plannedMinGroupSize is { } planned ? planned : 0);
         return (guard.AugmentedSql ?? rawSql, guard);
     }
 

@@ -126,18 +126,17 @@ public sealed class ManifestProposalService(
             throw;
         }
 
-        if (notifications is not null)
-        {
-            await notifications.DispatchAsync(
-                new GovernanceNotificationMessage(
-                    AuditEventTypes.ManifestProposalSubmitted,
-                    string.Empty,
-                    plan.ActorSid.Value,
-                    $"Manifest proposal {proposal.Id:D} for scope '{scope}' awaits a Data Governance decision ({plan.Diff.Count(d => d.Action is not (DeclarativeDiffAction.Unchanged or DeclarativeDiffAction.Skipped))} change(s)). Review: {ApiRoutes.ConsentManifests}/proposals/{proposal.Id:D}",
-                    now,
-                    ObjectName: scope),
-                ct).ConfigureAwait(false);
-        }
+        // The dispatcher records a failed delivery itself.
+        await notifications.DispatchBestEffortAsync(
+            new GovernanceNotificationMessage(
+                AuditEventTypes.ManifestProposalSubmitted,
+                string.Empty,
+                plan.ActorSid.Value,
+                $"Manifest proposal {proposal.Id:D} for scope '{scope}' awaits a Data Governance decision ({plan.Diff.Count(d => d.Action is not (DeclarativeDiffAction.Unchanged or DeclarativeDiffAction.Skipped))} change(s)). Review: {ApiRoutes.ConsentManifests}/proposals/{proposal.Id:D}",
+                now,
+                ObjectName: scope),
+            logger: null,
+            ct).ConfigureAwait(false);
 
         return View(proposal, plan.Diff, pruneMode);
     }

@@ -112,19 +112,17 @@ public sealed partial class PermissionRequestEngine
                 saved.Id,
                 saved.RequestKind);
 
-            if (_notificationDispatcher is not null)
-            {
-                await _notificationDispatcher.DispatchAsync(
-                    new GovernanceNotificationMessage(
-                        AuditEventTypes.PermissionRequested,
-                        string.Empty,
-                        saved.RequestedGranteeRef,
-                        $"Permission request {saved.Id:D} ({saved.RequestKind}) submitted.",
-                        prep.CreatedAt,
-                        ObjectName: FormatTargetObject(saved),
-                        Justification: prep.NormalizedJustification),
-                    ct).ConfigureAwait(false);
-            }
+            await _notificationDispatcher.DispatchBestEffortAsync(
+                new GovernanceNotificationMessage(
+                    AuditEventTypes.PermissionRequested,
+                    string.Empty,
+                    saved.RequestedGranteeRef,
+                    $"Permission request {saved.Id:D} ({saved.RequestKind}) submitted.",
+                    prep.CreatedAt,
+                    ObjectName: FormatTargetObject(saved),
+                    Justification: prep.NormalizedJustification),
+                _logger,
+                ct).ConfigureAwait(false);
         }
 
         return new PermissionSubmitResult(created[0], created, bundleId);

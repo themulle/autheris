@@ -42,6 +42,11 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException("VALIDATION_ERROR", "Grantee reference is required.", 422);
         }
 
+        if (NamesAGroupAsPerson(actor, command.GranteeType, command.GranteeRef))
+        {
+            throw new ConsentDecisionException("VALIDATION_ERROR", GroupNeedsGroupTypeMessage, 422);
+        }
+
         string justification;
         try
         {
@@ -283,14 +288,8 @@ public sealed partial class PermissionRequestEngine
         return max;
     }
 
-    internal Task NotifySelfGrantAsync(ConsentRequest request, SecurityPrincipalContext actor, CancellationToken ct)
-    {
-        if (_notificationDispatcher is null)
-        {
-            return Task.CompletedTask;
-        }
-
-        return _notificationDispatcher.DispatchAsync(
+    internal Task NotifySelfGrantAsync(ConsentRequest request, SecurityPrincipalContext actor, CancellationToken ct) =>
+        _notificationDispatcher.DispatchBestEffortAsync(
             new GovernanceNotificationMessage(
                 AuditEventTypes.SelfGrant,
                 string.Empty,
@@ -299,6 +298,6 @@ public sealed partial class PermissionRequestEngine
                 _time.GetUtcNow(),
                 ObjectName: FormatTargetObject(request),
                 Justification: request.BusinessJustification),
+            _logger,
             ct);
-    }
 }

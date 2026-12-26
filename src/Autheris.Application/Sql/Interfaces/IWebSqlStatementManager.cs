@@ -64,6 +64,14 @@ public interface IWebSqlStatementManager
         CancellationToken ct = default);
 
     /// <summary>
+    /// Tells that the client got the last page of the result in <paramref name="status"/>. When memory is needed, such a result is released before
+    /// those a client still fetches.
+    /// </summary>
+    void ResultDelivered(StatementExecutionStatus status)
+    {
+    }
+
+    /// <summary>
     /// Cancels a running statement. Fails closed if the caller does not match the statement's user.
     /// </summary>
     Task<bool> CancelStatementAsync(

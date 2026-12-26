@@ -49,6 +49,9 @@ public sealed class QueryCostAnalyzerPagingTests
         // The catalog shape: where, orderBy, first and offset.
         public List<Row> GetRows(string? where = null, string? orderBy = null, int? first = 100, int? offset = 0) => [];
 
+        // The same shape for an HTTP table, whose upstream parameters are arguments of the field.
+        public List<Row> GetDevices(string? where = null, string? orderBy = null, int? first = 100, int? offset = 0, int? limit = null, string? last = null, int? take = null) => [];
+
         public RowConnection GetRowsConnection(int? first = 100, string? after = null) => new();
 
         // Another field with a page size: no range check of its own at this layer, so it keeps the conservative pricing.
@@ -93,6 +96,22 @@ public sealed class QueryCostAnalyzerPagingTests
         var cost = Cost(schema, "query($f: Int = 1) { rows(first: $f) { id } }", new Dictionary<string, object?> { ["f"] = NullValueNode.Default });
 
         cost.ShouldBe(Cost(schema, "{ rows(first: 100) { id } }"));
+    }
+
+    /// <summary>The page size of a table field is <c>first</c>; an upstream parameter with another row limit name changes nothing.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("limit: 1, first: 1000", 1000)]
+    [InlineData("first: 1000, take: 1", 1000)]
+    [InlineData("last: \"7d\", first: 500", 500)]
+    [InlineData("last: \"7d\"", 100)]
+    [InlineData("limit: 1", 100)]
+    public async Task A_parameter_of_the_upstream_operation_is_not_the_page_size(string arguments, int page)
+    {
+        var schema = await SchemaAsync();
+
+        Cost(schema, $"{{ devices({arguments}) {{ id children(first: 10) {{ id }} }} }}")
+            .ShouldBe(Cost(schema, $"{{ devices(first: {page}) {{ id children(first: 10) {{ id }} }} }}"));
     }
 
     [Fact]

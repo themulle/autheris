@@ -7,8 +7,11 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Classification;
+using Autheris.Application.Governance.Caching;
 using Autheris.Application.Governance.Domains;
+using Autheris.Application.Governance.Protection;
 using Autheris.Application.Governance.Services;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.Governance.Classification;
 using NSubstitute;
 using Autheris.Application.Security;
@@ -199,7 +202,7 @@ public sealed class ClassificationWorkflowStateMachineTests
     private static readonly Sid ReviewerSid = new("S-1-5-21-100-200-300-22");
 
     private static (ClassificationWorkflowStateMachine Machine, TableClassificationProposal Proposal, TableClassificationApprovalRequest Request) ApprovalOver(
-        ColumnClassificationFixture f, IColumnClassificationService service)
+        ColumnClassificationFixture f, IColumnClassificationService service, string? proposedMask = ClassificationScopes.PiiCode, IProtectionSnapshotProvider? protection = null)
     {
         var options = new GatewayOptions { Classification = new ClassificationOptions() };
         var machine = new ClassificationWorkflowStateMachine(
@@ -209,6 +212,7 @@ public sealed class ClassificationWorkflowStateMachineTests
             capabilities: f.Capabilities,
             domainRepository: f.Domains,
             tableMetadataRepository: f.Tables,
+            protectionProvider: protection,
             columnClassification: service);
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -216,7 +220,8 @@ public sealed class ClassificationWorkflowStateMachineTests
             ProposerSid.Value,
             "PENDING_OWNER_REVIEW",
             [
-                new("email", "varchar", "L3_CONFIDENTIAL", 3, "EMAIL", "MASK", 0.95, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: ClassificationScopes.PiiCode)
+                new("email", "varchar", "L3_CONFIDENTIAL", 3, proposedMask is null ? null : "EMAIL", "MASK", 0.95, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: proposedMask),
+                .. proposedMask is null ? [new ColumnClassificationProposal("id", "int", "L2_INTERNAL", 2, null, "NONE", 0.95, false, ProposedProtectionClass: ProtectionClass.Internal)] : Array.Empty<ColumnClassificationProposal>()
             ],
             ColumnClassificationFixture.T0,
             ProposedBySid: ProposerSid.Value);
@@ -267,6 +272,37 @@ public sealed class ClassificationWorkflowStateMachineTests
         write.Source.ShouldBe(ClassificationSource.Proposal);
         write.Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.PiiCode));
         write.Scope.ShouldBe(ClassificationScopes.Local);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Approve_AColumnWithoutAMaskProposal_KeepsTheStoredMask()
+    {
+        var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Internal, columnOverride: ProtectionClass.Confidential, columnMask: ClassificationScopes.FinancialCode);
+        var (machine, proposal, request) = ApprovalOver(f, f.Service, proposedMask: null);
+
+        var result = await machine.TransitionAsync(proposal, request);
+
+        result.Success.ShouldBeTrue(result.Message);
+        f.Store.Writes.ShouldHaveSingleItem().Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.FinancialCode));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(ClassificationScopes.CredentialsCode, true)]
+    [InlineData(ClassificationScopes.FinancialCode, true)]
+    [InlineData(null, false)]
+    public async Task Approve_AnotherMaskInPlaceOfCredentials_IsADowngrade(string? stored, bool downgrade)
+    {
+        var f = ColumnClassificationFixture.Create(columnOverride: ProtectionClass.Confidential, columnMask: stored);
+        using var epochs = new GovernanceEpochProvider(Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceEpochStore>());
+        using var protection = new ProtectionSnapshotProvider(f.Tables, f.Domains, epochs, StaticCatalogVersionProvider.Instance);
+        var (machine, proposal, request) = ApprovalOver(f, f.Service, protection: protection);
+
+        var result = await machine.TransitionAsync(proposal, request);
+
+        result.RequiresStepUpAuth.ShouldBe(downgrade, result.Message);
+        f.Store.Writes.Count.ShouldBe(downgrade ? 0 : 1);
     }
 
     [Fact]

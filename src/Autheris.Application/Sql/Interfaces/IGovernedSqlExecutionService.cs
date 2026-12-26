@@ -135,6 +135,13 @@ public sealed record GovernedSqlQueryRequest(
     internal int? PlannedMinGroupSize { get; init; }
 
     /// <summary>
+    /// True when the gateway-planned semantic query selects the group count itself and suppresses small groups together with a complementary
+    /// one. The metric view read then returns the small groups to it instead of dropping them, but only while
+    /// <see cref="PlannedMinGroupSize"/> is not below the size the metric view requires.
+    /// </summary>
+    internal bool PlannedSmallGroupsReturned { get; init; }
+
+    /// <summary>
     /// True only when a gateway-planned semantic query already verified caller row-level read access across all
     /// underlying non-personal tables and the target metric view carries no personal data or stricter catalog threshold.
     /// </summary>

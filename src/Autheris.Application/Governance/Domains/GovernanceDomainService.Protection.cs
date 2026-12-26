@@ -191,7 +191,8 @@ public sealed partial class GovernanceDomainService
 
     /// <summary>
     /// Validates one column protection change without authorizing or writing it: never looser than the table, delegated-mode rules,
-    /// and the number of covering table grants a table roll-up would affect. <paramref name="clear"/> removes the column override.
+    /// and the number of covering table grants a table roll-up would affect. <paramref name="clear"/> removes the column override. Like for
+    /// the table, only a <paramref name="manual"/> writer may remove a mask: another writer that names no mask keeps the stored one.
     /// </summary>
     internal async Task<DomainServiceResult<ColumnProtectionPlan>> PlanColumnProtectionAsync(
         TableMetadata meta,
@@ -201,6 +202,7 @@ public sealed partial class GovernanceDomainService
         string? requestedMaskCategory,
         bool clear,
         bool forbidSecretLowering,
+        bool manual,
         CancellationToken ct)
     {
         var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(meta.Table.Id, ct).ConfigureAwait(false);
@@ -216,7 +218,10 @@ public sealed partial class GovernanceDomainService
         }
         else
         {
-            validation = ProtectionWriteValidator.ValidateColumn(beforeEffective.DeclaredTableClass, requestedClass, requestedMaskCategory);
+            var maskCategory = !manual && string.IsNullOrWhiteSpace(requestedMaskCategory)
+                ? afterCols.GetValueOrDefault(canonicalColumn)?.MaskCategory
+                : requestedMaskCategory;
+            validation = ProtectionWriteValidator.ValidateColumn(beforeEffective.DeclaredTableClass, requestedClass, maskCategory);
             if (!validation.IsValid || validation.NormalizedProtection is null)
             {
                 return Invalid<ColumnProtectionPlan>(validation.ErrorCode ?? ProtectionWriteValidator.ColumnLooserErrorCode, validation.ErrorMessage ?? "Invalid column protection.");
