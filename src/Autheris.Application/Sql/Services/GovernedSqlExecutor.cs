@@ -792,13 +792,8 @@ public sealed partial class GovernedSqlExecutor
                 : caught;
 
             // A driver error is reduced to a stable code first; the original is logged server-side only (see SanitizeProviderError).
-            var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, compiled, clientValues), rewrite.ColumnProbe, binderDialect);
+            var sanitized = NameUnknownColumn(SanitizeProviderError(ex, binderDialect, dsName, rewrite, clientValues), rewrite.ColumnProbe, binderDialect);
             var reported = sanitized ?? ex;
-            if (sanitized?.Code == GovernedSqlErrorCodes.TypeMismatch)
-            {
-                // The caller is told that his statement does not fit; a stored row policy can be the cause as well, so the log names the tables.
-                _logger?.LogWarning("WebSQL statement on data source {DataSource} compares a value with a column of another type; the statement or a row policy of these tables is the cause: {Tables}", dsName, string.Join(", ", rewrite.AccessedTables));
-            }
 
             if (!dmlContext.IsDml)
             {
