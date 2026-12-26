@@ -897,6 +897,7 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 
     protected override void GenerateSelect(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
+        EnsureNullPlacementIsExecutable(statement);
         // Without ORDER BY, T-SQL accepts the constant order of a row cap only when the rows are not made distinct or combined.
         bool previous = context.PaginationOrdersByOutputPosition;
         context.PaginationOrdersByOutputPosition = statement.OrderBy is null
