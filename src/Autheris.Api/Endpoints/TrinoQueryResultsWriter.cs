@@ -64,6 +64,9 @@ public static class TrinoQueryResultsWriter
         return duration < TimeSpan.Zero ? TimeSpan.Zero : duration > TimeSpan.FromSeconds(300) ? TimeSpan.FromSeconds(300) : duration;
     }
 
+    /// <summary>The pages of a finished result; an empty result has one.</summary>
+    internal static int PageCount(StatementExecutionStatus status) => Math.Max(1, ((status.Data?.Count ?? 0) + PageRows - 1) / PageRows);
+
     public static Task WriteAsync(
         HttpContext httpContext,
         StatementExecutionStatus status,
@@ -114,7 +117,7 @@ public static class TrinoQueryResultsWriter
         else // FINISHED
         {
             int totalRows = status.Data?.Count ?? 0;
-            int totalPages = totalRows == 0 ? 1 : (totalRows + PageRows - 1) / PageRows;
+            int totalPages = PageCount(status);
 
             if (token < 0 || token >= totalPages)
             {

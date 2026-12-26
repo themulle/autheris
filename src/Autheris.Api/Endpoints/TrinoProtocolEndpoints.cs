@@ -171,6 +171,7 @@ public static partial class TrinoProtocolEndpoints
                 }
 
                 await TrinoQueryResultsWriter.WriteAsync(httpContext, status, 0, null, resolved.Update?.UpdateType, ct);
+                ReportDelivery(statementManager, status, 0);
                 return;
             }
 
@@ -181,6 +182,14 @@ public static partial class TrinoProtocolEndpoints
         catch (Exception ex)
         {
             await WriteFailureAsync(httpContext, GenerateStatementId(), SqlFailureClassifier.Classify(ex), 0, ex, ct);
+        }
+    }
+
+    private static void ReportDelivery(IWebSqlStatementManager statementManager, StatementExecutionStatus status, long token)
+    {
+        if (token == TrinoQueryResultsWriter.PageCount(status) - 1)
+        {
+            statementManager.ResultDelivered(status);
         }
     }
 
@@ -241,6 +250,7 @@ public static partial class TrinoProtocolEndpoints
                 ct);
 
             await TrinoQueryResultsWriter.WriteAsync(httpContext, status, token, ct: ct);
+            ReportDelivery(statementManager, status, token);
         }
         catch (System.Collections.Generic.KeyNotFoundException)
         {

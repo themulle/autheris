@@ -106,6 +106,36 @@ public sealed partial class WebSqlStatementManagerTests
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(visibility.DecisionPoint);
     }
 
+    /// <summary>The statement is asked again with everything the first answer depended on: the session of the client, its parameters and the described output.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("SHOW TABLES", false, "t1,t2", true)]
+    [InlineData("SHOW TABLES", false, "t2", false)]
+    [InlineData("SELECT TABLE_NAME FROM system.jdbc.tables WHERE TABLE_NAME = @name", false, "t1", true)]
+    [InlineData("SELECT TABLE_NAME FROM system.jdbc.tables WHERE TABLE_NAME = @name", false, "t2", false)]
+    [InlineData("SHOW TABLES", true, "t1,t2,t3", true)]
+    public async Task Metadata_answer_is_asked_again_with_the_session_and_the_parameters(string sql, bool describeOutput, string visibleNow, bool served)
+    {
+        using var governance = new Autheris.Application.Governance.Caching.GovernanceEpochProvider(new StubEpochStore());
+        _serviceProvider.GetService(typeof(Autheris.Application.Governance.Caching.GovernanceEpochProvider)).Returns(governance);
+        _serviceProvider.GetService(typeof(IEpochValidationService)).Returns(_tableEpochs);
+        ShowTables("t1", "t2");
+        var request = new GovernedSqlQueryRequest(sql, Parameters: new Dictionary<string, object?> { ["name"] = "t1" }, Transport: SqlTransports.Trino)
+        {
+            TrinoSession = new Autheris.Application.Sql.TrinoSession("sales", "dbo") { DescribeOutput = describeOutput }
+        };
+        var first = await _manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(10));
+        first.State.ShouldBe("FINISHED", first.Failure?.ToString());
+        first.Data!.Count.ShouldBeGreaterThan(0);
+
+        ShowTables(visibleNow.Split(','));
+        await _tableEpochs.InvalidateEpochAsync(OtherTable);
+        var status = await _manager.GetStatusOrWaitAsync(first.StatementId, TestUser, TestOwner, TimeSpan.FromSeconds(10));
+
+        status.State.ShouldBe(served ? "FINISHED" : "FAILED");
+        (status.Data?.Count ?? 0).ShouldBe(served ? first.Data.Count : 0);
+    }
+
     /// <summary>
     /// A metadata answer reads no table under a policy. After an epoch change the statement is asked again: the stored rows are served while the
     /// caller may still see each of them, whether or not others were added.

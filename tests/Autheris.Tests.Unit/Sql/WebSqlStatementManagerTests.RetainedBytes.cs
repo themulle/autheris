@@ -33,19 +33,21 @@ public sealed partial class WebSqlStatementManagerTests
         return status.StatementId;
     }
 
+    private async Task<StatementExecutionStatus> PollAsync(string id, Sid owner) => await _manager.GetStatusOrWaitAsync(id, TestUser, owner, TimeSpan.Zero);
+
     /// <summary>
-    /// Finished results have a budget of their own: they take nothing from the budget of running requests, a user keeps only a share, and the
-    /// oldest results give way. A result of 1000 characters counts 2008 bytes; the share of a user is an eighth of the request budget.
+    /// Finished results have a budget of their own: they take nothing from the budget of running requests, and one user keeps at most three
+    /// quarters of it. A result of 1000 characters counts 2008 bytes. A client that asks for a released result is told so.
     /// </summary>
     [Fact]
     public async Task Finished_results_give_way_to_newer_ones_and_never_use_the_request_budget()
     {
-        var budget = new GlobalInFlightByteBudget(8 * 5000);
+        var budget = new GlobalInFlightByteBudget(2 * 8200);
         _serviceProvider.GetService(typeof(GlobalInFlightByteBudget)).Returns(budget);
         var other = new Sid("S-1-5-21-OTHER");
         var ofOther = await FinishAsync("SELECT val FROM default.dbo.other", other);
         var own = new List<string>();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 5; i++)
         {
             own.Add(await FinishAsync($"SELECT val FROM default.dbo.wide{i}", TestOwner));
         }
@@ -53,21 +55,100 @@ public sealed partial class WebSqlStatementManagerTests
         budget.CurrentBytes.ShouldBe(0);
         foreach (var gone in own.Take(2))
         {
-            await Should.ThrowAsync<KeyNotFoundException>(() => _manager.GetStatusOrWaitAsync(gone, TestUser, TestOwner, TimeSpan.Zero));
+            var status = await PollAsync(gone, TestOwner);
+            (status.State, status.Data, status.ErrorCode).ShouldBe(("FAILED", null, WebSqlStatementManager.ResultReleasedCode));
+            await Should.ThrowAsync<System.Security.SecurityException>(() => PollAsync(gone, other));
         }
 
-        foreach (var (id, owner) in new[] { (own[2], TestOwner), (own[3], TestOwner), (ofOther, other) })
+        foreach (var (id, owner) in new[] { (own[2], TestOwner), (own[3], TestOwner), (own[4], TestOwner), (ofOther, other) })
         {
-            (await _manager.GetStatusOrWaitAsync(id, TestUser, owner, TimeSpan.Zero)).Data!.Count.ShouldBe(1);
+            (await PollAsync(id, owner)).Data!.Count.ShouldBe(1);
         }
 
-        // Many users together: the oldest result of all gives way.
-        for (var i = 0; i < 9; i++)
+        await Should.ThrowAsync<KeyNotFoundException>(() => PollAsync("never-run", TestOwner));
+    }
+
+    /// <summary>The result a client is paging through outlives a newer one that was delivered to its end, for the byte budget and for the number of statements.</summary>
+    [Theory]
+    [InlineData(8200, 10)]
+    [InlineData(1_000_000, 3)]
+    public async Task A_result_that_is_being_fetched_is_released_after_delivered_ones(int capacity, int maxStatements)
+    {
+        _serviceProvider.GetService(typeof(GlobalInFlightByteBudget)).Returns(new GlobalInFlightByteBudget(2 * capacity));
+        var released = new List<(string? Reason, bool Paging)>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
         {
-            await FinishAsync($"SELECT val FROM default.dbo.many{i}", new Sid($"S-1-5-21-MANY-{i}"));
+            if (instrument.Name == WebSqlStatementManager.ReleasedMetricName)
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            var values = tags.ToArray().ToDictionary(t => t.Key, t => t.Value);
+            lock (released)
+            {
+                released.Add(((string?)values["reason"], (bool)values["paging"]!));
+            }
+        });
+        listener.Start();
+        using var manager = new WebSqlStatementManager(_scopeFactory, Microsoft.Extensions.Logging.Abstractions.NullLogger<WebSqlStatementManager>.Instance, maxSessionsPerUser: maxStatements);
+        async Task<StatementExecutionStatus> RunAsync(string sql)
+        {
+            var request = new GovernedSqlQueryRequest(sql);
+            _sqlExecutionService.ExecuteQueryBufferedAsync(request, TestUser, Arg.Any<CancellationToken>()).Returns(Task.FromResult(WideResult(sql)));
+            return await manager.SubmitOrWaitAsync(request, TestUser, TestOwner, TimeSpan.FromSeconds(10));
         }
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => _manager.GetStatusOrWaitAsync(ofOther, TestUser, other, TimeSpan.Zero));
+        var paged = await RunAsync("SELECT val FROM default.dbo.paged");
+        var delivered = await RunAsync("SELECT val FROM default.dbo.delivered");
+        manager.ResultDelivered(delivered);
+        var alsoPaged = await RunAsync("SELECT val FROM default.dbo.also_paged");
+        await RunAsync("SELECT val FROM default.dbo.newest");
+
+        async Task<string?> CodeAsync(StatementExecutionStatus s) => (await manager.GetStatusOrWaitAsync(s.StatementId, TestUser, TestOwner, TimeSpan.Zero)).ErrorCode;
+        (await CodeAsync(delivered)).ShouldBe(WebSqlStatementManager.ResultReleasedCode);
+        (await CodeAsync(paged)).ShouldBeNull();
+        (await CodeAsync(alsoPaged)).ShouldBeNull();
+        released.ShouldContain((maxStatements == 3 ? "sessions" : "memory", false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Results_are_released_in_the_order_delivered_idle_paging(bool pausedForLong)
+    {
+        var start = DateTimeOffset.UtcNow;
+        var budget = new FinishedResultBudget(capacityBytes: 100, userShareBytes: 75);
+        budget.Add("paged", "bi", 25, start).ShouldBeEmpty();
+        budget.Add("delivered", "bi", 25, start).ShouldBeEmpty();
+        budget.Add("idle", "other", 25, start).ShouldBeEmpty();
+        budget.Fetched("paged", start);
+        budget.Fetched("delivered", start.AddSeconds(5));
+        budget.Delivered("delivered");
+        var now = start.AddSeconds(10) + (pausedForLong ? FinishedResultBudget.PagingWindow : TimeSpan.Zero);
+
+        budget.IsPaging("paged", now).ShouldBe(!pausedForLong);
+        budget.ReleaseOrder(["paged", "idle", "failed", "delivered"], now)
+            .ShouldBe(pausedForLong ? ["failed", "delivered", "paged", "idle"] : ["failed", "delivered", "idle", "paged"]);
+    }
+
+    /// <summary>Several parallel statements of one service account stay; the results of others keep a quarter of the memory whatever that account does.</summary>
+    [Fact]
+    public void One_account_with_parallel_results_does_not_push_out_the_results_of_others()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var budget = new FinishedResultBudget(capacityBytes: 100, userShareBytes: 75);
+        budget.Add("other", "other", 20, now);
+        foreach (var i in Enumerable.Range(0, 3))
+        {
+            budget.Add($"bi{i}", "bi", 25, now).ShouldBeEmpty();
+            budget.Fetched($"bi{i}", now.AddSeconds(i));
+        }
+
+        budget.Add("bi3", "bi", 25, now.AddSeconds(5)).ShouldBe([("bi0", true)]);
+        budget.HeldBytes.ShouldBe(95);
     }
 
     [Fact]
@@ -83,13 +164,14 @@ public sealed partial class WebSqlStatementManagerTests
     [Fact]
     public void A_removed_session_leaves_room_for_the_next_result()
     {
+        var now = DateTimeOffset.UtcNow;
         var budget = new FinishedResultBudget(capacityBytes: 100, userShareBytes: 60);
-        budget.Add("a", "u1", 50).ShouldBeEmpty();
-        budget.Add("b", "u2", 50).ShouldBeEmpty();
+        budget.Add("a", "u1", 50, now).ShouldBeEmpty();
+        budget.Add("b", "u2", 50, now).ShouldBeEmpty();
         budget.Remove("a");
-        budget.Add("c", "u1", 50).ShouldBeEmpty();
-        budget.Add("d", "u1", 20).ShouldBe(["c"]);
-        budget.Add("e", "u3", 40).ShouldBe(["b"]);
+        budget.Add("c", "u1", 50, now).ShouldBeEmpty();
+        budget.Add("d", "u1", 20, now).ShouldBe([("c", false)]);
+        budget.Add("e", "u3", 40, now).ShouldBe([("b", false)]);
         budget.HeldBytes.ShouldBe(60);
     }
 }

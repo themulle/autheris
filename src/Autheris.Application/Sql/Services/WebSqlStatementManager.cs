@@ -230,6 +230,11 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
         if (!_sessions.TryGetValue(statementId, out var session))
         {
+            if (ReleasedStatus(statementId, owner, ingress) is { } released)
+            {
+                return released;
+            }
+
             if (_clusterStore is not null)
             {
                 return await GetRemoteStatusOrWaitAsync(statementId, owner, waitTimeout, ingress, ct).ConfigureAwait(false);
@@ -481,8 +486,19 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
         return BuildStatus(session);
     }
 
-    private StatementExecutionStatus BuildStatus(StatementSession session) =>
-        BuildStatusCore(session) with { CreatedAt = session.CreatedAt };
+    private StatementExecutionStatus BuildStatus(StatementSession session)
+    {
+        var status = BuildStatusCore(session) with { CreatedAt = session.CreatedAt };
+        if (status.State == "FINISHED")
+        {
+            lock (_capacityLock)
+            {
+                _finishedResults?.Fetched(session.StatementId, DateTimeOffset.UtcNow);
+            }
+        }
+
+        return status;
+    }
 
     private StatementExecutionStatus BuildStatusCore(StatementSession session)
     {
@@ -795,30 +811,14 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
 
             if (totalUserSessions >= _maxSessionsPerUser && userCompletedSessions != null)
             {
-                foreach (var old in userCompletedSessions.OrderBy(s => s.CreatedAt).Take(totalUserSessions - _maxSessionsPerUser + 1))
-                {
-                    if (_sessions.TryRemove(old.StatementId, out var removed))
-                    {
-                        ReleaseSession(removed);
-                    }
-                }
+                ReleaseSessionsEarly(userCompletedSessions, totalUserSessions - _maxSessionsPerUser + 1);
             }
 
             if (_sessions.Count + _inFlightGlobalReservations >= _maxTotalSessions)
             {
-                var globalCompleted = _sessions.Values
-                    .Where(s => s.ExecutionTask.IsCompleted)
-                    .OrderBy(s => s.CreatedAt)
-                    .Take(Math.Max(1, _sessions.Count + _inFlightGlobalReservations - _maxTotalSessions + 1))
-                    .ToList();
-
-                foreach (var old in globalCompleted)
-                {
-                    if (_sessions.TryRemove(old.StatementId, out var removed))
-                    {
-                        ReleaseSession(removed);
-                    }
-                }
+                ReleaseSessionsEarly(
+                    _sessions.Values.Where(s => s.ExecutionTask.IsCompleted),
+                    Math.Max(1, _sessions.Count + _inFlightGlobalReservations - _maxTotalSessions + 1));
 
                 if (_sessions.Count + _inFlightGlobalReservations >= _maxTotalSessions)
                 {
@@ -869,6 +869,11 @@ public sealed partial class WebSqlStatementManager : IWebSqlStatementManager, ID
     {
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - _retentionPeriod;
+        foreach (var (id, _) in _released.Where(r => r.Value.ReleasedAt < cutoff))
+        {
+            _released.TryRemove(id, out var _);
+        }
+
         foreach (var (id, session) in _sessions)
         {
             // the retention counts from the first time the finished statement is seen here, not from its submission: a long run keeps its result

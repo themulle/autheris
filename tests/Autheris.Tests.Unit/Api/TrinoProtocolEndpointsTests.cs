@@ -1,7 +1,9 @@
 namespace Autheris.Tests.Unit.Api;
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security;
 using System.Security.Claims;
 using System.Text;
@@ -227,6 +229,24 @@ public sealed class TrinoProtocolEndpointsTests
         await TrinoProtocolEndpoints.HandleTrinoPoll("stmt-foreign", 0, context, statementManager, NullLoggerFactory.Instance);
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>The manager learns that the last page was handed out; a page before it, or one that does not exist, says nothing.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task Poll_ReportsTheDeliveryOfTheLastPage(long token, bool delivered)
+    {
+        var (context, statementManager, _) = CreateContext();
+        var rows = Enumerable.Range(0, TrinoQueryResultsWriter.PageRows + 1).Select(i => (IReadOnlyList<object?>)[i]).ToList();
+        var status = new StatementExecutionStatus("stmt-pages", "FINISHED", ["id"], rows, 10);
+        statementManager.GetStatusOrWaitAsync("stmt-pages", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(status));
+
+        await TrinoProtocolEndpoints.HandleTrinoPoll("stmt-pages", token, context, statementManager, NullLoggerFactory.Instance);
+
+        statementManager.Received(delivered ? 1 : 0).ResultDelivered(status);
     }
 
     [Fact]
