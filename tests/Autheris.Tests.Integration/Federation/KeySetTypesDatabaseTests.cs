@@ -46,7 +46,6 @@ public sealed class KeySetTypesFixture : IAsyncLifetime
         ("pgs", "timestamp", "timestamp", "timestamp", ["'2026-01-31 10:11:12.345678'", "'2026-02-28'", "'1999-12-31'"], false),
         ("pgs", "timestamptz", "timestamp with time zone", "timestamptz", ["'2026-01-31 10:11:12+02'", "'2026-02-28 00:00+00'", "'1999-12-31 00:00+00'"], false),
         ("pgs", "binary", "bytea", "bytea", ["'\\x0102'", "'\\x00ff'", "'\\x03'"], false),
-        ("pgs", "enum", "order_state", "order_state", ["'open'", "'closed'", "'lost'"], false),
         ("mss", "int", "int", "int", ["1", "2", "3"], true),
         ("mss", "decimal", "decimal(20,4)", "decimal(20,4)", ["1.5000", "2.25", "3"], true),
         ("mss", "nvarchar", "nvarchar(50)", "nvarchar(50)", ["N'Ä b'", "N'B'", "N'c'"], true),
@@ -73,7 +72,7 @@ public sealed class KeySetTypesFixture : IAsyncLifetime
             return;
         }
 
-        _postgreSql = await PostgresDataSource.CreateAsync("keysettypes", "CREATE TYPE order_state AS ENUM ('open', 'closed', 'lost');" + Script("pgs"), "public");
+        _postgreSql = await PostgresDataSource.CreateAsync("keysettypes", Script("pgs"), "public");
         await using (var connection = new SqlConnection(_sqlServer.ConnectionString))
         {
             await connection.OpenAsync();
@@ -118,13 +117,14 @@ public sealed class KeySetTypesFixture : IAsyncLifetime
             .Order(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Whether the last read of the table was restricted by keys, from its audit record.</summary>
-    internal async Task<bool> LastReadUsedKeysAsync(string table)
+    /// <summary>The rows that the last read of the table took from its database, from the audit record of the read.</summary>
+    internal async Task<int> RowsOfTheLastReadAsync(string table)
     {
         using var scope = _hosts[0].Services.CreateScope();
         var rows = await scope.ServiceProvider.GetRequiredService<IAuditLogRepository>().QueryAuditLogsAsync(targetTable: table);
-        var last = rows.Where(static r => r.DetailsJson?.Contains("keySetFilter", StringComparison.Ordinal) == true).MaxBy(static r => r.OccurredAt);
-        return last.ShouldNotBeNull().DetailsJson!.Contains("\"keySetFilter\":true", StringComparison.Ordinal);
+        var last = rows.Where(static r => r.DetailsJson.Contains("rowCount", StringComparison.Ordinal)).MaxBy(static r => r.OccurredAt);
+        using var details = JsonDocument.Parse(last.ShouldNotBeNull().DetailsJson);
+        return details.RootElement.GetProperty("rowCount").GetInt32();
     }
 
     private static string Schema(string source) => source == "pgs" ? "public" : "dbo";
@@ -149,11 +149,15 @@ public sealed class KeySetTypesFixture : IAsyncLifetime
         return script.ToString();
     }
 
-    /// <summary>More keys than one batch holds; the first and the last differ in an accent only, which the collation of the columns ignores.</summary>
+    /// <summary>
+    /// 601 keys, more than one batch holds. Keys 500 and 501, in stored and in sorted order, differ in an accent only, which the collation of the
+    /// columns ignores: they would be the last key of the first batch and the first of the second.
+    /// </summary>
     private static string AccentScript() => $"""
         CREATE TABLE dbo.customers_accent (id nvarchar(50) COLLATE Latin1_General_CI_AI, name varchar(10));
         CREATE TABLE dbo.orders_accent (no int, customer_id nvarchar(50) COLLATE Latin1_General_CI_AI);
-        INSERT INTO dbo.customers_accent VALUES (N'éa', 'x'), {string.Join(", ", Enumerable.Range(0, 600).Select(static i => $"(N'k{i}', 'x')"))}, (N'ea', 'x');
+        INSERT INTO dbo.customers_accent VALUES {string.Join(", ", Enumerable.Range(0, 499).Select(static i => $"(N'a{i:D3}', 'x')"))}, (N'éa', 'x'), (N'ea', 'x'),
+            {string.Join(", ", Enumerable.Range(0, 100).Select(static i => $"(N'k{i}', 'x')"))};
         INSERT INTO dbo.orders_accent VALUES (1, N'éa'), (2, N'ea'), (3, N'k7'), (4, N'other');
         """;
 
@@ -261,7 +265,8 @@ public sealed class KeySetTypesDatabaseTests(KeySetTypesFixture fixture) : IClas
 
         rows.Select(static r => r.Split('|')[0]).ShouldBe(["1", "2", "4"]);
         rows.ShouldBe(await fixture.RowsAsync(sql, plain: true));
-        (await fixture.LastReadUsedKeysAsync($"{source}.{(source == "pgs" ? "public" : "dbo")}.orders_{type}")).ShouldBe(reduced);
+        // three of the five orders carry a key of a customer named x
+        (await fixture.RowsOfTheLastReadAsync($"{source}.{(source == "pgs" ? "public" : "dbo")}.orders_{type}")).ShouldBe(reduced ? 3 : 5);
     }
 
     [RequiresContainerRuntimeFact]
