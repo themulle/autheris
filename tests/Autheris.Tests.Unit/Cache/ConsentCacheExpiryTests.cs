@@ -79,6 +79,25 @@ public sealed class ConsentCacheExpiryTests
         bounded.ToDecision(fp, now.AddMinutes(5)).ShouldBeNull();
     }
 
+    /// <summary>Only a Windows SID or a GUID is the same subject in another case; the identities of other providers are compared as they are.</summary>
+    [Theory]
+    [InlineData("oidc|Alice", "oidc|alice", false)]
+    [InlineData("S-1-5-21-USER", "s-1-5-21-user", false)]
+    [InlineData("S-1-5-21-1-2-3-1001", "s-1-5-21-1-2-3-1001", true)]
+    [InlineData("3F2504E0-4F89-11D3-9A0C-0305E82C3301", "3f2504e0-4f89-11d3-9a0c-0305e82c3301", true)]
+    public async Task Decision_IsCachedForTheExactSubject(string cached, string asked, bool shared)
+    {
+        var (cache, _, _) = CreateCache();
+        using var _ = cache;
+
+        await cache.SetCachedDecisionAsync(new Sid(cached), Table, Decision(), TimeSpan.FromMinutes(2));
+
+        (await cache.GetCachedDecisionAsync(new Sid(cached), Table)).ShouldNotBeNull();
+        (await cache.GetCachedDecisionAsync(new Sid(asked), Table) is not null).ShouldBe(shared);
+        (await cache.GetCachedDecisionsAsync(new Sid(asked), [Table]))[Table].ShouldBe(shared ? await cache.GetCachedDecisionAsync(new Sid(cached), Table) : null);
+        (IConsentCacheService.ComputeSubjectContextHash(new HashSet<Sid> { new(cached) }, null) == IConsentCacheService.ComputeSubjectContextHash(new HashSet<Sid> { new(asked) }, null)).ShouldBe(shared);
+    }
+
     [Fact]
     public async Task L1CacheEntry_ExpiresExactlyAtValidUntil_OnSingleAndBatchReads()
     {

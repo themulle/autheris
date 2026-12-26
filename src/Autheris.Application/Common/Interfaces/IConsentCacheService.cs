@@ -43,7 +43,7 @@ public interface IConsentCacheService
         IReadOnlySet<Sid>? allUserSids = null)
     {
         var groups = groupSids != null && groupSids.Count > 0
-            ? string.Join(";", groupSids.Select(s => s.Value.ToUpperInvariant()).OrderBy(s => s, StringComparer.Ordinal))
+            ? string.Join(";", groupSids.Select(s => NormalizeSubject(s.Value)).OrderBy(s => s, StringComparer.Ordinal))
             : string.Empty;
         var r = roles != null && roles.Count > 0
             ? string.Join(";", roles.Select(x => x.ToUpperInvariant()).OrderBy(x => x, StringComparer.Ordinal))
@@ -56,7 +56,7 @@ public interface IConsentCacheService
                 ";",
                 allUserSids
                     .Where(static s => !string.IsNullOrWhiteSpace(s.Value))
-                    .Select(static s => NormalizeSidForContextHash(s.Value))
+                    .Select(static s => NormalizeSubject(s.Value))
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(static s => s, StringComparer.Ordinal))
             : string.Empty;
@@ -72,7 +72,8 @@ public interface IConsentCacheService
         return Convert.ToHexString(SHA256.HashData(bytes))[..16];
     }
 
-    private static string NormalizeSidForContextHash(string value)
+    /// <summary>A subject as part of a cache key: only Windows SIDs and GUIDs are the same in another case, every other subject is compared as it is.</summary>
+    public static string NormalizeSubject(string value)
     {
         var normalized = SidFormat.IsCanonicalIgnoreCase(value) || Guid.TryParse(value, out _)
             ? value.ToUpperInvariant()
