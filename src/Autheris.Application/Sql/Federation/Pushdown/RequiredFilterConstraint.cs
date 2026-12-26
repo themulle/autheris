@@ -128,8 +128,6 @@ public static class RequiredFilterConstraint
         return expr is ColumnReference cr && MatchesColumn(cr, target, all, col);
     }
 
-    private static string Exposed(TableAccessTarget t) => string.IsNullOrWhiteSpace(t.Alias) ? t.TableName : t.Alias;
-
     private static bool MatchesColumn(ColumnReference colRef, TableAccessTarget target, IReadOnlyList<ResolvedSourceTable> all, string col)
     {
         var parts = colRef.Name.Parts;
@@ -148,8 +146,8 @@ public static class RequiredFilterConstraint
         var qualifier = string.Join('.', parts.Take(parts.Count - 1).Select(p => p.Value));
         if (parts.Count == 2)
         {
-            return string.Equals(qualifier, Exposed(target), StringComparison.OrdinalIgnoreCase) &&
-                   !others.Any(o => string.Equals(Exposed(o.Target), Exposed(target), StringComparison.OrdinalIgnoreCase));
+            return string.Equals(qualifier, TableReferenceNames.Exposed(target), StringComparison.OrdinalIgnoreCase) &&
+                   !others.Any(o => string.Equals(TableReferenceNames.Exposed(o.Target), TableReferenceNames.Exposed(target), StringComparison.OrdinalIgnoreCase));
         }
 
         // schema.table.column reaches only an unaliased table, and only when no other table of the query shares schema.table.

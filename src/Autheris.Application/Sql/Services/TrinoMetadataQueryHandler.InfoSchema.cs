@@ -57,12 +57,17 @@ public static partial class TrinoMetadataQueryHandler
         public required IConsentResolutionService? ConsentResolver { get; init; }
     }
 
-    /// <summary>The plan of a metadata statement, or null when the statement is none. A malformed or too long statement is none either.</summary>
+    /// <summary>The plan of a metadata statement, or null when the statement is none. A malformed statement is none either.</summary>
     private static MetadataPlan? Plan(string rawSql, TrinoSession session, IReadOnlyDictionary<string, object?>? parameters)
     {
-        if (!MayBeMetadata(rawSql, session) || rawSql.Length > TrinoJdbcMetadataShapes.MaxClauseLength)
+        if (!MayBeMetadata(rawSql, session))
         {
             return null;
+        }
+
+        if (rawSql.Length > TrinoJdbcMetadataShapes.MaxClauseLength)
+        {
+            return TrinoJdbcMetadataShapes.ReferencesMetadataRelation(rawSql) ? throw TrinoJdbcMetadataShapes.TooLong() : null;
         }
 
         var sql = GovernedSqlExecutionService.NormalizeClientParameters(rawSql, parameters, out _);

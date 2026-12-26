@@ -28,16 +28,7 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
     {
         if (string.IsNullOrWhiteSpace(query))
         {
-            return Task.FromResult(new PreFlightQuerySimulationResult(
-                IsAllowed: false,
-                EstimatedRowCount: 0,
-                EstimatedDbBytesScan: 0,
-                EstimatedResponseTokens: 0,
-                AppliedMaskingRules: [],
-                ActiveRlsFilters: [],
-                OptimizationRecommendations: [],
-                BlockReason: "The query must not be empty."
-            ));
+            return Task.FromResult(NotEstimated("The query must not be empty."));
         }
 
         DocumentNode doc;
@@ -47,25 +38,19 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
         }
         catch (SyntaxException ex)
         {
-            return Task.FromResult(new PreFlightQuerySimulationResult(
-                IsAllowed: false,
-                EstimatedRowCount: 0,
-                EstimatedDbBytesScan: 0,
-                EstimatedResponseTokens: 0,
-                AppliedMaskingRules: [],
-                ActiveRlsFilters: [],
-                OptimizationRecommendations: [],
-                BlockReason: $"GraphQL syntax error: {ex.Message}"
-            ));
+            return Task.FromResult(NotEstimated($"GraphQL syntax error: {ex.Message}"));
         }
 
-        var estimate = new Estimate(doc.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal));
-        foreach (var def in doc.Definitions)
+        if (BoundedFragmentWalk.TryCreate(doc, ct) is not { } walk)
         {
-            if (def is OperationDefinitionNode op)
-            {
-                estimate.Visit(op.SelectionSet, 1, 0);
-            }
+            return Task.FromResult(NotEstimated("Fragment names must be unique in the query."));
+        }
+
+        var estimate = new Estimate(walk);
+        if (!doc.Definitions.OfType<OperationDefinitionNode>().All(op => estimate.Visit(op.SelectionSet, 1, 0)))
+        {
+            return Task.FromResult(NotEstimated(
+                "The query is too complex to estimate, or it spreads an unknown fragment or fragments in a cycle. Select fewer fields and nest fewer fragments."));
         }
 
         long cells = estimate.Cells;
@@ -133,49 +118,58 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
         ));
     }
 
+    private static PreFlightQuerySimulationResult NotEstimated(string reason) => new(
+        IsAllowed: false,
+        EstimatedRowCount: 0,
+        EstimatedDbBytesScan: 0,
+        EstimatedResponseTokens: 0,
+        AppliedMaskingRules: [],
+        ActiveRlsFilters: [],
+        OptimizationRecommendations: [],
+        BlockReason: reason);
+
     private const int MaxAstDepth = 40;
     private const int DefaultRows = 100;
     private const long RowCap = 1_000_000_000_000L;
 
     /// <summary>
     /// Counts the values a query can return: every field counts once per row of its level, and the limits of the nested levels multiply.
-    /// Fragments are expanded; a limit that is not a literal is unknown and counts as the default row count.
+    /// Every spread of a fragment counts, within the bounds of <see cref="BoundedFragmentWalk"/>; a limit that is not a literal is unknown and counts as the default row count.
     /// </summary>
-    private sealed class Estimate(IReadOnlyDictionary<string, FragmentDefinitionNode> fragments)
+    private sealed class Estimate(BoundedFragmentWalk walk)
     {
-        private readonly HashSet<string> _expanding = new(StringComparer.Ordinal);
-
         public long Cells { get; private set; }
         public long MaxRows { get; private set; }
         public bool HasLimit { get; private set; }
         public bool HasFilter { get; private set; }
 
-        public void Visit(SelectionSetNode selectionSet, long parentRows, int depth)
+        /// <summary>Adds the values of a selection set; false when the document exceeds the bounds of the walk.</summary>
+        public bool Visit(SelectionSetNode selectionSet, long parentRows, int depth)
         {
             if (depth > MaxAstDepth)
             {
-                return;
+                return false;
             }
 
             foreach (var sel in selectionSet.Selections)
             {
-                switch (sel)
+                var counted = walk.Visit() && sel switch
                 {
-                    case FieldNode fn:
-                        VisitField(fn, parentRows, depth);
-                        break;
-                    case InlineFragmentNode inline:
-                        Visit(inline.SelectionSet, parentRows, depth);
-                        break;
-                    case FragmentSpreadNode spread when fragments.TryGetValue(spread.Name.Value, out var fragment) && _expanding.Add(spread.Name.Value):
-                        Visit(fragment.SelectionSet, parentRows, depth);
-                        _expanding.Remove(spread.Name.Value);
-                        break;
+                    FieldNode fn => VisitField(fn, parentRows, depth),
+                    InlineFragmentNode inline => Visit(inline.SelectionSet, parentRows, depth),
+                    FragmentSpreadNode spread => walk.Spread(spread.Name.Value, string.Empty, fragment => Visit(fragment.SelectionSet, parentRows, depth)),
+                    _ => false
+                };
+                if (!counted)
+                {
+                    return false;
                 }
             }
+
+            return true;
         }
 
-        private void VisitField(FieldNode fn, long parentRows, int depth)
+        private bool VisitField(FieldNode fn, long parentRows, int depth)
         {
             long? own = null;
             foreach (var arg in fn.Arguments)
@@ -196,10 +190,7 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
             var rows = Math.Min(parentRows * (own ?? (depth == 0 ? DefaultRows : 1)), RowCap);
             Cells = Math.Min(Cells + rows, RowCap);
             MaxRows = Math.Max(MaxRows, rows);
-            if (fn.SelectionSet != null)
-            {
-                Visit(fn.SelectionSet, rows, depth + 1);
-            }
+            return fn.SelectionSet is null || Visit(fn.SelectionSet, rows, depth + 1);
         }
     }
 }

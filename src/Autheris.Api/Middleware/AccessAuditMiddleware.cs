@@ -16,6 +16,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -209,10 +210,12 @@ public sealed class AccessAuditMiddleware
         int statusCode = statusOverride ?? context.Response.StatusCode;
 
         // Router-produced 4xx (404/405/400...) on unrouted paths are scanner noise: never persist a chain row with a
-        // client-chosen target. 401/403/429 and any exception/5xx path keep the regular audit behaviour (fail-closed).
+        // client-chosen target. 401/403/429 and any exception/5xx path keep the regular audit behaviour (fail-closed). The same holds for a
+        // public document that middleware served to an anonymous caller: no endpoint ran, so nothing was read.
+        var anonymous = context.User?.Identity?.IsAuthenticated != true;
         if (endpoint == null
             && !exceptionOccurred
-            && statusCode >= StatusCodes.Status400BadRequest
+            && (anonymous || statusCode >= StatusCodes.Status400BadRequest)
             && statusCode < StatusCodes.Status500InternalServerError
             && statusCode is not (StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden or StatusCodes.Status429TooManyRequests))
         {
@@ -249,7 +252,7 @@ public sealed class AccessAuditMiddleware
                 auditContext.Error($"HTTP_{statusCode}", AuditEventTypes.QueryExecutionError);
             }
         }
-        else if (isDelegated && statusCode >= StatusCodes.Status400BadRequest && statusCode < 500 && auditContext.Decision == "ALLOW")
+        else if ((isDelegated || anonymous) && statusCode >= StatusCodes.Status400BadRequest && statusCode < 500 && auditContext.Decision == "ALLOW")
         {
             auditContext.Deny($"HTTP_{statusCode}", AuditEventTypes.AuthzEndpointDenied);
         }
@@ -283,33 +286,14 @@ public sealed class AccessAuditMiddleware
             DetailsJson = detailsBuilder.Build()
         };
 
-        if (statusCode == StatusCodes.Status401Unauthorized && _authFailureAggregator != null)
-        {
-            await _authFailureAggregator.RecordFailureAsync(
-                auditContext.SourceIp ?? "unknown",
-                auditContext.ReasonCode ?? "AUTH_FAILED",
-                auditContext.ActorSid.Value).ConfigureAwait(false);
-        }
-        else if (statusCode == StatusCodes.Status429TooManyRequests && _authFailureAggregator != null)
-        {
-            await _authFailureAggregator.RecordRateLimitAsync(
-                auditContext.SourceIp ?? "unknown",
-                auditContext.ActorSid.Value).ConfigureAwait(false);
-        }
-        else if (statusCode == StatusCodes.Status403Forbidden && _authFailureAggregator != null)
-        {
-            await _authFailureAggregator.RecordForbiddenAsync(
-                entry,
-                context.Request.Path.Value ?? "/",
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        else
+        var anonymousRefusal = anonymous && statusCode is >= StatusCodes.Status400BadRequest and < StatusCodes.Status500InternalServerError;
+        if (!await TryAggregateDenialAsync(context, auditContext, entry, statusCode, anonymousRefusal).ConfigureAwait(false))
         {
             // Denials never depend on the audit outcome: a DENY is written best-effort (failures are logged and counted by
             // the writer), whereas non-denial outcomes use required audit and fail closed via AuditUnavailableException.
             // Required-audit REST/attributed routes buffer their response body so RecordRequiredAsync completes before
             // response bytes reach the client; non-buffered or pass-through fallback writes record with CancellationToken.None.
-            if (auditContext.Decision == "DENY")
+            if (auditContext.Decision == "DENY" || anonymousRefusal)
             {
                 await auditWriter.RecordBestEffortAsync(entry, CancellationToken.None).ConfigureAwait(false);
             }
@@ -347,6 +331,43 @@ public sealed class AccessAuditMiddleware
         }
 
         auditContext.MarkHandled();
+        return true;
+    }
+
+    /// <summary>
+    /// Counts a denial in the aggregator, which writes the first one of a key and a summary: failed authentication and rate limits per source,
+    /// 403 per actor, path and minute, a refused tenant selector per actor, route and minute. Every other client error of an anonymous caller (<paramref name="anonymousRefusal"/>) is counted per
+    /// route, status and minute, whatever path the client chose, so it cannot fill the audit queue that governed reads need. False: not aggregated.
+    /// </summary>
+    private async Task<bool> TryAggregateDenialAsync(HttpContext context, AuditContext auditContext, AuditLogEntry entry, int statusCode, bool anonymousRefusal)
+    {
+        if (_authFailureAggregator is null)
+        {
+            return false;
+        }
+
+        var sourceIp = auditContext.SourceIp ?? "unknown";
+        if (statusCode == StatusCodes.Status401Unauthorized)
+        {
+            await _authFailureAggregator.RecordFailureAsync(sourceIp, auditContext.ReasonCode ?? "AUTH_FAILED", auditContext.ActorSid.Value).ConfigureAwait(false);
+        }
+        else if (statusCode == StatusCodes.Status429TooManyRequests)
+        {
+            await _authFailureAggregator.RecordRateLimitAsync(sourceIp, auditContext.ActorSid.Value).ConfigureAwait(false);
+        }
+        else if (statusCode == StatusCodes.Status403Forbidden || anonymousRefusal || auditContext.ReasonCode == TenantHeaderRejectionMiddleware.AuditReason)
+        {
+            // a tenant selector is refused before the path matters, so a known caller cannot open a bucket per invented path either
+            var path = anonymousRefusal || statusCode != StatusCodes.Status403Forbidden
+                ? (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted"
+                : context.Request.Path.Value ?? "/";
+            await _authFailureAggregator.RecordForbiddenAsync(entry, path, statusCode, auditContext.SourceIp, CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            return false;
+        }
+
         return true;
     }
 

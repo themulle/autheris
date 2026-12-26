@@ -270,8 +270,9 @@ public sealed class TrinoClientMetadataStatementsTests
     {
         string Filter(int terms) => "SELECT table_name FROM information_schema.tables WHERE " + string.Join(" OR ", Enumerable.Range(0, terms).Select(i => $"table_name = 't{i}'")) + " OR table_name = 'orders'";
 
-        Column(await RunAsync(Filter(150)), "table_name").ShouldBe(["orders"]);
-        await Should.ThrowAsync<NotSupportedException>(() => RunAsync(Filter(200)));
+        Column(await RunAsync(Filter(900)), "table_name").ShouldBe(["orders"]);
+        await Should.ThrowAsync<NotSupportedException>(() => RunAsync(Filter(1_100))); // the engine takes 1,000 terms in one chain
+        (await Should.ThrowAsync<WebSqlStatementShapeException>(() => RunAsync(Filter(3_000)))).Hint.ShouldContain("at most 65536 characters");
     }
 
     [Fact]

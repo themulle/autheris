@@ -245,16 +245,13 @@ public sealed class SqlDataSourceResolver
         return new TableIdentifier(domain, schema, target.TableName);
     }
 
-    public static bool ReferencesColumn(string? tableOrAlias, string referencedColumn, string columnName, TableAccessTarget target)
-    {
-        if (!string.Equals(referencedColumn, columnName, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        return tableOrAlias == null ||
-               string.Equals(tableOrAlias, target.Alias, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(tableOrAlias, target.TableName, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(tableOrAlias, target.FullName, StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>
+    /// Whether a column reference of the statement may be <paramref name="columnName"/> of <paramref name="target"/>. An unqualified reference may be a
+    /// column of every table; a qualified one follows <see cref="Federation.Conjuncts.TableReferenceNames.MayName"/>.
+    /// </summary>
+    public static bool ReferencesColumn(string? tableOrAlias, string referencedColumn, string columnName, TableAccessTarget target, TableIdentifier table) =>
+        string.Equals(referencedColumn, columnName, StringComparison.OrdinalIgnoreCase) &&
+        (tableOrAlias is null || Federation.Conjuncts.TableReferenceNames.MayName(tableOrAlias, target, table));
 
     public static WebSqlTableDeniedException TableDenied(TableAccessTarget target, string? auditDenyCode = null, string? auditPolicyReason = null) =>
         new($"Access to table '{target.FullName}' is denied or the table is not registered in the governance catalog.")

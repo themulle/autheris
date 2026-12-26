@@ -112,10 +112,9 @@ public sealed class WebSqlSameSourceSubtreeTests
         var planner = new CrossSourcePlanner(Engine);
         var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 12 }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
-        // Tables of a dialect the governed pipeline does not parse again (SQL Server) are staged separately.
-        plan.StagingRequests.Count.ShouldBe(3);
-        plan.StagingRequests.Count(r => r.Subtree != null).ShouldBe(1);
-        plan.StagingRequests.Single(r => r.Subtree != null).Subtree!.SourceName.ShouldBe("pg");
+        // The planner stages every table on its own.
+        plan.StagingRequests.Count.ShouldBe(5);
+        plan.StagingRequests.ShouldAllBe(r => r.Subtree == null);
 
         plan.GeneratedDuckDbSql.ShouldContain("\"s0\"");
         plan.GeneratedDuckDbSql.ShouldContain("\"s1\"");
@@ -160,11 +159,8 @@ public sealed class WebSqlSameSourceSubtreeTests
         var planner = new CrossSourcePlanner(Engine);
         var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
-        plan.StagingRequests.Count.ShouldBe(2);
-        plan.StagingRequests[0].Subtree.ShouldNotBeNull();
-        plan.StagingRequests[0].Subtree!.SourceName.ShouldBe("pg");
-        plan.StagingRequests[1].Subtree.ShouldBeNull();
-        plan.StagingRequests[1].Metadata.Identifier.ShouldBe(trackMeta.Identifier);
+        plan.StagingRequests.ShouldAllBe(r => r.Subtree == null);
+        plan.StagingRequests.Select(r => r.Metadata.Identifier).ShouldBe([orderMeta.Identifier, itemMeta.Identifier, trackMeta.Identifier], ignoreOrder: true);
     }
 
     [Fact]
@@ -204,6 +200,7 @@ public sealed class WebSqlSameSourceSubtreeTests
         var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         plan.GeneratedDuckDbSql.ShouldContain("LEFT OUTER JOIN \"s1\"");
+        plan.GeneratedDuckDbSql.ShouldContain("LEFT OUTER JOIN \"s2\"");
     }
 
     [Fact]
@@ -240,16 +237,14 @@ public sealed class WebSqlSameSourceSubtreeTests
             t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
-        var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
+        var request = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(Engine, sql, tables, decisions);
 
-        plan.StagingRequests[0].Subtree.ShouldNotBeNull();
-        plan.StagingRequests[0].Subtree!.ProjectedColumns.ShouldContain("o_id");
-        plan.StagingRequests[0].Subtree!.ProjectedColumns.ShouldContain("oi_id");
+        request.Subtree!.ProjectedColumns.ShouldContain("o_id");
+        request.Subtree!.ProjectedColumns.ShouldContain("oi_id");
     }
 
     [Fact]
-    public async Task QueryAnalysis_CrossSourceWithSubtrees_ReportsAnalyzedSubtrees()
+    public async Task QueryAnalysis_JoinWithinOneSource_ReportsNoSubtree()
     {
         var sql = "SELECT o.id, oi.item_name, s.status " +
                   "FROM sales.public.orders o " +
@@ -289,13 +284,6 @@ public sealed class WebSqlSameSourceSubtreeTests
 
         result.ValidationReport.IsValid.ShouldBeTrue();
         result.Federation.ShouldNotBeNull();
-        result.Federation.Subtrees.ShouldNotBeNull();
-        result.Federation.Subtrees.Count.ShouldBe(1);
-
-        var subtree = result.Federation.Subtrees[0];
-        subtree.SourceName.ShouldBe("sales");
-        subtree.MemberTables.Count.ShouldBe(2);
-        subtree.MemberTables.ShouldContain(ordersTable.Identifier.ToString());
-        subtree.MemberTables.ShouldContain(itemsTable.Identifier.ToString());
+        (result.Federation.Subtrees ?? []).ShouldBeEmpty();
     }
 }

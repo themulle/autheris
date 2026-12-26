@@ -594,12 +594,18 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         if (ctx is SqlBaseParser.DereferenceContext deref && deref.fieldName != null)
         {
             string colName = SqlIdentifierHelper.NormalizeIdentifier(deref.fieldName.GetText());
-            string tableOrAlias = SqlIdentifierHelper.NormalizeIdentifier(deref.baseExpression.GetText());
+            string? tableOrAlias = QualifierOf(deref.baseExpression);
             if (!string.IsNullOrWhiteSpace(colName))
             {
-                references.Add(new JoinColumnReference(tableOrAlias, colName));
+                references.Add(new JoinColumnReference(tableOrAlias ?? SqlIdentifierHelper.NormalizeIdentifier(deref.baseExpression.GetText()), colName));
                 flatColumnNames.Add(colName);
             }
+
+            if (tableOrAlias is null)
+            {
+                ExtractJoinColumnReferences(deref.baseExpression, references, flatColumnNames);
+            }
+
             return;
         }
 
@@ -623,6 +629,28 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         }
     }
 
+    /// <summary>
+    /// The name before the last dot with every part unquoted, joined like <see cref="TableAccessTarget.FullName"/>; null when the expression is not
+    /// a plain name (a field of a function result, for example), whose own columns then count.
+    /// </summary>
+    private static string? QualifierOf(SqlBaseParser.PrimaryExpressionContext expression)
+    {
+        var parts = new Stack<string>();
+        while (expression is SqlBaseParser.DereferenceContext { fieldName: { } field, baseExpression: { } inner })
+        {
+            parts.Push(SqlIdentifierHelper.NormalizeIdentifier(field.GetText()));
+            expression = inner;
+        }
+
+        if (expression is not SqlBaseParser.ColumnReferenceContext first || first.identifier() is null)
+        {
+            return null;
+        }
+
+        parts.Push(SqlIdentifierHelper.NormalizeIdentifier(first.identifier().GetText()));
+        return string.Join('.', parts);
+    }
+
     private static void ExtractFilterColumnReferences(Antlr4.Runtime.RuleContext? ctx, List<FilterColumnReference> references)
     {
         if (ctx == null) return;
@@ -630,11 +658,17 @@ public sealed class SqlQueryAnalyzer : SqlBaseBaseListener, ISqlQueryAnalyzer
         if (ctx is SqlBaseParser.DereferenceContext deref && deref.fieldName != null)
         {
             string colName = SqlIdentifierHelper.NormalizeIdentifier(deref.fieldName.GetText());
-            string tableOrAlias = SqlIdentifierHelper.NormalizeIdentifier(deref.baseExpression.GetText());
+            string? tableOrAlias = QualifierOf(deref.baseExpression);
             if (!string.IsNullOrWhiteSpace(colName))
             {
-                references.Add(new FilterColumnReference(tableOrAlias, colName));
+                references.Add(new FilterColumnReference(tableOrAlias ?? SqlIdentifierHelper.NormalizeIdentifier(deref.baseExpression.GetText()), colName));
             }
+
+            if (tableOrAlias is null)
+            {
+                ExtractFilterColumnReferences(deref.baseExpression, references);
+            }
+
             return;
         }
 

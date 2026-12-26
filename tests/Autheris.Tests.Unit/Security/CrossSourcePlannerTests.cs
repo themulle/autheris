@@ -176,6 +176,79 @@ public sealed class CrossSourcePlannerTests
         ex.Message.ShouldContain("relational JOIN predicate");
     }
 
+    public static TheoryData<string, string> MaskedColumnReferences()
+    {
+        var cases = new TheoryData<string, string>();
+        foreach (var (from, name) in new[]
+                 {
+                     ("pg.public.sales", "sales"),
+                     ("pg.public.sales", "public.sales"),
+                     ("pg.public.sales", "pg.public.sales"),
+                     ("pg.public.sales", "PUBLIC.Sales"),
+                     ("pg.public.sales", "\"public\".\"sales\""),
+                     ("pg.public.sales", "pg.public.\"sales\""),
+                     ("pg.public.sales s", "s"),
+                     ("pg.public.sales s", "\"s\"")
+                 })
+        {
+            foreach (var clause in new[]
+                     {
+                         "SELECT o.id FROM {0} JOIN ms.public.orders o ON o.id = {1}.id WHERE {1}.status = 'NEW'",
+                         "SELECT o.id FROM {0} JOIN ms.public.orders o ON o.id = {1}.status",
+                         "SELECT o.id FROM {0}, ms.public.orders o WHERE o.id = {1}.id AND o.id = {1}.status",
+                         "SELECT o.id FROM {0} JOIN ms.public.orders o ON o.id = {1}.id GROUP BY o.id HAVING max({1}.status) > 'A'",
+                         "SELECT o.id FROM {0} JOIN ms.public.orders o ON o.id = {1}.id ORDER BY {1}.status",
+                         "SELECT o.id, {1}.status AS st FROM {0} JOIN ms.public.orders o ON o.id = {1}.id ORDER BY st",
+                         "SELECT o.id, row_number() OVER (PARTITION BY {1}.status ORDER BY o.id) AS n FROM {0} JOIN ms.public.orders o ON o.id = {1}.id",
+                         "SELECT o.id, row_number() OVER (ORDER BY {1}.status) AS n FROM {0} JOIN ms.public.orders o ON o.id = {1}.id",
+                         "SELECT count(*) FILTER (WHERE {1}.status = 'NEW') AS n FROM {0} JOIN ms.public.orders o ON o.id = {1}.id",
+                         "SELECT o.id FROM ms.public.orders o WHERE EXISTS (SELECT 1 FROM {0} WHERE {1}.id = o.id AND {1}.status = 'NEW')"
+                     })
+            {
+                cases.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, clause, from, name), name);
+            }
+        }
+
+        return cases;
+    }
+
+    /// <summary>A masked column is refused in filters, joins, sorting and windows for every way to write the name of its table.</summary>
+    [Theory]
+    [MemberData(nameof(MaskedColumnReferences))]
+    public void Plan_MaskedColumn_IsRefusedForEveryFormOfTheTableName(string sql, string name)
+    {
+        _ = name;
+        Should.Throw<System.Security.SecurityException>(() => PlanWithMaskedSalesStatus(sql))
+            .ShouldSatisfyAllConditions(ex => (ex is MaskedAggregationException || ex.Message.Contains("Column 'status'", StringComparison.Ordinal)).ShouldBeTrue(ex.Message));
+    }
+
+    [Theory]
+    [InlineData("SELECT public.sales.status FROM pg.public.sales JOIN ms.public.orders o ON o.id = public.sales.id WHERE o.status = 'NEW'")]
+    [InlineData("SELECT o.id FROM pg.public.sales s JOIN ms.public.orders o ON o.id = s.id ORDER BY o.status")]
+    [InlineData("SELECT ms.public.orders.id FROM pg.public.sales s JOIN ms.public.orders ON public.orders.id = s.id WHERE public.orders.status = 'NEW'")]
+    public void Plan_MaskedColumn_DoesNotAffectTheSameNameOfAnotherTable(string sql) =>
+        PlanWithMaskedSalesStatus(sql).StagingRequests.Count.ShouldBe(2);
+
+    private static CrossSourcePlan PlanWithMaskedSalesStatus(string sql)
+    {
+        var metadata = Engine.Analyze(sql.AsMemory());
+        var tables = metadata.ReferencedTables.Select(target =>
+        {
+            var table = CreateTable(target.Catalog!, target.TableName, DataSourceType.Sql, ["id", "status"]);
+            return new ResolvedSourceTable(target, table.Identifier, table, target.Catalog!);
+        }).ToList();
+        var decisions = tables.ToDictionary(static t => t.Metadata.Identifier, static t => TableAccessDecision.Allowed(
+            t.Metadata.Identifier,
+            new Dictionary<string, ColumnAccessLevel>
+            {
+                ["id"] = ColumnAccessLevel.Clear,
+                ["status"] = t.Metadata.Identifier.TableName == "sales" ? ColumnAccessLevel.Mask : ColumnAccessLevel.Clear
+            },
+            hasUnconstrainedColumnAllow: false));
+        return new CrossSourcePlanner(Engine).Plan(
+            sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true, AllowNonEquiJoins = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
+    }
+
     [Fact]
     public void Plan_CrossJoin_WhenNotAllowed_ThrowsWebSqlPolicyException()
     {

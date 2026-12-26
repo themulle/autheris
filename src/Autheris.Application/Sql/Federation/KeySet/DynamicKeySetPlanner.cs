@@ -3,6 +3,7 @@ namespace Autheris.Application.Sql.Federation.KeySet;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Sql.Dialects;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.Pushdown;
 using Autheris.Application.Sql.Services;
@@ -27,8 +28,11 @@ public sealed record KeySetJoinPlan(
 
 /// <summary>
 /// Dynamic Key-Set Planner & Sizing Heuristics.
-/// Detects cross-source equi-joins, determines driving vs driven dependencies using pushed predicates and catalog hints,
-/// and guards against non-equi joins and circular dependencies.
+/// Detects equi-joins between two staged tables, of different sources or of one, determines driving vs driven dependencies using pushed
+/// predicates and catalog hints, and guards against non-equi joins and circular dependencies.
+/// The reduction never changes the result: it uses only equalities that every result row satisfies (WHERE and inner joins; never the ON
+/// condition of an outer join, never a statement with a FULL join) between two entries of the top-level FROM clause, and never restricts a
+/// table that an outer join preserves. A NULL key satisfies no equality, so rows without a key are not needed.
 /// </summary>
 public static class DynamicKeySetPlanner
 {
@@ -62,7 +66,7 @@ public static class DynamicKeySetPlanner
 
         var sides = OuterJoinSides.Compute(querySpec);
 
-        // Find candidate cross-source equi-join pairs
+        // Find candidate equi-join pairs
         var candidateJoins = new List<(ResolvedSourceTable Table1, string Column1, ResolvedSourceTable Table2, string Column2)>();
 
         foreach (var conjunct in conjuncts)
@@ -91,13 +95,7 @@ public static class DynamicKeySetPlanner
 
                     if (t1 != null && t2 != null && t1 != t2)
                     {
-                        bool isCrossSource = !string.Equals(t1.EffectiveDataSource, t2.EffectiveDataSource, StringComparison.OrdinalIgnoreCase) ||
-                                             !string.Equals(t1.ResolvedIdentifier.Domain, t2.ResolvedIdentifier.Domain, StringComparison.OrdinalIgnoreCase);
-
-                        if (isCrossSource)
-                        {
-                            candidateJoins.Add((t1, c1, t2, c2));
-                        }
+                        candidateJoins.Add((t1, c1, t2, c2));
                     }
                 }
             }
@@ -117,9 +115,9 @@ public static class DynamicKeySetPlanner
         var resolvedPlans = new List<KeySetJoinPlan>();
         var drivenTables = new HashSet<TableIdentifier>();
 
-        foreach (var (t1, c1, t2, c2) in candidateJoins)
+        foreach (var (t1, c1, t2, c2) in candidateJoins.Where(static c => !ReadSameSource(c.Table1, c.Table2)))
         {
-            var plan = TryPlanCandidate(t1, c1, t2, c2, singleConjunctsMap, decisions, options, sides);
+            var plan = TryPlanCandidate(t1, c1, t2, c2, singleConjunctsMap, decisions, options, sides, drivenTables: null);
 
             // Prevent multiple driving sides for the same driven table
             if (plan != null && drivenTables.Add(plan.DrivenTableIdentifier))
@@ -134,10 +132,74 @@ public static class DynamicKeySetPlanner
         // Circular Dependency Guard
         if (HasCircularDependency(resolvedPlans))
         {
-            return Array.Empty<KeySetJoinPlan>();
+            resolvedPlans.Clear();
         }
 
+        AddReducedJoins(resolvedPlans, candidateJoins, singleConjunctsMap, decisions, options, sides);
         return resolvedPlans;
+    }
+
+    /// <summary>
+    /// Adds the joins inside one source, and joins to a table that is already reduced: such a table drives like a filtered one. Each step adds
+    /// one driven table, so it ends; a table that supplies the arguments of an HTTP table is never driven itself, and no cycle is closed.
+    /// </summary>
+    private static void AddReducedJoins(
+        List<KeySetJoinPlan> plans,
+        List<(ResolvedSourceTable Table1, string Column1, ResolvedSourceTable Table2, string Column2)> candidates,
+        IReadOnlyDictionary<TableIdentifier, List<SingleTableConjunct>> singleConjunctsMap,
+        IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
+        CrossSourceOptions options,
+        OuterJoinSides sides)
+    {
+        var suppliesArguments = plans.Where(static p => p.BindsHttpArgument).Select(static p => p.DrivingTableIdentifier).ToHashSet();
+        var driven = plans.Select(static p => p.DrivenTableIdentifier).ToHashSet();
+        bool added;
+        do
+        {
+            added = false;
+            foreach (var (t1, c1, t2, c2) in candidates)
+            {
+                var plan = TryPlanCandidate(t1, c1, t2, c2, singleConjunctsMap, decisions, options, sides, driven);
+                if (plan is null || plan.BindsHttpArgument || driven.Contains(plan.DrivenTableIdentifier) || suppliesArguments.Contains(plan.DrivenTableIdentifier) ||
+                    HasCircularDependency([.. plans, plan]))
+                {
+                    continue;
+                }
+
+                plans.Add(plan);
+                driven.Add(plan.DrivenTableIdentifier);
+                added = true;
+            }
+        }
+        while (added);
+    }
+
+    /// <summary>Both tables are read through the same connection: their keys never leave the source they came from.</summary>
+    internal static bool ReadSameSource(ResolvedSourceTable left, ResolvedSourceTable right) =>
+        string.Equals(left.EffectiveDataSource, right.EffectiveDataSource, StringComparison.OrdinalIgnoreCase) &&
+        KeySetGovernanceGuard.ReadSameSource(left.Metadata, right.Metadata);
+
+    /// <summary>The tables in an order in which every driving table comes before the tables it drives; otherwise as given.</summary>
+    internal static IReadOnlyList<ResolvedSourceTable> DrivingTablesFirst(IReadOnlyList<ResolvedSourceTable> tables, IReadOnlyList<KeySetJoinPlan>? plans)
+    {
+        if (plans is null || plans.Count == 0)
+        {
+            return tables;
+        }
+
+        var driverOf = plans.GroupBy(static p => p.DrivenTableIdentifier).ToDictionary(static g => g.Key, static g => g.First().DrivingTableIdentifier);
+        var pending = tables.ToList();
+        var waiting = pending.Select(static t => t.ResolvedIdentifier).ToHashSet();
+        var ordered = new List<ResolvedSourceTable>(tables.Count);
+        while (pending.Count > 0)
+        {
+            int next = Math.Max(0, pending.FindIndex(t => !driverOf.TryGetValue(t.ResolvedIdentifier, out var driver) || !waiting.Contains(driver)));
+            ordered.Add(pending[next]);
+            waiting.Remove(pending[next].ResolvedIdentifier);
+            pending.RemoveAt(next);
+        }
+
+        return ordered;
     }
 
     /// <summary>
@@ -152,11 +214,12 @@ public static class DynamicKeySetPlanner
         IReadOnlyDictionary<TableIdentifier, List<SingleTableConjunct>> singleConjunctsMap,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
         CrossSourceOptions options,
-        OuterJoinSides sides)
+        OuterJoinSides sides,
+        HashSet<TableIdentifier>? drivenTables)
     {
         bool t1Bindable = IsUnboundHttpArgument(t1, c1, singleConjunctsMap);
         bool t2Bindable = IsUnboundHttpArgument(t2, c2, singleConjunctsMap);
-        bool? t1Drives = t1Bindable != t2Bindable ? t2Bindable : ChooseBySizing(t1, t2, singleConjunctsMap, decisions, options);
+        bool? t1Drives = t1Bindable != t2Bindable ? t2Bindable : ChooseBySizing(t1, t2, singleConjunctsMap, decisions, options, drivenTables);
         if (t1Drives is null)
         {
             return null;
@@ -171,9 +234,15 @@ public static class DynamicKeySetPlanner
             return null;
         }
 
-        // SQLA-11: a table that an outer join preserves needs all of its rows; an unidentifiable table is treated as preserved.
+        // SQLA-11: a table that an outer join preserves needs all of its rows; an unidentifiable table is treated as preserved. The equality must
+        // hold between two entries of this FROM clause, so the driving table must be one of them too.
         var drivenLeaf = sides.FindLeaf(driven.Target);
-        if (drivenLeaf is null || sides.IsPreserved(drivenLeaf))
+        if (drivenLeaf is null || sides.IsPreserved(drivenLeaf) || sides.FindLeaf(driving.Target) is null)
+        {
+            return null;
+        }
+
+        if (!bindsHttp && KeySetTypes.Common(driving.Metadata, drivingCol, driven.Metadata, drivenCol) == KeySetKind.None)
         {
             return null;
         }
@@ -205,7 +274,7 @@ public static class DynamicKeySetPlanner
 
     /// <summary>
     /// Sizing Heuristic (Decision D-1): true when <paramref name="t1"/> drives, false when <paramref name="t2"/> drives, null when undecided.
-    /// 1. Selective Single-Table Filter (#122): a table with pushable predicates drives an unfiltered one.
+    /// 1. Selective Single-Table Filter (#122): a table with pushable predicates, or one that is reduced by keys itself, drives an unfiltered one.
     /// 2. Catalog Cardinality Hints (expected_rows): A drives when A.expected_rows * 10 &lt;= B.expected_rows.
     /// </summary>
     private static bool? ChooseBySizing(
@@ -213,10 +282,11 @@ public static class DynamicKeySetPlanner
         ResolvedSourceTable t2,
         IReadOnlyDictionary<TableIdentifier, List<SingleTableConjunct>> singleConjunctsMap,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
-        CrossSourceOptions options)
+        CrossSourceOptions options,
+        HashSet<TableIdentifier>? drivenTables)
     {
-        bool t1HasFilters = HasPushableFilters(t1, singleConjunctsMap, decisions, options);
-        bool t2HasFilters = HasPushableFilters(t2, singleConjunctsMap, decisions, options);
+        bool t1HasFilters = drivenTables?.Contains(t1.ResolvedIdentifier) == true || HasPushableFilters(t1, singleConjunctsMap, decisions, options);
+        bool t2HasFilters = drivenTables?.Contains(t2.ResolvedIdentifier) == true || HasPushableFilters(t2, singleConjunctsMap, decisions, options);
         if (t1HasFilters != t2HasFilters)
         {
             return t1HasFilters;

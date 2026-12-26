@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mcp.Interfaces;
+using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
@@ -28,7 +29,6 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDeclaredRel
     internal static readonly TimeSpan DefaultBackstopInterval = TimeSpan.FromMinutes(10);
 
     private const int MaxSelectionDepth = 32;
-    private const int MaxVisitedSelections = 10_000;
     private const int MaxDocumentLength = 64 * 1024;
     private const string RootContext = "<root>";
 
@@ -719,57 +719,28 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDeclaredRel
         }
 
         var operation = doc.Definitions.OfType<OperationDefinitionNode>().First();
-        var fragments = doc.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
+        if (BoundedFragmentWalk.TryCreate(doc) is not { } fragments)
+        {
+            return null;
+        }
+
         var walk = new Walk(model, fragments);
         return CollectRoot(operation.SelectionSet, walk, depth: 0) ? walk.Tables.ToList() : null;
     }
 
     /// <summary>
     /// State of one document walk (MCP-11). A fragment is expanded once per context (root or one table type): the tables it reaches
-    /// are already in <see cref="Tables"/>, so a second spread adds nothing. A fragment that is still being expanded is a cycle.
-    /// The number of visited selections is capped, so a document cannot cost more than a fixed amount of work.
+    /// are already in <see cref="Tables"/>, so a second spread adds nothing.
     /// </summary>
-    private sealed class Walk(CatalogSchemaModel model, Dictionary<string, FragmentDefinitionNode> fragments)
+    private sealed class Walk(CatalogSchemaModel model, BoundedFragmentWalk fragments)
     {
-        private readonly HashSet<(string Fragment, string Context)> _done = [];
-        private readonly HashSet<(string Fragment, string Context)> _inProgress = [];
-        private int _visited;
-
         public CatalogSchemaModel Model { get; } = model;
 
         public HashSet<TableIdentifier> Tables { get; } = [];
 
-        /// <summary>Counts a selection; false once the cap is exceeded.</summary>
-        public bool Visit() => ++_visited <= MaxVisitedSelections;
+        public bool Visit() => fragments.Visit();
 
-        /// <summary>Runs <paramref name="expand"/> once per fragment and context; false for an unknown fragment, a cycle or a failure.</summary>
-        public bool Spread(string name, string context, Func<FragmentDefinitionNode, bool> expand)
-        {
-            if (!fragments.TryGetValue(name, out var fragment))
-            {
-                return false;
-            }
-
-            var key = (name, context);
-            if (_done.Contains(key))
-            {
-                return true;
-            }
-
-            if (!_inProgress.Add(key))
-            {
-                return false;
-            }
-
-            var ok = expand(fragment);
-            _inProgress.Remove(key);
-            if (ok)
-            {
-                _done.Add(key);
-            }
-
-            return ok;
-        }
+        public bool Spread(string name, string context, Func<FragmentDefinitionNode, bool> expand) => fragments.SpreadOnce(name, context, expand);
     }
 
     private static bool CollectRoot(SelectionSetNode set, Walk walk, int depth)

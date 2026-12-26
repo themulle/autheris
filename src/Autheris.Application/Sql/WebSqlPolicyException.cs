@@ -81,3 +81,18 @@ public sealed class WebSqlTablelessStatementException : WebSqlPolicyException
     {
     }
 }
+
+/// <summary>
+/// A statement is refused for its shape alone, with a fixed way out. The answer is 422 with <see cref="WebSqlPolicyException.Code"/> and
+/// <see cref="Hint"/>, so the hint is a constant text and never repeats a part of the statement.
+/// </summary>
+public sealed class WebSqlStatementShapeException : WebSqlPolicyException
+{
+    public WebSqlStatementShapeException(string code, string hint)
+        : base(hint, code)
+    {
+        Hint = hint;
+    }
+
+    public string Hint { get; }
+}
