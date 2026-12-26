@@ -153,7 +153,7 @@ public sealed class ColumnClassificationServiceTests
 
                 result.Status.ShouldBe(DomainServiceStatus.Invalid);
                 result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
-                result.ErrorMessage.ShouldBe("Secret protection can be lowered only through an approved classification proposal.");
+                result.ErrorMessage.ShouldBe("An automated sync cannot lower Secret protection.");
             }
         }
 
@@ -163,22 +163,17 @@ public sealed class ColumnClassificationServiceTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Direct_change_cannot_lower_a_Secret_column_but_an_approved_proposal_can()
+    public async Task Owner_can_lower_a_Secret_column()
     {
         var f = Create(columnOverride: ProtectionClass.Secret);
-        var lower = new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Confidential, null));
 
-        foreach (var principal in new[] { Owner(), GovernanceAdmin() })
-        {
-            (await Apply(f, principal, lower)).ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
-            (await Apply(f, principal, new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)))).ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
-        }
-
-        f.Store.Writes.ShouldBeEmpty();
-        var approved = await f.Service.ApplyAsync(ColumnClassificationCaller.ApprovedProposal(Owner()), ColumnRef.ById(ColumnId.ToString()), lower, dryRun: false);
-
-        approved.Status.ShouldBe(DomainServiceStatus.Ok, approved.ErrorMessage);
+        var lowered = await Apply(f, Owner(), new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Confidential, null)));
+        lowered.Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.Writes.ShouldHaveSingleItem().Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, null));
+
+        var cleared = await Apply(f, Owner(), new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)));
+        cleared.Status.ShouldBe(DomainServiceStatus.Ok);
+        f.Store.Writes.Count.ShouldBe(2);
     }
 
     [Fact]

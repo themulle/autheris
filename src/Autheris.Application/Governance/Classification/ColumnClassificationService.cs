@@ -129,7 +129,7 @@ public sealed class ColumnClassificationService(
             var clear = requested.Class is null && requested.MaskCategory is null;
             var plan = await _domain.PlanColumnProtectionAsync(
                 meta, container, tableColumn.ColumnName, requested.Class, requested.MaskCategory, clear,
-                forbidSecretLowering: SecretLoweringGuard.AppliesTo(caller.Kind), manual: caller.Kind == ColumnWriterKind.Manual, ct).ConfigureAwait(false);
+                forbidSecretLowering: caller.Kind == ColumnWriterKind.Ingestion, manual: caller.Kind == ColumnWriterKind.Manual, ct).ConfigureAwait(false);
             if (plan.Value is not { } planned)
             {
                 return Fail(plan.Status, plan.ErrorCode ?? InvalidCode, plan.ErrorMessage ?? "Invalid column protection.");

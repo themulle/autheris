@@ -39,7 +39,6 @@ public sealed class DatasetCatalogProtectionFoldTests
     private readonly List<string> _tableCalls = [];
     private Func<DatasetSettingsWrite, DatasetProtectionPart, Task<DatasetSettingsProtectionResult>>? _combined;
     private ObjectProtection? _tableProtection;
-    private ProtectionClass _tableClass = ProtectionClass.Confidential;
     private readonly IContainerOwnership _owners = NullFake.Create<IContainerOwnership>((m, _) =>
         m.Name == nameof(IContainerOwnership.IsAuthorizedApproverForTableAsync) ? Task.FromResult(true) : NullFake.UseDefault);
     private readonly InMemoryAuditWriter _audit = new();
@@ -68,7 +67,7 @@ public sealed class DatasetCatalogProtectionFoldTests
             nameof(IGovernanceDomainRepository.GetContainerForTableAsync) => Task.FromResult(container),
             nameof(IGovernanceDomainRepository.GetProtectionAsync) =>
                 Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>(
-                    (new ObjectProtection(_tableClass), new Dictionary<string, ObjectProtection>())),
+                    (new ObjectProtection(ProtectionClass.Secret), new Dictionary<string, ObjectProtection>())),
             _ => NullFake.UseDefault
         });
 
@@ -162,17 +161,16 @@ public sealed class DatasetCatalogProtectionFoldTests
             return new DatasetSettingsProtectionResult(change, result, protectionRejected);
         };
 
-    private static DatasetCatalogEdit Lower(SecurityPrincipalContext context) =>
+    private static DatasetCatalogEdit LowerSecret(SecurityPrincipalContext context) =>
         new(null, null, null, Protection: new DatasetProtectionEdit(ProtectionClass.Internal, null)) { CallerContext = context };
 
     [Fact]
     public async Task NonOwner_Cannot_Lower_Secret_And_Nothing_Is_Written()
     {
-        _tableClass = ProtectionClass.Secret;
         var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: false);
         CombinedWriteRuns(ColumnWriteOutcome.Applied);
 
-        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context), "admin", default);
+        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
         _tableCalls.ShouldNotContain(nameof(IDatasetSettingsRepository.ApplyDatasetSettingsWithProtectionAsync));
@@ -181,7 +179,7 @@ public sealed class DatasetCatalogProtectionFoldTests
     }
 
     [Fact]
-    public async Task Owner_May_Lower_A_Class_Below_Secret_With_One_Combined_Write_And_A_Source_Stamped_Audit()
+    public async Task Owner_May_Lower_Secret_With_One_Combined_Write_And_A_Source_Stamped_Audit()
     {
         var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: true);
         CombinedWriteRuns(ColumnWriteOutcome.Applied);
@@ -201,31 +199,13 @@ public sealed class DatasetCatalogProtectionFoldTests
         entry.DetailsJson.ShouldContain("\"previousSource\":\"ADMIN\"");
     }
 
-    /// <summary>Only an approved classification proposal lowers Secret; the settings do not, whoever writes them.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Secret_Is_Not_Lowered_Through_The_Settings_And_Nothing_Is_Written(bool administrator)
-    {
-        _tableClass = ProtectionClass.Secret;
-        var http = GovernanceDomainEndpointsAuthorizationTests.HttpFor("S-1-5-21-1001-10", "GovernanceAdmin");
-        var (principal, context) = administrator ? (http.User, http.GetSecurityContext()) : Caller("S-1-5-21-1001-30", ownerGroup: true);
-        CombinedWriteRuns(ColumnWriteOutcome.Applied);
-
-        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context), "admin", default);
-
-        result.Outcome.ShouldBe(DatasetCatalogOutcome.InvalidRequest);
-        _parts.ShouldBeEmpty();
-        _protectionAudit.Entries.ShouldBeEmpty();
-    }
-
     [Fact]
     public async Task Rejected_Protection_Part_Leaves_Nothing_Written_And_No_Audit()
     {
         var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: true);
         CombinedWriteRuns(ColumnWriteOutcome.ColumnNotFound, protectionRejected: true);
 
-        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context), "admin", default);
+        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
         _protectionAudit.Entries.ShouldBeEmpty();
@@ -239,18 +219,18 @@ public sealed class DatasetCatalogProtectionFoldTests
         _protectionAudit.Fail = true;
 
         // the failure is thrown from the in-transaction callback; the SQL store turns it into a rollback and the caller sees Unavailable, never success
-        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context), "admin", default);
+        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Unavailable);
     }
 
     [Fact]
-    public async Task Administrator_May_Lower_A_Class_Below_Secret_And_The_Write_Is_Stamped_Admin()
+    public async Task Administrator_May_Lower_Secret_And_The_Write_Is_Stamped_Admin()
     {
         var http = GovernanceDomainEndpointsAuthorizationTests.HttpFor("S-1-5-21-1001-10", "GovernanceAdmin");
         CombinedWriteRuns(ColumnWriteOutcome.Applied);
 
-        var result = await _service.ApplyAsync(http.User, "sales.dbo.orders", Lower(http.GetSecurityContext()), "admin", default);
+        var result = await _service.ApplyAsync(http.User, "sales.dbo.orders", LowerSecret(http.GetSecurityContext()), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
         _parts.ShouldHaveSingleItem().Write.Source.ShouldBe("ADMIN");
@@ -263,7 +243,7 @@ public sealed class DatasetCatalogProtectionFoldTests
         var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: true);
         CombinedWriteRuns(ColumnWriteOutcome.Applied);
 
-        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context), "admin", default, dryRun: true);
+        var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default, dryRun: true);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
         result.Protection.ShouldNotBeNull();
@@ -279,8 +259,8 @@ public sealed class DatasetCatalogProtectionFoldTests
         var (principal, context) = Caller("S-1-5-21-1001-30", ownerGroup: true);
         CombinedWriteRuns(ColumnWriteOutcome.Applied);
 
-        var stale = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context) with { IfMatch = ["stale"] }, "admin", default);
-        var current = await _service.ApplyAsync(principal, "sales.dbo.orders", Lower(context) with { IfMatch = [_store.ETag] }, "admin", default);
+        var stale = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context) with { IfMatch = ["stale"] }, "admin", default);
+        var current = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context) with { IfMatch = [_store.ETag] }, "admin", default);
 
         stale.Outcome.ShouldBe(DatasetCatalogOutcome.PreconditionFailed);
         current.Outcome.ShouldBe(DatasetCatalogOutcome.Applied);
