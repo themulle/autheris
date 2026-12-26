@@ -829,7 +829,7 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
     }
 
-    protected override void GenerateOrderBy(OrderByClause orderBy, ref ValueStringBuilder builder, SqlEmitterContext context)
+    protected override void GenerateOrderBy(OrderByClause orderBy, IReadOnlyList<SelectItem>? selectList, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
         builder.Append("ORDER BY ");
         for (int i = 0; i < orderBy.Elements.Count; i++)
@@ -840,13 +840,13 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
             if (el.NullOrder == NullOrdering.First && el.Direction == SortDirection.Descending)
             {
                 builder.Append("CASE WHEN ");
-                GenerateExpression(NullTestKey(el.Expression, context), ref builder, context);
+                GenerateExpression(NullTestKey(el.Expression, selectList), ref builder, context);
                 AppendStructural(ref builder, context, " IS NULL THEN 0 ELSE 1 END, ");
             }
             else if (el.NullOrder == NullOrdering.Last && el.Direction == SortDirection.Ascending)
             {
                 builder.Append("CASE WHEN ");
-                GenerateExpression(NullTestKey(el.Expression, context), ref builder, context);
+                GenerateExpression(NullTestKey(el.Expression, selectList), ref builder, context);
                 AppendStructural(ref builder, context, " IS NULL THEN 1 ELSE 0 END, ");
             }
 
@@ -857,11 +857,11 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 
     /// <summary>
     /// The expression the NULL placement of an ORDER BY key tests. T-SQL accepts an output position or a select alias in the sort key but not
-    /// inside the CASE test (a position there would be a constant), so both are resolved to the projected expression.
+    /// inside the CASE test (a position there would be a constant), so both are resolved to the projected expression. A window or an ordered
+    /// aggregate has no output columns (<paramref name="projections"/> is null): its keys name source columns.
     /// </summary>
-    private static Expression NullTestKey(Expression key, SqlEmitterContext context)
+    private static Expression NullTestKey(Expression key, IReadOnlyList<SelectItem>? projections)
     {
-        var projections = context.OrderByProjections;
         if (key is LiteralExpression { Type: LiteralType.Integer, Value: not null } position)
         {
             long ordinal = Convert.ToInt64(position.Value, CultureInfo.InvariantCulture);
@@ -897,20 +897,7 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 
     protected override void GenerateSelect(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
     {
-        var previousProjections = context.OrderByProjections;
-        context.OrderByProjections = (statement.Body as QuerySpecification)?.Projections;
-        try
-        {
-            GenerateSelectCore(statement, ref builder, context);
-        }
-        finally
-        {
-            context.OrderByProjections = previousProjections;
-        }
-    }
-
-    private void GenerateSelectCore(SelectStatement statement, ref ValueStringBuilder builder, SqlEmitterContext context)
-    {
+        EnsureNullPlacementIsExecutable(statement);
         // Without ORDER BY, T-SQL accepts the constant order of a row cap only when the rows are not made distinct or combined.
         bool previous = context.PaginationOrdersByOutputPosition;
         context.PaginationOrdersByOutputPosition = statement.OrderBy is null

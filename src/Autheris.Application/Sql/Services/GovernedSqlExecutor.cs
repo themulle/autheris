@@ -362,7 +362,7 @@ public sealed partial class GovernedSqlExecutor
                 stepUpPayload: request.StepUpPayload, keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null,
                 hasNextToken: request.NextToken != null,
                 plannedTableDecisions: request.PlannedTableDecisions,
-                plannedMinGroupSize: request.PlannedMinGroupSize,
+                plannedMinGroupSize: request.PlannedMinGroupSize, plannedSmallGroupsReturned: request.PlannedSmallGroupsReturned,
                 plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent, maskedAggregates: request.MaskedAggregates).ConfigureAwait(false);
             if (request.Page != null && rewrite.Compiled.StatementClass != SqlStatementClass.Select)
             {

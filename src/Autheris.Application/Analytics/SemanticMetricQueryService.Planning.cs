@@ -119,6 +119,82 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
             catalogMetrics[k] = v;
         }
 
+        try
+        {
+            return BuildPlannedQuery(request, userSid, preferredBackend, resolvedMetrics, catalogVersion, allModels, allCatalogMetricsList, catalogMetrics);
+        }
+        catch (Exception ex) when (ex is ArgumentException or GatewayInvalidQueryException or InvalidOperationException or KeyNotFoundException)
+        {
+            // What is wrong with the shape of a request is told only to a caller who may read the metrics; for anybody else the answer is
+            // the one of a metric that does not exist.
+            await EnsureMetricsReadableAsync(principal, userSid, resolvedMetrics, allModels, catalogMetrics, catalogVersion, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Decides the access to the models the metrics themselves are computed from, without the group-by and filter names of a request.</summary>
+    private async Task EnsureMetricsReadableAsync(
+        ClaimsPrincipal principal,
+        Sid userSid,
+        Dictionary<string, DbtMetric> resolvedMetrics,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        Dictionary<string, DbtMetric> catalogMetrics,
+        string catalogVersion,
+        CancellationToken ct)
+    {
+        // Audited like the denial of a request with a valid shape.
+        async Task<GatewayForbiddenException> DeniedAsync(TableIdentifier table, IReadOnlyList<string> reasons)
+        {
+            string[] names = [.. resolvedMetrics.Keys];
+            await RecordMetricAuditAsync(
+                userSid, table, allowed: false, names, catalogVersion,
+                new Dictionary<string, object?> { ["is_allowed"] = false, ["metrics"] = names, ["reasons"] = reasons }, ct).ConfigureAwait(false);
+            return new GatewayForbiddenException(DeniedMessage);
+        }
+
+        List<DbtMetric> requested = [.. resolvedMetrics.Values];
+        SemanticMetricEvaluationPlan plan;
+        try
+        {
+            plan = SemanticMetricUnitPlanner.Plan(requested, allModels, catalogMetrics);
+        }
+        catch (Exception ex) when (ex is ArgumentException or GatewayInvalidQueryException or InvalidOperationException or KeyNotFoundException)
+        {
+            throw new GatewayForbiddenException(DeniedMessage);
+        }
+
+        var inputs = plan.AllDependencyMetrics.Values.Where(m => !resolvedMetrics.ContainsKey(m.Name)).ToList();
+        foreach (var model in plan.AllRequiredMeasures.Values.Select(static m => m.Model).DistinctBy(static m => m.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            TableMetadata table;
+            try
+            {
+                table = await ResolveTableMetadataAsync(model, ct).ConfigureAwait(false);
+            }
+            catch (TableNotFoundException notFound)
+            {
+                throw await DeniedAsync(notFound.Table, ["Backing table not found."]).ConfigureAwait(false);
+            }
+
+            var (decision, _) = await ResolveMetricAndTableDecisionCoreAsync(
+                principal, userSid, table, requested, inputs, semanticModelName: model.Name, ct).ConfigureAwait(false);
+            if (!decision.IsAllowed)
+            {
+                throw await DeniedAsync(table.Identifier, decision.DeniedReasons).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static PlannedMetricQuery BuildPlannedQuery(
+        MetricQueryRequest request,
+        Sid userSid,
+        string? preferredBackend,
+        Dictionary<string, DbtMetric> resolvedMetrics,
+        string catalogVersion,
+        IReadOnlyList<DbtSemanticModel> allModels,
+        IReadOnlyList<DbtMetric> allCatalogMetricsList,
+        Dictionary<string, DbtMetric> catalogMetrics)
+    {
         int? metricOrMeasureMinGroupSize = null;
         foreach (var metric in resolvedMetrics.Values)
         {

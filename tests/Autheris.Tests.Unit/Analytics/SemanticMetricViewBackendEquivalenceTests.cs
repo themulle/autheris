@@ -327,7 +327,8 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         RecordingSqlExecutor SqlExecutor,
         List<string> Warnings)> CreateHarnessAsync(
         TableMetadata mvTable,
-        string manifestJson = SemanticManifestJson)
+        string manifestJson = SemanticManifestJson,
+        int defaultMinGroupSize = 1)
     {
         var opts = Options.Create(new GatewayOptions
         {
@@ -360,7 +361,8 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
             consentRepository: consentRepo);
         await ingestion.ParseAndIngestAsync(manifestJson);
 
-        var analyticsOpts = Options.Create(new AnalyticsOptions());
+        // Without a default minimum both routes return every group.
+        var analyticsOpts = Options.Create(new AnalyticsOptions { Privacy = new AnalyticsPrivacyOptions { DefaultMinGroupSize = defaultMinGroupSize } });
         var rewriter = new GovernedSqlRewriter(
             opts,
             consentResolution: resolution,
@@ -438,6 +440,58 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         var mvSql = sqlExec.CompiledSqls.Last(s => s.Contains("orders_mv", StringComparison.OrdinalIgnoreCase));
         mvSql.ShouldContain("MEASURE(");
         mvSql.ShouldNotContain(" JOIN ");
+    }
+
+    /// <summary>
+    /// A group below the minimum takes one more group with it, or the ungrouped total minus the returned groups would be the small one. This
+    /// holds with a limit as well: it applies after the suppression.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(1, null)]
+    [InlineData(1, 1)]
+    [InlineData(4, null)]
+    public async Task A_small_group_of_a_metric_view_is_withheld_together_with_a_complementary_group(int swissOrders, int? limit)
+    {
+        var view = MakeOrdersMetricView();
+        view = view with { MinGroupSize = 3, Table = view.Table with { MinGroupSize = 3 } };
+        var (service, _, _, sqlExec, _) = await CreateHarnessAsync(view);
+        sqlExec.Customers = [new(10, "EU", "gold"), new(20, "US", "gold"), new(30, "CH", "gold")];
+        sqlExec.Orders = new (int Customer, int Count)[] { (10, 6), (20, 5), (30, swissOrders) }
+            .SelectMany(c => Enumerable.Range(0, c.Count).Select(i => new OrderRow((c.Customer * 100) + i, c.Customer, "completed", new DateOnly(2026, 1, 5), 10m, 1m)))
+            .ToList();
+
+        var result = await service.QueryMetricsAsync(MakeCaller(), new MetricQueryRequest(
+            Metrics: ["total_revenue"], GroupBy: ["customer__region"], OrderBy: [new TableOrderBy("total_revenue", Descending: true)], Limit: limit)
+        { PreferredBackend = SemanticBackendKind.DatabricksMetricView });
+
+        result.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
+        result.Groups.Select(g => g.GroupKey["customer__region"]).ShouldBe(swissOrders < 3 ? ["EU"] : ["EU", "US", "CH"]);
+        result.Suppressed.ShouldBe(swissOrders < 3);
+    }
+
+    /// <summary>The number of rows behind a group is part of the answer also when no minimum group size makes the gateway ask for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_group_counts_of_a_metric_view_do_not_depend_on_a_minimum_group_size(bool hasCountMeasure)
+    {
+        var view = MakeOrdersMetricView();
+        if (!hasCountMeasure)
+        {
+            view = view with { Table = view.Table with { MetricViewCountMeasure = null } };
+        }
+
+        var (service, _, _, _, _) = await CreateHarnessAsync(view, defaultMinGroupSize: 1);
+        var request = new MetricQueryRequest(Metrics: ["total_revenue"], GroupBy: ["customer__region"]);
+
+        var result = await service.QueryMetricsAsync(MakeCaller(), request with { PreferredBackend = SemanticBackendKind.DatabricksMetricView });
+        var expected = await service.QueryMetricsAsync(MakeCaller(), request with { PreferredBackend = SemanticBackendKind.SqlEngine });
+
+        result.Backend.ShouldBe(SemanticBackendKind.DatabricksMetricView);
+        result.MinimumGroupSize.ShouldBe(1);
+        result.Groups.Sum(g => g.Count).ShouldBe(hasCountMeasure ? expected.Groups.Sum(g => g.Count) : 0);
+        expected.Groups.Sum(g => g.Count).ShouldBeGreaterThan(0);
     }
 
     [Fact]
@@ -589,7 +643,7 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
         builtMv!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.MetricView);
         builtMv.Table.SourceMeta!["semantic_model"].ShouldBe("orders");
 
-        var (service, _, _, _, _) = await CreateHarnessAsync(builtMv, noPointerManifest);
+        var (service, _, _, _, _) = await CreateHarnessAsync(builtMv, noPointerManifest, defaultMinGroupSize: 5);
         var result = await service.QueryMetricsAsync(
             MakeCaller(),
             new MetricQueryRequest(["total_revenue"], GroupBy: ["region"]));
@@ -617,157 +671,6 @@ public sealed partial class SemanticMetricViewBackendEquivalenceTests
                 ["discount"] = o.Discount
             }).ToList();
             return Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(rows);
-        }
-    }
-
-    private sealed class RecordingSqlExecutor(GovernedSqlRewriter rewriter) : IGovernedSqlExecutionService
-    {
-        public List<string> CompiledSqls { get; } = [];
-
-        public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-            GovernedSqlQueryRequest request,
-            ClaimsPrincipal user,
-            CancellationToken ct = default)
-        {
-            var rewrite = await rewriter.RewriteCoreAsync(
-                request.Sql,
-                user,
-                request.DataSourceName,
-                dmlContext: null,
-                ct,
-                plannedTableRead: request.PlannedTableRead,
-                transport: request.Transport,
-                plannedTableDecisions: request.PlannedTableDecisions,
-                plannedMinGroupSize: request.PlannedMinGroupSize,
-                plannedMetricViewRowReadEquivalent: request.PlannedMetricViewRowReadEquivalent).ConfigureAwait(false);
-            var compiled = rewrite.Compiled.Sql;
-            CompiledSqls.Add(compiled);
-            return EvaluateInMemory(compiled, request.Parameters, rewrite.Compiled.Parameters);
-        }
-
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
-            Task.CompletedTask;
-
-        private static bool HasParam(
-            IReadOnlyDictionary<string, object?>? reqParams,
-            IReadOnlyList<TrinoSqlEngine.Ast.Emit.BoundParameter>? compiledParams,
-            string expected) =>
-            (reqParams is not null && reqParams.Values.Any(v => string.Equals(v?.ToString(), expected, StringComparison.OrdinalIgnoreCase))) ||
-            (compiledParams is not null && compiledParams.Any(p => string.Equals(p.Value?.ToString(), expected, StringComparison.OrdinalIgnoreCase)));
-
-        private static GovernedSqlResult EvaluateInMemory(
-            string sql,
-            IReadOnlyDictionary<string, object?>? reqParams,
-            IReadOnlyList<TrinoSqlEngine.Ast.Emit.BoundParameter>? compiledParams)
-        {
-            var joined = from o in OrdersData
-                         join c in CustomersData on o.CustomerId equals c.CustomerId
-                         select (Order: o, Customer: c);
-
-            if (sql.Contains("= 'completed'", StringComparison.OrdinalIgnoreCase) ||
-                HasParam(reqParams, compiledParams, "completed"))
-            {
-                joined = joined.Where(x => x.Order.Status == "completed");
-            }
-
-            if (sql.Contains("= 'EU'", StringComparison.OrdinalIgnoreCase) ||
-                HasParam(reqParams, compiledParams, "EU"))
-            {
-                joined = joined.Where(x => x.Customer.Region == "EU");
-            }
-
-            if (sql.Contains("= 'gold'", StringComparison.OrdinalIgnoreCase) ||
-                HasParam(reqParams, compiledParams, "gold"))
-            {
-                joined = joined.Where(x => x.Customer.Tier == "gold");
-            }
-
-            // The governed derived tables project only the columns a statement reads (#1681), so the tier column no longer shows up in
-            // every statement: a GROUP BY on it (either quoting style) marks the tier grouping.
-            bool hasTier = System.Text.RegularExpressions.Regex.IsMatch(sql, @"GROUP BY [^\n]*[\[""]tier[\]""]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            bool hasRegion = sql.Contains("region", StringComparison.OrdinalIgnoreCase) && !hasTier;
-            bool hasMonth = sql.Contains("DATE_TRUNC('month'", StringComparison.OrdinalIgnoreCase) ||
-                            sql.Contains("DATETRUNC(month", StringComparison.OrdinalIgnoreCase) ||
-                            sql.Contains("order_date__month", StringComparison.OrdinalIgnoreCase) ||
-                            sql.Contains("order_date_month", StringComparison.OrdinalIgnoreCase);
-            bool hasDay = sql.Contains("DATE_TRUNC('day'", StringComparison.OrdinalIgnoreCase) ||
-                          sql.Contains("DATETRUNC(day", StringComparison.OrdinalIgnoreCase) ||
-                          sql.Contains("order_date__day", StringComparison.OrdinalIgnoreCase);
-
-            var outRows = new List<IReadOnlyDictionary<string, object?>>();
-            if (hasTier)
-            {
-                foreach (var g in joined.GroupBy(x => x.Customer.Tier))
-                {
-                    outRows.Add(BuildRow(sql, g.Select(x => x.Order).ToList(), ("tier", g.Key)));
-                }
-            }
-            else if (hasRegion && hasMonth)
-            {
-                foreach (var g in joined.GroupBy(x => (x.Customer.Region, Month: new DateOnly(x.Order.OrderDate.Year, x.Order.OrderDate.Month, 1))))
-                {
-                    outRows.Add(BuildRow(
-                        sql,
-                        g.Select(x => x.Order).ToList(),
-                        ("customer__region", g.Key.Region),
-                        ("region", g.Key.Region),
-                        ("order_date__month", g.Key.Month),
-                        ("order_date_month", g.Key.Month)));
-                }
-            }
-            else if (hasDay)
-            {
-                foreach (var g in joined.GroupBy(x => x.Order.OrderDate))
-                {
-                    outRows.Add(BuildRow(sql, g.Select(x => x.Order).ToList(), ("order_date__day", g.Key)));
-                }
-            }
-            else if (hasRegion)
-            {
-                foreach (var g in joined.GroupBy(x => x.Customer.Region))
-                {
-                    outRows.Add(BuildRow(sql, g.Select(x => x.Order).ToList(), ("customer__region", g.Key), ("region", g.Key)));
-                }
-            }
-
-            if (sql.Contains("ORDER BY \"total_revenue\" DESC", StringComparison.OrdinalIgnoreCase))
-            {
-                outRows = outRows.OrderByDescending(r => Convert.ToDecimal(r["total_revenue"])).ToList();
-            }
-
-            var cols = outRows.Count > 0 ? outRows[0].Keys.ToList() : [];
-            return new GovernedSqlResult(sql, cols, outRows, outRows.Count, 1);
-        }
-
-        private static IReadOnlyDictionary<string, object?> BuildRow(
-            string sql,
-            List<OrderRow> orders,
-            params (string Key, object? Val)[] dims)
-        {
-            var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (k, v) in dims)
-            {
-                row[k] = v;
-            }
-
-            if (sql.Contains("total_revenue", StringComparison.OrdinalIgnoreCase))
-            {
-                row["total_revenue"] = orders.Sum(o => o.NetAmount);
-            }
-
-            if (sql.Contains("order_count", StringComparison.OrdinalIgnoreCase))
-            {
-                row["order_count"] = (long)orders.Count;
-            }
-
-            if (sql.Contains("discount_total", StringComparison.OrdinalIgnoreCase) || sql.Contains("legacy_discount", StringComparison.OrdinalIgnoreCase))
-            {
-                row["legacy_discount"] = orders.Sum(o => o.Discount);
-                row["discount_total"] = orders.Sum(o => o.Discount);
-            }
-
-            row["__autheris_group_count"] = (long)orders.Count;
-            return row;
         }
     }
 

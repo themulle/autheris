@@ -108,6 +108,12 @@ public sealed class CatalogSearchColumnDenyOracleTests
     private static async Task<(DiscoveryService Discovery, FakeDiscoveryTableRepository Tables)> CreateAsync(
         Caller caller,
         bool denyOnEveryTable,
+        params TableMetadata[] tables) => await CreateAsync(caller, denyOnEveryTable, indexed: true, tables);
+
+    private static async Task<(DiscoveryService Discovery, FakeDiscoveryTableRepository Tables)> CreateAsync(
+        Caller caller,
+        bool denyOnEveryTable,
+        bool indexed,
         params TableMetadata[] tables)
     {
         var repo = new FakeDiscoveryTableRepository();
@@ -129,7 +135,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             new FakeAuditWriter(),
             Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
-            searchEngine: engine);
+            searchEngine: indexed ? engine : null);
         return (discovery, repo);
     }
 
@@ -180,6 +186,26 @@ public sealed class CatalogSearchColumnDenyOracleTests
 
         (await SearchAsync(discovery, Marker, "keyword")).ShouldBeEmpty();
         (await SearchAsync(discovery, Marker, null)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The source description is visible to every caller, so it finds the table whether or not a column the caller may not see matches too.
+    /// A caller must not learn from a missing hit that such a column exists.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_visible_source_text_finds_the_table_whether_or_not_a_denied_column_matches_too(bool indexed, bool deniedColumnMatches)
+    {
+        var table = BuildTable("patients", hiddenMarker: deniedColumnMatches);
+        table = table with { Table = table.Table with { SourceDescription = $"Imported with the {Marker} feed." } };
+        var (discovery, _) = await CreateAsync(Caller.DenyOneColumn, denyOnEveryTable: false, indexed, table);
+
+        (await SearchAsync(discovery, Marker, "keyword")).Select(h => h.Name).ShouldBe(["patients"]);
+        (await discovery.ListAsync(new DiscoveryQuery(Search: Marker), CallerOf())).TotalCount.ShouldBe(1);
+        (await SearchAsync(discovery, DeniedColumn, "keyword")).ShouldBeEmpty("the source text does not carry the term");
     }
 
     [Fact]

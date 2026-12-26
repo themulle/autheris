@@ -139,10 +139,9 @@ public sealed partial class TableAccessPolicy
             return UnmaskCoverage.None;
         }
 
-        var subjects = query.GetEffectiveSubjectSids();
         try
         {
-            return await unmaskResolver.ResolveAsync(subjects, groupsComplete, query.Metadata.Identifier, ct).ConfigureAwait(false);
+            return await unmaskResolver.ResolveAsync(query.AllUserSids is { Count: > 0 } all ? all : new HashSet<Sid> { query.UserSid }, query.GroupSids, groupsComplete, query.Metadata.Identifier, ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

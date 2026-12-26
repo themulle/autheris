@@ -86,6 +86,31 @@ public sealed class TableConsumersDualTierSecurityTests
         }
     }
 
+    /// <summary>The numbers of the readers follow the same group size as the application usage: below it only "fewer than 3" and the day are told.</summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(2, true)]
+    public async Task The_number_of_readers_follows_the_group_size_of_the_report(int readers, bool isOwner)
+    {
+        var table = new TableIdentifier("sales", "dbo", "orders");
+        var caller = new CallerSecurityContext(new Sid("S-1-5-21-CONSUMER"), Array.Empty<Sid>(), ["Analyst"], IsGovernanceAdmin: false);
+        _ownershipRepo.IsAuthorizedApproverForTableAsync(table, caller.UserSid, Arg.Any<CancellationToken>()).Returns(isOwner);
+        var last = DateTimeOffset.UtcNow.AddMinutes(-7);
+        _auditRepo.QueryAuditLogsAsync(default, default, default, default, default).ReturnsForAnyArgs(Enumerable.Range(0, 50)
+            .Select(i => new AuditLogEntry { OccurredAt = last.AddMinutes(-i), ActorSid = new Sid($"S-1-5-21-READER-{i % readers}"), TargetTable = table.ToString(), Decision = "ALLOW" })
+            .ToList());
+
+        var report = await CreateService().GetTableConsumersAsync(table, 30, caller);
+
+        var hidden = readers < 3 && !isOwner;
+        report.ActiveReadersCount.ShouldBe(hidden ? 0 : readers);
+        report.SuppressedSmallGroups.ShouldBe(hidden);
+        report.LastAccessedAt.ShouldBe(isOwner ? last : new DateTimeOffset(last.UtcDateTime.Date, TimeSpan.Zero));
+        report.RecommendedMitigations.Any(m => m.Contains("(50 queries)", StringComparison.Ordinal)).ShouldBe(!hidden);
+        report.RecommendedMitigations.Any(m => m.Contains("fewer than 3", StringComparison.Ordinal)).ShouldBe(hidden);
+    }
+
     [Fact]
     public async Task T_SEC_AUD114_04_DualTierGate_DataOwner_ExposesPersonalBreakdown()
     {
@@ -202,6 +227,7 @@ public sealed class TableConsumersDualTierSecurityTests
         other.RowsReturned.ShouldBe(0);
         other.RowsMeasuredCalls.ShouldBe(0);
         other.Rejections.Total.ShouldBe(0);
+        other.DistinctActors.ShouldBe(0);
         suppressed.ShouldBeTrue();
     }
 }

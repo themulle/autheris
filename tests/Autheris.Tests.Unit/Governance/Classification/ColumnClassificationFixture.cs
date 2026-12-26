@@ -90,7 +90,7 @@ internal sealed class ColumnClassificationFixture
 
     private int _commits;
 
-    private ColumnClassificationFixture(IAuditWriter audit, ProtectionClass tableClass, ProtectionClass? columnOverride)
+    private ColumnClassificationFixture(IAuditWriter audit, ProtectionClass tableClass, ProtectionClass? columnOverride, string? columnMask)
     {
         var domainId = Guid.NewGuid();
         var tableId = Guid.NewGuid();
@@ -108,7 +108,7 @@ internal sealed class ColumnClassificationFixture
             .Returns((
                 (ObjectProtection?)new ObjectProtection(tableClass),
                 (IReadOnlyDictionary<string, ObjectProtection>)(columnOverride is { } c
-                    ? new Dictionary<string, ObjectProtection> { ["email"] = new(c, null, "ADMIN") }
+                    ? new Dictionary<string, ObjectProtection> { ["email"] = new(c, columnMask, "ADMIN") }
                     : new Dictionary<string, ObjectProtection>())));
 
         Tables = new InMemoryTableMetadataRepository(new TableMetadata
@@ -164,8 +164,9 @@ internal sealed class ColumnClassificationFixture
     public static ColumnClassificationFixture Create(
         IAuditWriter? audit = null,
         ProtectionClass tableClass = ProtectionClass.Confidential,
-        ProtectionClass? columnOverride = null) =>
-        new(audit ?? new InMemoryAuditWriter(), tableClass, columnOverride);
+        ProtectionClass? columnOverride = null,
+        string? columnMask = null) =>
+        new(audit ?? new InMemoryAuditWriter(), tableClass, columnOverride, columnMask);
 
     public static SecurityPrincipalContext Principal(string sid, string role, bool inOwnerGroup = false, bool degraded = false)
     {

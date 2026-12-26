@@ -459,7 +459,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
             }
 
             builder.Append(' ');
-            GenerateOrderBy(fn.OrderWithin, ref builder, context);
+            GenerateOrderBy(fn.OrderWithin, selectList: null, ref builder, context);
         }
 
         builder.Append(')');
@@ -495,7 +495,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         if (window.OrderBy != null)
         {
             if (needsSpace) builder.Append(' ');
-            GenerateOrderBy(window.OrderBy, ref builder, context);
+            GenerateOrderBy(window.OrderBy, selectList: null, ref builder, context);
             needsSpace = true;
         }
 

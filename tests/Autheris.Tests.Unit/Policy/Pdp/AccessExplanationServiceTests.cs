@@ -242,6 +242,18 @@ public sealed class AccessExplanationServiceTests
         self.Explanation!.SubjectResolved.ShouldBeTrue();
     }
 
+    /// <summary>A user or application of a realm without Windows SIDs is known by <c>realm|key</c> and may ask like everybody else.</summary>
+    [Theory]
+    [InlineData("partners|auth0|5f7c8ec7c33c6c004bbafe82")]
+    [InlineData("partners|user+tag@example.org")]
+    [InlineData(@"CORP\svc$")]
+    public async Task A_realm_qualified_subject_is_accepted(string sid)
+    {
+        var result = await Create(Meta()).ExplainAsync(Ctx(sid), Req(sid));
+
+        result.Outcome.ShouldBe(ExplainOutcome.Ok);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("S-1-A B")]

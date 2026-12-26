@@ -503,7 +503,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
         }
 
         var extras = new List<TableMetadata>();
-        var subjects = BuildSubjects(context);
+        var groupSids = context.Principal.GetGroupSids();
         var classes = new Dictionary<TableIdentifier, Autheris.Domain.Security.ProtectionClass>();
         IReadOnlyDictionary<TableIdentifier, EffectiveProtection>? batchProtections = null;
         if (candidates.Count > 1)
@@ -544,7 +544,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
             }
 
             var visible = snapshot.IsTableVisible(protection, row.Identifier)
-                || await HasUnmaskGrantAsync(context, subjects, snapshot, protection, row, ct).ConfigureAwait(false);
+                || await HasUnmaskGrantAsync(context, groupSids, snapshot, protection, row, ct).ConfigureAwait(false);
             if (!visible)
             {
                 continue;
@@ -597,7 +597,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     }
 
     private async ValueTask<bool> HasUnmaskGrantAsync(
-        Context context, List<Sid> subjects, ContainerVisibilitySnapshot snapshot, EffectiveProtection protection, TableMetadata row, CancellationToken ct)
+        Context context, IReadOnlySet<Sid> groupSids, ContainerVisibilitySnapshot snapshot, EffectiveProtection protection, TableMetadata row, CancellationToken ct)
     {
         if (_unmaskResolver is null || !snapshot.GroupsComplete)
         {
@@ -611,11 +611,9 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
             return false;
         }
 
-        var coverage = await _unmaskResolver.ResolveAsync(subjects, snapshot.GroupsComplete, row.Identifier, ct).ConfigureAwait(false);
+        var coverage = await _unmaskResolver.ResolveAsync(new HashSet<Sid> { context.Sid }, groupSids, snapshot.GroupsComplete, row.Identifier, ct).ConfigureAwait(false);
         return !coverage.IsEmpty;
     }
-
-    private static List<Sid> BuildSubjects(Context context) => new(context.Principal.GetGroupSids()) { context.Sid };
 
     private bool TryGetMemo(MemoKey key, out CatalogVisibleSet set)
     {

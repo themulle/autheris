@@ -37,6 +37,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     private Check? _lastCheck;
     private Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot>? _snapshots;
     private bool _incomplete;
+    private Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>>? _repeat;
     private HashSet<TableIdentifier>? _composed;
     private IReadOnlyList<TableAccessTarget>? _referenced;
 
@@ -82,6 +83,12 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         }
     }
 
+    /// <summary>
+    /// For an answer that no table policy describes (the metadata emulation reads what the caller may discover): asks the statement again after
+    /// any write to the governance data and tells whether the stored rows are still part of the answer.
+    /// </summary>
+    public void SetRepeat(Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>> repeat) => Volatile.Write(ref _repeat, repeat);
+
     /// <summary>True when the caller's privileges are the same and the policy of every read table still holds.</summary>
     public async Task<bool> HoldsAsync(IServiceProvider services, ClaimsPrincipal user, CancellationToken ct)
     {
@@ -97,6 +104,11 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
 
         // Read before the decisions: a write during them is seen by the next check.
         var stamp = await GovernanceStamp.TryReadAsync(services, ct).ConfigureAwait(false);
+        if (Volatile.Read(ref _repeat) is { } repeat)
+        {
+            return await AnswersTheSameAsync(repeat, services, user, stamp, ct).ConfigureAwait(false);
+        }
+
         var (snapshots, complete) = Snapshots();
         if (!complete && !(Volatile.Read(ref _start) is { } start && stamp is not null && start.IsUnchanged(stamp, services, tables: null)))
         {
@@ -105,7 +117,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
 
         if (!complete && snapshots.Length == 0)
         {
-            return true; // metadata statements, procedure calls: there is no table to decide
+            return true; // procedure calls: there is no table to decide
         }
 
         var time = TimeOf(services);
@@ -123,6 +135,28 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         }
 
         Volatile.Write(ref _lastCheck, stamp is null ? null : new Check(stamp, checkedAt));
+        return true;
+    }
+
+    /// <summary>A metadata answer: valid while nothing at all was written since it was asked for; after any write the statement is asked again.</summary>
+    private async Task<bool> AnswersTheSameAsync(
+        Func<IServiceProvider, ClaimsPrincipal, CancellationToken, Task<bool>> repeat, IServiceProvider services, ClaimsPrincipal user, GovernanceStamp? stamp, CancellationToken ct)
+    {
+        if (stamp is not null && Volatile.Read(ref _start) is { } start && start.IsUnchanged(stamp, services, tables: null))
+        {
+            return true;
+        }
+
+        if (!await repeat(services, user, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        if (stamp is not null)
+        {
+            Volatile.Write(ref _start, stamp); // read before the repeat: a write during it is seen by the next check
+        }
+
         return true;
     }
 

@@ -381,6 +381,17 @@ public sealed class ManifestProposalServiceTests
     }
 
     [Fact]
+    public async Task A_failing_notice_does_not_fail_a_stored_proposal()
+    {
+        var sut = new ManifestProposalService(
+            Planner(), _proposals, _audit, notifications: new Requests.RecordingNotificationDispatcher { Failure = new InvalidOperationException("webhook down") }, timeProvider: _time);
+
+        var proposal = await sut.SubmitAsync(It(), Manifest(Policy()));
+
+        _proposals.Single(proposal.Id).Status.ShouldBe(ManifestProposalStatus.Pending);
+    }
+
+    [Fact]
     public async Task Unaudited_submit_is_closed()
     {
         var sut = new ManifestProposalService(Planner(), _proposals, new InMemoryAuditWriter(new InvalidOperationException("audit down")), timeProvider: _time);

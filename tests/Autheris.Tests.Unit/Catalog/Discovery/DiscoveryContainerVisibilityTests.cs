@@ -534,7 +534,7 @@ public sealed class DiscoveryContainerVisibilityTests
     private sealed class StubUnmaskResolver(IReadOnlySet<TableIdentifier> tables) : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlySet<Sid> userSids, IReadOnlySet<Sid> groupSids, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(groupsComplete && tables.Contains(table)
                 ? new UnmaskCoverage(wholeTable: true, columns: new HashSet<string>(StringComparer.OrdinalIgnoreCase))
                 : UnmaskCoverage.None);

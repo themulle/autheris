@@ -205,7 +205,7 @@ public static class ConsumerFolding
                     Rejections: new RejectionBreakdown(0, 0, 0, 0),
                     Versions: Array.Empty<string>(),
                     QueryNames: Array.Empty<string>(),
-                    DistinctActors: unionActors,
+                    DistinctActors: 0,
                     ActorSids: null
                 ));
                 continue;

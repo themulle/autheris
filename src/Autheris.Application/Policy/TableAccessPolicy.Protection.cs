@@ -89,6 +89,12 @@ public sealed partial class TableAccessPolicy
             timeProvider: _timeProvider);
         var callerBaseline = isInternal ? ProtectionClass.Internal : ProtectionClass.Public;
         var baselineSatisfied = !effectiveTableClass.IsStricterThan(callerBaseline);
+        if (query.Unmask is null && (!query.AllowOnly || AuthorizationHooksActive))
+        {
+            // Before the consent stage, which compiles grants with a row scope; an allow-only decision carries no column levels.
+            var unmaskQuery = query;
+            query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
+        }
 
         var consentDecision = await ResolveConsentAsync(query, ct).ConfigureAwait(false);
         // A denial that is final, that carries no kind (never trust a denied decision without one), or whose explicit DENY could not be
@@ -110,11 +116,6 @@ public sealed partial class TableAccessPolicy
             {
                 Unmask = new UnmaskCoverageSource(static _ => ValueTask.FromResult(new UnmaskCoverage(wholeTable: true, UnmaskCoverage.None.Columns)))
             };
-        }
-        else if (query.Unmask is null)
-        {
-            var unmaskQuery = query;
-            query = query with { Unmask = new UnmaskCoverageSource(c => ResolveUnmaskCoverageAsync(unmaskQuery, groupsComplete, c)) };
         }
 
         if (baselineSatisfied)
