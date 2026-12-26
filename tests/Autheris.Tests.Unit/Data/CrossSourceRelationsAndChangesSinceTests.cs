@@ -711,12 +711,8 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
     {
         // VF-02: a Virtual Filter and a grant scope with a key source are subqueries, which the rows that were read cannot answer.
         var keySource = Autheris.Tests.Unit.Policy.Enforcement.EffectiveTablePolicyTests.KeySourcePolicy();
-        var (resolver, relation, customers, pdp) = CreateCustomerResolver(
-        [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }
-        ]);
-        var allowed = TableAccessDecision.Allowed(
-            customers.Identifier,
+        var (resolver, relation, customers, pdp) = CreateCustomerResolver([new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }]);
+        var allowed = TableAccessDecision.Allowed(customers.Identifier,
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear },
             hasUnconstrainedColumnAllow: true);
         pdp.SetDecision(customers.Identifier, mandatory ? allowed.WithMandatoryPredicate(keySource, ["vf1"]) : allowed.WithAdditionalRowPolicy(keySource));
