@@ -66,6 +66,9 @@ public static class WebhookDeliveryErrorCodes
     /// <summary>The subscriber may not read the queued event any more.</summary>
     public const string AccessRevoked = "access_revoked";
 
+    /// <summary>The queued event holds a value of a column that is masked now, and the event does not say whether the value is masked already.</summary>
+    public const string MaskUnknown = "mask_unknown";
+
     /// <summary>The access of the subscriber could not be checked; the attempt is repeated.</summary>
     public const string AccessUndecided = "access_undecided";
     public const string MaxAttemptsExceeded = "max_attempts_exceeded";

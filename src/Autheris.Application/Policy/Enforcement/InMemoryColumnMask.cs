@@ -97,6 +97,35 @@ public static class InMemoryColumnMask
     internal static bool ShowsPartOfTheValue(TableAccessDecision decision, string column) =>
         TypedSpec(decision, column)?.Kind is MaskKind.PartialMask or MaskKind.GeoJitter or MaskKind.TruncateDate or MaskKind.BucketNumber or MaskKind.RoundNumber or MaskKind.EmailDomain;
 
+    /// <summary>True when the mask shows a constant or nothing, whatever the value is.</summary>
+    internal static bool IsConstant(TableAccessDecision decision, TableMetadata metadata, string column, MaskingRule? fallback = null) =>
+        TypedSpec(decision, column) is { } spec
+            ? spec.Kind is MaskKind.Nullify or MaskKind.Redact or MaskKind.Constant
+            : (LegacyRule(decision, metadata, column) ?? fallback ?? DefaultRedact).RuleType?.Trim().ToUpperInvariant() is "REDACT" or "NULLIFY";
+
+    /// <summary>
+    /// True when <paramref name="value"/> has the form of the keyed pseudonym <paramref name="pseudonym"/> that the mask of the column gives: 64 hex
+    /// digits, or a token of the same domain. False for every mask that is not a pseudonym.
+    /// </summary>
+    internal static bool HasFormOfPseudonym(TableAccessDecision decision, TableMetadata metadata, string column, object? value, object? pseudonym)
+    {
+        int digits = TypedSpec(decision, column)?.Kind switch
+        {
+            MaskKind.Hmac => 64,
+            MaskKind.Tokenize => 8,
+            null when LegacyRule(decision, metadata, column) is { IsHmac: true } => 64,
+            _ => 0
+        };
+        if (digits == 0 || value is not string text || pseudonym is not string form || text.Length != form.Length || text.Length < digits
+            || !text.AsSpan(0, text.Length - digits).SequenceEqual(form.AsSpan(0, form.Length - digits)))
+        {
+            return false;
+        }
+
+        var upper = form.AsSpan(form.Length - digits).ContainsAnyInRange('A', 'F');
+        return !text.AsSpan(text.Length - digits).ContainsAnyExcept(upper ? "0123456789ABCDEF" : "0123456789abcdef");
+    }
+
     /// <summary>A catalog REDACT rule: its configured replacement text is what a redacting typed mask shows.</summary>
     private static bool IsRedactRule(MaskingRule? rule) =>
         rule is not null && string.Equals(rule.RuleType?.Trim(), "REDACT", StringComparison.OrdinalIgnoreCase);

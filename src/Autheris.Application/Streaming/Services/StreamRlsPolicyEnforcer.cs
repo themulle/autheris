@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Enforcement;
+using Autheris.Application.Services;
 using Autheris.Application.Streaming.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -116,25 +117,75 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer, IQueuedE
 
     /// <summary>
     /// A payload that was stored under an earlier decision. Under the same policy it is what a new evaluation gives. Under another one the current
-    /// levels and masks apply to the stored values, and a row rule on a value that is not stored in clear cannot be answered: the event is refused.
+    /// levels and masks apply to the stored values (<see cref="MaskStored"/>), and a row rule on a value that is not stored in clear cannot be
+    /// answered: the event is refused.
     /// </summary>
     private StreamSecurityDecision EnforceStored(TableAccessDecision decision, TableMetadata metadata, string? stamp, IReadOnlyDictionary<string, object?> payload)
     {
-        var (digest, masked) = ReadStamp(stamp);
-        if (digest is not null && Autheris.Application.Policy.AccessDecisionDigest.Matches(digest, decision, LevelsOf(decision, metadata)))
+        var (digest, masks) = ReadStamp(stamp);
+        if (digest is not null && masks is not null && Autheris.Application.Policy.AccessDecisionDigest.Matches(digest, decision, LevelsOf(decision, metadata))
+            && masks.All(m => string.Equals(m.Value, NameOfMask(digest, decision, metadata, m.Key), StringComparison.Ordinal)))
         {
             return StreamSecurityDecision.Allowed(payload) with { PolicyStamp = stamp };
         }
 
         var policy = EffectiveTablePolicy.Of(decision, metadata);
-        masked ??= [.. metadata.Columns.Select(static c => c.ColumnName).Where(c => policy.Level(c) != ColumnAccessLevel.Clear)];
+        IReadOnlyList<string> masked = masks is null
+            ? [.. metadata.Columns.Select(static c => c.ColumnName).Where(c => policy.Level(c) != ColumnAccessLevel.Clear)]
+            : [.. masks.Keys];
         if (!policy.CanDecideRowsWithout(masked))
         {
             return StreamSecurityDecision.Denied("The current row policy reads a column that the queued event holds masked");
         }
 
-        return Enforce("queued", decision, metadata, payload);
+        string? undecided = null;
+        var result = Enforce("queued", decision, metadata, payload, (column, value) =>
+        {
+            var (shown, known) = MaskStored(decision, metadata, column, value, digest, masks);
+            undecided ??= known ? null : column;
+            return shown;
+        });
+        if (!result.IsAllowed || undecided is null)
+        {
+            return result;
+        }
+
+        _logger.LogWarning(
+            "A queued change event of table '{Table}' is dropped: it does not say whether the stored value of the masked column '{Column}' is masked already.",
+            decision.Table.ToQualifiedName(), undecided);
+        return StreamSecurityDecision.MaskUnknown("The queued event does not say whether a value is masked already");
     }
+
+    /// <summary>
+    /// The value of a masked column of a stored payload. A mask is never applied to its own result: a value that was stored with the mask of now
+    /// stays, and one that was stored with another mask is redacted. A payload without a stamp does not say what was masked; its value stays when
+    /// the mask changes nothing or the value has the form of the pseudonym. A mask that shows a constant needs to know nothing.
+    /// </summary>
+    /// <returns>Known is false when nothing tells whether the value is masked already.</returns>
+    private (object? Shown, bool Known) MaskStored(
+        TableAccessDecision decision, TableMetadata metadata, string column, object value, string? digest, Dictionary<string, string>? masks)
+    {
+        var fresh = Mask(decision, metadata, column, value);
+        if (InMemoryColumnMask.IsConstant(decision, metadata, column, DefaultRedactRule))
+        {
+            return (fresh, true);
+        }
+
+        if (masks is not null)
+        {
+            return !masks.TryGetValue(column, out var then) ? (fresh, true)
+                : string.Equals(then, NameOfMask(digest!, decision, metadata, column), StringComparison.Ordinal) ? (value, true)
+                : (_maskingProvider.MaskValue(column, value, DefaultRedactRule), true);
+        }
+
+        return fresh is not null && string.Equals(MaskingInputCanonicalizer.ToCanonicalString(fresh), MaskingInputCanonicalizer.ToCanonicalString(value), StringComparison.Ordinal)
+            || InMemoryColumnMask.HasFormOfPseudonym(decision, metadata, column, value, fresh) ? (value, true)
+            : (null, false);
+    }
+
+    // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
+    private object? Mask(TableAccessDecision decision, TableMetadata metadata, string column, object value) => InMemoryColumnMask.Apply(
+        decision, metadata, column, value, _maskingProvider, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
 
     private async ValueTask<(StreamSecurityDecision? Refused, TableAccessDecision? Decision, TableMetadata? Metadata)> AuthorizeAsync(
         string eventId, TableIdentifier table, IReadOnlyList<string> columns, ClaimsPrincipal subscriber, CancellationToken ct)
@@ -250,7 +301,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer, IQueuedE
         return (null, decision, metadata);
     }
 
-    private StreamSecurityDecision Enforce(string eventId, TableAccessDecision decision, TableMetadata metadata, IReadOnlyDictionary<string, object?> rawPayload)
+    private StreamSecurityDecision Enforce(string eventId, TableAccessDecision decision, TableMetadata metadata, IReadOnlyDictionary<string, object?> rawPayload, Func<string, object, object?>? maskStored = null)
     {
         // 5. Row policy (fail closed, SQL three-valued logic). Like the SQL path, a decision on a SQL source (and every decision with a policy per
         // cell) must be typed as a whole: a filter that exists as text only would be missed.
@@ -296,12 +347,16 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer, IQueuedE
                     break;
 
                 default:
+                    if (maskingDisabled)
+                    {
+                        maskedResult[columnName] = rawValue; // in clear, so the stamp does not name it
+                        break;
+                    }
+
                     maskedColumns.Add(catalogColumn.ColumnName);
-                    // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
-                    maskedResult[columnName] = rawValue is null || maskingDisabled
-                        ? rawValue
-                        : InMemoryColumnMask.Apply(
-                            decision, metadata, catalogColumn.ColumnName, rawValue, _maskingProvider, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
+                    maskedResult[columnName] = rawValue is null ? null
+                        : maskStored is null ? Mask(decision, metadata, catalogColumn.ColumnName, rawValue)
+                        : maskStored(catalogColumn.ColumnName, rawValue);
                     break;
             }
         }
@@ -309,21 +364,48 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer, IQueuedE
         return StreamSecurityDecision.Allowed(maskedResult) with { PolicyStamp = StampOf(decision, metadata, maskedColumns) };
     }
 
-    /// <summary>The digest of the decision and the masked columns, as one word that needs no escaping in JSON.</summary>
-    private static string StampOf(TableAccessDecision decision, TableMetadata metadata, IEnumerable<string> maskedColumns) => Convert.ToBase64String(
-        System.Text.Encoding.UTF8.GetBytes(string.Join('\n', [Autheris.Application.Policy.AccessDecisionDigest.Create(decision, LevelsOf(decision, metadata)), .. maskedColumns])));
+    /// <summary>The digest of the decision, and every masked column with the name of its mask, as one word that needs no escaping in JSON.</summary>
+    private string StampOf(TableAccessDecision decision, TableMetadata metadata, IEnumerable<string> maskedColumns)
+    {
+        var digest = Autheris.Application.Policy.AccessDecisionDigest.Create(decision, LevelsOf(decision, metadata));
+        return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            string.Join('\n', [digest, .. maskedColumns.Select(c => $"{NameOfMask(digest, decision, metadata, c)}\t{c}")])));
+    }
 
-    private static (string? Digest, IReadOnlyList<string>? Masked) ReadStamp(string? stamp)
+    /// <summary>The digest and the masks by column; no masks for a payload without a stamp.</summary>
+    private static (string? Digest, Dictionary<string, string>? Masks) ReadStamp(string? stamp)
     {
         var bytes = new byte[stamp?.Length ?? 0];
-        return stamp is { Length: > 0 } && Convert.TryFromBase64String(stamp, bytes, out var length)
-            && System.Text.Encoding.UTF8.GetString(bytes, 0, length).Split('\n') is [var digest, .. var masked]
-            ? (digest, masked)
-            : (null, null);
+        if (stamp is not { Length: > 0 } || !Convert.TryFromBase64String(stamp, bytes, out var length)
+            || System.Text.Encoding.UTF8.GetString(bytes, 0, length).Split('\n') is not [var digest, .. var lines])
+        {
+            return (null, null);
+        }
+
+        var masks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines)
+        {
+            if (line.Split('\t', 2) is not [var mask, var column])
+            {
+                return (null, null);
+            }
+
+            masks[column] = mask;
+        }
+
+        return (digest, masks);
+    }
+
+    private string? NameOfMask(string digest, TableAccessDecision decision, TableMetadata metadata, string column)
+    {
+        var rule = InMemoryColumnMask.EffectiveRule(decision, metadata, column, _options.DataMasking?.HmacKeyId, DefaultRedactRule);
+        return Autheris.Application.Policy.AccessDecisionDigest.NameOfMask(
+            digest, decision.ColumnMasks, column, System.Text.Json.JsonSerializer.Serialize(rule with { Id = Guid.Empty, TableColumnId = Guid.Empty }));
     }
 
     private static string LevelsOf(TableAccessDecision decision, TableMetadata metadata) => string.Join('\n', metadata.Columns
-        .Select(c => $"{c.ColumnName.ToUpperInvariant()}={(int)decision.GetEffectiveColumnAccess(c.ColumnName, metadata)}").Order(StringComparer.Ordinal));
+        .Select(c => $"{c.ColumnName.ToUpperInvariant()}={(int)decision.GetEffectiveColumnAccess(c.ColumnName, metadata)}").Order(StringComparer.Ordinal))
+        + (decision.MaskingDisabled ? "\nmasks off" : string.Empty);
 
     private bool IsTokenExpired(ClaimsPrincipal subscriber)
     {

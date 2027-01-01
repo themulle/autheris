@@ -69,6 +69,11 @@ public sealed class QueuedCdcEventAuthorizer(
             }
 
             var judged = decision.Policy.Judge(stamp, values);
+            if (judged.IsMaskUnknown)
+            {
+                return new QueuedEventVerdict(payload, WebhookDeliveryErrorCodes.MaskUnknown);
+            }
+
             if (!judged.IsAllowed || judged.MaskedPayload is not { Count: > 0 } allowed)
             {
                 return Refused(payload, judged.IsUnavailable);

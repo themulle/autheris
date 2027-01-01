@@ -54,8 +54,14 @@ public sealed record StreamSecurityDecision(
     /// <summary>True when the decision could not be made now.</summary>
     public bool IsUnavailable { get; init; }
 
+    /// <summary>A denial of a stored payload: a column is masked now, and nothing tells whether the stored value is masked already.</summary>
+    public static StreamSecurityDecision MaskUnknown(string reason) => new(false, null, reason) { IsMaskUnknown = true };
+
+    /// <summary>True when the stored payload holds a value of a masked column that may be masked already or not.</summary>
+    public bool IsMaskUnknown { get; init; }
+
     /// <summary>
-    /// For a delivered payload: names the policy it was made under without its values, and the masked columns. A payload that is kept for later
+    /// For a delivered payload: names the policy it was made under without its values, and the masked columns with their masks. A payload that is kept for later
     /// is delivered with it unchanged while the policy is the same (<c>IQueuedEventPolicyEnforcer</c>). Opaque.
     /// </summary>
     public string? PolicyStamp { get; init; }

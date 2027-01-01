@@ -296,26 +296,13 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
         await _service.RunOnceAsync("w1", CancellationToken.None);
         (_handler.Calls.Count, await Outbox.CountPendingAsync()).ShouldBe((4, 2));
 
-        // Lost access ends both, with a record each.
-        _policy.Judge = _ => StreamSecurityDecision.Denied("revoked");
+        // Lost access and a value that may not be masked end an event, with the reason in the record.
+        var judged = 0;
+        _policy.Judge = _ => judged++ == 0 ? StreamSecurityDecision.Denied("revoked") : StreamSecurityDecision.MaskUnknown("unknown");
         _clock.Advance(TimeSpan.FromMinutes(30));
         await _service.RunOnceAsync("w1", CancellationToken.None);
         _handler.Calls.Count.ShouldBe(4);
-        (await DeadLettersAsync()).Select(d => d.LastErrorCode).ShouldBe([WebhookDeliveryErrorCodes.AccessRevoked, WebhookDeliveryErrorCodes.AccessRevoked]);
-    }
-
-    private sealed class MutableQueuePolicy : Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer
-    {
-        public int Decisions { get; private set; }
-
-        public Func<IReadOnlyDictionary<string, object?>, StreamSecurityDecision> Judge { get; set; } = StreamSecurityDecision.Allowed;
-
-        public ValueTask<Autheris.Application.Streaming.Interfaces.QueuedEventPolicy> ResolveAsync(
-            TableIdentifier table, IReadOnlyCollection<string> columns, System.Security.Claims.ClaimsPrincipal subscriber, CancellationToken ct = default)
-        {
-            Decisions++;
-            return ValueTask.FromResult(new Autheris.Application.Streaming.Interfaces.QueuedEventPolicy((_, payload) => Judge(payload)));
-        }
+        (await DeadLettersAsync()).Select(d => d.LastErrorCode).ShouldBe([WebhookDeliveryErrorCodes.AccessRevoked, WebhookDeliveryErrorCodes.MaskUnknown], ignoreOrder: true);
     }
 
     [Fact]
@@ -536,4 +523,18 @@ internal static class WebhookDeliveryHostedServiceTestExtensions
 
     private static Task<T> Call<T>(object target, string name, params object[] args) =>
         (Task<T>)target.GetType().GetMethod(name, Any)!.Invoke(target, args)!;
+
+    private sealed class MutableQueuePolicy : Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer
+    {
+        public int Decisions { get; private set; }
+
+        public Func<IReadOnlyDictionary<string, object?>, StreamSecurityDecision> Judge { get; set; } = StreamSecurityDecision.Allowed;
+
+        public ValueTask<Autheris.Application.Streaming.Interfaces.QueuedEventPolicy> ResolveAsync(
+            TableIdentifier table, IReadOnlyCollection<string> columns, System.Security.Claims.ClaimsPrincipal subscriber, CancellationToken ct = default)
+        {
+            Decisions++;
+            return ValueTask.FromResult(new Autheris.Application.Streaming.Interfaces.QueuedEventPolicy((_, payload) => Judge(payload)));
+        }
+    }
 }

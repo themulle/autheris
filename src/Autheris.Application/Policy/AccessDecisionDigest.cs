@@ -55,6 +55,49 @@ internal static class AccessDecisionDigest
         return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(digest), Encoding.ASCII.GetBytes(Compute(decision, salt, context)));
     }
 
+    /// <summary>
+    /// Names the mask of one column with the salt of <paramref name="digest"/>: two decisions that mask the column alike give the same name for the
+    /// same digest. Null when the digest is malformed.
+    /// </summary>
+    /// <param name="digest">A digest of <see cref="Create"/>.</param>
+    /// <param name="masks">The masks of the decision.</param>
+    /// <param name="column">The masked column.</param>
+    /// <param name="rule">Further facts the mask depends on (the rule behind it).</param>
+    public static string? NameOfMask(string digest, IColumnMaskPolicy? masks, string column, string rule)
+    {
+        const int length = SaltBytes * 2;
+        if (digest.Length <= length || digest[length] != ':' || !digest.AsSpan(0, length).ContainsOnlyHexDigits())
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(column.ToUpperInvariant());
+            writer.Write(rule);
+            if (masks is ColumnMaskPolicy typed && typed.TryGetSpec(column, out var spec))
+            {
+                Write(writer, spec);
+            }
+        }
+
+        return Convert.ToHexString(HMACSHA256.HashData(Convert.FromHexString(digest.AsSpan(0, length)), buffer.ToArray()).AsSpan(0, SaltBytes));
+    }
+
+    private static bool ContainsOnlyHexDigits(this ReadOnlySpan<char> text)
+    {
+        foreach (var c in text)
+        {
+            if (!char.IsAsciiHexDigit(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static string Compute(TableAccessDecision decision, byte[] salt, string? context)
     {
         ArgumentNullException.ThrowIfNull(decision);
@@ -157,20 +200,25 @@ internal static class AccessDecisionDigest
         foreach (var (column, spec) in typed.Specs.OrderBy(static m => m.Key, StringComparer.OrdinalIgnoreCase))
         {
             writer.Write(column.ToUpperInvariant());
-            writer.Write((int)spec.Kind);
-            writer.Write(spec.Arguments.Decimals ?? int.MinValue);
-            writer.Write((int?)spec.Arguments.TruncateUnit ?? -1);
-            foreach (var (role, parameter) in ColumnMaskPolicy.Arguments(spec.Arguments))
-            {
-                if (parameter is not null)
-                {
-                    writer.Write(role);
-                    WriteValue(writer, spec.Parameters[parameter.Name]);
-                }
-            }
-
-            writer.Write(string.Empty);
+            Write(writer, spec);
         }
+    }
+
+    private static void Write(BinaryWriter writer, MaskSpec spec)
+    {
+        writer.Write((int)spec.Kind);
+        writer.Write(spec.Arguments.Decimals ?? int.MinValue);
+        writer.Write((int?)spec.Arguments.TruncateUnit ?? -1);
+        foreach (var (role, parameter) in ColumnMaskPolicy.Arguments(spec.Arguments))
+        {
+            if (parameter is not null)
+            {
+                writer.Write(role);
+                WriteValue(writer, spec.Parameters[parameter.Name]);
+            }
+        }
+
+        writer.Write(string.Empty);
     }
 
     private static void WriteSorted(BinaryWriter writer, IEnumerable<string> items)
