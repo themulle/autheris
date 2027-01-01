@@ -18,7 +18,7 @@ internal static class JobPolicyRecords
 {
     public static async Task<IReadOnlyDictionary<string, AsyncJobTablePolicySnapshot>> OfAsync(InMemoryTableMetadataRepository tables, TableAccessDecision decision) =>
         (await tables.GetAllTablesAsync()).ToDictionary(
-            static t => t.Identifier.ToString(), t => TablePolicySnapshots.Capture(t, decision), StringComparer.OrdinalIgnoreCase);
+            static t => t.Identifier.ToString(), t => StoredResultGate.Capture(t, decision), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Services that know one product, and the state of the product a decision carries.</summary>
     public static (IServiceProvider Services, string State) OfProduct(string schema, string name)

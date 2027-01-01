@@ -70,7 +70,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 {
     private static readonly Sid CallerSid = new("S-1-5-21-900-100-42");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-900-100-512");
-    private static readonly DateTimeOffset FixedNow = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset FixedNow = DateTimeOffset.UtcNow; // grants are also read with the system clock
 
     private static ClaimsPrincipal MakeCaller(string sid = "S-1-5-21-900-100-42") =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(

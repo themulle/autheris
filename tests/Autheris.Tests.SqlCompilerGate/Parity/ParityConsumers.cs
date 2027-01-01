@@ -7,6 +7,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Autheris.Application.DataSources.Connectors;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
 using Autheris.Application.Services;
@@ -229,12 +230,12 @@ public sealed class ProcedureRowScopeConsumer : IParityConsumer
 }
 
 /// <summary>
-/// <c>GatewayExecutionService.FilterRows</c>: the in-memory row filter of <c>GovernedConnectorReader</c>, <c>DeltaLakeDataSourceExecutor</c>,
+/// <c>EffectiveTablePolicy.FilterRows</c> with the filter as text: the in-memory row filter of <c>GovernedConnectorReader</c>, <c>DeltaLakeDataSourceExecutor</c>,
 /// <c>LakehouseDataSourceExecutor</c>, the HTTP and file sources and <c>IcebergRestCatalogFederationService</c> (plan 7.3).
 /// </summary>
 public sealed class InMemoryFilterRowsConsumer : IParityConsumer
 {
-    public string Name => "GatewayExecutionService.FilterRows";
+    public string Name => "EffectiveTablePolicy.FilterRows";
 
     public string? OwnTenantParameter => null;
 
@@ -244,7 +245,10 @@ public sealed class InMemoryFilterRowsConsumer : IParityConsumer
         try
         {
             if (string.IsNullOrEmpty(filter.Sql)) return Task.FromResult(ParityData.Ids(rows.Select(r => ParityData.IdOf(r["id"]))));
-            var kept = GatewayExecutionService.FilterRows(rows, filter.Sql, ParityData.OrdersMetadata(env.Context), filter.Parameters);
+            var metadata = ParityData.OrdersMetadata(env.Context);
+            var decision = TableAccessDecision.Allowed(
+                metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), filter.Sql, hasUnconstrainedColumnAllow: true, filter.Parameters);
+            var kept = EffectiveTablePolicy.Of(decision, metadata).FilterRows(rows);
 
             // An empty result for a non-empty input is a refusal that looks like "no rows" (the evaluator fails closed this way).
             return Task.FromResult(ParityData.Ids(kept.Select(r => ParityData.IdOf(r["id"]))));

@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources.Relations;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Application.Services;
 using Autheris.Domain.Audit;
@@ -278,7 +279,8 @@ public sealed partial class GovernedTreeQueryService
         var metadata = rootAccess.Metadata;
         var decision = rootAccess.Decision;
 
-        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(decision);
+        var policy = EffectiveTablePolicy.Of(decision, metadata);
+        policy.EnsureRowsCanBeFiltered();
         ValidateHttpRootQuery(root, metadata, decision);
 
         if (root.Relations.Count > 0)
@@ -342,7 +344,7 @@ public sealed partial class GovernedTreeQueryService
         sw.Stop();
 
         var policyFiltered = EnrichOmittedOperationColumns(
-            Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rawRows.ToList(), decision, metadata), root.OperationArguments, metadata, decision);
+            policy.FilterRows(rawRows.ToList()), root.OperationArguments, metadata, decision);
         var whereFiltered = root.Where is null
             ? policyFiltered
             : policyFiltered.Where(r => EvaluateTreeFilter(r, root.Where, metadata)).ToList();

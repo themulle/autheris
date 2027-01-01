@@ -66,6 +66,24 @@ public sealed class McpDatasetCatalogAdminToolTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Answer_NamesAHoldOfTheImport_ThatTheSettingDoesNotLift(bool held)
+    {
+        var meta = Autheris.Application.Catalog.Services.CatalogImportHold.Apply(null, "semantic_import", held);
+        var snapshot = new DatasetSettingsSnapshot("active", new TableKeyDefinition([], []), DatasetRequiredFilters.None, new DatasetCatalogSettings([]))
+        {
+            Target = new TableMetadata { Identifier = Orders, Table = new Table { SourceMeta = meta } }
+        };
+        _datasets.ApplyAsync(default, default!, default!, default!, default, default).ReturnsForAnyArgs(
+            new DatasetCatalogResult(DatasetCatalogOutcome.Unchanged, Orders, snapshot.Catalog) { Snapshot = snapshot, StructuralVisible = true });
+
+        var result = await Run("""{"dataset":"sales.dbo.orders","tags":["pii"],"planId":"plan_1","confirmationToken":"tok"}""");
+
+        result.ContentJson.Contains("\"hiddenByImport\":true", StringComparison.Ordinal).ShouldBe(held);
+    }
+
+    [Theory]
     [InlineData("""{"dataset":"a.b.c","extra":1}""")]
     [InlineData("""{"dataset":"a.b.c","tags":"pii"}""")]
     [InlineData("""{"tags":["x"]}""")]

@@ -45,7 +45,7 @@ public sealed partial class WebSqlStatementManagerTests
     };
 
     private static AsyncJobTablePolicySnapshot SnapshotOf(TableMetadata meta) =>
-        TablePolicySnapshots.Capture(meta, TableAccessDecision.Allowed(meta.Identifier, meta.Columns.ToDictionary(c => c.ColumnName, _ => ColumnAccessLevel.Clear)));
+        StoredResultGate.Capture(meta, TableAccessDecision.Allowed(meta.Identifier, meta.Columns.ToDictionary(c => c.ColumnName, _ => ColumnAccessLevel.Clear)));
 
     private const string JoinSql = "SELECT a.id FROM default.dbo.big_table a JOIN default.dbo.other_table b ON a.id = b.id";
 
@@ -75,7 +75,7 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var meta = BigTableMeta();
         var snapshots = captured
-            ? new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(meta, executed ?? Decision()) }
+            ? new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = StoredResultGate.Capture(meta, executed ?? Decision()) }
             : null;
         var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
         var pdp = new CountingDecisionPoint(current);
@@ -200,7 +200,7 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var current = Decision();
         var pdp = new CountingDecisionPoint(() => current);
-        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = StoredResultGate.Capture(BigTableMeta(), Decision()) };
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
         _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
@@ -235,7 +235,7 @@ public sealed partial class WebSqlStatementManagerTests
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         _serviceProvider.GetService(typeof(TimeProvider)).Returns(time);
         var end = time.GetUtcNow().AddMinutes(1);
-        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = StoredResultGate.Capture(BigTableMeta(), Decision()) };
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
         var pdp = new CountingDecisionPoint(() => time.GetUtcNow() < end ? Decision() : TableAccessDecision.Denied(BigTable, "NO_GRANT"));
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
@@ -258,7 +258,7 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         _serviceProvider.GetService(typeof(TimeProvider)).Returns(time);
-        var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var onlyFirst = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = StoredResultGate.Capture(BigTableMeta(), Decision()) };
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), onlyFirst, JoinSql);
         var current = Decision();
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint(() => current));
@@ -294,7 +294,7 @@ public sealed partial class WebSqlStatementManagerTests
     {
         var pdp = new CountingDecisionPoint(() => Decision());
         _tableEpochs.IsReadable = false;
-        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = TablePolicySnapshots.Capture(BigTableMeta(), Decision()) };
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [BigTable] = StoredResultGate.Capture(BigTableMeta(), Decision()) };
         var (id, _, _) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots);
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(pdp);
         _serviceProvider.GetService(typeof(ITableMetadataRepository)).Returns(new InMemoryTableMetadataRepository(BigTableMeta()));
@@ -506,7 +506,7 @@ public sealed partial class WebSqlStatementManagerTests
         var product = BigTableMeta() with { Identifier = ProductSource.ObjectOf("shared", "orders") };
         TableAccessDecision DecisionOf(DataProduct state) =>
             AllowOnly(product, NoTable) with { ProductBinding = ProductResultBinding.Of(state) };
-        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [product.Identifier] = TablePolicySnapshots.Capture(product, DecisionOf(executed)) };
+        var snapshots = new Dictionary<TableIdentifier, AsyncJobTablePolicySnapshot> { [product.Identifier] = StoredResultGate.Capture(product, DecisionOf(executed)) };
         var (id, store, provider) = await SubmitRunningStatementAsync(new TaskCompletionSource<GovernedSqlResult>(), snapshots, "SELECT id FROM products.shared.orders");
         _serviceProvider.GetService(typeof(IAccessDecisionPoint)).Returns(new CountingDecisionPoint(
             (TableMetadata _) => change == ProductEvent.GrantRevoked ? AllowOnly(product, product.Identifier) : DecisionOf(now)));

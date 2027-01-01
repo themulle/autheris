@@ -156,7 +156,7 @@ internal static class DatasetCatalogStore
         {
             Table = structural.Table with
             {
-                DiscoveryHidden = row.Degraded || row.DiscoveryHidden,
+                DiscoveryHidden = row.Degraded || row.DiscoveryHidden || Autheris.Application.Catalog.Services.CatalogImportHold.Holds(structural.Table),
                 SamplesDisabled = row.SamplesDisabled
             },
             Columns = columns,

@@ -454,11 +454,7 @@ public static class DiscoveryAccessMapper
         decision.DeniedReasons?.Contains(TableAccessDecision.VirtualFilterEnforcementIncompleteCode, StringComparer.Ordinal) != false;
 
     internal static bool HasRowPredicate(TableAccessDecision decision) =>
-        decision.RowPolicy is not null ||
-        decision.MandatoryRowPolicy is not null ||
-        decision.ConsentFilterRecipe is not null ||
-        !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
-        !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql);
+        decision.HasRowFilter || decision.ConsentFilterRecipe is not null;
 
     /// <summary>
     /// Whether the catalog text (title, descriptions) of a column in state <paramref name="state"/> is withheld from the caller: a column that is

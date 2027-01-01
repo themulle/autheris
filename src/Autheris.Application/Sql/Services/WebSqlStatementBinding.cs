@@ -49,9 +49,6 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
 
     private sealed record Check(GovernanceStamp Stamp, long At);
 
-    /// <summary>One decision to ask again: a table, or a semantic model over its backing table.</summary>
-    private sealed record Read(TableIdentifier Table, AsyncJobTablePolicySnapshot Snapshot, SemanticModelRead? Model = null);
-
     public static WebSqlStatementBinding For(ClaimsPrincipal user) =>
         new(DigestOf(user), SecurityPrincipalContext.FromPrincipal(user).GroupResolutionStatus == GroupResolutionStatus.Complete);
 
@@ -190,13 +187,13 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     private static TimeProvider TimeOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
 
     /// <summary>The recorded decisions, and whether every table of the statement has one.</summary>
-    private (IReadOnlyList<Read> Known, bool Complete) Reads()
+    private (IReadOnlyList<StoredResultRead> Known, bool Complete) Reads()
     {
         lock (_snapshotLock)
         {
             return _snapshots is null
                 ? ([], false)
-                : ([.. _snapshots.Select(static s => new Read(s.Key, s.Value)), .. _models.Select(static m => new Read(m.Table, m.Snapshot, m))], !_incomplete && _referenced is not null && _referenced.All(IsCovered));
+                : ([.. _snapshots.Select(static s => new StoredResultRead(s.Key, s.Value)), .. _models.Select(static m => new StoredResultRead(m.Table, m.Snapshot, m))], !_incomplete && _referenced is not null && _referenced.All(IsCovered));
         }
     }
 
@@ -204,44 +201,23 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
     /// A table that needs a step-up approval was approved for the execution; only a change can have made another one need it.
     /// </param>
     private async Task<bool> DecideAgainAsync(
-        IServiceProvider services, ClaimsPrincipal user, IReadOnlyList<Read> reads, bool governanceChanged, CancellationToken ct)
+        IServiceProvider services, ClaimsPrincipal user, IReadOnlyList<StoredResultRead> reads, bool governanceChanged, CancellationToken ct)
     {
-        var context = SecurityPrincipalContext.FromPrincipal(user);
-        var now = TimeOf(services).GetUtcNow();
-        if (GroupResolutionClaims.IsMarkedDegraded(user) || GroupResolutionClaims.IsExpired(user, now)
-            || (groupResolutionComplete && (context.GroupResolutionStatus != GroupResolutionStatus.Complete || (context.GroupsExpireAt is { } expires && expires <= now))))
-        {
-            return false;
-        }
-
         if (services.GetService<IAccessDecisionPoint>() is not { } decisionPoint || services.GetService<ITableMetadataRepository>() is not { } metadataRepository)
         {
             return false;
         }
 
-        var stepUp = governanceChanged ? services.GetService<IHitLStepUpEnforcer>() : null;
         try
         {
-            foreach (var (table, snapshot, model) in reads)
-            {
-                var meta = await TablePolicySnapshots.TryGetActiveAsync(table, metadataRepository, ct).ConfigureAwait(false);
-                var decision = meta is null ? null : model is null
-                    ? await decisionPoint.DecideAsync(new AccessRequest(context, meta, AccessOperation.Read, AccessTransport.WebSql), ct).ConfigureAwait(false)
-                    : await model.DecideAsync(services, user, meta, ct).ConfigureAwait(false);
-                if (meta is null || decision is null || !TablePolicySnapshots.IsCompatible(snapshot, decision, meta)
-                    || (ProductSource.IsProductSource(table.Domain) && !await ProductResultBinding.IsCurrentAsync(services, table, decision.ProductBinding, ct).ConfigureAwait(false))
-                    || (stepUp is not null && await stepUp.IsTableStepUpRestrictedAsync(table, decision, meta, ct).ConfigureAwait(false)))
-                {
-                    return false;
-                }
-            }
+            return await StoredResultGate.CheckAsync(
+                services, user, groupResolutionComplete, reads, decisionPoint, metadataRepository, TimeOf(services).GetUtcNow(),
+                governanceChanged ? services.GetService<IHitLStepUpEnforcer>() : null, ct).ConfigureAwait(false) is null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
         }
-
-        return true;
     }
 
     /// <summary>

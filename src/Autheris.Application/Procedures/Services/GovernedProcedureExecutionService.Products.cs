@@ -76,7 +76,7 @@ public sealed partial class GovernedProcedureExecutionService
         var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: ResolveClientIp(user));
         var request = new AccessRequest(secContext, meta, definition.Mode == ProcedureMode.Write ? AccessOperation.ExecuteWrite : AccessOperation.Execute, AccessTransport.Procedure);
         var decision = await _accessDecisionPoint!.DecideAsync(request, ct).ConfigureAwait(false);
-        if (!decision.IsAllowed || !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+        if (!decision.IsAllowed || decision.HasRowFilter)
         {
             return ProcedureVisibility.Hidden("product");
         }
