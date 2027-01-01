@@ -21,7 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.6.0] - 2027-01-02
+
 ### Upgrade notes
+- **Work through the [upgrade checklist from 3.5.0](docs/operations/upgrade-3.5-to-3.6.md).** It lists what to check before and after.
 - Row writes over REST and GraphQL: a token that carries scopes (`scp` or `scope` claim, also an empty one) needs the scope `Sql.Write`, otherwise
   it gets `403 READ_ONLY_TOKEN`. Give the scope to clients that write rows with such a token before the upgrade. Callers without a scope claim
   (Kerberos, ForwardAuth, Basic, Entra application tokens with `AppOnlyTokens=ReadWrite`, agent identities with `AccessMode=ReadWrite`, realm
