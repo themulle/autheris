@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Services;
 using Autheris.Application.DataSources;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -80,7 +81,7 @@ internal static class DbtGovernancePayloadColumns
             {
                 code = DbtUnknownColumnCodes.Registered;
                 awaited.Add(Column(table, name, payloadColumns[name]));
-                warnings.Add($"{column}: registered with its declared protection{(DbtDefaultColumnType.IsDefault(awaited[^1]) ? " and the type 'string', because the entry names no data_type; the next manifest sync that names one replaces it" : string.Empty)}; the Unity Catalog grants of Autheris on the table are withdrawn ({code}).");
+                warnings.Add($"{column}: registered with its declared protection{(CatalogDefaultColumnType.IsDefault(awaited[^1]) ? " and the type 'string', because the entry names no data_type; the next manifest sync that names one replaces it" : string.Empty)}; the Unity Catalog grants of Autheris on the table are withdrawn ({code}).");
             }
             else if (!answers.IsGranted && answer.Known.Contains(name) && DbtCatalogTableFactory.IsValidCatalogIdentifier(name))
             {
@@ -123,7 +124,7 @@ internal static class DbtGovernancePayloadColumns
         var type = payload.TryGetProperty("data_type", out var declared) && declared.ValueKind == JsonValueKind.String ? declared.GetString() : null;
         type = string.IsNullOrWhiteSpace(type) || type.Trim().Length > DbtNewColumns.MaxDataTypeLength ? null : type;
         return DbtCatalogTableFactory.BuildColumn(
-            table.Table, new DbtColumnDefinition(name, type, null, [], type is null ? DbtDefaultColumnType.Meta : new Dictionary<string, string>()), role: null);
+            table.Table, new DbtColumnDefinition(name, type, null, [], new Dictionary<string, string>()), role: null, markDefaultType: true);
     }
 
     private static string Obstacle(SourceColumnProbeResult answer, string name) =>

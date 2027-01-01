@@ -373,6 +373,49 @@ public sealed class DbtSyncNewColumnsTests
     }
 
     [Theory]
+    [InlineData("string")]
+    [InlineData("varchar(20)")]
+    public async Task Sync_keeps_a_type_that_an_uploaded_definition_has_set_since(string uploaded)
+    {
+        var env = new Env(Granted("customer_note"));
+        (await env.GovernAsync("""{ "masking_rule": "REDACT" }""")).Success.ShouldBeTrue();
+
+        // As the definition endpoint writes it: every column with its type, no meta.
+        var stored = env.Table;
+        await env.Tables.UpsertTableMetadataAsync(stored with
+        {
+            Columns = [.. stored.Columns.Select(c => new TableColumn { Id = c.Id, TableId = c.TableId, ColumnName = c.ColumnName, DataType = c.ColumnName == "customer_note" ? uploaded : c.DataType })],
+            ReplaceColumns = true,
+            WriteIntent = new CatalogWriteIntent { IncomingOwnsRouting = true, IsDirectEdit = true }
+        });
+
+        (await env.SyncAsync(("customer_note", "date"))).RemovedColumnMetaKeys.ShouldBeEmpty();
+        await env.SyncAsync(("customer_note", "date"));
+
+        env.Table.GetColumn("customer_note")!.DataType.ShouldBe(uploaded);
+        env.Rule("customer_note").RuleType.ShouldBe("REDACT");
+    }
+
+    [Theory]
+    [InlineData("autheris.default_type")]
+    [InlineData("Autheris.Default_Type")]
+    public async Task Neither_a_manifest_nor_a_governance_file_can_mark_a_type_as_the_default(string key)
+    {
+        var env = new Env(FakeSourceColumnProbe.Knowing("added"));
+        var id = env.Table.Columns[0];
+        env.Tables.Add(env.Table with { Columns = [new TableColumn { Id = id.Id, TableId = id.TableId, ColumnName = id.ColumnName, DataType = "string" }, .. env.Table.Columns.Skip(1)] });
+        var mark = "{ \"" + key + "\": \"true\" }";
+
+        await env.SyncAsync(mark, ("id", "string"), ("added", string.Empty));
+        (await env.GovernFileAsync("{ \"classifications\": [ { \"database\": \"sales\", \"schema\": \"dbo\", \"table\": \"orders\", \"columns\": { \"id\": " + mark + " } } ] }")).Success.ShouldBeTrue();
+        await env.SyncAsync(mark, ("id", "date"), ("added", "date"));
+
+        env.Table.GetColumn("id")!.DataType.ShouldBe("string");
+        env.Table.GetColumn("added")!.DataType.ShouldBe("string");
+        env.Table.Columns.ShouldAllBe(c => !c.Meta.Keys.Any(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Theory]
     [InlineData("orders", "ORDERS")]
     [InlineData("orders", "orders")]
     public async Task Governance_file_that_names_a_table_twice_is_refused(string first, string second)
