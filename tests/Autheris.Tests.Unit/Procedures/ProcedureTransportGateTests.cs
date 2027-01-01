@@ -252,7 +252,7 @@ public sealed class ProcedureTransportGateTests
         var rig = new Rig();
         var svc = rig.Create(new RecordingGate("src-denied"), "ds-ok", "src-denied");
         var catalog = new Autheris.Application.Mcp.Services.McpDatasetCatalog(
-            rig.Tables, rig.Consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(), rig.Audit,
+            rig.Tables, rig.Consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(), rig.Audit, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             procedureCatalog: new global::Autheris.Application.Procedures.Services.ProcedureCatalog(rig.Registry, svc), transportGate: new RecordingGate("src-denied"));
 
         await Should.ThrowAsync<TransportNotAllowedException>(() => catalog.DescribeDatasetAsync(Caller(), "procedure:get_orders", null));

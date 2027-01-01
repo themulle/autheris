@@ -142,8 +142,8 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
         Autheris.Application.Governance.Ownership.IContainerOwnership ownership)
     {
         var mcp = new Autheris.Application.Mcp.Services.McpDatasetCatalog(
-            catalogTables, consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
-            options: Options.Create(gatewayOptions), dataOwnershipRepository: ownership,
+            catalogTables, consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(), new Autheris.Tests.Common.Fakes.InMemoryAuditLogRepository(),
+            Substitute.For<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>(), options: Options.Create(gatewayOptions), dataOwnershipRepository: ownership,
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(catalogTables, consents, gatewayOptions, null));
         return mcp.DescribeDatasetAsync(Wp0.User("S-USER"), $"{_table.Domain}.{_table.Schema}.{_table.TableName}");
     }

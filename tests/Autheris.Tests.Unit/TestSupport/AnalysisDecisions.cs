@@ -16,7 +16,7 @@ using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// The real decision point over the consents a test hands to the query analysis. The tests call the analysis without the identity
+/// The real decision point over the consents a test hands to the query analysis or the catalog. The tests call these without the identity
 /// pipeline, so a principal without its marker is completed here the way the pipeline would.
 /// </summary>
 internal sealed class AnalysisDecisions : IAccessDecisionPoint
@@ -53,9 +53,17 @@ internal sealed class AnalysisDecisions : IAccessDecisionPoint
         return await decisionPoint.DecideAsync(request with { Subject = subject }, ct);
     }
 
-    public ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(
-        SecurityPrincipalContext subject, IReadOnlyList<Autheris.Domain.Model.TableMetadata> objects, AccessOperation operation, AccessTransport transport, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    public async ValueTask<IReadOnlyList<TableAccessDecision>> DecideManyAsync(
+        SecurityPrincipalContext subject, IReadOnlyList<Autheris.Domain.Model.TableMetadata> objects, AccessOperation operation, AccessTransport transport, CancellationToken ct = default)
+    {
+        var decisions = new List<TableAccessDecision>(objects.Count);
+        foreach (var table in objects)
+        {
+            decisions.Add(await DecideAsync(new AccessRequest(subject, table, operation, transport), ct));
+        }
+
+        return decisions;
+    }
 
     public ValueTask<AccessExplanation> ExplainAsync(AccessRequest request, CancellationToken ct = default) => throw new NotSupportedException();
 }

@@ -317,7 +317,7 @@ public sealed class Issue1144And1150ClassificationAndOpenDomainTests
                 visibilityService: Visibility,
                 transportGate: AllowAllTransportGate.Instance,
                 discoveryService: Discovery,
-                classificationResolver: classResolver);
+                classificationResolver: classResolver, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
             var registry = new McpToolRegistry(opts, new FixedDemoSwitch());
             Guardrail = new AiDataGuardrailService(

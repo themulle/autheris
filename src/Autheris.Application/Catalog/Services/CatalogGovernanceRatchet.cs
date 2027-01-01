@@ -587,7 +587,7 @@ public static class CatalogGovernanceRatchet
                 DocumentationSource = col.DocumentationSource ?? exCol?.DocumentationSource,
                 Meta = incomingOwnsModel && exCol is not null
                     ? col.Meta
-                    : col.Meta is { Count: > 0 } ? col.Meta : (exCol?.Meta ?? col.Meta),
+                    : col.Meta is { Count: > 0 } ? col.Meta : ((dropVanished ? CatalogDefaultColumnType.Without(exCol?.Meta) : exCol?.Meta) ?? col.Meta),
                 DiscoveryHidden = (exCol?.DiscoveryHidden == true) || col.DiscoveryHidden,
                 Role = incomingOwnsModel && exCol is not null ? col.Role : col.Role ?? exCol?.Role
             });

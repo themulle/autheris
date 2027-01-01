@@ -114,6 +114,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   grants, pattern grants, owner grants, protection classes and access profiles count, also with `targetScope`, so a statement that returns clear
   values gets `ALLOWED`. So does a statement that returns masked columns; the dry run and `analyze_query` name them in `maskedColumns`.
   In the full analysis `isFullyAuthorized` can therefore be true while `maskedColumnExceptions` has entries; those have `isRequired: false`.
+- The MCP dataset list and a brief `describe_dataset` show the result columns of a procedure as a call returns them (#2091). Unmask grants, pattern
+  grants, protection classes, access profiles and `cleared_columns` count. An administrator without read access no longer sees every column
+  called clear. Tables already had the right labels.
+- The dbt governance import refuses a file that names a table twice; before, only the last entry was applied. An entry without a declared
+  protection for a column the catalog does not have is ignored with a warning instead of refusing the file (#2082).
 - The external catalog change feed keeps one version per table regardless of the case of its name (#2081). A table whose stored name changed only
   in case no longer gets a change entry every minute, and rows that exist twice are merged at the next sweep without an entry in the feed.
 

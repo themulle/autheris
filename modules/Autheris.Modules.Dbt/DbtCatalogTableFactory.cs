@@ -126,17 +126,17 @@ internal static class DbtCatalogTableFactory
     }
 
     /// <summary>The catalog column for a manifest column of <paramref name="table"/>; the caller has checked the name.</summary>
-    internal static TableColumn BuildColumn(Table table, DbtColumnDefinition column, MetricViewColumnRole? role) => new()
+    internal static TableColumn BuildColumn(Table table, DbtColumnDefinition column, MetricViewColumnRole? role, bool markDefaultType = false) => new()
     {
         Id = Guid.NewGuid(),
         TableId = table.Id,
         ColumnName = column.Name,
         DisplayName = DbtCatalogTitles.ReadDisplayName(column.Meta),
-        DataType = string.IsNullOrWhiteSpace(column.DataType) ? "string" : column.DataType.Trim(),
+        DataType = string.IsNullOrWhiteSpace(column.DataType) ? Autheris.Application.Catalog.Services.CatalogDefaultColumnType.TypeName : column.DataType.Trim(),
         Description = column.Description,
         DiscoveryHidden = table.ObjectKind == DiscoveryObjectKind.MetricView && role is null,
         Role = role,
-        Meta = column.Meta.Count > 0 ? new Dictionary<string, string>(column.Meta, StringComparer.OrdinalIgnoreCase) : new Dictionary<string, string>()
+        Meta = DbtDefaultColumnType.MetaOfNew(column.Meta, markDefaultType && string.IsNullOrWhiteSpace(column.DataType))
     };
 
     /// <summary>mapping entry or the database name itself, looked up in the configured connections; never a fallback.</summary>

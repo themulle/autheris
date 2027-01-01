@@ -191,9 +191,9 @@ public sealed partial class McpDatasetCatalog
             candidates.Add((procId, null, proc));
         }
 
-        var sorted = candidates.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
-        var paged = sorted.Skip(effectiveOffset).Take(effectiveLimit).ToList();
+        var paged = candidates.OrderBy(static c => c.Id, StringComparer.Ordinal).Skip(effectiveOffset).Take(effectiveLimit).ToList();
         var summaries = new List<McpDatasetSummary>(paged.Count);
+        var resultTables = await LoadProcedureResultTablesAsync(principal, paged.Select(static i => i.Proc?.Definition), ct).ConfigureAwait(false);
         foreach (var item in paged)
         {
             if (item.Obj is { } obj)
@@ -202,7 +202,7 @@ public sealed partial class McpDatasetCatalog
             }
             else if (item.Proc is { } proc)
             {
-                summaries.Add(await BuildProcedureSummaryAsync(principal, item.Id, proc, ct).ConfigureAwait(false));
+                summaries.Add(BuildProcedureSummary(item.Id, proc, resultTables));
             }
         }
 
@@ -234,21 +234,15 @@ public sealed partial class McpDatasetCatalog
             SqlName: isProcedure ? null : SqlNameOf(id, options?.Value));
     }
 
-    private async Task<McpDatasetSummary> BuildProcedureSummaryAsync(ClaimsPrincipal principal, string procId, RegisteredProcedure proc, CancellationToken ct)
+    private static McpDatasetSummary BuildProcedureSummary(string procId, RegisteredProcedure proc, IReadOnlyDictionary<TableIdentifier, McpProcedureResultTable> resultTables)
     {
         var def = proc.Definition;
         int columnCount = 0;
         string sensitivity = "CONFIDENTIAL";
-        if (def.ResultTableIdentifier is { } resId)
+        if (def.ResultTableIdentifier is { } resId && resultTables.TryGetValue(resId, out var result))
         {
-            var resMeta = await _metadataRepository.GetTableMetadataAsync(resId, ct).ConfigureAwait(false);
-            if (resMeta != null)
-            {
-                sensitivity = ClassificationMetadata.IsTableSensitive(resMeta) ? "CONFIDENTIAL" : "INTERNAL";
-                var (activeConsents, _, isAdmin) = await GetCallerConsentsAndRequestsAsync(principal, ct).ConfigureAwait(false);
-                var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: true, bypass: IsBypassed);
-                columnCount = resMeta.Columns.Count(col => levels.TryGetValue(col.ColumnName, out var lvl) && lvl != Autheris.Domain.Interfaces.ColumnAccessLevel.Deny);
-            }
+            sensitivity = ClassificationMetadata.IsTableSensitive(result.Table) ? "CONFIDENTIAL" : "INTERNAL";
+            columnCount = result.VisibleColumnCount;
         }
 
         return new McpDatasetSummary(

@@ -191,7 +191,7 @@ public sealed class EffectiveAccessConsentDescriptionTests
     {
         // T-GOV158I1-15 (SEC-GOV158I1-10).
         var (service, tables, repo, _) = CreateService([Grant(GranteeType.User, 30, "UNIQUE-DESC-TEXT", UserSid)]);
-        var catalog = new McpDatasetCatalog(tables, repo, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+        var catalog = new McpDatasetCatalog(tables, repo, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(new GatewayOptions()), explanationService: service);
 
         var dto = await catalog.DescribeMyAccessAsync(Caller(), "sales.public.orders");

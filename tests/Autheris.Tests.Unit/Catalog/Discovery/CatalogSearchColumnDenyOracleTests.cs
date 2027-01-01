@@ -150,7 +150,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
         tables,
         new TestInMemoryConsentRepository([], filterWindow: false),
         new FakeMcpGatewayExecution(),
-        new FakeMcpAuditRepo(),
+        new FakeMcpAuditRepo(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
         options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
         discoveryService: discovery);
 

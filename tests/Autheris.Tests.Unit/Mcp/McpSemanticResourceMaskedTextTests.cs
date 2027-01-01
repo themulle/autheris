@@ -322,7 +322,7 @@ public sealed class McpSemanticResourceMaskedTextTests
             options: gwOpts,
             visibilityService: visibility,
             discoveryService: discovery,
-            switches: ReadPathSwitches.From(gwOpts.Value));
+            switches: ReadPathSwitches.From(gwOpts.Value), decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var compiler = new SemanticMcpCompiler(
             repo,
