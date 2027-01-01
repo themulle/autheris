@@ -11,6 +11,6 @@ internal sealed class NoSourceColumnProbe : ISourceColumnProbe
 {
     public static ISourceColumnProbe Instance { get; } = new NoSourceColumnProbe();
 
-    public Task<SourceColumnProbeResult> ProbeAsync(TableMetadata table, IReadOnlyCollection<string> columns, CancellationToken ct = default) =>
+    public Task<SourceColumnProbeResult> ProbeAsync(TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, CancellationToken ct = default) =>
         Task.FromResult(SourceColumnProbeResult.None(SourceColumnProbeStatus.Unavailable));
 }

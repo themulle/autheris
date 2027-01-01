@@ -63,6 +63,10 @@ public sealed class DbtSyncNewColumnsTests
     [InlineData(SourceColumnProbeStatus.Unavailable, DbtSyncSkipReasons.SourceUnavailable, 1)]
     [InlineData(SourceColumnProbeStatus.Refused, DbtSyncSkipReasons.SourceRefused, 1)]
     [InlineData(SourceColumnProbeStatus.NotSql, DbtSyncSkipReasons.DataSourceNotSql, 1)]
+    [InlineData(SourceColumnProbeStatus.TimedOut, DbtSyncSkipReasons.SourceTimeout, 1)]
+    [InlineData(SourceColumnProbeStatus.LimitReached, DbtSyncSkipReasons.QuestionLimit, 1)]
+    [InlineData(SourceColumnProbeStatus.Delegated, DbtSyncSkipReasons.DelegatedSource, 1)]
+    [InlineData(SourceColumnProbeStatus.GrantedInUnityCatalog, DbtSyncSkipReasons.UnityCatalogGrant, 1)]
     public async Task Column_of_a_source_that_does_not_answer_is_reported_and_not_added(SourceColumnProbeStatus status, string reason, int questions)
     {
         var probe = new FakeSourceColumnProbe(status);
@@ -75,6 +79,44 @@ public sealed class DbtSyncNewColumnsTests
         result.Warnings.ShouldContain(w => w.Contains("skippedColumns", StringComparison.Ordinal));
         env.Table.Columns.Count.ShouldBe(2);
         probe.Questions.Count.ShouldBe(questions);
+    }
+
+    [Fact]
+    public async Task Sync_without_adding_columns_reports_them_and_asks_no_source()
+    {
+        var probe = FakeSourceColumnProbe.Knowing("customer_note");
+        var env = new Env(probe);
+
+        var result = await env.SyncAsync(false, null, Caller with { AddColumns = false }, ("id", "integer"), ("customer_note", "text"));
+
+        result.Success.ShouldBeTrue();
+        result.AddedColumnsCount.ShouldBe(0);
+        result.SkippedColumns.ShouldBe([new DbtSyncSkippedColumn("sales.dbo.orders", "customer_note", DbtSyncSkipReasons.NotRequested)]);
+        env.Table.Columns.Count.ShouldBe(2);
+        env.Table.ColumnMaskingRules.ShouldBeEmpty();
+        probe.Questions.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("\"constraints\": [ { \"type\": \"primary_key\", \"columns\": [\"id\", \"customer_note\"] } ]", "{}", "skipped primary key declaration")]
+    [InlineData("\"constraints\": [ { \"type\": \"unique\", \"columns\": [\"customer_note\"] } ]", "{}", "skipped unique key")]
+    [InlineData("\"constraints\": []", "{ \"indexes\": [ { \"columns\": [\"customer_note\"], \"unique\": true } ] }", "meta.indexes key definition dropped")]
+    public async Task Key_over_a_new_column_waits_for_the_decision(string constraints, string meta, string warning)
+    {
+        var env = new Env(FakeSourceColumnProbe.Knowing("customer_note"));
+        env.Tables.Add(env.Table with { PrimaryKeyColumns = ["id"], Table = env.Table.Table with { DbtUniqueId = "model.shop.orders" } });
+        env.ModelKeys = (constraints, meta);
+
+        var result = await env.SyncAsync(("id", "integer"), ("customer_note", "text"));
+
+        result.AddedColumnsCount.ShouldBe(1);
+        env.Table.PrimaryKeyColumns.ShouldBe(["id"]);
+        env.Table.Indexes.ShouldBeEmpty();
+        result.Warnings.ShouldContain(w => w.Contains(warning, StringComparison.Ordinal) && w.Contains(DbtSyncReasonCodes.KeyUndecidedColumn, StringComparison.Ordinal));
+
+        (await env.GovernAsync("""{ "masking_rule": "none" }""")).Success.ShouldBeTrue();
+        await env.SyncAsync(("id", "integer"), ("customer_note", "text"));
+        env.Table.PrimaryKeyColumns.Concat(env.Table.Indexes.SelectMany(i => i.Columns)).ShouldContain("customer_note");
     }
 
     [Fact]
@@ -133,6 +175,7 @@ public sealed class DbtSyncNewColumnsTests
     [InlineData("""{ "sensitivity": "HIGH" }""", "REDACT")]
     [InlineData("""{ "sensitivity": "NORMAL" }""", null)]
     [InlineData("""{ "masking_rule": "none" }""", null)]
+    [InlineData("""{ "masking_rule": false }""", null)]
     [InlineData("""{ "masking_rule": "none", "sensitivity": "HIGH" }""", "REDACT")]
     public async Task Governance_import_decides_the_column(string declaration, string? rule)
     {
@@ -142,6 +185,8 @@ public sealed class DbtSyncNewColumnsTests
         var result = await env.GovernAsync(declaration);
 
         result.Success.ShouldBeTrue(result.ErrorMessage);
+        result.ReleasedColumnsCount.ShouldBe(rule is null ? 1 : 0);
+        result.ReleasedColumns.ShouldBe(rule is null ? [new DbtReleasedColumn("sales.dbo.orders", "customer_note")] : []);
         if (rule is null)
         {
             env.Table.ColumnMaskingRules.ShouldNotContainKey("customer_note");
@@ -165,21 +210,41 @@ public sealed class DbtSyncNewColumnsTests
     [InlineData("""{ "description": "A note" }""", false)]
     [InlineData("""{ "sensitivity": "" }""", false)]
     [InlineData("""{ "sensitivity": null }""", false)]
+    [InlineData("""{ "masking_rule": null }""", false)]
+    [InlineData("""{ "masking_rule": "" }""", false)]
+    [InlineData("""{ "masking_rule": "  " }""", false)]
+    [InlineData("""{ "masking_rule": null, "sensitivity": null, "description": "A note" }""", false)]
+    [InlineData("""{ "masking_rule": null }""", true)]
     [InlineData("""{ "description": "A note" }""", true)]
     public async Task Governance_import_that_says_nothing_about_protection_leaves_the_column_undecided(string declaration, bool replace)
     {
         var env = new Env(FakeSourceColumnProbe.Knowing("customer_note"));
         await env.SyncAsync(("customer_note", "text"));
 
-        (await env.GovernAsync(declaration, replace: replace)).Success.ShouldBeTrue();
+        var result = await env.GovernAsync(declaration, replace: replace);
 
+        result.Success.ShouldBeTrue();
+        result.ReleasedColumns.ShouldBeEmpty();
         env.Rule("customer_note").AwaitingDecision.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Governance_import_ignores_a_column_it_does_not_know_when_it_declares_nothing_for_it()
+    {
+        var env = new Env(FakeSourceColumnProbe.Knowing());
+
+        var result = await env.GovernAsync("""{ "masking_rule": null, "sensitivity": "" }""");
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+        result.Warnings.ShouldContain(w => w.Contains("customer_note", StringComparison.Ordinal) && w.Contains("ignored", StringComparison.Ordinal));
     }
 
     [Theory]
     [InlineData(SourceColumnProbeStatus.Answered, "customer_note", DbtUnknownColumnCodes.AwaitsSync, true)]
     [InlineData(SourceColumnProbeStatus.Answered, "other", DbtUnknownColumnCodes.Unknown, false)]
     [InlineData(SourceColumnProbeStatus.Unavailable, "customer_note_", DbtUnknownColumnCodes.Unverified, false)]
+    [InlineData(SourceColumnProbeStatus.Delegated, "", DbtUnknownColumnCodes.NotSynced, false)]
+    [InlineData(SourceColumnProbeStatus.GrantedInUnityCatalog, "", DbtUnknownColumnCodes.NotSynced, false)]
     public async Task Governance_dry_run_tells_a_column_of_the_next_sync_from_an_unknown_one(SourceColumnProbeStatus status, string known, string code, bool passes)
     {
         var env = new Env(new FakeSourceColumnProbe(status, known));
@@ -212,6 +277,9 @@ public sealed class DbtSyncNewColumnsTests
         public InMemoryTableMetadataRepository Tables { get; }
 
         public TableMetadata Table => Tables.Peek(Orders)!;
+
+        /// <summary>The constraints and the meta of the table as a model; without it the manifest declares the table as a source.</summary>
+        public (string Constraints, string Meta)? ModelKeys { get; set; }
 
         public MaskingRule Rule(string column) => Table.ColumnMaskingRules[column];
 
@@ -249,14 +317,22 @@ public sealed class DbtSyncNewColumnsTests
 
         public Task<DbtSyncResult> SyncAsync(string meta, params (string Name, string Type)[] columns) => SyncAsync(false, meta, columns);
 
-        public async Task<DbtSyncResult> SyncAsync(bool dryRun, string? meta, params (string Name, string Type)[] columns)
+        public Task<DbtSyncResult> SyncAsync(bool dryRun, string? meta, params (string Name, string Type)[] columns) => SyncAsync(dryRun, meta, Caller, columns);
+
+        public async Task<DbtSyncResult> SyncAsync(bool dryRun, string? meta, DbtGovernanceImportCaller caller, params (string Name, string Type)[] columns)
         {
             var declared = string.Join(",", columns.Select(c =>
                 $"{JsonSerializer.Serialize(c.Name)}: {{ \"name\": {JsonSerializer.Serialize(c.Name)}, \"data_type\": {JsonSerializer.Serialize(c.Type)}, \"meta\": {meta ?? "{}"} }}"));
             var manifest = "{ \"metadata\": { \"dbt_version\": \"1.8.0\" }, \"nodes\": {}, \"sources\": { \"source.shop.raw.orders\": { \"name\": \"orders\", \"identifier\": \"orders\", "
                 + "\"source_name\": \"raw\", \"database\": \"sales\", \"schema\": \"dbo\", \"resource_type\": \"source\", \"meta\": {}, \"columns\": {" + declared + "} } } }";
+            if (ModelKeys is var (constraints, tableMeta))
+            {
+                manifest = "{ \"metadata\": { \"dbt_version\": \"1.8.0\" }, \"sources\": {}, \"nodes\": { \"model.shop.orders\": { \"name\": \"orders\", \"resource_type\": \"model\", \"database\": \"sales\", "
+                    + "\"schema\": \"dbo\", \"config\": { \"materialized\": \"table\" }, \"depends_on\": { \"nodes\": [] }, \"meta\": " + tableMeta + ", " + constraints + ", \"columns\": {" + declared + "} } } }";
+            }
+
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
-            return await _service.IngestManifestStreamAsync(stream, Caller, dryRun);
+            return await _service.IngestManifestStreamAsync(stream, caller, dryRun);
         }
 
         public async Task<DbtGovernanceSyncResult> GovernAsync(string column, bool dryRun = false, bool replace = false)

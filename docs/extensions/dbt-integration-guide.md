@@ -81,24 +81,35 @@ The sync audit record carries `renamed_count`, `orphaned_count`, `update_display
 
 A column that the manifest declares and an existing catalog table does not have is added by the sync, with its name, data type (`string` when the manifest names none), description, title and meta. The sync never removes a column.
 
-**The source decides whether the column exists.** Before it adds a column, the sync (dry run included) selects it from the table by a key that is NULL, so no row is read. The added columns are listed in `addedColumns` (`table`, `column`, `dataType`) with `addedColumnsCount` and `addedColumnsTruncated`, all others in `skippedColumns` (`table`, `column`, `reason`) with `skippedColumnsCount` and `skippedColumnsTruncated` (at most 500 items each). A skipped column does not fail the sync; the next sync asks again.
+**What the first sync with new columns changes.** `SELECT *`, exports, data products over `SELECT *` and the GraphQL schema get the added columns, masked. A channel that hands out a whole table unprocessed cannot mask, so Envoy `ext_authz` refuses a table with an undecided column until every new column is decided; the sync cannot see which tables are read that way. Lakehouse tables served as files are not affected: they get no columns (`DATA_SOURCE_NOT_SQL`). Use `?dryRun=true` to see the columns first. With `?addColumns=false` the sync adds none, asks no source and reports every missing column with the reason `NOT_REQUESTED`; everything else of the manifest is applied as usual. The flag accepts exactly one `true` or `false` (default `true`); any other value is `400 INVALID_QUERY`.
+
+**Tables that get no column.** Where a mask would only take the table away from its readers, the sync leaves the table as it is and reports the column: in a source with `EnforcementMode` `Delegated`, which protects its tables itself, and for a table that Autheris has granted in Unity Catalog, because that grant shows the whole physical table with or without a catalog entry for the column. To register the column of a granted table all the same, revoke the provisioned grants and sync again, or upload the definition of the table with the column.
+
+**The source decides whether the column exists.** Before it adds a column, the sync (dry run included) selects it from the table with a condition that is always false, so the source checks the name and reads no row. This opens a connection to the source and can start a stopped warehouse. The added columns are listed in `addedColumns` (`table`, `column`, `dataType`) with `addedColumnsCount` and `addedColumnsTruncated`, all others in `skippedColumns` (`table`, `column`, `reason`) with `skippedColumnsCount` and `skippedColumnsTruncated` (at most 500 items each). A skipped column does not fail the sync. The next sync asks again, because the source may have the column by then.
 
 | `reason` | Meaning |
 | :--- | :--- |
 | `COLUMN_NOT_IN_SOURCE` | The source has no such column in this spelling, for example because of a typing error, or because the release of the source is not deployed yet. |
-| `SOURCE_UNAVAILABLE` | The source could not be reached. A source that does not answer once is not asked again in the same sync. |
-| `SOURCE_REFUSED` | The source refused the question (no such table, no permission on the column, a measure of a metric view), or the column has the name of its table, which some sources read as the whole row. |
+| `SOURCE_UNAVAILABLE` | The source could not be reached. It is not asked again in the same sync. |
+| `SOURCE_TIMEOUT` | The source did not answer in time (`CommandTimeoutSeconds`) for this table. Other tables are still asked; after three in a row the source counts as unavailable for the rest of the sync. |
+| `QUESTION_LIMIT` | The sync has sent 2000 statements to its sources. Columns that the source did not know cost the most. |
+| `NOT_REQUESTED` | The sync ran with `addColumns=false`. |
+| `DELEGATED_SOURCE` | The source protects the table itself. |
+| `UNITY_CATALOG_GRANT` | Autheris has granted the table in Unity Catalog. |
+| `SOURCE_REFUSED` | The source refused the question (no such table, no permission on the table or on this column, a measure of a metric view), or the column has the name of its table, which some sources read as the whole row. |
 | `DATA_SOURCE_NOT_SQL` | The table is not read through a SQL connection. |
 | `INVALID_IDENTIFIER`, `INVALID_DATA_TYPE` | The name is not a plain SQL identifier of at most 128 characters, or the data type is longer than 256 characters. |
 | `COLUMN_LIMIT` | The table would have more than 1000 columns, or the sync would add more than 10000. None of the new columns of that table is added then. |
 
 Names are compared without regard to case, so a column that differs from a stored one only in case is the stored one.
 
-**An added column is masked until somebody decides about it.** The sync writes the column and its mask (a `REDACT` masking rule marked as awaiting a decision) in one transaction, so no reader of any replica sees the column without it. Until the decision, no grant, unmask grant or access profile shows the clear value, whether it covers the whole table or names the column. Only an active owner grant reads it, as it reads every masked column. Filters, grouping and sorting on the column are refused as on any masked column, and channels that hand out a table unprocessed refuse the table. Classifications and protection classes in the manifest are stored as usual but do not release the column, and neither does a later sync.
+**An added column is masked until somebody decides about it.** The sync writes the column and its mask (a `REDACT` masking rule marked as awaiting a decision) in one transaction, so no reader of any replica sees the column without it. Until the decision, no grant, unmask grant or access profile shows the clear value, whether it covers the whole table or names the column. Only an active owner grant reads it, as it reads every masked column. Filters, grouping and sorting on the column are refused as on any masked column, and channels that hand out a table unprocessed refuse the table. Classifications and protection classes in the manifest are stored as usual but do not release the column, and neither does a later sync. An approved request for clear values has no effect before the decision either; the catalog says so in the `warnings` of the table.
+
+A declared key or index that contains an undecided column is not taken over (warning `KEY_UNDECIDED_COLUMN`), and the stored key stays. The first sync after the decision takes it over.
 
 A decision is one of these:
 
-- A governance import that declares the column. A `masking_rule` replaces the mask, also by a weaker rule. A `sensitivity` of `CONFIDENTIAL` or higher keeps the mask as an ordinary one. A lower `sensitivity`, or `"masking_rule": "none"`, removes it. An entry with neither of them decides nothing.
+- A governance import that declares the column. A `masking_rule` replaces the mask, also by a weaker rule. A `sensitivity` of `CONFIDENTIAL` or higher keeps the mask as an ordinary one. A lower `sensitivity`, or `"masking_rule": "none"` (or `false`), removes it. An entry with neither of them decides nothing, and a property that is `null` or blank counts as not there. The response lists the columns whose mask was removed in `releasedColumns` (`table`, `column`; at most 500 items) with `releasedColumnsCount`.
 - A mask override for the column: one that applies to every classification replaces the mask, and removing the global one removes it ([F-GOV-13](../features/f-gov-13-data-classification-and-pii-governance.md)).
 - A classification or protection of the column by a steward, or an approved classification proposal. The mask then stays as an ordinary one.
 - An approved masking proposal of the dbt sync.
@@ -112,10 +123,11 @@ After the decision the usual rules apply: unmask grants and released columns cou
 | `COLUMN_AWAITS_SYNC` | The source has the column. The next manifest sync that declares it adds it. | accepted, with a warning; the rest of the entry is checked as if the column existed | refused |
 | `COLUMN_UNKNOWN` | Neither the catalog nor the source has it. | refused | refused |
 | `COLUMN_UNVERIFIED` | The source could not be asked. | refused | refused |
+| `COLUMN_NOT_SYNCED` | The sync adds no columns to this table (see "Tables that get no column"). | refused | refused |
 
 So a pipeline needs no special case: change the source, run both dry runs, then the sync, then the governance import. The dry run of the governance import does not know the manifest. If the manifest does not declare the column, the dry run accepts it and the import refuses it; compare `unknownColumns` with `addedColumns` of the dry run of the sync to see that earlier.
 
-The sync audit record carries the numbers of added and skipped columns (`new_fields_count`, `skipped_fields_count`) and the tables that got one (`new_fields_tables`, at most 100), but no column names.
+The sync audit record carries the numbers of added and skipped columns (`new_fields_count`, `skipped_fields_count`) and the tables that got one (`new_fields_tables`, at most 100), but no column names, and whether columns were to be added (`add_new_fields`). The audit record of the governance import names the columns whose mask it removed (`released_fields`, at most 500, and `released_fields_count`).
 
 ### Semantic manifest import
 

@@ -199,6 +199,7 @@ internal static partial class DbtEndpoints
     }
 
     private const int MaxAuditedCreatedTables = 100;
+    private const int MaxAuditedReleasedColumns = 500;
     private const int MaxAuditedWarnings = 50;
     private const int MaxAuditedWarningLength = 512;
     private const int LargeSyncCompactionThreshold = 500;
@@ -336,7 +337,8 @@ internal static partial class DbtEndpoints
         bool dryRun,
         bool rebindOrphaned = false,
         bool updateDisplayNames = false,
-        bool deactivateOrphaned = false)
+        bool deactivateOrphaned = false,
+        bool addColumns = true)
     {
         if (context.Features.Get<AuditContext>() is not { } auditContext)
         {
@@ -354,6 +356,7 @@ internal static partial class DbtEndpoints
             : created.ToArray();
         auditContext.AdditionalDetails["created_tables_truncated"] = created.Count > MaxAuditedCreatedTables;
         auditContext.AdditionalDetails["skipped_items_count"] = result?.SkippedItems.Count ?? 0;
+        auditContext.AdditionalDetails["add_new_fields"] = addColumns;
         auditContext.AdditionalDetails["new_fields_count"] = result?.AddedColumnsCount ?? 0;
         auditContext.AdditionalDetails["new_fields_tables"] = (result?.AddedColumns ?? []).Select(static c => c.Table).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxAuditedCreatedTables).ToArray();
         auditContext.AdditionalDetails["skipped_fields_count"] = result?.SkippedColumnsCount ?? 0;
@@ -380,6 +383,17 @@ internal static partial class DbtEndpoints
         auditContext.AdditionalDetails["deprecation_warnings_truncated"] =
             result?.DeprecationWarningsTruncated ?? deprecationWarnings.Count > MaxAuditedCreatedTables;
         auditContext.AdditionalDetails["legacy_protection_tokens"] = ExtractLegacyProtectionTokens(deprecationWarnings);
+    }
+
+    /// <summary>The columns a governance import released go into the audit entry by name (capped), so it shows who made them readable.</summary>
+    private static void WriteReleasedColumnsAudit(HttpContext context, DbtGovernanceSyncResult result, bool dryRun)
+    {
+        if (context.Features.Get<AuditContext>() is { } auditContext)
+        {
+            auditContext.AdditionalDetails["dry_run"] = dryRun;
+            auditContext.AdditionalDetails["released_fields_count"] = result.ReleasedColumnsCount;
+            auditContext.AdditionalDetails["released_fields"] = result.ReleasedColumns.Take(MaxAuditedReleasedColumns).Select(static c => $"{c.Table}.{c.Column}").ToArray();
+        }
     }
 
     internal static async Task<IResult> HandleGovernanceAsync(
@@ -452,6 +466,7 @@ internal static partial class DbtEndpoints
                     try
                     {
                         var result = await dbtService.IngestGovernanceStreamAsync(payload.Stream, caller, dryRun, replace, context.RequestAborted);
+                        WriteReleasedColumnsAudit(context, result, dryRun);
                         return result.Success ? Results.Ok(result) : Results.BadRequest(result);
                     }
                     catch (DbtManifestSubtreeTooLargeException ex)
@@ -518,8 +533,7 @@ internal static partial class DbtEndpoints
         }
 
         var rebindOrphaned = false;
-        if (context.Request.Query.TryGetValue("rebindOrphaned", out var rebindRaw) &&
-            !string.IsNullOrWhiteSpace(rebindRaw))
+        if (context.Request.Query.TryGetValue("rebindOrphaned", out var rebindRaw) && !string.IsNullOrWhiteSpace(rebindRaw))
         {
             if (!bool.TryParse(rebindRaw.ToString(), out rebindOrphaned))
             {
@@ -531,11 +545,12 @@ internal static partial class DbtEndpoints
         }
 
         if (!TryParseStrictFlag(context, "updateDisplayNames", out var updateDisplayNames) ||
-            !TryParseStrictFlag(context, "deactivateOrphaned", out var deactivateOrphaned))
+            !TryParseStrictFlag(context, "deactivateOrphaned", out var deactivateOrphaned) ||
+            !TryParseStrictFlag(context, "addColumns", out var addColumns, absent: true))
         {
             return requestContext.BadRequest(
                 "INVALID_QUERY",
-                "Query parameters 'updateDisplayNames' and 'deactivateOrphaned' must be 'true' or 'false'.",
+                "Query parameters 'updateDisplayNames', 'deactivateOrphaned' and 'addColumns' must be 'true' or 'false'.",
                 context);
         }
 
@@ -592,7 +607,7 @@ internal static partial class DbtEndpoints
             IsDataOwner: Autheris.Application.Security.ControlPlanePrivileges.HoldsGovernanceAdminRole(context.User),
             RebindOrphaned: rebindOrphaned,
             UpdateDisplayNames: updateDisplayNames,
-            DeactivateOrphaned: deactivateOrphaned);
+            DeactivateOrphaned: deactivateOrphaned, AddColumns: addColumns);
 
         DbtSyncResult? syncResult = null;
         try
@@ -653,17 +668,17 @@ internal static partial class DbtEndpoints
         }
         finally
         {
-            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned, updateDisplayNames, deactivateOrphaned);
+            WriteSyncAudit(context, syncResult, dryRun, rebindOrphaned, updateDisplayNames, deactivateOrphaned, addColumns);
         }
     }
 
     /// <summary>
-    /// An opt-in flag of the sync: absent is false; a present value must be exactly one 'true' or 'false' (case-insensitive). An empty,
+    /// A flag of the sync: without it <paramref name="absent"/> applies; a present value must be exactly one 'true' or 'false' (case-insensitive). An empty,
     /// repeated or other value is invalid, so a typo never silently runs the sync without (or with) the requested change.
     /// </summary>
-    private static bool TryParseStrictFlag(HttpContext context, string name, out bool value)
+    private static bool TryParseStrictFlag(HttpContext context, string name, out bool value, bool absent = false)
     {
-        value = false;
+        value = absent;
         if (!context.Request.Query.TryGetValue(name, out var raw))
         {
             return true;

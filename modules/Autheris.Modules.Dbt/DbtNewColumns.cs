@@ -12,15 +12,15 @@ using Autheris.Domain.Model;
 /// <summary>
 /// The columns of one sync run that the manifest declares and an existing catalog table does not have. A column is added when its source
 /// knows it, always together with the mask of an undecided column (<see cref="MaskingRule.ForUndecidedColumn"/>) in the same catalog write;
-/// every other one is reported with a fixed reason.
+/// every other one is reported with a fixed reason. With <paramref name="add"/> false none is added and no source is asked.
 /// </summary>
-internal sealed class DbtNewColumns(ISourceColumnProbe probe)
+internal sealed class DbtNewColumns(ISourceColumnProbe probe, bool add = true)
 {
     private const int MaxReported = 500;
     private const int MaxAddedPerRun = 10_000;
     private const int MaxDataTypeLength = 256;
 
-    private readonly HashSet<string> _unavailableSources = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SourceColumnProbeRun _run = new();
     private readonly List<DbtSyncAddedColumn> _added = [];
     private readonly List<DbtSyncSkippedColumn> _skipped = [];
     private int _addedTotal;
@@ -41,7 +41,8 @@ internal sealed class DbtNewColumns(ISourceColumnProbe probe)
         var fits = table.Columns.Count + declared.Count <= DbtCatalogTableFactory.MaxColumnsPerTable && _addedTotal + declared.Count <= MaxAddedPerRun;
         foreach (var column in declared)
         {
-            var reason = !DbtCatalogTableFactory.IsValidCatalogIdentifier(column.Name) ? DbtSyncSkipReasons.InvalidIdentifier
+            var reason = !add ? DbtSyncSkipReasons.NotRequested
+                : !DbtCatalogTableFactory.IsValidCatalogIdentifier(column.Name) ? DbtSyncSkipReasons.InvalidIdentifier
                 : column.DataType?.Trim().Length > MaxDataTypeLength ? DbtSyncSkipReasons.InvalidDataType
                 : !fits ? DbtSyncSkipReasons.ColumnLimit
                 : null;
@@ -60,17 +61,21 @@ internal sealed class DbtNewColumns(ISourceColumnProbe probe)
             return table;
         }
 
-        var answer = await AskAsync(table, candidates.ConvertAll(static c => c.Name), ct).ConfigureAwait(false);
+        var answer = await probe.ProbeAsync(table, candidates.ConvertAll(static c => c.Name), _run, ct).ConfigureAwait(false);
         var columns = new List<TableColumn>();
         foreach (var column in candidates)
         {
             if (!answer.Known.Contains(column.Name))
             {
-                Skip(table, column.Name, answer.Status switch
+                Skip(table, column.Name, answer.Refused.Contains(column.Name) ? DbtSyncSkipReasons.SourceRefused : answer.Status switch
                 {
                     SourceColumnProbeStatus.Answered => DbtSyncSkipReasons.ColumnNotInSource,
                     SourceColumnProbeStatus.NotSql => DbtSyncSkipReasons.DataSourceNotSql,
                     SourceColumnProbeStatus.Refused => DbtSyncSkipReasons.SourceRefused,
+                    SourceColumnProbeStatus.TimedOut => DbtSyncSkipReasons.SourceTimeout,
+                    SourceColumnProbeStatus.LimitReached => DbtSyncSkipReasons.QuestionLimit,
+                    SourceColumnProbeStatus.Delegated => DbtSyncSkipReasons.DelegatedSource,
+                    SourceColumnProbeStatus.GrantedInUnityCatalog => DbtSyncSkipReasons.UnityCatalogGrant,
                     _ => DbtSyncSkipReasons.SourceUnavailable
                 });
                 continue;
@@ -125,24 +130,6 @@ internal sealed class DbtNewColumns(ISourceColumnProbe probe)
         }
 
         return table with { Columns = [.. table.Columns, .. columns], ColumnMaskingRules = rules };
-    }
-
-    /// <summary>A source that did not answer once is not asked again in the same run, so a sync waits for it at most once.</summary>
-    private async Task<SourceColumnProbeResult> AskAsync(TableMetadata table, IReadOnlyCollection<string> columns, CancellationToken ct)
-    {
-        var source = string.IsNullOrWhiteSpace(table.Table.SourceName) ? table.Identifier.Domain : table.Table.SourceName;
-        if (_unavailableSources.Contains(source))
-        {
-            return SourceColumnProbeResult.None(SourceColumnProbeStatus.Unavailable);
-        }
-
-        var answer = await probe.ProbeAsync(table, columns, ct).ConfigureAwait(false);
-        if (answer.Status == SourceColumnProbeStatus.Unavailable)
-        {
-            _unavailableSources.Add(source);
-        }
-
-        return answer;
     }
 
     private void Skip(TableMetadata table, string column, string reason)

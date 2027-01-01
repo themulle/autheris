@@ -296,6 +296,9 @@ public sealed record DbtSyncAddedColumn(string Table, string Column, string Data
 /// <summary>A column of the manifest that an existing catalog table does not have and that was not added, with a fixed reason code.</summary>
 public sealed record DbtSyncSkippedColumn(string Table, string Column, string Reason);
 
+/// <summary>A column a governance import released: nobody had decided about it, and the import removed its mask (in dry run: would remove).</summary>
+public sealed record DbtReleasedColumn(string Table, string Column);
+
 /// <summary>A column a governance import protects although the catalog table does not have it, with a code of <see cref="DbtUnknownColumnCodes"/>.</summary>
 public sealed record DbtUnknownColumn(string Table, string Column, string Code);
 
@@ -310,6 +313,9 @@ public static class DbtUnknownColumnCodes
 
     /// <summary>The catalog does not have the column and the source could not be asked.</summary>
     public const string Unverified = "COLUMN_UNVERIFIED";
+
+    /// <summary>The catalog does not have the column, and the manifest sync adds no columns to this table.</summary>
+    public const string NotSynced = "COLUMN_NOT_SYNCED";
 }
 
 /// <summary>Catalog entry whose recorded <c>dbt_unique_id</c> was rebound to a renamed dbt model or source (in dry run: would be rebound).</summary>
@@ -354,6 +360,21 @@ public static class DbtSyncSkipReasons
 
     /// <summary>Column: the table or the run would exceed the number of columns.</summary>
     public const string ColumnLimit = "COLUMN_LIMIT";
+
+    /// <summary>Column: the sync was asked not to add columns.</summary>
+    public const string NotRequested = "NOT_REQUESTED";
+
+    /// <summary>Column: the source did not answer in time for this table.</summary>
+    public const string SourceTimeout = "SOURCE_TIMEOUT";
+
+    /// <summary>Column: the sync has used up the statements it may ask its sources.</summary>
+    public const string QuestionLimit = "QUESTION_LIMIT";
+
+    /// <summary>Column: the source protects the table itself, so the gateway could not mask the column.</summary>
+    public const string DelegatedSource = "DELEGATED_SOURCE";
+
+    /// <summary>Column: Autheris granted the table in Unity Catalog, and a masked column would withdraw the grant.</summary>
+    public const string UnityCatalogGrant = "UNITY_CATALOG_GRANT";
 }
 
 /// <summary>Fixed reason codes emitted when dbt tests, keys, or vanished relations are skipped or cleared (no manifest free text).</summary>
@@ -365,6 +386,7 @@ public static class DbtSyncReasonCodes
     public const string KeyDefinitionCleared = "KEY_DEFINITION_CLEARED";
     public const string KeyInvalidColumns = "KEY_INVALID_COLUMNS";
     public const string KeyUnknownColumn = "KEY_UNKNOWN_COLUMN";
+    public const string KeyUndecidedColumn = "KEY_UNDECIDED_COLUMN";
     public const string KeyInvalidDirection = "KEY_INVALID_DIRECTION";
     public const string KeyInvalidName = "KEY_INVALID_NAME";
     public const string KeyDuplicateIndex = "KEY_DUPLICATE_INDEX";
@@ -408,5 +430,10 @@ public sealed record DbtGovernanceSyncResult(
 {
     /// <summary>Protected columns of the payload that the catalog table does not have, each with a fixed code (capped).</summary>
     public IReadOnlyList<DbtUnknownColumn> UnknownColumns { get; init; } = Array.Empty<DbtUnknownColumn>();
+
+    /// <summary>The columns whose mask of an undecided column the import removed (capped).</summary>
+    public IReadOnlyList<DbtReleasedColumn> ReleasedColumns { get; init; } = Array.Empty<DbtReleasedColumn>();
+
+    public int ReleasedColumnsCount { get; init; }
 }
 

@@ -13,7 +13,7 @@ public sealed class FakeSourceColumnProbe(SourceColumnProbeStatus status, params
 
     public List<IReadOnlyCollection<string>> Questions { get; } = [];
 
-    public Task<SourceColumnProbeResult> ProbeAsync(TableMetadata table, IReadOnlyCollection<string> columns, CancellationToken ct = default)
+    public Task<SourceColumnProbeResult> ProbeAsync(TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, CancellationToken ct = default)
     {
         Questions.Add(columns);
         return Task.FromResult(new SourceColumnProbeResult(

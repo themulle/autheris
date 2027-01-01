@@ -241,7 +241,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var removedColumnMetaKeys = new List<DbtRemovedColumnMetaKey>();
         var removedColumnClassifications = new List<DbtRemovedColumnClassification>();
         var columnRun = new ColumnSyncRun();
-        var newColumns = new DbtNewColumns(_columnProbe);
+        var newColumns = new DbtNewColumns(_columnProbe, caller.AddColumns);
         IReadOnlyList<DbtModelDefinition> allModels;
         IReadOnlyList<DbtRelationshipDefinition> relationships;
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
@@ -1224,7 +1224,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var warnings = new List<string>();
         var rejections = new List<string>();
         var pendingUpserts = new List<TableMetadata>();
-        var unknownColumns = new List<DbtUnknownColumn>();
+        var columnReport = new DbtGovernanceColumnReport();
         int updatedTables = 0;
         int updatedColumns = 0;
         int maskingRulesCount = 0;
@@ -1407,7 +1407,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 }
 
                 var payloadColumns = DbtGovernancePayloadColumns.Read(item, tableId, rejections);
-                existingMeta = await DbtGovernancePayloadColumns.ReconcileAsync(payloadColumns, existingMeta, _columnProbe, dryRun, rejections, warnings, unknownColumns, ct).ConfigureAwait(false);
+                existingMeta = await DbtGovernancePayloadColumns.ReconcileAsync(payloadColumns, existingMeta, _columnProbe, columnReport, dryRun, rejections, warnings, ct).ConfigureAwait(false);
                 var undecided = new DbtUndecidedColumns(existingMeta);
 
                 var updatedTable = existingMeta.Table with
@@ -1613,6 +1613,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 };
 
                 pendingUpserts.Add(updatedMetadata);
+                columnReport.AddReleased(tableId, undecided.Released);
                 updatedTables++;
             }
         }
@@ -1630,7 +1631,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             var summary = string.Join("; ", rejections.Take(listed)) +
                           (rejections.Count > listed ? $"; ... and {rejections.Count - listed} more" : string.Empty);
             warnings.AddRange(rejections);
-            return new DbtGovernanceSyncResult(
+            return columnReport.In(new DbtGovernanceSyncResult(
                 Success: false,
                 UpdatedTablesCount: 0,
                 UpdatedColumnsCount: 0,
@@ -1641,7 +1642,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 ErrorMessage: $"Governance import rejected: {rejections.Count} change(s) would remove or weaken masking rules " +
                               $"or lower a sensitivity. Nothing was applied; relaxations require the dbt proposal workflow. {summary}",
                 RemovedMaskingRulesCount: removedMaskingRulesCount,
-                RelaxedMaskingRulesCount: relaxedMaskingRulesCount) { UnknownColumns = unknownColumns };
+                RelaxedMaskingRulesCount: relaxedMaskingRulesCount), refused: true);
         }
 
         if (!dryRun && pendingUpserts.Count > 0)
@@ -1659,7 +1660,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         accessProfilesCount = saved.Profiles;
         var failedSaves = saved.Failed;
 
-        return new DbtGovernanceSyncResult(
+        return columnReport.In(new DbtGovernanceSyncResult(
             Success: failedSaves == 0,
             ErrorMessage: failedSaves == 0 ? null : $"{failedSaves} virtual filter(s) or access profile(s) could not be saved; the other governance changes were applied.",
             UpdatedTablesCount: updatedTables,
@@ -1669,8 +1670,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             AccessProfilesCount: accessProfilesCount,
             Warnings: warnings,
             RemovedMaskingRulesCount: removedMaskingRulesCount,
-            RelaxedMaskingRulesCount: relaxedMaskingRulesCount
-        ) { UnknownColumns = unknownColumns };
+            RelaxedMaskingRulesCount: relaxedMaskingRulesCount));
     }
 
     public async Task<DbtMetadataProposal> ApproveProposalAsync(Guid proposalId, string reviewedBy, CancellationToken ct = default)

@@ -125,6 +125,9 @@ public sealed class DbtNewColumnsPostgreSqlTests : IAsyncLifetime
             (await ReadAsync(_host, "SELECT id, customer_note FROM warehouse.public.orders")).ShouldContain("***");
             using var filtered = await Reader(_host).PostAsJsonAsync("/api/v1/sql", new { sql = $"SELECT id FROM warehouse.public.orders WHERE customer_note = '{Secret}'" });
             filtered.IsSuccessStatusCode.ShouldBeFalse("a masked column cannot be filtered on");
+            var plan1 = await DryRunAsync("SELECT id, customer_note FROM warehouse.public.orders");
+            (plan1.GetProperty("verdict").GetString(), plan1.GetProperty("maskedColumns")[0].GetProperty("column").GetString()).ShouldBe(("ALLOWED", "customer_note"));
+            (await DryRunAsync($"SELECT id FROM warehouse.public.orders WHERE customer_note = '{Secret}'")).GetProperty("verdict").GetString().ShouldBe("DENIED");
         }
 
         (await RuleAsync())!.AwaitingDecision.ShouldBeTrue();
@@ -153,6 +156,19 @@ public sealed class DbtNewColumnsPostgreSqlTests : IAsyncLifetime
         (await GovernAsync(Governance("note_b", """{ "sensitivity": "NORMAL" }"""))).Status.ShouldBe(HttpStatusCode.OK);
         (await RuleAsync("note_b")).ShouldBeNull();
         (await ReadAsync(_host, "SELECT note_b FROM warehouse.public.orders")).ShouldContain(Secret);
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task Sync_without_adding_columns_reports_them_only()
+    {
+        await ExecuteSourceAsync("ALTER TABLE public.orders ADD COLUMN customer_note TEXT");
+        var manifest = Manifest("id", "amount", "customer_note");
+
+        var result = await SyncAsync(manifest, query: "?addColumns=false");
+
+        result.GetProperty("addedColumnsCount").GetInt32().ShouldBe(0);
+        result.GetProperty("skippedColumns").EnumerateArray().ShouldHaveSingleItem().GetProperty("reason").GetString().ShouldBe("NOT_REQUESTED");
+        (await ColumnsAsync()).ShouldBe(["id", "amount"], ignoreOrder: true);
     }
 
     [RequiresContainerRuntimeFact]
@@ -203,9 +219,16 @@ public sealed class DbtNewColumnsPostgreSqlTests : IAsyncLifetime
         return client;
     }
 
-    private async Task<JsonElement> SyncAsync(string manifest, bool dryRun = false, WebApplicationFactory<Program>? host = null)
+    private async Task<JsonElement> DryRunAsync(string sql)
     {
-        var response = await Admin(host).PostAsync($"/api/v1/integrations/dbt/sync{(dryRun ? "?dryRun=true" : string.Empty)}", new StringContent(manifest, Encoding.UTF8, "application/json"));
+        var response = await Reader(_host).PostAsJsonAsync("/api/v1/sql", new { sql, dryRun = true });
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private async Task<JsonElement> SyncAsync(string manifest, bool dryRun = false, WebApplicationFactory<Program>? host = null, string? query = null)
+    {
+        var response = await Admin(host).PostAsync($"/api/v1/integrations/dbt/sync{query ?? (dryRun ? "?dryRun=true" : string.Empty)}", new StringContent(manifest, Encoding.UTF8, "application/json"));
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }

@@ -312,6 +312,9 @@ public sealed class DbtSyncOptInTests
     [InlineData("?deactivateOrphaned=1")]
     [InlineData("?deactivateOrphaned=")]
     [InlineData("?deactivateOrphaned=yes&dryRun=true")]
+    [InlineData("?addColumns=")]
+    [InlineData("?addColumns=0")]
+    [InlineData("?addColumns=false&addColumns=true")]
     public async Task Endpoint_OptInFlags_InvalidValue_Returns400AndServiceNotCalled(string query)
     {
         var recording = new RecordingSyncService();
@@ -370,12 +373,55 @@ public sealed class DbtSyncOptInTests
         details["deactivate_orphaned"].ShouldBe(false);
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("", true)]
+    [InlineData("?addColumns=true", true)]
+    [InlineData("?addColumns=False", false)]
+    public async Task Endpoint_AddColumns_IsOnUnlessTurnedOff(string query, bool expected)
+    {
+        var recording = new RecordingSyncService();
+        var ctx = HttpCtx(query);
+
+        var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
+        await result.ExecuteAsync(ctx);
+
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        recording.LastCaller!.AddColumns.ShouldBe(expected);
+        ctx.Features.Get<AuditContext>()!.AdditionalDetails["add_new_fields"].ShouldBe(expected);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Endpoint_Governance_AuditNamesTheReleasedColumns()
+    {
+        var service = new RecordingSyncService
+        {
+            NextGovernanceResult = new DbtGovernanceSyncResult(true, 1, 1, 0, 0, 0, [])
+            {
+                ReleasedColumns = [new DbtReleasedColumn("sales.dbo.orders", "customer_note")],
+                ReleasedColumnsCount = 1
+            }
+        };
+        var ctx = HttpCtx(string.Empty);
+
+        var result = await DbtEndpoints.HandleGovernanceAsync(ctx, new ModuleRequestContext(), service);
+        await result.ExecuteAsync(ctx);
+
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        var details = ctx.Features.Get<AuditContext>()!.AdditionalDetails;
+        details["released_fields"].ShouldBeOfType<string[]>().ShouldBe(["sales.dbo.orders.customer_note"]);
+        details["released_fields_count"].ShouldBe(1);
+        details["dry_run"].ShouldBe(false);
+    }
+
     private sealed class RecordingSyncService : IDbtMetadataIngestionService
     {
         public int Calls { get; private set; }
         public DbtGovernanceImportCaller? LastCaller { get; private set; }
         public bool LastDryRun { get; private set; }
         public DbtSyncResult NextResult { get; init; } = new(true, 0, 0, 0, []);
+        public DbtGovernanceSyncResult? NextGovernanceResult { get; init; }
 
         public Task<DbtSyncResult> IngestManifestStreamAsync(Stream manifestStream, DbtGovernanceImportCaller caller, bool dryRun = false, CancellationToken ct = default)
         {
@@ -386,7 +432,7 @@ public sealed class DbtSyncOptInTests
         }
 
         public Task<DbtGovernanceSyncResult> IngestGovernanceStreamAsync(Stream governanceStream, DbtGovernanceImportCaller caller, bool dryRun = false, bool replace = false, CancellationToken ct = default) =>
-            throw new NotSupportedException();
+            NextGovernanceResult is { } result ? Task.FromResult(result) : throw new NotSupportedException();
         public Task<DbtMetadataProposal> ApproveProposalAsync(Guid proposalId, string reviewedBy, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<DbtMetadataProposal> RejectProposalAsync(Guid proposalId, string reviewedBy, CancellationToken ct = default) =>

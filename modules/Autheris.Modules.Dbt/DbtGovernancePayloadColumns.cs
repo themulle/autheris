@@ -16,8 +16,6 @@ using Autheris.Domain.Model;
 /// </summary>
 internal static class DbtGovernancePayloadColumns
 {
-    private const int MaxReported = 500;
-
     internal static Dictionary<string, JsonElement> Read(JsonElement item, TableIdentifier tableId, List<string> rejections)
     {
         var payloadColumns = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
@@ -48,10 +46,10 @@ internal static class DbtGovernancePayloadColumns
         Dictionary<string, JsonElement> payloadColumns,
         TableMetadata table,
         ISourceColumnProbe probe,
+        DbtGovernanceColumnReport report,
         bool dryRun,
         List<string> rejections,
         List<string> warnings,
-        List<DbtUnknownColumn> unknown,
         CancellationToken ct)
     {
         var tableId = table.Identifier;
@@ -67,7 +65,7 @@ internal static class DbtGovernancePayloadColumns
             return table;
         }
 
-        var answer = await probe.ProbeAsync(table, protects, ct).ConfigureAwait(false);
+        var answer = await probe.ProbeAsync(table, protects, report.Run, ct).ConfigureAwait(false);
         var awaited = new List<TableColumn>();
         foreach (var name in protects)
         {
@@ -86,7 +84,12 @@ internal static class DbtGovernancePayloadColumns
                     rejections.Add($"{column}: the source has the column, but the catalog does not yet; run the manifest sync that declares it first ({code}).");
                 }
             }
-            else if (answer.Status == SourceColumnProbeStatus.Answered)
+            else if (answer.Status is SourceColumnProbeStatus.Delegated or SourceColumnProbeStatus.GrantedInUnityCatalog)
+            {
+                code = DbtUnknownColumnCodes.NotSynced;
+                rejections.Add($"{column}: the table has no such column in the catalog and the manifest sync adds none to this table, so its declared protection cannot be applied ({code}).");
+            }
+            else if (answer.Status == SourceColumnProbeStatus.Answered && !answer.Refused.Contains(name))
             {
                 code = DbtUnknownColumnCodes.Unknown;
                 rejections.Add($"{column}: the table has no such column, so its declared protection cannot be applied ({code}).");
@@ -97,15 +100,48 @@ internal static class DbtGovernancePayloadColumns
                 rejections.Add($"{column}: the table has no such column in the catalog and its source could not be asked, so its declared protection cannot be applied ({code}).");
             }
 
-            if (unknown.Count < MaxReported)
-            {
-                unknown.Add(new DbtUnknownColumn(tableId.ToString(), DbtIdentifierSanitizer.ForLog(name), code));
-            }
+            report.AddUnknown(new DbtUnknownColumn(tableId.ToString(), DbtIdentifierSanitizer.ForLog(name), code));
         }
 
         return DbtNewColumns.With(table, awaited);
     }
 
     private static bool Protects(JsonElement value) =>
-        value.ValueKind == JsonValueKind.Object && (value.TryGetProperty("masking_rule", out _) || value.TryGetProperty("sensitivity", out _));
+        value.ValueKind == JsonValueKind.Object && (Declares(value, "masking_rule") || Declares(value, "sensitivity"));
+
+    /// <summary>A property that is null or blank declares nothing, like one that is not there.</summary>
+    private static bool Declares(JsonElement value, string property) =>
+        value.TryGetProperty(property, out var declared) &&
+        declared.ValueKind != JsonValueKind.Null &&
+        (declared.ValueKind != JsonValueKind.String || !string.IsNullOrWhiteSpace(declared.GetString()));
+}
+
+/// <summary>What a governance import did with columns the catalog did not have or nobody had decided about, over all its tables.</summary>
+internal sealed class DbtGovernanceColumnReport
+{
+    private const int MaxReported = 500;
+    private readonly List<DbtUnknownColumn> _unknown = [];
+    private readonly List<DbtReleasedColumn> _released = [];
+    private int _releasedTotal;
+
+    public SourceColumnProbeRun Run { get; } = new();
+
+    public void AddUnknown(DbtUnknownColumn column)
+    {
+        if (_unknown.Count < MaxReported)
+        {
+            _unknown.Add(column);
+        }
+    }
+
+    public void AddReleased(TableIdentifier table, IReadOnlyList<string> columns)
+    {
+        _releasedTotal += columns.Count;
+        _released.AddRange(columns.Take(MaxReported - _released.Count).Select(c => new DbtReleasedColumn(table.ToString(), c)));
+    }
+
+    /// <summary><paramref name="result"/> with the columns; a refused import released none.</summary>
+    public DbtGovernanceSyncResult In(DbtGovernanceSyncResult result, bool refused = false) => refused
+        ? result with { UnknownColumns = _unknown }
+        : result with { UnknownColumns = _unknown, ReleasedColumns = _released, ReleasedColumnsCount = _releasedTotal };
 }
