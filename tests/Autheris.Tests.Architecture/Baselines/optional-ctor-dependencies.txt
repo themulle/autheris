@@ -356,8 +356,6 @@ Autheris.Application.Sql.Endpoints.Services.SqlEndpointExecutionService|1
 Autheris.Application.Sql.Endpoints.Services.SqlEndpointLoader|2
 Autheris.Application.Sql.Federation.Conjuncts.ExtractedConjunct|1
 Autheris.Application.Sql.Federation.Pushdown.HttpOperationArgumentExtractionResult|2
-Autheris.Application.Sql.Federation.Subtrees.SubtreeCompiler.SubtreeRlsShaper|1
-Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan|1
 Autheris.Application.Sql.Functions.WebSqlFunctionReferenceService|4
 Autheris.Application.Sql.GovernedResultInfo|1
 Autheris.Application.Sql.Interfaces.GovernedSqlQueryRequest|1

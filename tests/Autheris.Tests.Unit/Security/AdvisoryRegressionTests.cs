@@ -39,7 +39,7 @@ using Xunit;
 
 /// <summary>
 /// Regression cases for the P0 advisories of the security lane (sub-package 1): one case per fix-list bullet.
-/// The bullets that need per-member column decisions inside the subtree planner are tracked by WP-SIMPL-21 / the Sql lane.
+/// The bullets that need per-member column decisions inside the cross-source planner are tracked by WP-SIMPL-21 / the Sql lane.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed partial class AdvisoryRegressionTests
@@ -207,7 +207,7 @@ public sealed partial class AdvisoryRegressionTests
         var decisions = tables.ToDictionary(t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-REG")], "TestAuth"));
-        var request = Autheris.Tests.Unit.TestDoubles.SubtreePlans.Request(engine, sql, tables, decisions);
+        var requests = new CrossSourcePlanner(engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, user).StagingRequests.Where(r => r.Metadata.Identifier.Domain == "pg").ToList();
 
         var connector = new StubAutherisConnector(
             "pg",
@@ -219,7 +219,7 @@ public sealed partial class AdvisoryRegressionTests
 
         var staging = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, audit,
             Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "sales", "hr"] } }), NullLogger<FederatedStagingService>.Instance);
-        await staging.StageAsync([request], user, new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
+        await staging.StageAsync(requests, user, new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
 
         var members = audit.Entries.Where(e => e.EventType == AuditEventTypes.WebSqlCrossSourceSourceRead).ToList();
         members.ShouldNotBeEmpty();

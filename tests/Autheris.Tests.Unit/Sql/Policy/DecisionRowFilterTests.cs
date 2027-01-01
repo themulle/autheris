@@ -7,7 +7,6 @@ using System.Threading;
 using Autheris.Application.DataSources.Services;
 using Autheris.Application.Policy;
 using Autheris.Application.Sql;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.Sql.Policy;
 using Autheris.Application.Sql.Security;
 using Autheris.Application.Sql.Services;
@@ -278,62 +277,6 @@ public sealed class DecisionRowFilterTests
         cts.Cancel();
         Should.Throw<OperationCanceledException>(() =>
             DecisionRowFilter.TryResolve(AllowedOrders("region = 'EU'"), SqlFunctionAllowlists.Ansi, out _, ct: cts.Token));
-    }
-
-    [Fact]
-    public void SubtreeCompiler_TypedPolicy_PreservesParameters_AndFailsClosedOnDriftOrUnknown()
-    {
-        var sql = "SELECT o.id FROM pg.public.orders o JOIN pg.public.order_items oi ON o.id = oi.order_id";
-        var analysis = Engine.Analyze(sql.AsMemory());
-        var ordersMeta = OrdersMeta();
-        var itemsMeta = ItemsMeta();
-        var tables = new List<ResolvedSourceTable>
-        {
-            new(analysis.ReferencedTables[0], ordersMeta.Identifier, ordersMeta, "pg"),
-            new(analysis.ReferencedTables[1], itemsMeta.Identifier, itemsMeta, "pg")
-        };
-        var (tree, _) = Engine.Parse(sql.AsMemory());
-        var subtree = SubtreeGraphPartitioner.Partition(
-            new SqlAstBuilder(new AstBuilderOptions { AllowedFunctions = SqlFunctionAllowlists.DuckDb }).BuildStatement(tree),
-            tables,
-            12).Subtrees.Single();
-
-        var typedDecision = AllowedOrders().WithAdditionalRowPolicy(TypedRegionPolicy("EU"));
-        var decisions = new Dictionary<TableIdentifier, TableAccessDecision>
-        {
-            [ordersMeta.Identifier] = typedDecision,
-            [itemsMeta.Identifier] = TableAccessDecision.Allowed(itemsMeta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
-        };
-
-        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User);
-        plan.Parameters.ShouldNotBeNull();
-        plan.Parameters.Values.ShouldContain("EU");
-
-        var driftedDecisions = new Dictionary<TableIdentifier, TableAccessDecision>(decisions)
-        {
-            [ordersMeta.Identifier] = typedDecision with { CombinedRowFilterSql = "region = 'US'" }
-        };
-        Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, driftedDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User))
-            .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
-
-        var unknownDecisions = new Dictionary<TableIdentifier, TableAccessDecision>(decisions)
-        {
-            [ordersMeta.Identifier] = AllowedOrders() with { RowPolicy = new UnknownRowPolicy(), CombinedRowFilterSql = null }
-        };
-        Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, unknownDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User))
-            .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
-
-        var otherTable = new ResolvedSourceTable(
-            new TableAccessTarget("other_db", "dbo", "other", "ot", "other_db.dbo.other"),
-            new TableIdentifier("crm", "dbo", "other"),
-            OrdersMeta() with { Identifier = new TableIdentifier("crm", "dbo", "other"), Table = new Table { SourceName = "crm", SchemaName = "dbo", TableName = "other", PhysicalDatabaseName = "db_crm" } },
-            "crm");
-        Should.Throw<GatewaySecurityException>(() => SubtreeCompiler.ValidatePolicyIsolation([tables[0], otherTable], driftedDecisions))
-            .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
-        Should.Throw<GatewaySecurityException>(() => SubtreeCompiler.ValidatePolicyIsolation([tables[0], otherTable], unknownDecisions))
-            .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
     }
 
     [Fact]

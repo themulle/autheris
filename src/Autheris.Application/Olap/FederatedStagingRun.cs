@@ -10,7 +10,7 @@ internal sealed record FederatedPendingAudit(string EventType, string TargetTabl
 
 /// <summary>
 /// #2005: one completed, budget-checked staging read whose audit records are not written yet. <paramref name="KeySetDrivingName"/>:
-/// the staging name under which a later key-set read finds this table (a subtree is never a driving table).
+/// the staging name under which a later key-set read finds this table.
 /// </summary>
 internal sealed record FederatedSourceRead(
     OlapTableSource Source,

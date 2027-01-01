@@ -13,7 +13,6 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Analysis;
 using Autheris.Application.Services;
 using Autheris.Application.Sql;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -215,86 +214,6 @@ public sealed class ExplainSubtreeEligibilityTests
         (result.Federation.Subtrees ?? []).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task Explain_SubtreeMembers_EqualCrossSourcePlannerPartition_ForSameDecisions()
-    {
-        const string sql =
-            "SELECT o.id, oi.item_name, c.region, s.status " +
-            "FROM sales.public.orders o " +
-            "JOIN sales.public.order_items oi ON o.id = oi.order_id " +
-            "JOIN sales.public.customers c ON o.customer_id = c.id " +
-            "JOIN inventory.dbo.stocks s ON oi.item_id = s.id";
-
-        var orders = CreateTable("sales", "public", "orders", ["id", "customer_id"]);
-        var items = CreateTable("sales", "public", "order_items", ["id", "order_id", "item_name", "item_id"]);
-        var customers = CreateTable(
-            "sales",
-            "public",
-            "customers",
-            ["id", "region", "ssn"],
-            masking: new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["ssn"] = new MaskingRule { RuleType = "REDACT" }
-            });
-        var stocks = CreateTable("inventory", "dbo", "stocks", ["id", "status"], DatabaseDialect.SqlServer);
-
-        var allTables = new[] { orders, items, customers, stocks };
-        var crossSourceOpts = new CrossSourceOptions { Enabled = true, MaxTablesPerSubtree = 5 };
-        var service = CreateService(
-            allTables,
-            [AllowConsent(orders), AllowConsent(items), AllowConsent(customers), AllowConsent(stocks)],
-            new GatewayOptions { WebSql = new WebSqlOptions { CrossSource = crossSourceOpts } });
-
-        var explainResult = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "parity")], Caller());
-
-        var sqlMeta = Engine.Analyze(sql.AsMemory());
-        var byId = allTables.ToDictionary(t => t.Identifier.ToString(), StringComparer.OrdinalIgnoreCase);
-        var resolved = sqlMeta.ReferencedTables
-            .Select(t =>
-            {
-                var cat = byId[t.FullName];
-                return new ResolvedSourceTable(t, cat.Identifier, cat, cat.Table.SourceName ?? cat.Identifier.Domain);
-            })
-            .ToList();
-
-        var decisions = new Dictionary<TableIdentifier, TableAccessDecision>
-        {
-            [orders.Identifier] = TableAccessDecision.Allowed(orders.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-            [items.Identifier] = TableAccessDecision.Allowed(items.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-            [customers.Identifier] = TableAccessDecision.Allowed(
-                customers.Identifier,
-                new Dictionary<string, ColumnAccessLevel>
-                {
-                    ["id"] = ColumnAccessLevel.Clear,
-                    ["region"] = ColumnAccessLevel.Clear,
-                    ["ssn"] = ColumnAccessLevel.Mask
-                },
-                hasUnconstrainedColumnAllow: false),
-            [stocks.Identifier] = TableAccessDecision.Allowed(stocks.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
-        };
-
-        var plan = new CrossSourcePlanner(Engine).Plan(
-            sql,
-            sqlMeta,
-            resolved,
-            decisions,
-            crossSourceOpts,
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
-
-        var plannerSubtreeMembers = plan.StagingRequests
-            .Where(r => r.Subtree != null)
-            .Select(r => r.Subtree!.MemberTables.Select(m => m.Metadata.Identifier.ToString()).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList())
-            .ToList();
-
-        var explainSubtreeMembers = (explainResult.Federation?.Subtrees ?? [])
-            .Select(s => s.MemberTables.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList())
-            .ToList();
-
-        explainSubtreeMembers.ShouldBe(plannerSubtreeMembers);
-        plannerSubtreeMembers.ShouldBeEmpty();
-        plan.StagingRequests.Count.ShouldBe(4);
-    }
-
     [Trait("Category", "Security")]
     [Fact]
     public async Task Explain_IneligibleMember_ExposesNoColumnOrReasonDetail()
@@ -346,11 +265,6 @@ public sealed class ExplainSubtreeEligibilityTests
     public async Task Explain_MissingDecision_TreatedAsIneligible()
     {
         var table = CreateTable("sales", "public", "orders", ["id"]);
-        var sqlTarget = Engine.Analyze("SELECT id FROM sales.public.orders".AsMemory()).ReferencedTables[0];
-        var resolved = new ResolvedSourceTable(sqlTarget, table.Identifier, table, "sales");
-
-        QueryAnalysisService.TryIsPushdownEligible(resolved, new Dictionary<TableIdentifier, TableAccessDecision>()).ShouldBeFalse();
-
         const string sql =
             "SELECT o.id, h.secret, s.status " +
             "FROM sales.public.orders o " +
@@ -375,14 +289,6 @@ public sealed class ExplainSubtreeEligibilityTests
         var orders = CreateTable("sales", "public", "orders", ["id", "customer_id"]);
         var customers = CreateTable("sales", "public", "customers", ["id", "region"]);
         var stocks = CreateTable("inventory", "dbo", "stocks", ["id", "status"], DatabaseDialect.SqlServer);
-
-        var sqlTarget = Engine.Analyze("SELECT id FROM sales.public.orders".AsMemory()).ReferencedTables[0];
-        var resolvedOrders = new ResolvedSourceTable(sqlTarget, orders.Identifier, orders, "sales");
-
-        QueryAnalysisService.TryIsPushdownEligible(
-            resolvedOrders,
-            _ => throw new InvalidOperationException("decision lookup fault"))
-            .ShouldBeFalse();
 
         var realResolver = new ConsentResolutionService();
         var throwingResolver = Substitute.For<IConsentResolutionService>();

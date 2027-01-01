@@ -423,7 +423,7 @@ public sealed partial class QueryAnalysisService
         /// <summary>Ownership flags per table cached for the effective principal within a request.</summary>
         public Dictionary<TableIdentifier, bool> OwnershipCache { get; } = new();
 
-        /// <summary>Per-table decisions captured during evaluation so SQL explain subtree partitioning mirrors execution.</summary>
+        /// <summary>Per-table decisions captured during evaluation so the analysis of a statement uses the same ones.</summary>
         public Dictionary<TableIdentifier, TableAccessDecision> TableDecisions { get; } = new();
     }
 
@@ -547,7 +547,6 @@ public sealed partial class QueryAnalysisService
         ref int? totalEstimatedRows,
         List<AnalyzedFederatedTable>? federatedTables = null,
         List<AnalyzedKeySetPushdown>? keySetPushdowns = null,
-        List<AnalyzedSubtree>? plannedSubtrees = null,
         List<CoLocatedGroupPlan>? coLocatedGroups = null,
         List<Autheris.Domain.Model.WebSqlIndexHint>? indexHints = null)
     {
@@ -572,11 +571,6 @@ public sealed partial class QueryAnalysisService
         if (keySetPushdowns != null && source.KeySetPushdowns.Count > 0)
         {
             keySetPushdowns.AddRange(source.KeySetPushdowns);
-        }
-
-        if (plannedSubtrees != null && source.Subtrees.Count > 0)
-        {
-            plannedSubtrees.AddRange(source.Subtrees);
         }
 
         if (coLocatedGroups != null && source.CoLocatedGroups.Count > 0)
@@ -638,7 +632,6 @@ public sealed partial class QueryAnalysisService
         public Dictionary<string, int> RootFieldCosts { get; } = new(StringComparer.Ordinal);
         public List<AnalyzedFederatedTable> FederatedTables { get; } = new();
         public List<AnalyzedKeySetPushdown> KeySetPushdowns { get; } = new();
-        public List<AnalyzedSubtree> Subtrees { get; } = new();
         public List<CoLocatedGroupPlan> CoLocatedGroups { get; } = new();
         public List<Autheris.Domain.Model.WebSqlIndexHint> IndexHints { get; } = new();
         public bool HasRowFilters { get; set; }

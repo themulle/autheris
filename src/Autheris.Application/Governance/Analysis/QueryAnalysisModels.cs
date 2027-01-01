@@ -233,8 +233,12 @@ public sealed record QueryAccessRequirementsReport(
 }
 
 /// <summary>
-/// Issue #122 / #123 / #124 / #132: Query federation, predicate pushdown, dynamic key-sets, same-source subtrees, and co-located group analysis.
+/// Issue #122 / #123 / #124 / #132: Query federation, predicate pushdown, dynamic key-sets and co-located group analysis.
 /// </summary>
+/// <param name="Tables">The tables read on their own.</param>
+/// <param name="KeySetPushdowns">The tables read by the keys of another one.</param>
+/// <param name="Subtrees">Always absent: joins run in the gateway. The member stays for clients that read it.</param>
+/// <param name="CoLocatedGroups">The co-located groups.</param>
 public sealed record QueryFederationAnalysis(
     IReadOnlyList<AnalyzedFederatedTable> Tables,
     IReadOnlyList<AnalyzedKeySetPushdown>? KeySetPushdowns = null,
@@ -258,7 +262,7 @@ public sealed record CoLocatedGroupPlan(
     bool SingleStatementExecuted);
 
 /// <summary>
-/// Issue #123: Analysis of planned same-source AST subtree pushdown.
+/// A join that runs at its source as a part of a federated statement. No statement has one.
 /// </summary>
 public sealed record AnalyzedSubtree(
     string SubtreeId,

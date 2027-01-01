@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Common;
 using Autheris.Application.DataSources.Connectors;
 using Autheris.Application.Services;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Connectors;
 using Autheris.Domain.Exceptions;
@@ -68,7 +67,7 @@ public sealed partial class FederatedStagingService
 
     private static bool ReadsProduct(StagingTableRequest req)
     {
-        var metadata = req.Subtree?.MemberTables[0].Metadata ?? req.Metadata;
+        var metadata = req.Metadata;
         return Autheris.Application.Products.ProductSource.IsProductSource(metadata.Identifier.Domain) ||
                Autheris.Application.Products.ProductSource.IsProductSource(metadata.Table.SourceName);
     }
@@ -77,7 +76,7 @@ public sealed partial class FederatedStagingService
     {
         if (batch.Count == 1)
         {
-            var read = await ReadSourceAsync(batch[0], run, ct).ConfigureAwait(false);
+            var read = await ReadTableAsync(batch[0], run, ct).ConfigureAwait(false);
             await RecordAuditAsync(read, run).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             Commit(read, run);
@@ -97,7 +96,7 @@ public sealed partial class FederatedStagingService
                 await throttle.WaitAsync(siblings.Token).ConfigureAwait(false);
                 try
                 {
-                    reads[index] = await ReadSourceAsync(batch[index], run, siblings.Token).ConfigureAwait(false);
+                    reads[index] = await ReadTableAsync(batch[index], run, siblings.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -226,9 +225,6 @@ public sealed partial class FederatedStagingService
         }
     }
 
-    private Task<FederatedSourceRead> ReadSourceAsync(StagingTableRequest req, FederatedStagingRun run, CancellationToken ct) =>
-        req.Subtree != null ? ReadSubtreeAsync(req, req.Subtree, run, ct) : ReadTableAsync(req, run, ct);
-
     /// <summary>Charges a read to the shared totals; the first breach fails the staging (and, in a batch, cancels the siblings).</summary>
     private void ChargeTotals(FederatedStagingRun run, int rows, long bytes)
     {
@@ -244,75 +240,6 @@ public sealed partial class FederatedStagingService
             _logger.LogWarning("Federated staging exceeded total byte limit: {Total} > {Max}", charge.TotalBytes, run.Budget.MaxTotalStagedBytes);
             throw new GatewaySecurityException($"Federated query exceeds maximum allowed total staged bytes of {run.Budget.MaxTotalStagedBytes}.", "TOTAL_BYTES_LIMIT_EXCEEDED");
         }
-    }
-
-    private async Task<FederatedSourceRead> ReadSubtreeAsync(StagingTableRequest req, SubtreeExecutionPlan subtree, FederatedStagingRun run, CancellationToken ct)
-    {
-        var budget = run.Budget;
-        var subtreeConnector = ResolveConnector(subtree.MemberTables[0].Metadata);
-        if (subtreeConnector == null)
-        {
-            _logger.LogWarning("No active connector available for subtree {Subtree}", subtree.SubtreeId);
-            throw new GatewaySecurityException($"No active connector available for table '{subtree.MemberTables[0].Metadata.Identifier}'.", "CONNECTOR_UNAVAILABLE");
-        }
-
-        var subtreeSession = new ConnectorSessionContext(
-            Principal: run.User,
-            AccessDecision: req.Decision,
-            ProjectedColumns: subtree.ProjectedColumns.Count > 0 ? subtree.ProjectedColumns : subtree.SyntheticMetadata.Columns.Select(c => c.ColumnName).ToList(),
-            Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
-            // #327: the subtree statement is a SELECT, not a row filter; it travels in Items["SubtreeSql"]/["SubtreePlan"] and runs through the
-            // governed pipeline (which validates it again). Passing it as PushdownFilterSql made the connector's predicate validation reject
-            // every subtree read.
-            PushdownFilterSql: null,
-            Limit: budget.MaxStagedRowsPerTable + 1,
-            Offset: 0);
-
-        subtreeSession.Items["TableMetadata"] = subtree.SyntheticMetadata;
-        subtreeSession.Items[Autheris.Application.DataSources.IngressTransportContext.SessionItemKey] = _transportGate.Ingress;
-        subtreeSession.Items["Subtree"] = subtree;
-        subtreeSession.Items["SubtreePlan"] = subtree;
-        subtreeSession.Items["SubtreeSql"] = subtree.Compiled.Sql;
-        if (subtree.Parameters != null)
-        {
-            subtreeSession.Items["SubtreeParameters"] = subtree.Parameters;
-        }
-
-        var subtreeRowPolicy = new GovernedRowPolicy(
-            MaskingProvider: _maskingProvider,
-            HmacKeyId: _gatewayOptions.Value.DataMasking?.HmacKeyId,
-            MaskingDisabled: req.Decision.MaskingDisabled,
-            MaxRows: budget.MaxStagedRowsPerTable,
-            MaxBytes: budget.MaxStagedBytesPerTable);
-
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        GovernedReadResult subtreeReadResult;
-        try
-        {
-            subtreeReadResult = await ReadConnectorAsync(subtreeConnector, subtreeSession, subtree.SyntheticMetadata, subtreeRowPolicy, ct).ConfigureAwait(false);
-        }
-        catch (ConnectorRowLimitExceededException ex)
-        {
-            _logger.LogWarning("Subtree {Subtree} exceeded staging limit of {Limit} rows.", subtree.SubtreeId, ex.MaxRows);
-            throw new GatewaySecurityException($"Subtree '{subtree.SubtreeId}' exceeds maximum allowed staging rows ({ex.MaxRows}).", "ROW_LIMIT_EXCEEDED");
-        }
-
-        clock.Stop();
-
-        var subtreeRows = subtreeReadResult.Rows;
-        long subtreeTableBytes = EstimateStagedBytes(subtreeRows);
-        ChargeTotals(run, subtreeRows.Count, subtreeTableBytes);
-
-        var source = new OlapTableSource(
-            Table: subtree.SyntheticMetadata.Identifier,
-            GovernedRows: subtreeRows,
-            Metadata: subtree.SyntheticMetadata,
-            StagingTableName: req.StagingName,
-            MaskedColumns: subtree.MaskedColumns);
-
-        // Dual-Tier Audit Logging
-        var audits = FederatedSourceReadAudit.ForSubtree(req, subtree, subtreeRows.Count, subtreeTableBytes, clock.ElapsedMilliseconds, subtreeReadResult.InDbMaskingExecuted);
-        return new FederatedSourceRead(source, audits, $"subtree '{subtree.SubtreeId}'", KeySetDrivingName: null);
     }
 
     private async Task<FederatedSourceRead> ReadTableAsync(StagingTableRequest req, FederatedStagingRun run, CancellationToken ct)

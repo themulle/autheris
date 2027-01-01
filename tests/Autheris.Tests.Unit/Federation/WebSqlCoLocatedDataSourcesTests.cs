@@ -9,7 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Analysis;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Sql.Federation.Subtrees;
+using Autheris.Application.Sql.Federation;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -79,7 +79,7 @@ public sealed class WebSqlCoLocatedDataSourcesTests
             CoLocation = new CoLocationOptions { Enabled = true }
         };
 
-        var partitions = SubtreeGraphPartitioner.Partition(tables, connections, options);
+        var partitions = SourceGroups.Partition(tables, connections, options);
 
         partitions.Count.ShouldBe(3);
 
@@ -125,7 +125,7 @@ public sealed class WebSqlCoLocatedDataSourcesTests
             CoLocation = new CoLocationOptions { Enabled = false } // Disabled!
         };
 
-        var partitions = SubtreeGraphPartitioner.Partition(tables, connections, options);
+        var partitions = SourceGroups.Partition(tables, connections, options);
 
         partitions.Count.ShouldBe(2);
         partitions.All(p => !p.IsCoLocated).ShouldBeTrue();

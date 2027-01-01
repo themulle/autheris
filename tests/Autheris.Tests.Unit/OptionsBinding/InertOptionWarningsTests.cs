@@ -33,13 +33,15 @@ public sealed class InertOptionWarningsTests
         {
             RateLimiting = new RateLimitingOptions { PreAuthIpRateLimit = new PreAuthIpRateLimitOptions { QueueLimit = 5 } },
             Webhooks = new WebhooksOptions { Subscriptions = [new WebhookSubscription { Id = "a" }, new WebhookSubscription { Id = "b", PropagateTraceContext = true }] },
+            WebSql = new WebSqlOptions { CrossSource = new CrossSourceOptions { MaxTablesPerSubtree = 5 } }
         };
 
         var warnings = InertOptionWarnings.Collect(options);
 
-        warnings.Count.ShouldBe(2);
+        warnings.Count.ShouldBe(3);
         warnings[0].ShouldContain("QueueLimit");
         warnings[1].ShouldContain("PropagateTraceContext");
+        warnings[2].ShouldContain("MaxTablesPerSubtree");
     }
 
     [Fact]

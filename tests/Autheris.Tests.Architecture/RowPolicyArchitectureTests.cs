@@ -156,7 +156,6 @@ public sealed class RowPolicyArchitectureTests
     private static readonly string[] UnifiedRowFilterConsumerPaths =
     [
         "src/Autheris.Application/Sql/Security/MetricViewStatementGuard.cs",
-        "src/Autheris.Application/Sql/Federation/Subtrees/SubtreeCompiler.cs",
         "src/Autheris.Application/Sql/Tree/TreeSqlCompiler.cs",
         "src/Autheris.Application/DataSources/Services/RequiredFilterColumnRule.cs"
     ];
@@ -187,7 +186,7 @@ public sealed class RowPolicyArchitectureTests
     {
         var hits = FindRowFilterConsolidationViolations([
             ("src/Autheris.Application/Sql/Security/MetricViewStatementGuard.cs", "ParserEngine.Parse($\"SELECT 1 FROM t WHERE {sql}\")"),
-            ("src/Autheris.Application/Sql/Federation/Subtrees/SubtreeCompiler.cs", "private static string NormalizeRowFilterForAst(string s) => s;")
+            ("src/Autheris.Application/Sql/Tree/TreeSqlCompiler.cs", "private static string NormalizeRowFilterForAst(string s) => s;")
         ]);
 
         hits.Count.ShouldBe(2);

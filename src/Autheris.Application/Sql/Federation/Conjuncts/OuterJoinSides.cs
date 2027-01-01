@@ -8,8 +8,8 @@ using TrinoSqlEngine.Ast.Nodes;
 
 /// <summary>
 /// SQLA-11 / SQLA-16: which leaf sources of a FROM clause are preserved (all their rows reach the result) or null-supplying (their rows may
-/// be replaced by NULLs) under outer joins. A source on either side of a FULL join is both. Shared by the key-set planner and the subtree
-/// partitioner so that no pushdown restricts a preserved side or pushes a WHERE filter into a null-supplying side.
+/// be replaced by NULLs) under outer joins. A source on either side of a FULL join is both. The key-set planner uses it so that no pushdown
+/// restricts a preserved side.
 /// </summary>
 public sealed class OuterJoinSides
 {
@@ -53,34 +53,6 @@ public sealed class OuterJoinSides
     {
         var matches = Leaves.OfType<NamedTableSource>().Where(l => TableReferenceNames.IsSameReference(l, target)).ToList();
         return matches.Count == 1 ? matches[0] : null;
-    }
-
-    /// <summary>
-    /// True when the subtree rooted at <paramref name="root"/> is the null-supplying side of an outer join with a source outside it (any side of a FULL
-    /// join counts). A WHERE conjunct pushed into such a subtree would filter rows before the null extension. Fail closed: a root that is not part
-    /// of the FROM clause counts as null-supplying.
-    /// </summary>
-    public static bool IsNullSuppliedFromOutside(TableSource? from, TableSource root)
-    {
-        ArgumentNullException.ThrowIfNull(root);
-        return from is null || Locate(from, root, nullSupplyingAbove: false) is not false;
-    }
-
-    private static bool? Locate(TableSource node, TableSource root, bool nullSupplyingAbove)
-    {
-        if (ReferenceEquals(node, root))
-        {
-            return nullSupplyingAbove;
-        }
-
-        if (node is not JoinedTableSource join)
-        {
-            return null;
-        }
-
-        bool leftSupplied = nullSupplyingAbove || join.Type is JoinType.RightOuter or JoinType.FullOuter;
-        bool rightSupplied = nullSupplyingAbove || join.Type is JoinType.LeftOuter or JoinType.FullOuter;
-        return Locate(join.Left, root, leftSupplied) ?? Locate(join.Right, root, rightSupplied);
     }
 
     private static void Walk(TableSource source, HashSet<TableSource> preserved, HashSet<TableSource> nullSupplying, List<TableSource> leaves)

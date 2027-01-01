@@ -15,7 +15,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Autheris.Application.Sql;
 using TrinoSqlEngine.Ast.Emit;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -29,7 +28,7 @@ using TrinoSqlEngine.Analysis;
 using TrinoSqlEngine.Ast.Builder;
 using Xunit;
 
-/// <summary>SEC-SIMPL-94: every member of a pushed-down subtree is Clear under its own decision; all others are staged on their own.</summary>
+/// <summary>SEC-SIMPL-94: every table of a join inside one source is staged on its own, under its own decision.</summary>
 [Trait("Category", "Security")]
 public sealed class FederatedSubtreeColumnDecisionTests
 {
@@ -68,43 +67,6 @@ public sealed class FederatedSubtreeColumnDecisionTests
     private static CrossSourcePlan Plan(Scenario s) =>
         new CrossSourcePlanner(Engine).Plan(s.Sql, s.Analysis, s.Tables, s.Decisions, new CrossSourceOptions { Enabled = true }, PlannerTestIdentity.User);
 
-    private static IEnumerable<TableIdentifier> Pushed(CrossSourcePlan p) =>
-        p.StagingRequests.Where(r => r.Subtree != null).SelectMany(r => r.Subtree!.MemberTables).Select(t => t.Metadata.Identifier);
-
-    [Fact]
-    public void FederatedSubtree_IsPushdownEligible_DefaultsToFalse_ForMissingDecisionEmptyCatalogOrUnknownLevel()
-    {
-        var m = Meta("pg", "orders", null, "id", "secret");
-        var t = Resolve(m);
-        SubtreeCompiler.IsPushdownEligible(t, Open(m)).ShouldBeTrue();
-        SubtreeCompiler.IsPushdownEligible(t, null).ShouldBeFalse();
-        SubtreeCompiler.IsPushdownEligible(null, Open(m)).ShouldBeFalse();
-        SubtreeCompiler.IsPushdownEligible(t, TableAccessDecision.Denied(m.Identifier, "x")).ShouldBeFalse();
-        SubtreeCompiler.IsPushdownEligible(t, Constrained(m, (ColumnAccessLevel)99)).ShouldBeFalse();
-
-        var noColumns = Meta("pg", "orders", null);
-        var withEntry = TableAccessDecision.Allowed(noColumns.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }, hasUnconstrainedColumnAllow: true);
-        SubtreeCompiler.IsPushdownEligible(Resolve(noColumns), withEntry).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void FederatedSubtree_CatalogMaskingRuleForColumnAbsentFromColumnList_NotEligible()
-    {
-        var m = Meta("pg", "orders", new Dictionary<string, MaskingRule> { ["ghost"] = new MaskingRule { RuleType = "REDACT" } }, "id");
-        SubtreeCompiler.IsPushdownEligible(Resolve(m), Open(m)).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void FederatedSubtree_ScopeRestrictedClearance_NotEligible()
-    {
-        var m = Meta("pg", "orders", null, "id");
-        var restricted = Open(m) with
-        {
-            ScopeClearance = new RestrictedScopeClearance(new HashSet<string> { "pii" }, new HashSet<string>(StringComparer.OrdinalIgnoreCase))
-        };
-        SubtreeCompiler.IsPushdownEligible(Resolve(m), restricted).ShouldBeFalse();
-    }
-
     [Theory]
     [InlineData(ColumnAccessLevel.Deny, true)]
     [InlineData(ColumnAccessLevel.Deny, false)]
@@ -120,8 +82,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
         var ship = Meta("ms", "ship", null, "id");
         var plan = Plan(Build(sql, (root, Open(root)), (member, Constrained(member, level)), (ship, Open(ship))));
 
-        Pushed(plan).ShouldNotContain(member.Identifier);
-        plan.StagingRequests.Any(r => r.Subtree == null && r.Metadata.Identifier == member.Identifier).ShouldBeTrue();
+        plan.StagingRequests.Count(r => r.Metadata.Identifier == member.Identifier).ShouldBe(1);
     }
 
     [Fact]
@@ -130,58 +91,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
         var a = Meta("pg", "orders", null, "id");
         var b = Meta("pg", "items", null, "id", "secret");
         var plan = Plan(Build("SELECT o.id FROM pg.public.orders o JOIN pg.public.items i ON o.id = i.id", (a, Open(a)), (b, Constrained(b, ColumnAccessLevel.Mask))));
-        Pushed(plan).ShouldBeEmpty();
-        plan.StagingRequests.Count(r => r.Subtree == null).ShouldBe(2);
-    }
-
-    [Fact]
-    public void FederatedSubtree_AllMembersClear_StillPushesDown()
-    {
-        var a = Meta("pg", "orders", null, "id");
-        var b = Meta("pg", "items", null, "id");
-        var scenario = Build("SELECT o.id FROM pg.public.orders o JOIN pg.public.items i ON o.id = i.id", (a, Open(a)), (b, Open(b)));
-
-        // The subtree compiler accepts the tables; the planner stages each of them on its own while it does not push joins down.
-        SubtreePlans.Request(Engine, scenario.Sql, scenario.Tables, scenario.Decisions).Subtree!.MemberTables.Count.ShouldBe(2);
-        var plan = Plan(scenario);
-        Pushed(plan).ShouldBeEmpty();
-        plan.StagingRequests.Select(r => r.Metadata.Identifier).ShouldBe([a.Identifier, b.Identifier]);
-    }
-
-    [Fact]
-    public void FederatedSubtree_Partitioner_IneligibleTable_IsRemainingSingle()
-    {
-        var a = Meta("pg", "orders", null, "id");
-        var b = Meta("pg", "items", null, "id", "secret");
-        var s = Build("SELECT o.id FROM pg.public.orders o JOIN pg.public.items i ON o.id = i.id", (a, Open(a)), (b, Constrained(b, ColumnAccessLevel.Deny)));
-        var (tree, _) = Engine.Parse(s.Sql.AsMemory());
-        var options = new AstBuilderOptions { AllowedFunctions = TrinoSqlEngine.SqlFunctionAllowlists.WithDateTranslation(TrinoSqlEngine.SqlFunctionAllowlists.DuckDb) };
-        var statement = new SqlAstBuilder(options).BuildStatement(tree);
-
-        SubtreeGraphPartitioner.Partition(statement, s.Tables, 5).Subtrees.Count.ShouldBe(1);
-        var result = SubtreeGraphPartitioner.Partition(statement, s.Tables, 5, t => SubtreeCompiler.IsPushdownEligible(t, s.Decisions[t.Metadata.Identifier]));
-        result.Subtrees.ShouldBeEmpty();
-        result.RemainingSingleTables.Count.ShouldBe(2);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void FederatedSubtree_Compile_RejectsIneligibleRoot(bool ineligibleIsRoot)
-    {
-        var a = Meta("pg", "orders", null, "id", "secret");
-        var b = Meta("pg", "items", null, "id");
-        var (rootMeta, otherMeta) = ineligibleIsRoot ? (a, b) : (b, a);
-        var s = Build("SELECT o.id FROM pg.public.orders o JOIN pg.public.items i ON o.id = i.id", (a, ineligibleIsRoot ? Constrained(a, ColumnAccessLevel.Mask) : Open(a)), (b, ineligibleIsRoot ? Open(b) : Constrained(b, ColumnAccessLevel.Mask)));
-        var (tree, _) = Engine.Parse(s.Sql.AsMemory());
-        var options = new AstBuilderOptions { AllowedFunctions = TrinoSqlEngine.SqlFunctionAllowlists.WithDateTranslation(TrinoSqlEngine.SqlFunctionAllowlists.DuckDb) };
-        var subtree = SubtreeGraphPartitioner.Partition(new SqlAstBuilder(options).BuildStatement(tree), s.Tables, 5).Subtrees.Single();
-
-        var ex = Should.Throw<GatewaySecurityException>(() => SubtreeCompiler.Compile(
-            subtree, s.Decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User));
-        ex.Message.ShouldNotContain("secret");
-        rootMeta.ShouldNotBeNull();
-        otherMeta.ShouldNotBeNull();
+        plan.StagingRequests.Count.ShouldBe(2);
     }
 
     [Theory]
@@ -221,7 +131,7 @@ public sealed class FederatedSubtreeColumnDecisionTests
         masking.MaskValue(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<MaskingRule>()).Returns(x => "M:" + x.ArgAt<MaskingRule>(2).RuleType);
 
         var staging = new FederatedStagingService(registry, masking, audit, Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }), NullLogger<FederatedStagingService>.Instance);
-        var staged = await staging.StageAsync(plan.StagingRequests.Where(r => r.Subtree == null).ToList(), PlannerTestIdentity.User,             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
+        var staged = await staging.StageAsync(plan.StagingRequests, PlannerTestIdentity.User,             new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4));
         return staged.ToDictionary(t => t.Table);
     }
 

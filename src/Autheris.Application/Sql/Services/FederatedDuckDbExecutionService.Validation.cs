@@ -29,27 +29,13 @@ public sealed partial class FederatedDuckDbExecutionService
         bool foundMatch = false;
         foreach (var req in plan.StagingRequests)
         {
-            if (req.Subtree != null)
+            var matchingCol = req.Metadata.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase));
+            if (matchingCol != null)
             {
-                if (req.Subtree.ProjectedColumns.Any(c => string.Equals(c, columnName, StringComparison.OrdinalIgnoreCase)))
+                foundMatch = true;
+                if (req.Decision.GetEffectiveColumnAccess(matchingCol.ColumnName, req.Metadata) == ColumnAccessLevel.Mask)
                 {
-                    foundMatch = true;
-                    if (req.Subtree.MaskedColumns.Contains(columnName))
-                    {
-                        return true;
-                    }
-                }
-            }
-            else
-            {
-                var matchingCol = req.Metadata.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase));
-                if (matchingCol != null)
-                {
-                    foundMatch = true;
-                    if (req.Decision.GetEffectiveColumnAccess(matchingCol.ColumnName, req.Metadata) == ColumnAccessLevel.Mask)
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
         }

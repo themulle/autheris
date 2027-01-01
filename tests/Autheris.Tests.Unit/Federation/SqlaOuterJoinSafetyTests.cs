@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.KeySet;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -19,7 +18,7 @@ using TrinoSqlEngine.Ast.Builder;
 using TrinoSqlEngine.Ast.Nodes;
 using Xunit;
 
-/// <summary>SQLA-11 (key-set), SQLA-16 (subtree WHERE) and SQLA-14 (subtree tenant): outer-join sides and the caller's tenant.</summary>
+/// <summary>SQLA-11: the key-set planner never restricts the preserved side of an outer join.</summary>
 [Trait("Category", "Security")]
 public sealed class SqlaOuterJoinSafetyTests
 {
@@ -80,72 +79,4 @@ public sealed class SqlaOuterJoinSafetyTests
     [Fact]
     public void KeySet_FullOuterJoin_NoPlan() =>
         KeySet("SELECT * FROM crm.public.customers c FULL JOIN erp.public.orders o ON c.id = o.customer_id WHERE c.status = 'ACTIVE'").ShouldBeEmpty();
-
-    // ---- SQLA-16 ----
-
-    private static JoinedTableSource Cluster() =>
-        new(new NamedTableSource(new SqlQualifiedName("o"), null), JoinType.Inner, new NamedTableSource(new SqlQualifiedName("i"), null), null);
-
-    private static NamedTableSource Outside() => new(new SqlQualifiedName("s"), null);
-
-    [Fact]
-    public void Subtree_RightJoinNullSupplyingCluster_WhereNotPushed()
-    {
-        var cluster = Cluster();
-        var from = new JoinedTableSource(cluster, JoinType.RightOuter, Outside(), null);   // the cluster is the null-supplying (left) side
-
-        OuterJoinSides.IsNullSuppliedFromOutside(from, cluster).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Subtree_LeftJoinPreservedCluster_WherePushed()
-    {
-        var cluster = Cluster();
-        var from = new JoinedTableSource(cluster, JoinType.LeftOuter, Outside(), null);
-
-        OuterJoinSides.IsNullSuppliedFromOutside(from, cluster).ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Subtree_FullJoin_WhereNotPushed(bool clusterOnLeft)
-    {
-        var cluster = Cluster();
-        var from = clusterOnLeft
-            ? new JoinedTableSource(cluster, JoinType.FullOuter, Outside(), null)
-            : new JoinedTableSource(Outside(), JoinType.FullOuter, cluster, null);
-
-        OuterJoinSides.IsNullSuppliedFromOutside(from, cluster).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Subtree_ClusterNotInFromClause_FailsClosed() =>
-        OuterJoinSides.IsNullSuppliedFromOutside(Outside(), Cluster()).ShouldBeTrue();
-
-    [Fact]
-    public void Subtree_InnerOnly_Unchanged()
-    {
-        var sql = "SELECT o.id FROM pg.public.orders o JOIN pg.public.order_items oi ON o.id = oi.order_id WHERE o.status = 'x'";
-        var metadata = Engine.Analyze(sql.AsMemory());
-        var orderMeta = CreateTable("pg", "orders", ["id", "status"]);
-        var itemMeta = CreateTable("pg", "order_items", ["id", "order_id"]);
-        var tables = new List<ResolvedSourceTable>
-        {
-            new(metadata.ReferencedTables[0], orderMeta.Identifier, orderMeta, "pg"),
-            new(metadata.ReferencedTables[1], itemMeta.Identifier, itemMeta, "pg")
-        };
-
-        var result = SubtreeGraphPartitioner.Partition(Parse(sql), tables, maxTablesPerSubtree: 12);
-
-        result.Subtrees.Single().PushablePredicates.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public void CoLocatedCompileOverload_DoesNotExist()
-    {
-        var overloads = typeof(SubtreeCompiler).GetMethods().Where(m => m.Name == "Compile" && m.GetParameters()[0].ParameterType == typeof(string));
-
-        overloads.ShouldBeEmpty();
-    }
 }

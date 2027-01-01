@@ -227,35 +227,22 @@ public sealed class FederatedPlanRowsTests : IDisposable
     private void Stage(StagingTableRequest request)
     {
         using var command = _connection.CreateCommand();
-        string read;
-        if (request.Subtree is { } subtree)
+        var columns = Catalog[request.Reference.FullName].Select(c =>
+            request.Projection.Contains(c.Name, StringComparer.OrdinalIgnoreCase) ? c.Name : $"CAST(NULL AS {c.Type}) AS {c.Name}");
+        var read = $"SELECT {string.Join(", ", columns)} FROM {request.Reference.FullName}";
+        var conditions = new List<string>();
+        if (request.PushdownFilter is { } filter)
         {
-            Execute($"USE {subtree.SourceName}");
-            read = subtree.Compiled.Sql;
-            foreach (var parameter in subtree.Compiled.Parameters)
-            {
-                command.Parameters.Add(new DuckDBParameter(parameter.Value!));
-            }
+            conditions.Add($"({filter.GetTrinoPredicate().Replace("@", "$", StringComparison.Ordinal)})");
+            AddNamed(command, filter.Parameters);
         }
-        else
+
+        if (request.KeySetPlan is { } keySet)
         {
-            var columns = Catalog[request.Reference.FullName].Select(c =>
-                request.Projection.Contains(c.Name, StringComparer.OrdinalIgnoreCase) ? c.Name : $"CAST(NULL AS {c.Type}) AS {c.Name}");
-            read = $"SELECT {string.Join(", ", columns)} FROM {request.Reference.FullName}";
-            var conditions = new List<string>();
-            if (request.PushdownFilter is { } filter)
-            {
-                conditions.Add($"({filter.GetTrinoPredicate().Replace("@", "$", StringComparison.Ordinal)})");
-                AddNamed(command, filter.Parameters);
-            }
-
-            if (request.KeySetPlan is { } keySet)
-            {
-                conditions.Add($"{keySet.DrivenKeyColumn} IN (SELECT {keySet.DrivingKeyColumn} FROM memory.main.{keySet.DrivingStagingName})");
-            }
-
-            read += conditions.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", conditions);
+            conditions.Add($"{keySet.DrivenKeyColumn} IN (SELECT {keySet.DrivingKeyColumn} FROM memory.main.{keySet.DrivingStagingName})");
         }
+
+        read += conditions.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", conditions);
 
         command.CommandText = $"CREATE TABLE memory.main.{request.StagingName} AS {read}";
         command.ExecuteNonQuery();
