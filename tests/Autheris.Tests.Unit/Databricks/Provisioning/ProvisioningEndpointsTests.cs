@@ -26,7 +26,7 @@ using static Autheris.Tests.Unit.Databricks.Provisioning.UcProvisioningScenario;
 [Trait("Category", "Security")]
 public sealed class ProvisioningEndpointsTests
 {
-    private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow; // the lookup reads the system clock
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-27T10:00:00Z");
     private readonly FakeUcStore _store = new();
 
     [Fact]
