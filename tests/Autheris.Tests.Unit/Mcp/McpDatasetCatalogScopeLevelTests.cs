@@ -264,6 +264,8 @@ public sealed class McpDatasetCatalogScopeLevelTests
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));
         services.AddScoped<Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService, Autheris.Application.Catalog.Services.CatalogVisibilityService>();
         services.AddScoped<IMcpDatasetCatalog, McpDatasetCatalog>();
+        services.AddSingleton(sp => Autheris.Tests.Unit.TestSupport.AnalysisDecisions.Over(
+            sp.GetRequiredService<IConsentRepository>(), sp.GetRequiredService<IConsentResolutionService>()));
         services.AddScoped<IQueryAnalysisService, QueryAnalysisService>();
 
         using var provider = services.BuildServiceProvider();
