@@ -86,9 +86,9 @@ public sealed class GovernedSqlExecutorX1Tests
     };
 
     /// <summary>Compiles a statement through the real governed pipeline (catalog, policies, engine) for a source type.</summary>
-    internal static async Task<CompiledSql> CompileAsync(string sourceType, string sql, ClaimsPrincipal? user = null, bool allowRecursive = false)
+    internal static async Task<CompiledSql> CompileAsync(string sourceType, string sql, ClaimsPrincipal? user = null, bool allowRecursive = false, TableMetadata? table = null)
     {
-        var service = BuildService(sourceType, allowRecursive, withWritePermit: true, connectionFactory: null);
+        var service = BuildService(sourceType, allowRecursive, withWritePermit: true, connectionFactory: null, table);
         return await service.CompileAsync(sql, user ?? Writer());
     }
 
@@ -96,9 +96,11 @@ public sealed class GovernedSqlExecutorX1Tests
     /// The governed service over the real pipeline. <paramref name="withWritePermit"/> wraps the engine in the test-only decorator
     /// (WP-SIMPL-45 PR 3 CI repair, R-6); without it the service uses the production engine, which denies every DML statement.
     /// </summary>
-    private static GovernedSqlExecutionService BuildService(string sourceType, bool allowRecursive, bool withWritePermit, ISqlConnectionFactory? connectionFactory)
+    private static GovernedSqlExecutionService BuildService(string sourceType, bool allowRecursive, bool withWritePermit, ISqlConnectionFactory? connectionFactory, TableMetadata? table = null)
     {
-        var table = Orders(sourceType);
+        // A table of the caller is decided by a real grant that clears its columns.
+        var readGrant = table is not null;
+        table ??= Orders(sourceType);
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<TableMetadata?>(table.Identifier.Equals(ci.Arg<TableIdentifier>()) ? table : null));
@@ -123,6 +125,16 @@ public sealed class GovernedSqlExecutorX1Tests
                 ]
             });
         }
+        if (readGrant)
+        {
+            writeConsents.Add(new Consent
+            {
+                TableIdentifier = table.Identifier, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-X1"), Effect = ConsentEffect.Allow,
+                ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+                ColumnRules = [.. table.Columns.Select(static c => new ConsentColumnRule { ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear })]
+            });
+        }
+
         var consents = Substitute.For<IConsentRepository>();
         consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(writeConsents));
@@ -133,7 +145,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var typedPolicies = GovernedTestSupport.TypedPolicies();
         var pdp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
             gatewayOptions,
-            resolution,
+            readGrant ? new Autheris.Application.Services.ConsentResolutionService() : resolution,
             consents,
             Autheris.Application.Policy.Services.NullConsentCacheService.Instance,
             typedPolicies: typedPolicies,

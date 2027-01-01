@@ -325,6 +325,12 @@ internal sealed class GovernedSqlCompiler
             ? System.Collections.Immutable.ImmutableArray<SecurityPredicateId>.Empty
             : typed.CreateVerifier(request.TargetDialect, preExecutionRowCheck: visitor.PreExecutionRowCheck, maskedAggregates: request.MaskedAggregates).Verify(secured, token);
 
+        // 7b. small groups: built around the verified statement, nothing of the client is inside the added text
+        if (request.SmallGroups is { } smallGroups)
+        {
+            secured = SmallGroupSuppressor.Apply(secured, smallGroups);
+        }
+
         // 8. dialect capabilities
         Pass("capabilities");
         DialectCapabilityValidator.Validate(secured, caps);
@@ -377,20 +383,7 @@ internal sealed class GovernedSqlCompiler
         CheckBudget(request, clock, token);
 
         // 10b. client binds that meet a typed column under a row policy carry the family the binder checks the value against
-        if (bindFamilies is { Count: > 0 })
-        {
-            var patched = compiled.Parameters.ToBuilder();
-            for (int i = 0; i < patched.Count; i++)
-            {
-                var parameter = patched[i];
-                if (parameter.Origin == ParameterOrigin.ClientNamed && parameter.SourceName is { } sourceName && bindFamilies.TryGetValue(sourceName, out var family))
-                {
-                    patched[i] = parameter with { RequiredFamily = family };
-                }
-            }
-
-            compiled = compiled with { Parameters = patched.MoveToImmutable() };
-        }
+        compiled = WithBindFamilies(compiled, bindFamilies);
 
         // 11. only verified output is cached, value-free
         var templateToCache = CompiledSqlTemplate.From(keyMaterial, compiled, typed.Dependencies);
@@ -400,6 +393,26 @@ internal sealed class GovernedSqlCompiler
             return templateToCache.Rebind(typed.PolicyValues, request.PageOffset, request.MaxAllowedOffset, request.KeysetSeek?.Values);
         }
         return compiled;
+    }
+
+    private static CompiledSql WithBindFamilies(CompiledSql compiled, IReadOnlyDictionary<string, BindFamily>? bindFamilies)
+    {
+        if (bindFamilies is not { Count: > 0 })
+        {
+            return compiled;
+        }
+
+        var patched = compiled.Parameters.ToBuilder();
+        for (int i = 0; i < patched.Count; i++)
+        {
+            var parameter = patched[i];
+            if (parameter.Origin == ParameterOrigin.ClientNamed && parameter.SourceName is { } sourceName && bindFamilies.TryGetValue(sourceName, out var family))
+            {
+                patched[i] = parameter with { RequiredFamily = family };
+            }
+        }
+
+        return compiled with { Parameters = patched.MoveToImmutable() };
     }
 
     private readonly record struct KeysetAnalysis(

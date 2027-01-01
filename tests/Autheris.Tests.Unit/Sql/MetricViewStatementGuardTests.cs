@@ -280,19 +280,17 @@ public sealed class MetricViewStatementGuardTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("SELECT region, MEASURE(revenue) FROM analytics.sales_mv GROUP BY region ORDER BY region LIMIT 1",
-        "GROUP BY region HAVING MEASURE(\"row_count\") >= 5 ORDER BY region LIMIT 1")]
-    [InlineData("SELECT region, MEASURE(revenue) FROM analytics.sales_mv GROUP BY region HAVING MEASURE(revenue) > 10 OR region = 'EU' LIMIT 3",
-        "HAVING (MEASURE(revenue) > 10 OR region = 'EU') AND MEASURE(\"row_count\") >= 5 LIMIT 3")]
-    public void MinGroupSize_RemovesSmallGroupsInTheSourceBeforeOrderAndLimit(string sql, string expectedFragment)
+    [InlineData("GROUP BY region ORDER BY region LIMIT 1")]
+    [InlineData("GROUP BY region HAVING MEASURE(revenue) > 10 OR region = 'EU' LIMIT 3")]
+    public void MinGroupSize_RemovesSmallGroupsInTheSourceBeforeOrderAndLimit(string tail)
     {
         var mv = MakeMetricView(minGroupSize: 5, countMeasure: "row_count");
 
-        var result = MetricViewStatementGuard.EnforceForSingleTable(sql, mv, AllowAll(mv), DatabaseDialect.Databricks, 0, true);
+        var result = MetricViewStatementGuard.EnforceForSingleTable("SELECT region, MEASURE(revenue) FROM analytics.sales_mv " + tail, mv, AllowAll(mv), DatabaseDialect.Databricks, 0, true);
 
-        result.AugmentedSql!.ShouldContain(expectedFragment);
-        var (tree, _) = new FastSqlEngine().Parse(result.AugmentedSql!.AsMemory());
-        tree.ShouldNotBeNull();
+        // The compiler applies the rule around the whole statement (SmallGroupSuppressionTests), so the condition of the client stays as it is.
+        result.SmallGroups.ShouldBe(new SmallGroupSuppression(MetricViewStatementGuard.HiddenCountAlias, 5));
+        result.AugmentedSql!.ShouldEndWith(tail);
     }
 
     public static IEnumerable<object[]> InjectEdgeCaseSql() =>

@@ -65,6 +65,36 @@ public sealed class MetricViewGroupSizeExecutionTests
         surviving.ShouldBe(["EU"]);
     }
 
+    /// <summary>The whole way of a statement of a client: the groups are judged inside, the condition and the limit of the client apply around them.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ClientStatement_IsCompiledWithTheSmallGroupRuleAroundItsGroups()
+    {
+        var view = new TableMetadata
+        {
+            Identifier = new TableIdentifier("default", "analytics", "sales_mv"),
+            MinGroupSize = 7,
+            Table = new Table { SourceType = "Databricks", SourceName = string.Empty, SchemaName = "analytics", TableName = "sales_mv", ObjectKind = DiscoveryObjectKind.MetricView, MetricViewCountMeasure = "row_count", MinGroupSize = 7 },
+            Columns =
+            [
+                new TableColumn { ColumnName = "region", DataType = "string", Role = MetricViewColumnRole.Dimension },
+                new TableColumn { ColumnName = "revenue", DataType = "decimal(18,2)", Role = MetricViewColumnRole.Measure },
+                new TableColumn { ColumnName = "row_count", DataType = "bigint", Role = MetricViewColumnRole.Measure }
+            ]
+        };
+
+        var compiled = await GovernedSqlExecutorX1Tests.CompileAsync(
+            "Databricks", "SELECT region, MEASURE(revenue) AS total FROM analytics.sales_mv GROUP BY region HAVING MEASURE(revenue) > 10 ORDER BY total DESC LIMIT 3", table: view);
+
+        compiled.Parameters.Count(p => Equals(p.Value, 7L) || Equals(p.Value, 7)).ShouldBeGreaterThan(1, "the minimum size is part of the statement");
+        var inner = compiled.Sql.LastIndexOf("SELECT", StringComparison.Ordinal);
+        compiled.Sql[inner..].ShouldContain("MEASURE(`row_count`)");
+        compiled.Sql[inner..].ShouldContain("GROUP BY `region`");
+        compiled.Sql.ShouldNotContain("HAVING");
+        compiled.Sql.IndexOf("LIMIT", StringComparison.Ordinal).ShouldBeGreaterThan(compiled.Sql.LastIndexOf("GROUP BY", StringComparison.Ordinal));
+        compiled.OutputColumnMasks.Length.ShouldBe(3, "region, total and the size of the group, which the reader takes off");
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task SequentialAccessReader_DropsSmallGroups_HidesInternalCountColumn_AndHandlesZeroRows()

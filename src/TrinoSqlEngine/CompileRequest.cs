@@ -43,6 +43,14 @@ public sealed record DmlGuardOptions(
     public static DmlGuardOptions Strict { get; } = new(true, true, true, true, true, true, true);
 }
 
+/// <summary>
+/// Withholds the groups of a grouped read with fewer than <paramref name="Minimum"/> rows, and with them the smallest of the other groups, before the
+/// order and the limit apply. Set by the application, never from SQL text.
+/// </summary>
+/// <param name="CountAlias">The alias of the select item that holds the size of a group.</param>
+/// <param name="Minimum">The minimum size, at least 2.</param>
+public sealed record SmallGroupSuppression(string CountAlias, long Minimum);
+
 /// <summary>Typed governance input of a compile (replaces string providers and the mutable options bag).</summary>
 public sealed record GovernancePolicy
 {
@@ -149,6 +157,9 @@ public sealed record CompileRequest
     /// </summary>
     public MaskedAggregateMode MaskedAggregates { get; init; } = MaskedAggregateMode.Refuse;
 
+    /// <summary>The minimum size of the groups of the statement; null when it has none. Part of the cache key like every public property.</summary>
+    public SmallGroupSuppression? SmallGroups { get; init; }
+
     internal long? PageOffset { get; init; }
 
     /// <summary>A server-issued keyset continuation (requires <see cref="Keyset"/>, never together with a page offset).</summary>
@@ -220,6 +231,11 @@ public static class CompileLimits
         {
             // a written value could not carry the masked flag of its column.
             throw new SqlCompileConfigurationException("Masked aggregates can be returned as NULL only by a read-only request.");
+        }
+
+        if (request.SmallGroups is { } groups && (groups.Minimum < 2 || string.IsNullOrWhiteSpace(groups.CountAlias) || request.Statements != StatementPermissions.ReadOnly))
+        {
+            throw new SqlCompileConfigurationException("Small groups need a minimum size of two, the alias of the group size and a read-only request.");
         }
 
         var timeout = request.CompileTimeout > MaxCompileTimeout ? MaxCompileTimeout : request.CompileTimeout;
