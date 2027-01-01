@@ -371,6 +371,7 @@ h.TableId, new ObjectProtection(ProtectionClass.Confidential, failure == "valida
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new NullAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: new TestInMemoryClassificationStore(),
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domains,

@@ -54,7 +54,7 @@ public static partial class McpQueryGuideBuilder
 
         if (Tool(switches, McpDatasetTools.AnalyzeQuery))
         {
-            sb.AppendLine($"- **Static Check (`{McpDatasetTools.AnalyzeQuery}`):** Validates a read-only SQL statement without executing it (`sql`, optional `dataSource`, optional allowlisted `targetScope`), returning the execution verdict, cost estimate, and index hints (no data values).");
+            sb.AppendLine($"- **Static Check (`{McpDatasetTools.AnalyzeQuery}`):** Validates a read-only SQL statement without executing it (`sql`, optional `dataSource`, optional allowlisted `targetScope`), returning the execution verdict, the output columns you get masked (`maskedColumns`), cost estimate, and index hints (no data values).");
         }
 
         if (Tool(switches, McpDatasetTools.SearchCatalog))

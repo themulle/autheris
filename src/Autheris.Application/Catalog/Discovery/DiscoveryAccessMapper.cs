@@ -192,9 +192,7 @@ public static class DiscoveryAccessMapper
             SourceDescription = sourceDescription,
             SourceMeta = sourceMeta,
             OperationArguments = BuildOperationArguments(table),
-            Warnings = accessState == DiscoveryAccessState.Granted && IsUnpagedHttpTable(table)
-                ? [McpDatasetDescription.UnpagedHttpNotice]
-                : null
+            Warnings = accessState == DiscoveryAccessState.Granted ? Notices(table, mappedCols) : null
         };
     }
 
@@ -253,6 +251,18 @@ public static class DiscoveryAccessMapper
         }
 
         return result;
+    }
+
+    private static List<string>? Notices(TableMetadata table, IReadOnlyList<DiscoveryColumn> columns)
+    {
+        List<string>? notices = IsUnpagedHttpTable(table) ? [McpDatasetDescription.UnpagedHttpNotice] : null;
+        if (table.ColumnMaskingRules.Values.Any(static r => r.AwaitingDecision) &&
+            columns.Any(c => c.State == DiscoveryColumnState.Masked && table.ColumnMaskingRules.TryGetValue(c.Name, out var rule) && rule.AwaitingDecision))
+        {
+            (notices ??= []).Add(McpDatasetDescription.UndecidedColumnsNotice);
+        }
+
+        return notices;
     }
 
     internal static bool IsUnpagedHttpTable(TableMetadata table) =>

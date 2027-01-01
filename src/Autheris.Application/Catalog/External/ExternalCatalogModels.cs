@@ -8,11 +8,19 @@ using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
+/// <summary>The recorded state of one catalog object; its id is compared without regard to case.</summary>
 public sealed record CatalogObjectVersionRow(
     string ObjectId,
     string ContentHash,
     long Seq,
-    bool Removed);
+    bool Removed)
+{
+    /// <summary>
+    /// True when the store holds more than one row whose ids differ only in case. This row is the one with the highest sequence; the next
+    /// <see cref="ICatalogChangeStore.ApplyVersionChangesAsync"/> merges the others into it.
+    /// </summary>
+    public bool HasDuplicates { get; init; }
+}
 
 public sealed record CatalogVersionUpsert(
     string ObjectId,
@@ -41,9 +49,15 @@ public sealed record CatalogChangesFeedResult(
 /// </summary>
 public interface ICatalogChangeStore
 {
+    /// <summary>One row per catalog object, ids compared without regard to case.</summary>
     Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Records <paramref name="upserts"/>: one feed entry and one version row per object. An entry whose state is already recorded (another
+    /// replica was faster) changes nothing. Version rows whose ids differ only in case are merged into the one with the highest sequence,
+    /// without a feed entry, also when <paramref name="upserts"/> is empty. Returns the highest sequence of the feed.
+    /// </summary>
     Task<long> ApplyVersionChangesAsync(
         IReadOnlyList<CatalogVersionUpsert> upserts,
         DateTimeOffset changedAt,

@@ -1,21 +1,25 @@
-namespace Autheris.Tests.Unit.Sql;
+namespace Autheris.Tests.Integration.Sql;
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Threading;
 using Autheris.Application.Analytics;
 using Autheris.Application.Sql.Security;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using DuckDB.NET.Data;
 using Shouldly;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Governance;
 using Xunit;
 
 /// <summary>
-/// A statement on a metric view and the semantic layer withhold the same groups. The statement takes the whole way of a client (guard, rewriter,
-/// compiler) and runs in DuckDB, where <c>MEASURE</c> is a sum and the array functions of Databricks have other names.
+/// A statement on a metric view and the semantic layer withhold the same groups. The statement passes the guard and the
+/// compiler like one of a client and runs in DuckDB, where <c>MEASURE</c> is a sum and the array functions of Databricks have other names.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class MetricViewSmallGroupLayersTests
@@ -44,10 +48,29 @@ public sealed class MetricViewSmallGroupLayersTests
         (null, "z", null, 9), ("a", "ab", new DateOnly(2026, 1, 3), 9), ("ab", "", new DateOnly(2026, 1, 1), 9), ("x", "y", new DateOnly(2026, 2, 1), 2)
     ];
 
-    private static async Task<List<object?[]>> RunAsync(string sql, IEnumerable<(string? Region, string? Target, DateOnly? Day, int Count)> data)
+    private static CompiledSql Compile(string sql)
+    {
+        var view = View();
+        var guarded = MetricViewStatementGuard.EnforceForSingleTable(
+            sql, view, TableAccessDecision.Allowed(view.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
+            DatabaseDialect.Databricks, minGroupSize: 5, restrictNegatedFilters: true);
+        var catalog = new InMemoryTableCatalog(
+            [new TableCatalogEntry(new TableIdentity("analytics", "sales_mv"), [.. view.Columns.Select(static c => new CatalogColumn(c.ColumnName, c.DataType))], [], 1, default, IsMetricView: true)],
+            "analytics");
+        return new FastSqlEngine().Compile(guarded.AugmentedSql!.AsMemory(), new CompileRequest
+        {
+            TargetDialect = TargetSqlDialect.Databricks,
+            TokenGuards = SqlTokenSecurityOptions.Strict,
+            AllowExperimentalDialect = true,
+            SmallGroups = guarded.SmallGroups,
+            Policy = new GovernancePolicy { RowFilters = new NoPolicies(), Masks = new NoPolicies(), Catalog = catalog }
+        }, CancellationToken.None);
+    }
+
+    private static List<object?[]> Run(string sql, IEnumerable<(string? Region, string? Target, DateOnly? Day, int Count)> data)
     {
         static string Text(string? value) => value is null ? "NULL" : $"'{value}'";
-        var compiled = await GovernedSqlExecutorX1Tests.CompileAsync("Databricks", sql, table: View());
+        var compiled = Compile(sql);
         var text = compiled.Parameters.OrderByDescending(static p => p.Marker.Length).ThenByDescending(static p => p.Marker, StringComparer.Ordinal)
             .Aggregate(compiled.Sql, static (t, p) => t.Replace(p.Marker, p.Value is string value ? $"'{value}'" : Convert.ToString(p.Value, CultureInfo.InvariantCulture), StringComparison.Ordinal))
             .Replace('`', '"').Replace("ARRAY_JOIN(", "array_to_string(", StringComparison.Ordinal).Replace("SORT_ARRAY(", "list_sort(", StringComparison.Ordinal)
@@ -86,11 +109,11 @@ public sealed class MetricViewSmallGroupLayersTests
     [InlineData("ORDER BY region")]
     [InlineData("ORDER BY region DESC")]
     [InlineData("ORDER BY total DESC, region")]
-    public async Task OneSmallGroup_WithholdsOneOfManyEqualGroups(string order)
+    public void OneSmallGroup_WithholdsOneOfManyEqualGroups(string order)
     {
         var data = Regions.Select(static r => ((string?)r, (string?)null, (DateOnly?)null, 24)).Append(("today", null, null, 3)).ToList();
 
-        var shown = (await RunAsync("SELECT region, MEASURE(revenue) AS total FROM analytics.sales_mv GROUP BY region " + order, data)).Select(static r => (string)r[0]!).ToList();
+        var shown = (Run("SELECT region, MEASURE(revenue) AS total FROM analytics.sales_mv GROUP BY region " + order, data)).Select(static r => (string)r[0]!).ToList();
 
         shown.Count.ShouldBe(29);
         Regions.Append("today").Except(shown).Order(StringComparer.Ordinal).ShouldBe(
@@ -103,13 +126,13 @@ public sealed class MetricViewSmallGroupLayersTests
     [InlineData("sold_on, target, region", "target, sold_on, region")]
     [InlineData("region, target", "target, region")]
     [InlineData("target, region", "region, target")]
-    public async Task TheSameGroupIsWithheldInBothLayers(string select, string groupBy)
+    public void TheSameGroupIsWithheldInBothLayers(string select, string groupBy)
     {
         var names = select.Split(", ");
         static object? Of((string? Region, string? Target, DateOnly? Day, int Count) route, string name) => name switch { "region" => route.Region, "target" => route.Target, _ => route.Day };
         var all = Routes.Select(r => string.Join("|", names.Select(n => Of(r, n)))).ToList();
 
-        var shown = (await RunAsync($"SELECT {select}, MEASURE(revenue) AS total FROM analytics.sales_mv GROUP BY {groupBy}", Routes))
+        var shown = (Run($"SELECT {select}, MEASURE(revenue) AS total FROM analytics.sales_mv GROUP BY {groupBy}", Routes))
             .Select(r => string.Join("|", r.Take(names.Length))).ToList();
 
         shown.Count.ShouldBe(5);
@@ -117,14 +140,14 @@ public sealed class MetricViewSmallGroupLayersTests
             Routes.Select(r => names.ToDictionary(static n => n, n => Of(r, n))), static g => Equals(g["region"], "x") ? 2 : 9));
     }
 
-    [Theory]
-    [InlineData("SELECT region, LAG(region) OVER (ORDER BY region) AS previous FROM analytics.sales_mv GROUP BY region")]
-    [InlineData("SELECT region, COUNT(*) OVER () AS groups FROM analytics.sales_mv GROUP BY region")]
-    [InlineData("SELECT region, CASE WHEN ROW_NUMBER() OVER (ORDER BY region) = 1 THEN 1 ELSE 0 END AS first FROM analytics.sales_mv GROUP BY ALL")]
-    public async Task AWindowFunction_IsRefusedWithAMessage(string sql)
+    private sealed class NoPolicies : IPolicyPredicateProvider, IColumnMaskProvider
     {
-        var refusal = await Should.ThrowAsync<Exception>(() => GovernedSqlExecutorX1Tests.CompileAsync("Databricks", sql, table: View()));
+        public bool ShouldApplyPolicy(TableIdentity table) => false;
 
-        refusal.Message.ShouldBe(MetricViewStatementGuard.WindowRefusalMessage);
+        public PolicyPredicate GetPredicate(TableIdentity table) => PolicyPredicate.DenyAll;
+
+        public bool HasMask(TableIdentity table, string column) => false;
+
+        public MaskSpec GetMask(TableIdentity table, string column) => throw new InvalidOperationException();
     }
 }

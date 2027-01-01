@@ -300,6 +300,10 @@ public sealed record McpDatasetDescription(
     public const string UnpagedHttpNotice =
         "This HTTP table has no pagination configuration and reads only one upstream page.";
 
+    /// <summary>Notice emitted when the caller sees a column that was registered by an import and that nobody has decided about yet.</summary>
+    public const string UndecidedColumnsNotice =
+        "New columns of this table are masked until Data Governance decides about them. A grant on their clear values has an effect only after that decision.";
+
     /// <summary>Semantic layer backend, row-rule enforcement, metrics, and dimensions for semantic objects and metric views.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiscoverySemanticInfo? Semantic { get; init; }

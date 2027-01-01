@@ -491,6 +491,20 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     {
         await WaitHelper.WaitUntil(condition, TimeSpan.FromSeconds(10), "Condition not reached.");
     }
+
+    private sealed class MutableQueuePolicy : Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer
+    {
+        public int Decisions { get; private set; }
+
+        public Func<IReadOnlyDictionary<string, object?>, StreamSecurityDecision> Judge { get; set; } = StreamSecurityDecision.Allowed;
+
+        public ValueTask<Autheris.Application.Streaming.Interfaces.QueuedEventPolicy> ResolveAsync(
+            TableIdentifier table, IReadOnlyCollection<string> columns, System.Security.Claims.ClaimsPrincipal subscriber, CancellationToken ct = default)
+        {
+            Decisions++;
+            return ValueTask.FromResult(new Autheris.Application.Streaming.Interfaces.QueuedEventPolicy((_, payload) => Judge(payload)));
+        }
+    }
 }
 
 /// <summary>
@@ -523,18 +537,4 @@ internal static class WebhookDeliveryHostedServiceTestExtensions
 
     private static Task<T> Call<T>(object target, string name, params object[] args) =>
         (Task<T>)target.GetType().GetMethod(name, Any)!.Invoke(target, args)!;
-
-    private sealed class MutableQueuePolicy : Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer
-    {
-        public int Decisions { get; private set; }
-
-        public Func<IReadOnlyDictionary<string, object?>, StreamSecurityDecision> Judge { get; set; } = StreamSecurityDecision.Allowed;
-
-        public ValueTask<Autheris.Application.Streaming.Interfaces.QueuedEventPolicy> ResolveAsync(
-            TableIdentifier table, IReadOnlyCollection<string> columns, System.Security.Claims.ClaimsPrincipal subscriber, CancellationToken ct = default)
-        {
-            Decisions++;
-            return ValueTask.FromResult(new Autheris.Application.Streaming.Interfaces.QueuedEventPolicy((_, payload) => Judge(payload)));
-        }
-    }
 }

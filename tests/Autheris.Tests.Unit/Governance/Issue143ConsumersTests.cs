@@ -25,6 +25,7 @@ using Autheris.Domain.Security;
 using NSubstitute;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 using static Autheris.Tests.Unit.Mcp.ScopeLevelTestKit;
 
 /// <summary>
@@ -169,7 +170,7 @@ public sealed class Issue143ConsumersTests
         var service = new QueryAnalysisService(
             MetadataRepository(Meta),
             ConsentRepository(consents),
-            consentResolution: new ConsentResolutionService(null, resolverPolicy),
+            AnalysisDecisions.Over(ConsentRepository(consents), new ConsentResolutionService(null, resolverPolicy), resolverPolicy),
             restrictedScopes: analysisPolicy);
         var simulator = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));

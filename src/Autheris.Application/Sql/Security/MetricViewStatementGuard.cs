@@ -155,25 +155,7 @@ public static class MetricViewStatementGuard
 
         // D-MV-8: minimum group size requires a declared exposed non-masked measure column.
         int effectiveK = Math.Max(minGroupSize, mv.EffectiveMinGroupSize ?? 0);
-        string? countMeasure = null;
-        if (effectiveK > 1)
-        {
-            if (string.IsNullOrWhiteSpace(mv.Table.MetricViewCountMeasure) ||
-                !columnsByName.TryGetValue(mv.Table.MetricViewCountMeasure, out var countCol) ||
-                countCol.Role != MetricViewColumnRole.Measure ||
-                countCol.DiscoveryHidden ||
-                decision.GetEffectiveColumnAccess(countCol.ColumnName, mv) == ColumnAccessLevel.Mask)
-            {
-                throw Refuse();
-            }
-
-            if (ContainsWindow(select))
-            {
-                throw new WebSqlPolicyException(WindowRefusalMessage, GovernedSqlErrorCodes.PolicyViolation);
-            }
-
-            countMeasure = countCol.ColumnName;
-        }
+        var countMeasure = effectiveK > 1 ? RequireCountMeasure(select, mv, columnsByName, decision) : null;
 
         // Collect GROUP BY dimensions (unless GROUP BY ALL).
         bool groupByAll = spec.GroupBy?.IsAll == true;
@@ -276,6 +258,22 @@ public static class MetricViewStatementGuard
         }
 
         return MetricViewGuardResult.None;
+    }
+
+    /// <summary>The measure that gives the size of a group: declared, exposed and not masked. A window function would read the groups that are withheld.</summary>
+    private static string RequireCountMeasure(
+        SelectStatement select, TableMetadata mv, IReadOnlyDictionary<string, TableColumn> columnsByName, TableAccessDecision decision)
+    {
+        if (string.IsNullOrWhiteSpace(mv.Table.MetricViewCountMeasure) ||
+            !columnsByName.TryGetValue(mv.Table.MetricViewCountMeasure, out var countCol) ||
+            countCol.Role != MetricViewColumnRole.Measure ||
+            countCol.DiscoveryHidden ||
+            decision.GetEffectiveColumnAccess(countCol.ColumnName, mv) == ColumnAccessLevel.Mask)
+        {
+            throw Refuse();
+        }
+
+        return ContainsWindow(select) ? throw new WebSqlPolicyException(WindowRefusalMessage, GovernedSqlErrorCodes.PolicyViolation) : countCol.ColumnName;
     }
 
     private static void ValidatePredicatesOnDimensions(

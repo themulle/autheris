@@ -8,6 +8,7 @@ using Autheris.Domain.Model;
 using Autheris.Tests.Unit.Catalog;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary>
 /// WP-0 (PLAN-GOV-111 A-0.5, G-10): query analysis stops at table level for a table the caller has no grant, ownership or administrator class on,
@@ -25,7 +26,7 @@ public sealed class QueryAnalysisUnconsentedTableTests
 
     private static Task<QueryAnalysisResult> AnalyzeAsync(string sql)
     {
-        var service = new QueryAnalysisService(Wp0.Tables(Orders()), Wp0.Consents());
+        var service = new QueryAnalysisService(Wp0.Tables(Orders()), Wp0.Consents(), AnalysisDecisions.Over(Wp0.Consents()));
         return service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Wp0.User("S-NOBODY"));
     }
 
@@ -63,7 +64,7 @@ public sealed class QueryAnalysisUnconsentedTableTests
     {
         var hidden = Orders();
         hidden = hidden with { Table = hidden.Table with { DiscoveryHidden = true } };
-        var service = new QueryAnalysisService(Wp0.Tables(hidden), Wp0.Consents());
+        var service = new QueryAnalysisService(Wp0.Tables(hidden), Wp0.Consents(), AnalysisDecisions.Over(Wp0.Consents()));
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT * FROM sales.dbo.orders", name: "q")], Wp0.User("S-NOBODY"));
 
         result.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
@@ -75,7 +76,8 @@ public sealed class QueryAnalysisUnconsentedTableTests
     {
         var service = new QueryAnalysisService(
             Wp0.Tables(Orders()),
-            Wp0.Consents(Wp0.Allow(new TableIdentifier("sales", "dbo", "orders"), "S-OK")));
+            Wp0.Consents(Wp0.Allow(new TableIdentifier("sales", "dbo", "orders"), "S-OK")),
+            AnalysisDecisions.Over(Wp0.Consents(Wp0.Allow(new TableIdentifier("sales", "dbo", "orders"), "S-OK"))));
 
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT * FROM sales.dbo.orders", name: "q")], Wp0.User("S-OK"));
 

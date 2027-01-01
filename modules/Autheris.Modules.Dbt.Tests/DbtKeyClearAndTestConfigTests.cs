@@ -191,6 +191,7 @@ public sealed class DbtKeyClearAndTestConfigTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: new InMemoryAuditLogRepository(),
+            columnProbe: FakeSourceColumnProbe.Unavailable,
             dbtOptions: maxRelationsPerManifest.HasValue
                 ? Options.Create(new DbtModuleOptions { MaxRelationsPerManifest = maxRelationsPerManifest.Value })
                 : null);

@@ -137,6 +137,9 @@ public sealed record AnalyzedOutputColumn(
     public bool IsMasked => EffectiveAccessLevel == ColumnAccessLevel.Mask;
 }
 
+/// <summary>A column that the caller gets masked, for every row or for some.</summary>
+public sealed record QueryMaskedColumn(string Dataset, string Column);
+
 /// <summary>
 /// Issue #79: A deprecated field referenced by an analyzed query.
 /// </summary>
@@ -190,6 +193,12 @@ public sealed record QueryValidationReport(
     IReadOnlyDictionary<string, IReadOnlyList<string>>? PopulatedReferencedTables = null,
     IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>? IndexHints = null)
 {
+    /// <summary>
+    /// The columns the principal gets masked: output columns, and columns that a common table expression or a subquery of a SQL statement selects,
+    /// which can reach the output under another name. Null when there is none.
+    /// </summary>
+    public IReadOnlyList<QueryMaskedColumn>? MaskedColumns { get; init; }
+
     public int EstimatedCost => CostEstimate.EstimatedCost;
     public int MaxAllowedCost => CostEstimate.MaxAllowedCost;
     public bool IsWithinCostLimit => CostEstimate.IsWithinCostLimit;
@@ -207,7 +216,11 @@ public sealed record RequestableConsentItem(
     string Dataset,
     string? Column,
     string RequestedLevel,
-    string SuggestedPurpose);
+    string SuggestedPurpose)
+{
+    /// <summary>False when the execution accepts the statement without the grant: it then returns the column masked.</summary>
+    public bool IsRequired { get; init; } = true;
+}
 
 /// <summary>
 /// Issue #79: Output 2 of static query analysis — access requirements report.
@@ -220,8 +233,9 @@ public sealed record QueryAccessRequirementsReport(
     int HiddenMissingDatasetsCount = 0,
     string? HiddenDatasetsHint = null)
 {
+    /// <summary>Whether the statement executes as it is. Columns that it returns masked do not stand against that.</summary>
     public bool IsFullyAuthorized =>
-        MissingConsents.Count == 0 &&
+        !MissingConsents.Any(static m => m.IsRequired) &&
         HiddenMissingDatasetsCount == 0 &&
         !IsBlockedByMandatoryFilter;
 

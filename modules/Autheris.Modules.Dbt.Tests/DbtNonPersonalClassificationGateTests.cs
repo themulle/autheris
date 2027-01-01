@@ -58,6 +58,7 @@ public sealed class DbtNonPersonalClassificationGateTests
             null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog,
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: classificationRepo,
             auditWriter: auditWriter);
         return (service, repo, auditWriter);

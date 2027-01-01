@@ -16,6 +16,8 @@ public static class MaskingRuleOverrideMapper
 {
     public const string DefaultConstant = "***";
 
+    private const string AwaitingDecisionKey = "awaiting_decision";
+
     /// <summary>Builds the rule view of a persisted override. Malformed params fail closed (the caller marks the table unavailable).</summary>
     public static MaskingRule ToRule(string functionCode, string? paramsJson, string? keyRef, Guid tableColumnId)
     {
@@ -26,7 +28,7 @@ public static class MaskingRuleOverrideMapper
 
         using var doc = ParseParams(paramsJson);
         var root = doc?.RootElement;
-        var rule = new MaskingRule { TableColumnId = tableColumnId };
+        var rule = new MaskingRule { TableColumnId = tableColumnId, AwaitingDecision = GetBool(root, AwaitingDecisionKey) };
         var built = function switch
         {
             MaskFunction.Nullify => rule with { RuleType = GetBool(root, "deny") ? "DENY" : "NULLIFY" },
@@ -56,12 +58,12 @@ public static class MaskingRuleOverrideMapper
     {
         ArgumentNullException.ThrowIfNull(rule);
         var (function, parameters, keyRef) = FromRuleCore(rule);
-        return (function, string.IsNullOrWhiteSpace(rule.RuleType) ? parameters : WithRuleType(parameters, rule.RuleType.Trim()), keyRef);
+        return (function, string.IsNullOrWhiteSpace(rule.RuleType) ? parameters : WithRuleType(parameters, rule.RuleType.Trim(), rule.AwaitingDecision), keyRef);
     }
 
     /// <summary>
     /// Issue #1042: true when both rules persist to the same enforced override, ignoring the declared rule type: the same mask
-    /// function, parameters and key reference. REDACT and TYPE_SAFE_REDACT count as one function because both render the same
+    /// function, parameters, key reference and decision state. REDACT and TYPE_SAFE_REDACT count as one function because both render the same
     /// constant redaction. Fields the override does not persist (for example a geo jitter radius) are not compared here.
     /// </summary>
     public static bool PersistsToSameMask(MaskingRule left, MaskingRule right)
@@ -70,7 +72,8 @@ public static class MaskingRuleOverrideMapper
         ArgumentNullException.ThrowIfNull(right);
         var (leftFunction, leftParams, leftKey) = FromRuleCore(left);
         var (rightFunction, rightParams, rightKey) = FromRuleCore(right);
-        return string.Equals(CanonicalFunction(leftFunction), CanonicalFunction(rightFunction), StringComparison.Ordinal)
+        return left.AwaitingDecision == right.AwaitingDecision
+            && string.Equals(CanonicalFunction(leftFunction), CanonicalFunction(rightFunction), StringComparison.Ordinal)
             && string.Equals(leftParams, rightParams, StringComparison.Ordinal)
             && string.Equals(leftKey ?? string.Empty, rightKey ?? string.Empty, StringComparison.Ordinal);
     }
@@ -81,7 +84,7 @@ public static class MaskingRuleOverrideMapper
     private static string CanonicalFunction(string functionCode) =>
         string.Equals(functionCode, RedactCode, StringComparison.Ordinal) ? TypeSafeRedactCode : functionCode;
 
-    private static string WithRuleType(string? paramsJson, string ruleType)
+    private static string WithRuleType(string? paramsJson, string ruleType, bool awaitingDecision)
     {
         var bag = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (!string.IsNullOrWhiteSpace(paramsJson))
@@ -94,6 +97,11 @@ public static class MaskingRuleOverrideMapper
         }
 
         bag["rule_type"] = JsonSerializer.SerializeToElement(ruleType);
+        if (awaitingDecision)
+        {
+            bag[AwaitingDecisionKey] = JsonSerializer.SerializeToElement(true);
+        }
+
         return JsonSerializer.Serialize(bag);
     }
 

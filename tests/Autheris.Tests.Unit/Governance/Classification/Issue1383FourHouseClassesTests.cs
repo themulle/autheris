@@ -185,6 +185,7 @@ public sealed class Issue1383FourHouseClassesTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new NullAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domainRepo,

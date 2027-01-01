@@ -15,6 +15,7 @@ using Autheris.Domain.Model;
 using Autheris.Tests.Unit.Catalog;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 using RequestContext = Autheris.Domain.Model.RequestContext;
 
 /// <summary>
@@ -33,7 +34,7 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     }
 
     private static Task<QueryAnalysisResult> AnalyzeAsync(string sql, params TableMetadata[] tables) =>
-        new QueryAnalysisService(Wp0.Tables(tables), Wp0.Consents())
+        new QueryAnalysisService(Wp0.Tables(tables), Wp0.Consents(), AnalysisDecisions.Over(Wp0.Consents()))
             .AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Wp0.User(Caller));
 
     private static string Serialize(QueryAnalysisResult result) => JsonSerializer.Serialize(result);
@@ -73,7 +74,7 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     public async Task HiddenDataset_GrantedCaller_IsStillResolved()
     {
         var payroll = Hidden("hr", "payroll");
-        var service = new QueryAnalysisService(Wp0.Tables(payroll), Wp0.Consents(Wp0.Allow(payroll.Identifier, Caller)));
+        var service = new QueryAnalysisService(Wp0.Tables(payroll), Wp0.Consents(Wp0.Allow(payroll.Identifier, Caller)), AnalysisDecisions.Over(Wp0.Consents(Wp0.Allow(payroll.Identifier, Caller))));
 
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM hr.dbo.payroll", name: "q")], Wp0.User(Caller));
 
@@ -95,7 +96,7 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
     public async Task ShortProductName_IsExpandedWithTheCallerTenant()
     {
         var product = Product();
-        var service = new QueryAnalysisService(Wp0.Tables(product), Wp0.Consents(Wp0.Allow(product.Identifier, Caller, "id")));
+        var service = new QueryAnalysisService(Wp0.Tables(product), Wp0.Consents(Wp0.Allow(product.Identifier, Caller, "id")), AnalysisDecisions.Over(Wp0.Consents(Wp0.Allow(product.Identifier, Caller, "id"))));
         var user = Wp0.User(Caller);
 
         var shortForm = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM products.sales.orders", name: "q")], user);
@@ -131,7 +132,7 @@ public sealed class QueryAnalysisHiddenEqualsUnknownTests
             new NoApis(),
             new global::Autheris.Tests.Common.Fakes.InMemoryLineageGraphStore(),
             new global::Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(tables),
-            queryAnalysisService: new QueryAnalysisService(Wp0.Tables(tables), Wp0.Consents()));
+            queryAnalysisService: new QueryAnalysisService(Wp0.Tables(tables), Wp0.Consents(), AnalysisDecisions.Over(Wp0.Consents())));
         var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: Caller);
         return handler.ExecuteToolAsync(tool, args, session);
     }

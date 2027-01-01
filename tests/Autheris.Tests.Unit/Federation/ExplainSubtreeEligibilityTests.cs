@@ -103,9 +103,9 @@ public sealed class ExplainSubtreeEligibilityTests
         return new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo, consentResolution),
             gatewayOptions: gatewayOptions is null ? null : Options.Create(gatewayOptions),
-            analysisOptions: new QueryAnalysisOptions(),
-            consentResolution: consentResolution);
+            analysisOptions: new QueryAnalysisOptions());
     }
 
     [Fact]
@@ -387,7 +387,8 @@ public sealed class ExplainSubtreeEligibilityTests
 
         await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "call_count")], Caller());
 
-        callsByTable.GetValueOrDefault(hiddenOrders.Identifier).ShouldBe(0);
+        // One decision per table: it also answers whether the table is readable at all.
+        callsByTable.GetValueOrDefault(hiddenOrders.Identifier).ShouldBe(1);
         callsByTable.GetValueOrDefault(orders.Identifier).ShouldBe(1);
         callsByTable.GetValueOrDefault(customers.Identifier).ShouldBe(1);
         callsByTable.GetValueOrDefault(stocks.Identifier).ShouldBe(1);

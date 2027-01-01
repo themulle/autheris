@@ -2,6 +2,7 @@ namespace Autheris.Domain.Model;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 /// <summary>
 /// The column protection facts of one table as they apply to a caller: the classifications and mask overrides of the global scope plus
@@ -26,6 +27,10 @@ public sealed record EffectiveColumnPolicy(
 
     /// <summary>True when <paramref name="column"/> is protected: classified other than PUBLIC, or carrying a masking rule.</summary>
     public bool IsProtected(string column) => ClassificationMetadata.IsColumnSensitive(Classifications, MaskingRules, column);
+
+    /// <summary>The columns a sync registered and nobody decided about yet (see <see cref="MaskingRule.AwaitingDecision"/>).</summary>
+    public IReadOnlyList<string> ColumnsAwaitingDecision() =>
+        MaskingRules.Where(static r => r.Value.AwaitingDecision).Select(static r => r.Key).ToList();
 
     /// <summary><paramref name="metadata"/> carrying these facts, for the stages that decide from the metadata alone. Never persisted.</summary>
     public TableMetadata ApplyTo(TableMetadata metadata)

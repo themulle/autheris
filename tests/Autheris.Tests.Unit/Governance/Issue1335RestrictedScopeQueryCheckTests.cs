@@ -192,6 +192,7 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         var service = new QueryAnalysisService(
             tables,
             consentRepository,
+            AnalysisDecisions.Over(consentRepository, restrictedScopes: restrictedScopePolicy),
             audit,
             gatewayOptions: gatewayOptions,
             restrictedScopes: restrictedScopePolicy ?? RestrictedScopePolicy.Default,
@@ -519,6 +520,16 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         allowedDoc.RootElement.TryGetProperty("rows", out _).ShouldBeFalse();
         allowedDoc.RootElement.TryGetProperty("data", out _).ShouldBeFalse();
         allowedDoc.RootElement.GetProperty("costEstimate").TryGetProperty("estimatedRows", out _).ShouldBeFalse();
+
+        allowedDoc.RootElement.TryGetProperty("maskedColumns", out _).ShouldBeFalse();
+
+        // A statement that runs with a masked output column is allowed and names it.
+        var maskedMcp = await guardrail.ExecuteToolWithGuardrailAsync(
+            new McpToolCallRequest(McpDatasetTools.AnalyzeQuery, JsonSerializer.Serialize(new { sql = "SELECT id, masked_col FROM demo.main.t", dataSource = DataSource, targetScope = TargetReadScope })),
+            session);
+        using var maskedDoc = JsonDocument.Parse(maskedMcp.ContentJson);
+        maskedDoc.RootElement.GetProperty("verdict").GetString().ShouldBe("ALLOWED");
+        maskedDoc.RootElement.GetProperty("maskedColumns").EnumerateArray().ShouldHaveSingleItem().GetProperty("column").GetString().ShouldBe("masked_col");
 
         // Non-allowlisted scope via MCP fails closed with INVALID_TARGET_SCOPE.
         var deniedMcp = await guardrail.ExecuteToolWithGuardrailAsync(

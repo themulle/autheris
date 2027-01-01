@@ -13,6 +13,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 using static Autheris.Tests.Unit.Mcp.ScopeLevelTestKit;
 
 /// <summary>
@@ -189,7 +190,7 @@ public sealed class ColumnLevelParityTests
             }
 
             // (b) query analysis, caller is target.
-            var analysis = new QueryAnalysisService(MetadataRepository(table), ConsentRepository(consents));
+            var analysis = new QueryAnalysisService(MetadataRepository(table), ConsentRepository(consents), AnalysisDecisions.Over(ConsentRepository(consents)));
             var result = await analysis.AnalyzeQueriesAsync(
                 [QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], principal);
             var predicted = result.ValidationReport.OutputColumns.SingleOrDefault(c => c.Column == "grade")?.EffectiveAccessLevel ?? ColumnAccessLevel.Deny;
@@ -216,7 +217,7 @@ public sealed class ColumnLevelParityTests
     {
         var table = CreateTable();
         var consents = new List<Consent> { Allow(PrimaryRules(baseLevel, scopeRule).ToArray()) };
-        var service = new QueryAnalysisService(MetadataRepository(table), ConsentRepository(consents));
+        var service = new QueryAnalysisService(MetadataRepository(table), ConsentRepository(consents), AnalysisDecisions.Over(ConsentRepository(consents)));
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
 

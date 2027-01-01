@@ -102,4 +102,10 @@ public sealed record CrossSourceKeyReadRequest(
     string? UserSid)
 {
     public Autheris.Domain.Interfaces.IRowPolicy? RowPolicy { get; init; }
+
+    /// <summary>
+    /// Asks only whether the source accepts the columns: the statement has a constant false condition, so the source checks the names and reads
+    /// nothing. <see cref="Keys"/> is not used.
+    /// </summary>
+    public bool ColumnsOnly { get; init; }
 }

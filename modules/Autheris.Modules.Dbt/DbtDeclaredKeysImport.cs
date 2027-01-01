@@ -57,7 +57,6 @@ internal static class DbtDeclaredKeysImport
 
         var collector = new CatalogKeyDefinitionImport.Collector();
         var primaryKeyFailed = false;
-        var skippedAtApply = 0;
 
         if (declared.PrimaryKey is not null)
         {
@@ -82,12 +81,50 @@ internal static class DbtDeclaredKeysImport
                     safeMissing);
                 warnings?.Add($"Table '{tableDisplay}': skipped primary key declaration ({DbtSyncReasonCodes.KeyUnknownColumn}); unknown column(s): {safeMissing}.");
             }
+            else if (HasUndecidedColumn(metadata, declared.PrimaryKey))
+            {
+                primaryKeyFailed = true;
+                warnings?.Add($"Table '{tableDisplay}': skipped primary key declaration ({DbtSyncReasonCodes.KeyUndecidedColumn}).");
+            }
             else
             {
                 collector.AddPrimaryKey(declared.PrimaryKey, declared.PrimaryKeyDirections);
             }
         }
 
+        var skippedAtApply = AddUniqueKeys(metadata, declared, collector, tableDisplay, logger, warnings);
+        if (primaryKeyFailed)
+        {
+            return metadata;
+        }
+
+        if (!collector.HasDeclaration)
+        {
+            return skippedAtApply > 0 || declared.SkippedInvalidCount > 0
+                ? metadata
+                : CatalogKeyDefinitionImport.Clear(metadata, logger, "dbt");
+        }
+
+        var applied = CatalogKeyDefinitionImport.TryApply(metadata, collector, logger, "dbt", out var applyFailure);
+        if (applyFailure is not null)
+        {
+            var reason = DbtKeyParseBuilder.MapRuleToReasonCode(applyFailure);
+            warnings?.Add($"Table '{tableDisplay}': declared key definition dropped ({DbtIdentifierSanitizer.ForLog(reason)}).");
+        }
+
+        return applied;
+    }
+
+    /// <summary>Adds the unique keys that can be taken over, each on its own; returns how many were skipped with a warning.</summary>
+    private static int AddUniqueKeys(
+        TableMetadata metadata,
+        DbtDeclaredKeys declared,
+        CatalogKeyDefinitionImport.Collector collector,
+        string tableDisplay,
+        ILogger logger,
+        ICollection<string>? warnings)
+    {
+        var skippedAtApply = 0;
         for (var i = 0; i < declared.UniqueConstraints.Count; i++)
         {
             var cols = declared.UniqueConstraints[i];
@@ -123,6 +160,13 @@ internal static class DbtDeclaredKeysImport
                 continue;
             }
 
+            if (HasUndecidedColumn(metadata, cols))
+            {
+                skippedAtApply++;
+                warnings?.Add($"Table '{tableDisplay}': skipped unique key{sourceLabel} ({DbtSyncReasonCodes.KeyUndecidedColumn}).");
+                continue;
+            }
+
             if (!collector.TryAddUnique(cols, dirs, out var addRule))
             {
                 skippedAtApply++;
@@ -136,26 +180,7 @@ internal static class DbtDeclaredKeysImport
             }
         }
 
-        if (primaryKeyFailed)
-        {
-            return metadata;
-        }
-
-        if (!collector.HasDeclaration)
-        {
-            return skippedAtApply > 0 || declared.SkippedInvalidCount > 0
-                ? metadata
-                : CatalogKeyDefinitionImport.Clear(metadata, logger, "dbt");
-        }
-
-        var applied = CatalogKeyDefinitionImport.TryApply(metadata, collector, logger, "dbt", out var applyFailure);
-        if (applyFailure is not null)
-        {
-            var reason = DbtKeyParseBuilder.MapRuleToReasonCode(applyFailure);
-            warnings?.Add($"Table '{tableDisplay}': declared key definition dropped ({DbtIdentifierSanitizer.ForLog(reason)}).");
-        }
-
-        return applied;
+        return skippedAtApply;
     }
 
     private static TableMetadata ApplyAtomicMetaIndexes(
@@ -165,6 +190,13 @@ internal static class DbtDeclaredKeysImport
         ILogger logger,
         ICollection<string>? warnings)
     {
+        IEnumerable<string> keyColumns = [.. declared.PrimaryKey ?? [], .. (declared.DeclaredIndexes ?? []).SelectMany(static i => i.Columns), .. declared.UniqueConstraints.SelectMany(static u => u)];
+        if (HasUndecidedColumn(metadata, keyColumns))
+        {
+            warnings?.Add($"Table '{tableDisplay}': declared meta.indexes key definition dropped ({DbtSyncReasonCodes.KeyUndecidedColumn}).");
+            return metadata;
+        }
+
         var collector = new CatalogKeyDefinitionImport.Collector();
         if (declared.PrimaryKey is not null)
         {
@@ -201,6 +233,10 @@ internal static class DbtDeclaredKeysImport
 
         return applied;
     }
+
+    /// <summary>A key over a masked column cannot be read by, so a column joins a key only after somebody has decided about it.</summary>
+    private static bool HasUndecidedColumn(TableMetadata metadata, IEnumerable<string> columns) =>
+        columns.Any(c => metadata.ColumnMaskingRules.TryGetValue(c.Trim(), out var rule) && rule.AwaitingDecision);
 
     private static List<string>? FindMissingColumns(TableMetadata metadata, IReadOnlyList<string> columns)
     {

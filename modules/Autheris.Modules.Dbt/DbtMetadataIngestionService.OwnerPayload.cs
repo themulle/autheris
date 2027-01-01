@@ -45,6 +45,7 @@ public sealed partial class DbtMetadataIngestionService
         IDbtTestTargetMap? testTargetMap,
         ILogger<DbtMetadataIngestionService> logger,
         IAuditLogRepository auditLog,
+        Autheris.Application.DataSources.ISourceColumnProbe columnProbe,
         IAuditWriter? auditWriter = null,
         IContainerOwnership? ownershipRepo = null,
         Autheris.Application.Catalog.ICatalogWriteScopeFactory? catalogWriteScopeFactory = null,
@@ -63,6 +64,7 @@ public sealed partial class DbtMetadataIngestionService
     {
         _goldenQueryRepository = goldenQueryRepository;
         _auditLog = auditLog ?? throw new ArgumentNullException(nameof(auditLog));
+        _columnProbe = columnProbe ?? throw new ArgumentNullException(nameof(columnProbe));
         _ownershipRepo = ownershipRepo;
         _catalogWriteScopes = catalogWriteScopeFactory;
         _classificationRepository = classificationRepository;

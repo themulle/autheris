@@ -36,7 +36,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     private readonly ISchemaSunsettingService? _sunsettingService;
     private readonly GatewayOptions _gatewayOptions;
     private readonly QueryAnalysisOptions _analysisOptions;
-    private readonly Autheris.Domain.Interfaces.IConsentResolutionService _consentResolution;
+    private readonly Autheris.Application.Policy.Pdp.GovernedReadAuthorizer _readAuthorizer;
     private readonly Microsoft.Extensions.Logging.ILogger<QueryAnalysisService>? _logger;
     private readonly Autheris.Domain.Security.IRestrictedScopePolicy _restrictedScopes;
     private readonly IGraphQlCostAnalysisEngine? _costAnalysisEngine;
@@ -53,13 +53,13 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     public QueryAnalysisService(
         ITableMetadataRepository metadataRepository,
         IConsentRepository consentRepository,
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         IAuditLogRepository auditLogRepository,
         IContainerOwnership? dataOwnershipRepository = null,
         IAccessProfileRepository? accessProfileRepository = null,
         ISchemaSunsettingService? sunsettingService = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
         QueryAnalysisOptions? analysisOptions = null,
-        Autheris.Domain.Interfaces.IConsentResolutionService? consentResolution = null,
         Microsoft.Extensions.Logging.ILogger<QueryAnalysisService>? logger = null,
         Autheris.Domain.Security.IRestrictedScopePolicy? restrictedScopes = null,
         IGraphQlCostAnalysisEngine? costAnalysisEngine = null,
@@ -82,12 +82,11 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _auditLogRepository = auditLogRepository ?? throw new ArgumentNullException(nameof(auditLogRepository));
         _dataOwnershipRepository = dataOwnershipRepository;
-        // The default is the production resolver (stateless), never a weaker one (issue #127).
-        _consentResolution = consentResolution ?? new Autheris.Application.Services.ConsentResolutionService();
         _logger = logger;
         _accessProfileRepository = accessProfileRepository;
         _sunsettingService = sunsettingService;
         _gatewayOptions = gatewayOptions?.Value ?? new GatewayOptions();
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(decisionPoint, _gatewayOptions);
         _costAnalysisEngine = costAnalysisEngine;
         _clientTierResolver = clientTierResolver;
         _rateLimiterService = rateLimiterService;
@@ -106,12 +105,12 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     public QueryAnalysisService(
         ITableMetadataRepository metadataRepository,
         IConsentRepository consentRepository,
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         IContainerOwnership? dataOwnershipRepository = null,
         IAccessProfileRepository? accessProfileRepository = null,
         ISchemaSunsettingService? sunsettingService = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
         QueryAnalysisOptions? analysisOptions = null,
-        Autheris.Domain.Interfaces.IConsentResolutionService? consentResolution = null,
         Microsoft.Extensions.Logging.ILogger<QueryAnalysisService>? logger = null,
         Autheris.Domain.Security.IRestrictedScopePolicy? restrictedScopes = null,
         IGraphQlCostAnalysisEngine? costAnalysisEngine = null,
@@ -125,12 +124,11 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _dataOwnershipRepository = dataOwnershipRepository;
-        // The default is the production resolver (stateless), never a weaker one (issue #127).
-        _consentResolution = consentResolution ?? new Autheris.Application.Services.ConsentResolutionService();
         _logger = logger;
         _accessProfileRepository = accessProfileRepository;
         _sunsettingService = sunsettingService;
         _gatewayOptions = gatewayOptions?.Value ?? new GatewayOptions();
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(decisionPoint, _gatewayOptions);
         _costAnalysisEngine = costAnalysisEngine;
         _clientTierResolver = clientTierResolver;
         _rateLimiterService = rateLimiterService;
@@ -234,7 +232,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                     : TokenAccessScope.GetScopeSet(callerPrincipal.Claims),
             targetImpersonated,
-            isReadOnly);
+            isReadOnly, compilePrincipal, Simulated: targetPrincipal != null);
 
         // A table hidden from the effective principal (no grant, not owner, not administrator) is no candidate: the check answers it exactly
         // like a name that does not exist, also for unqualified names, so the answer never tells a hidden dataset from a missing one.
@@ -247,8 +245,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
                     return true;
                 }
 
-                var (hasTableGrant, isOwner) = await ResolveTableAccessFlagsAsync(table, effectiveSid.Value, isAdmin, scopeContext, activeConsents, ct).ConfigureAwait(false);
-                return hasTableGrant || isOwner;
+                var access = await ResolveTableAccessAsync(table, effectiveSid.Value, isAdmin, scopeContext, activeConsents, ct).ConfigureAwait(false);
+                return access.IsVisible;
             },
             ct).ConfigureAwait(false);
 
@@ -636,7 +634,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             CostEstimate: costEstimate,
             DeprecatedFields: deprecatedFields,
             PopulatedReferencedTables: populatedReferencedTables,
-            IndexHints: isValid && accessRequirements.IsFullyAuthorized && indexHints.Count > 0 ? indexHints : null);
+            IndexHints: isValid && accessRequirements.IsFullyAuthorized && indexHints.Count > 0 ? indexHints : null) { MaskedColumns = MaskedColumnsOf(outputColumns, scopeContext) };
 
         if (_auditLogRepository != null)
         {

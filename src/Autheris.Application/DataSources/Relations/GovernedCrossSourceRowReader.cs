@@ -51,7 +51,7 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         ArgumentNullException.ThrowIfNull(request.Keys);
 
         var targetTable = request.Target;
-        if (request.Keys.Count == 0 || request.JoinKeyColumns.Count == 0)
+        if ((request.Keys.Count == 0 && !request.ColumnsOnly) || request.JoinKeyColumns.Count == 0)
         {
             return Array.Empty<IReadOnlyDictionary<string, object?>>();
         }
@@ -169,7 +169,11 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
 
         sb.Append(" WHERE (");
 
-        if (joinKeys.Count == 1)
+        if (request.ColumnsOnly)
+        {
+            sb.Append("1 = 0");
+        }
+        else if (joinKeys.Count == 1)
         {
             sb.Append(dialect.QuoteIdentifier(joinKeys[0])).Append(" IN (");
             for (int i = 0; i < request.Keys.Count; i++)

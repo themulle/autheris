@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary><c>POST /api/v1/sql</c> with <c>dryRun: true</c>: the analysis verdict of <c>analyze_query</c>, nothing executed.</summary>
 public sealed class WebSqlDryRunTests
@@ -119,8 +120,8 @@ public sealed class WebSqlDryRunTests
         var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-NOBODY");
         const string body = "{\"sql\":\"SELECT id, salary FROM hr.dbo.payroll WHERE id = 1\",\"dryRun\":true}";
 
-        var hidden = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders, payroll), Autheris.Tests.Unit.Catalog.Wp0.Consents()), user: user);
-        var missing = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders), Autheris.Tests.Unit.Catalog.Wp0.Consents()), user: user);
+        var hidden = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders, payroll), Autheris.Tests.Unit.Catalog.Wp0.Consents(), AnalysisDecisions.Over(Autheris.Tests.Unit.Catalog.Wp0.Consents())), user: user);
+        var missing = await RunRawAsync(body, new QueryAnalysisService(Autheris.Tests.Unit.Catalog.Wp0.Tables(orders), Autheris.Tests.Unit.Catalog.Wp0.Consents(), AnalysisDecisions.Over(Autheris.Tests.Unit.Catalog.Wp0.Consents())), user: user);
 
         hidden.Status.ShouldBe(200);
         hidden.Raw.ShouldBe(missing.Raw);

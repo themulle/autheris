@@ -55,6 +55,12 @@ public sealed record CatalogWriteIntent
     /// </summary>
     public bool IsDirectEdit { get; init; }
 
+    /// <summary>
+    /// Columns the caller decided to leave without a mask: their <see cref="MaskingRule.AwaitingDecision"/> mask is removed. Every other
+    /// stored mask stays, whatever is named here.
+    /// </summary>
+    public IReadOnlyList<string> ReleasedColumns { get; init; } = [];
+
     /// <summary>The caller owns the discovery visibility of a table it has just onboarded and may make it visible.</summary>
     public bool IncomingOwnsDiscoveryVisibility { get; init; }
 }

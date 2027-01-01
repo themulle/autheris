@@ -70,6 +70,7 @@ public sealed class DbtUniqueIdRebindTests
             null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog,
+            FakeSourceColumnProbe.Unavailable,
             auditWriter);
         return (service, repo, auditWriter);
     }

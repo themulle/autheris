@@ -15,6 +15,7 @@ using Autheris.Domain.Model;
 /// <see cref="Actor"/> (never as the sync, so the approval workflow and the managed-resource lock apply).
 /// <see cref="RebindOrphaned"/> is permitted only when <see cref="IsGatewayAdministrator"/> is set. <see cref="UpdateDisplayNames"/> sets the display name of every synced entry the caller may
 /// administer to the node name; <see cref="DeactivateOrphaned"/> deactivates the orphaned entries the sync reports (issues #1717, #1718).
+/// <see cref="AddColumns"/> lets the sync add new columns of the manifest to existing tables; without it they are only reported.
 /// </summary>
 public sealed record DbtGovernanceImportCaller(
     VirtualFilterActor Actor,
@@ -23,7 +24,8 @@ public sealed record DbtGovernanceImportCaller(
     bool IsDataOwner = false,
     bool RebindOrphaned = false,
     bool UpdateDisplayNames = false,
-    bool DeactivateOrphaned = false);
+    bool DeactivateOrphaned = false,
+    bool AddColumns = true);
 
 public interface IDbtMetadataIngestionService
 {

@@ -239,7 +239,8 @@ public sealed class IngestionCallersBatchUpsertTests
             artifactStore: null,
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
-            auditLog: new NullAuditLogRepository());
+            auditLog: new NullAuditLogRepository(),
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable);
 
         var manifestJson = JsonSerializer.Serialize(new { metadata = new { dbt_version = "1.8.0" }, nodes, sources = new Dictionary<string, object>() });
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifestJson));

@@ -18,6 +18,7 @@ using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary>
 /// Query analysis wired to a real governed SQL service over the same catalog and consents, so a test can compare the analysis
@@ -85,6 +86,7 @@ internal sealed class SqlCompileParityHarness
         Analysis = new QueryAnalysisService(
             tables,
             consentRepository,
+            AnalysisDecisions.Over(consentRepository),
             Audit,
             compileCheck: compileCheck ?? new GovernedSqlCompileParityCheck(Governed),
             groupSidResolver: groupSidResolver,
