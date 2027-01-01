@@ -251,10 +251,11 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         var maxRows = _options?.GraphQL?.MaxResponseRows > 0 ? _options.GraphQL.MaxResponseRows : 1000;
         if (hasScope && scopeLease.MaxResultRows is > 0)
         {
-            var clampedMax = scopeLease.ClampRows(maxRows);
-            maxRows = includeProbeRow ? (int)Math.Min((long)clampedMax + 1, int.MaxValue) : clampedMax;
+            maxRows = scopeLease.ClampRows(maxRows);
         }
-        var rowLimit = Math.Clamp(first ?? 50, 1, maxRows);
+
+        // The probe row tells that there are more rows, so the limit does not take it away.
+        var rowLimit = Math.Clamp(first ?? 50, 1, includeProbeRow ? (int)Math.Min((long)maxRows + 1, int.MaxValue) : maxRows);
 
         // Only a database applies the page itself. Every other source is asked for the rows up to the end of the page, which is cut after the row policy.
         var (sourceOffset, sourceLimit) = (after ?? 0, rowLimit);
@@ -456,7 +457,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             string.Equals(orderingKind as string, nameof(Autheris.Application.DataSources.Services.DefaultOrderingKind.None), StringComparison.Ordinal);
 
         var totalCount = countTotal ? TotalCountOf(metadata, pageItems, window, rowFilterInSql: rlsPushdownAlreadyOccurred || !decision.HasRowFilter, requireTotalCount) : null;
-        return new TableQueryPage(processedRows, decision, totalCount, unordered);
+        return new TableQueryPage(processedRows, decision, totalCount, unordered, maxRows);
     }
 
     /// <summary>The number of rows the caller may see. A count of the database is exact only when the row filter ran in the same statement.</summary>

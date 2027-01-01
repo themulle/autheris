@@ -207,7 +207,10 @@ public sealed record FactPolicy(IReadOnlyList<FactGrant> Grants, IReadOnlyList<s
     public static FactPolicy Of(params FactGrant[] grants) => new(grants, []);
 }
 
-/// <summary>The channel independent request. Null columns ask for every visible column; <see cref="GroupBy"/> turns it into a count and a sum of <c>amount</c> per group.</summary>
+/// <summary>
+/// The channel independent request. Null columns ask for every visible column; <see cref="GroupBy"/> turns it into a count and a sum of <c>amount</c> per
+/// group. With a <see cref="PageSize"/> a channel whose answers link to the next page follows the links to the end; the others read everything at once.
+/// </summary>
 public sealed record FactRequest(
     IReadOnlyList<string>? Columns = null,
     IReadOnlyList<Atom>? Where = null,
@@ -216,7 +219,8 @@ public sealed record FactRequest(
     int? Limit = null,
     int Offset = 0,
     string? GroupBy = null,
-    string Table = Facts.Table)
+    string Table = Facts.Table,
+    int? PageSize = null)
 {
     public IReadOnlyList<Atom> Filter => Where ?? [];
 
@@ -224,7 +228,7 @@ public sealed record FactRequest(
     public IReadOnlyList<string> UsedColumns => [.. Filter.Select(a => a.Column).Concat(new[] { OrderBy, GroupBy, GroupBy is null ? null : "amount" }).OfType<string>().Distinct()];
 
     public override string ToString() =>
-        $"{Table} columns={(Columns is null ? "*" : string.Join(",", Columns))} where={string.Join(" and ", Filter)} order={OrderBy}{(Descending ? " desc" : null)} limit={Limit} offset={Offset} group={GroupBy}";
+        $"{Table} columns={(Columns is null ? "*" : string.Join(",", Columns))} where={string.Join(" and ", Filter)} order={OrderBy}{(Descending ? " desc" : null)} limit={Limit} offset={Offset} group={GroupBy}{(PageSize is { } size ? $" page={size}" : null)}";
 }
 
 /// <summary>A policy and a request. <paramref name="Writes"/>: the policy is also compared for row writes, see <see cref="EnforcementWrites"/>.</summary>

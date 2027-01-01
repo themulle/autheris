@@ -613,7 +613,7 @@ public sealed partial class ODataHandler : IODataHandler
                     scopedCt).ConfigureAwait(false);
                 (rows, decision, totalCount) = (page.Rows, page.Decision, page.TotalCount);
                 unordered = page.Unordered;
-                effectiveTop = scopedTop;
+                effectiveTop = Math.Min(scopedTop, page.RowLimit ?? scopedTop);
                 if (!decision.IsAllowed)
                 {
                     return null;

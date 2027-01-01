@@ -50,19 +50,13 @@ public sealed class McpQueryExecutorSecurityTests
         var gatewayExec = Substitute.For<IGatewayExecutionService>();
 
         ClaimsPrincipal? capturedPrincipal = null;
-        gatewayExec.ExecuteTableQueryAsync(
+        gatewayExec.ExecuteTablePageAsync(
             Arg.Do((ClaimsPrincipal p) => capturedPrincipal = p),
             Arg.Any<TableIdentifier>(),
-            Arg.Any<int?>(),
-            Arg.Any<int?>(),
-            Arg.Any<IReadOnlyDictionary<string, object?>>(),
-            Arg.Any<IReadOnlyList<string>?>(),
-            Arg.Any<IReadOnlyDictionary<string, string[]>?>(),
+            Arg.Any<TablePageRequest>(),
             Arg.Any<System.Threading.CancellationToken>())
-            .Returns(Task.FromResult((
-                (IReadOnlyList<IReadOnlyDictionary<string, object?>>)new List<IReadOnlyDictionary<string, object?>>(),
-                TableAccessDecision.Allowed(new TableIdentifier("finance", "dbo", "customers"), new Dictionary<string, ColumnAccessLevel>())
-            )));
+            .Returns(Task.FromResult(new TableQueryPage(
+                [], TableAccessDecision.Allowed(new TableIdentifier("finance", "dbo", "customers"), new Dictionary<string, ColumnAccessLevel>()), null)));
 
         var mcpExecutor = new GatewayMcpQueryExecutor(
             executorProvider,
@@ -85,19 +79,13 @@ public sealed class McpQueryExecutorSecurityTests
         var gatewayExec = Substitute.For<IGatewayExecutionService>();
 
         ClaimsPrincipal? capturedPrincipal = null;
-        gatewayExec.ExecuteTableQueryAsync(
+        gatewayExec.ExecuteTablePageAsync(
             Arg.Do((ClaimsPrincipal p) => capturedPrincipal = p),
             Arg.Any<TableIdentifier>(),
-            Arg.Any<int?>(),
-            Arg.Any<int?>(),
-            Arg.Any<IReadOnlyDictionary<string, object?>>(),
-            Arg.Any<IReadOnlyList<string>?>(),
-            Arg.Any<IReadOnlyDictionary<string, string[]>?>(),
+            Arg.Any<TablePageRequest>(),
             Arg.Any<System.Threading.CancellationToken>())
-            .Returns(Task.FromResult((
-                (IReadOnlyList<IReadOnlyDictionary<string, object?>>)new List<IReadOnlyDictionary<string, object?>>(),
-                TableAccessDecision.Allowed(new TableIdentifier("finance", "dbo", "customers"), new Dictionary<string, ColumnAccessLevel>())
-            )));
+            .Returns(Task.FromResult(new TableQueryPage(
+                [], TableAccessDecision.Allowed(new TableIdentifier("finance", "dbo", "customers"), new Dictionary<string, ColumnAccessLevel>()), null)));
 
         var mcpExecutor = new GatewayMcpQueryExecutor(
             executorProvider,

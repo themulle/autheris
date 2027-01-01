@@ -65,13 +65,16 @@ public sealed partial class ODataHandler
         return KeysetCursorContextFactory.ForOData(metadata, key.Columns, sid, filterText, select, key.Directions);
     }
 
+    /// <summary>A continuation by key is a condition on the key, which only a database applies. Every other source continues by offset.</summary>
+    private static bool ContinuesByKey(TableMetadata metadata) => metadata.Table.DataSourceType == DataSourceType.Sql;
+
     /// <summary>
     /// The seek of a <c>$skiptoken</c>, or null when it is not honoured (no codec, unknown table, no key, anonymous caller,
     /// or a token that does not verify for this caller and request). The signature is verified before any value is used.
     /// </summary>
     private SkipTokenPlan? DecodeSkipToken(ClaimsPrincipal? principal, TableMetadata? metadata, string token, string? filterText, IReadOnlyList<string>? select)
     {
-        if (CursorEncoder is not { } encoder || metadata is null || string.IsNullOrWhiteSpace(token) ||
+        if (CursorEncoder is not { } encoder || metadata is null || !ContinuesByKey(metadata) || string.IsNullOrWhiteSpace(token) ||
             BulkStreamKey.TryResolve(metadata) is not { Columns.Count: > 0 } key ||
             SkipTokenContext(principal, metadata, key, filterText, select) is not { } context)
         {
@@ -103,7 +106,7 @@ public sealed partial class ODataHandler
         IReadOnlyList<string>? select,
         IReadOnlyDictionary<string, object?> lastRow)
     {
-        if (CursorEncoder is not { } encoder ||
+        if (CursorEncoder is not { } encoder || !ContinuesByKey(metadata) ||
             GovernedDataQueryService.ResolveKeysetKey(metadata, decision) is not { } key ||
             SkipTokenContext(principal, metadata, key, filterText, select) is not { } context)
         {

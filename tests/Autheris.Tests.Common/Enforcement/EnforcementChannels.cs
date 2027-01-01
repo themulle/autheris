@@ -288,14 +288,41 @@ public static class EnforcementChannels
         return GetAsync(c, $"/api/v1/data/{c.Name.Replace('.', '/')}?{string.Join("&", query)}", "data");
     }
 
-    private static Task<Observation> ODataAsync(ChannelCall c)
+    private static async Task<Observation> ODataAsync(ChannelCall c)
     {
-        var query = new List<string> { $"$top={c.Request.Limit ?? All}" };
+        var query = new List<string> { $"$top={c.Request.PageSize ?? c.Request.Limit ?? All}" };
         if (c.Request.Columns is { } columns) query.Add("$select=" + string.Join(",", columns));
         if (c.Request.Filter.Count > 0) query.Add("$filter=" + Uri.EscapeDataString(Predicate(c.Request, quoteAll: false)));
         if (c.Request.OrderBy is { } order) query.Add("$orderby=" + Uri.EscapeDataString(order + (c.Request.Descending ? " desc" : null)));
         if (c.Request.Offset > 0) query.Add($"$skip={c.Request.Offset}");
-        return GetAsync(c, $"/odata/v4/{c.Name.Replace('.', '/')}?{string.Join("&", query)}", "value");
+        var path = $"/odata/v4/{c.Name.Replace('.', '/')}?{string.Join("&", query)}";
+        if (c.Request.PageSize is null)
+        {
+            return await GetAsync(c, path, "value");
+        }
+
+        using var client = c.Caller.CreateClient();
+        var rows = new List<IReadOnlyDictionary<string, string?>>();
+        for (var pages = 0; pages < All; pages++)
+        {
+            using var response = await client.GetAsync(path);
+            var page = await ReadAsync(response, "value");
+            if (page.Rows is null)
+            {
+                return page;
+            }
+
+            rows.AddRange(page.Rows);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!document.RootElement.TryGetProperty("@odata.nextLink", out var next))
+            {
+                return Rows(rows);
+            }
+
+            path = new Uri(next.GetString()!).PathAndQuery;
+        }
+
+        throw new InvalidOperationException("The links to the next page do not end.");
     }
 
     private static Task<Observation> McpDatasetAsync(ChannelCall c) => McpAsync(
