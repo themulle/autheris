@@ -212,6 +212,62 @@ public sealed class FederationSecurityTests
             stagingService.StageAsync(deniedRequests, userA, budget));
     }
 
+    /// <summary>A row that the policy of the optional table hides is missing like any other: the row of the kept table stays, and nothing tells the difference.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("crm.public.orders o LEFT JOIN billing.public.customers c ON o.customer_id = c.id", "10|101,20|,30|")]
+    [InlineData("billing.public.customers c RIGHT JOIN crm.public.orders o ON o.customer_id = c.id", "10|101,20|,30|")]
+    [InlineData("crm.public.orders o FULL JOIN billing.public.customers c ON o.customer_id = c.id", "10|101,20|,30|")]
+    [InlineData("crm.public.orders o LEFT JOIN billing.public.customers c ON o.customer_id = c.id WHERE c.id IS NULL", "20|,30|")]
+    [InlineData("crm.public.orders o LEFT JOIN billing.public.customers c ON o.customer_id = c.id WHERE c.id = '202'", "")]
+    [InlineData("billing.public.customers c RIGHT JOIN crm.public.orders o ON o.customer_id = c.id WHERE c.id = '101'", "10|101")]
+    public async Task Row_policy_on_the_null_side_of_an_outer_join_keeps_the_rows_of_the_other_side(string from, string expected)
+    {
+        static TableMetadata Table(TableIdentifier id, string sourceType, params string[] columns) => new()
+        {
+            Identifier = id,
+            Table = new Table { TableName = id.TableName, SchemaName = id.Schema, SourceName = id.Domain, SourceType = sourceType, DataSourceType = DataSourceType.Sql, IsActive = true },
+            Columns = [.. columns.Select(static c => new TableColumn { ColumnName = c, DataType = "varchar" })]
+        };
+        static IReadOnlyDictionary<string, object?> Row(params (string Name, string? Value)[] cells) => cells.ToDictionary(static c => c.Name, static c => (object?)c.Value);
+
+        var orders = Table(CrmOrdersTable, "PostgreSql", "id", "customer_id");
+        var customers = Table(BillingCustomersTable, "SqlServer", "id", "tenant_id");
+        var registry = new InMemoryConnectorRegistry();
+        registry.RegisterConnector("crm", new InMemorySourceConnector("crm", orders,
+            [Row(("id", "10"), ("customer_id", "101")), Row(("id", "20"), ("customer_id", "202")), Row(("id", "30"), ("customer_id", null))]));
+        registry.RegisterConnector("billing", new InMemorySourceConnector("billing", customers,
+            [Row(("id", "101"), ("tenant_id", "tenant-a")), Row(("id", "202"), ("tenant_id", "tenant-b"))]));
+        var options = Options.Create(new GatewayOptions
+        {
+            DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "billing"] },
+            WebSql = new WebSqlOptions { Enabled = true, CrossSource = new CrossSourceOptions { Enabled = true } },
+            DuckDbOlap = new DuckDbOlapOptions { Enabled = true, MaxMemory = "256MB", MaxStagedRowsPerTable = 100, QueryTimeoutSeconds = 10, MaxThreads = 1 }
+        });
+        var sql = $"SELECT o.id, c.id AS customer FROM {from} ORDER BY o.id";
+        var analysis = FastSqlEngine.Default.Analyze(sql.AsMemory());
+        var tables = analysis.ReferencedTables.Select(t => t.FullName.StartsWith("crm", StringComparison.Ordinal)
+            ? new ResolvedSourceTable(t, orders.Identifier, orders, "crm") : new ResolvedSourceTable(t, customers.Identifier, customers, "billing")).ToList();
+        var decisions = new Dictionary<TableIdentifier, TableAccessDecision>
+        {
+            [orders.Identifier] = TableAccessDecision.Allowed(orders.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
+            [customers.Identifier] = TableAccessDecision.Allowed(
+                customers.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: "tenant_id = 'tenant-a'", hasUnconstrainedColumnAllow: true)
+        };
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE")], "Bearer"));
+        var plan = new CrossSourcePlanner(FastSqlEngine.Default).Plan(sql, analysis, tables, decisions, new CrossSourceOptions { Enabled = true }, user);
+        var staging = new FederatedStagingService(
+            registry, new ColumnMaskingProvider(), new RecordingAuditLogRepository(), options, NullLogger<FederatedStagingService>.Instance, transportGate: AllowWebSqlTransportGate.Instance);
+
+        var staged = await staging.StageAsync(plan.StagingRequests, user, new FederationBudget(
+            MaxTableCount: 5, MaxStagedRowsPerTable: 100, MaxTotalStagedRows: 200, MaxStagedBytesPerTable: 1024 * 1024, MaxTotalStagedBytes: 2 * 1024 * 1024,
+            TimeoutSeconds: 10, MaxParallelSourceReads: 1, AuditCorrelationId: "trace-outer-join"));
+        using var engine = new DuckDbOlapEngine(options.Value.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance);
+        var result = await engine.ExecuteGeneratedAsync(new GeneratedOlapQuery(plan.GeneratedDuckDbSql, plan.Compiled.Parameters, plan.Compiled), staged);
+
+        string.Join(",", result.Rows.Select(static r => $"{r[0]}|{r[1]}")).ShouldBe(expected);
+    }
+
     private sealed class AllowWebSqlTransportGate : IDataSourceTransportGate
     {
         public static AllowWebSqlTransportGate Instance { get; } = new();

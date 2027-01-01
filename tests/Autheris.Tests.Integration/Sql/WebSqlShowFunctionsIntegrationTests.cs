@@ -255,6 +255,22 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         unknownBody["reason"].ShouldBeNull();
     }
 
+    /// <summary>A function with a schema in its name is not the permitted function of that name.</summary>
+    [Theory]
+    [InlineData("public.lower(a.status)")]
+    [InlineData("pg_catalog.lower(a.status)")]
+    [InlineData("main.upper(lower(a.status))")]
+    [InlineData("coalesce(pg_catalog.lower(a.status), 'none')")]
+    public async Task FederatedStatement_RefusesAFunctionWithASchema(string expression)
+    {
+        await SeedAsync();
+
+        var refused = await PostAsync(Client(), $"SELECT {expression} AS v FROM alpha.public.orders a JOIN beta.public.orders b ON a.id = b.id");
+
+        refused.Status.ShouldBe(HttpStatusCode.Forbidden, refused.Body);
+        JsonNode.Parse(refused.Body)!["code"]!.GetValue<string>().ShouldBe("SQL_FUNCTION_NOT_PERMITTED");
+    }
+
     [Fact]
     public async Task SingleSource_PostgreSqlFunction_Executes_AndIsListedForThatSource()
     {

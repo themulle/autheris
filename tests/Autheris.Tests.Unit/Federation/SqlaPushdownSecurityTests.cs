@@ -228,12 +228,15 @@ public sealed class SqlaPushdownSecurityTests
         Push("SELECT * FROM crm.public.orders WHERE public.status = __param_s", orders, ordersMeta, all).ShouldBeNull();
     }
 
-    [Fact]
-    public void ParamPushdown_NullSupplyingSide_NotPushed()
+    [Theory]
+    [InlineData("crm.public.orders o LEFT JOIN crm.public.items i")]
+    [InlineData("crm.public.items i RIGHT JOIN crm.public.orders o")]
+    [InlineData("crm.public.items i FULL JOIN crm.public.orders o")]
+    public void ParamPushdown_NullSupplyingSide_NotPushed(string join)
     {
         var t = TwoTables();
 
-        Push("SELECT * FROM crm.public.orders o LEFT JOIN crm.public.items i ON o.id = i.oid WHERE i.status = __param_s", t.Items, t.ItemsMeta, t.All).ShouldBeNull();
+        Push($"SELECT * FROM {join} ON o.id = i.oid WHERE i.status = __param_s", t.Items, t.ItemsMeta, t.All).ShouldBeNull();
     }
 
     // ---- SQLA-13 ----

@@ -68,6 +68,9 @@ public sealed class FederatedPlanRowsTests : IDisposable
     [InlineData("SELECT s.id, o.qty FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.id = 1")]
     [InlineData("SELECT s.id, o.qty FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name = 'EU'")]
     [InlineData("SELECT s.id, o.qty FROM pg.public.sales s LEFT JOIN pg.public.regions r ON s.region_id = r.id LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name IS NULL")]
+    [InlineData("SELECT s.id, o.qty FROM pg.public.regions r RIGHT JOIN pg.public.sales s ON s.region_id = r.id LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name IS NULL")]
+    [InlineData("SELECT s.id, o.qty FROM pg.public.regions r RIGHT JOIN pg.public.sales s ON s.region_id = r.id LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name = 'EU'")]
+    [InlineData("SELECT s.id, r.id, o.qty FROM pg.public.regions r FULL JOIN pg.public.sales s ON s.region_id = r.id LEFT JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name IS NULL OR r.name <> 'EU'")]
     [InlineData("SELECT s.id, o.qty FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN ms.dbo.orders o ON o.sale_id = s.id WHERE r.name LIKE 'E%'")]
     // A derived table stays part of the join, whatever its position and join type.
     [InlineData("SELECT s.id FROM pg.public.sales s JOIN pg.public.regions r ON s.region_id = r.id JOIN (SELECT o.sale_id FROM ms.dbo.orders o WHERE o.status = 'closed') x ON x.sale_id = s.id")]
