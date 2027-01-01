@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   counts), and `GET /api/v1/usage/grants/invalid` no longer contains them.
 
 ### Fixed
+- Conditional requests whose `If-Match` or `If-None-Match` value holds bytes above ASCII are answered by the endpoint instead of an empty 400 (#2083).
 - One value that does not fit its column (a text in a number column, NaN) no longer empties the answer of an HTTP or plugin table, a data product or a
   relation for callers with a row policy on that column. The row is left out, as for dates, and the log names table, column and number of rows.
 - Semantic models that an import keeps hidden are stored as hidden. Before, users with a grant or with visibility of the container saw them (#2066).
