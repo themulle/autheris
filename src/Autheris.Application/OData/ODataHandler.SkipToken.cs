@@ -56,8 +56,8 @@ public sealed partial class ODataHandler
 
     private KeysetCursorContext? SkipTokenContext(ClaimsPrincipal? principal, TableMetadata metadata, BulkStreamKey key, string? filterText, IReadOnlyList<string>? select)
     {
-        if (principal?.Identity?.IsAuthenticated != true ||
-            principal.GetUserSid()?.Value is not { Length: > 0 } sid)
+        // The continuation is a condition on the key, which only a database applies; every other source continues by offset.
+        if (metadata.Table.DataSourceType != DataSourceType.Sql || principal?.Identity?.IsAuthenticated != true || principal.GetUserSid()?.Value is not { Length: > 0 } sid)
         {
             return null;
         }

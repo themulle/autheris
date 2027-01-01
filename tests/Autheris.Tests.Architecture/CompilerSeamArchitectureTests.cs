@@ -276,8 +276,6 @@ public sealed class CompilerSeamArchitectureTests
     // needs the same review, and its text must never reach a command.
     private static readonly string[] UnboundEmitterCallers =
     [
-        "Autheris.Application.Governance.Analysis.QueryAnalysisService",
-        "Autheris.Application.Sql.Federation.Subtrees.SubtreeCompiler",
         "Autheris.Application.Sql.Policy.PolicyPredicateRenderer",
         "Autheris.Application.VirtualFilters.SqlFilterCompiler",
         "TrinoSqlEngine.Ast.Generators.SqlDialectGeneratorBase"

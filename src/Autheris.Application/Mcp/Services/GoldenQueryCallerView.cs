@@ -89,7 +89,7 @@ public sealed class GoldenQueryCallerView
         var seedIds = seedList.Where(s => s.Id is not null).Select(s => s.Id!.Value).ToHashSet();
         var view = await BuildForCandidatesAsync(seedList, map, filterVisible, hiddenColumnsOf, candidateQueries, ct).ConfigureAwait(false);
         view._sqlHidden = await SqlExampleTables.HiddenColumnsAsync(
-            candidateQueries.Where(q => !q.FromStore && view._visible.Contains(Key(q.Domain, q.TableName)) && view._parsedDocuments?.ContainsKey(q.QueryText) != true),
+            candidateQueries.Where(q => !q.FromStore && view.Datasets(q.Domain, q.DatasetName).Count > 0 && view._parsedDocuments?.ContainsKey(q.QueryText) != true),
             defaultDataSource,
             seedIds,
             filterVisible,
@@ -110,7 +110,7 @@ public sealed class GoldenQueryCallerView
         var hidden = new Dictionary<(string, string), IReadOnlySet<string>>();
 
         var frontier = new List<Seed>(seeds);
-        var seen = new HashSet<(string, string)>(frontier.Select(s => Key(s.Domain, s.Table)));
+        var seen = new HashSet<(string, string)>(frontier.Select(s => Key(s)));
         for (var depth = 0; frontier.Count > 0 && depth <= MaxDepth && mappings.Count + visible.Count < MaxDatasets * 2; depth++)
         {
             var next = new List<TableIdentifier>();
@@ -122,7 +122,7 @@ public sealed class GoldenQueryCallerView
                     break;
                 }
 
-                var key = Key(seed.Domain, seed.Table);
+                var key = Key(seed);
                 var mapping = await ResolveSeedAsync(seed, key, map, hiddenColumnsOf, visible, mappings, hidden, ct).ConfigureAwait(false);
                 if (mapping is null)
                 {
@@ -131,7 +131,7 @@ public sealed class GoldenQueryCallerView
 
                 foreach (var relation in mapping.Relations)
                 {
-                    if (seen.Add(Key(relation.Target.Domain, relation.Target.TableName)))
+                    if (seen.Add(Key(relation.Target)))
                     {
                         next.Add(relation.Target);
                     }
@@ -167,7 +167,7 @@ public sealed class GoldenQueryCallerView
         var parsedDocuments = new Dictionary<string, DocumentNode>(StringComparer.Ordinal);
         foreach (var q in candidateQueries)
         {
-            var ownerKey = Key(q.Domain, q.TableName);
+            var ownerKey = Key(q.Domain, q.DatasetName);
             if (!queriesByOwner.TryGetValue(ownerKey, out var list))
             {
                 list = [];
@@ -182,7 +182,11 @@ public sealed class GoldenQueryCallerView
             }
         }
 
-        var seedList = seeds.Where(s => queriesByOwner.ContainsKey(Key(s.Domain, s.Table))).ToList();
+        // The entries that name the dataset with its schema, and those that name it by domain and table only.
+        List<GoldenQuery> QueriesOf(Seed s) =>
+            [.. queriesByOwner.GetValueOrDefault(Key(s)) ?? [], .. s.Id is null ? [] : queriesByOwner.GetValueOrDefault(Key(s.Domain, s.Table)) ?? []];
+
+        var seedList = seeds.Where(s => QueriesOf(s).Count > 0).ToList();
         if (seedList.Count == 0)
         {
             return new GoldenQueryCallerView([], [], [], parsedDocuments);
@@ -195,7 +199,7 @@ public sealed class GoldenQueryCallerView
         var pendingWork = new Queue<((string Domain, string Table) DatasetKey, SelectionSetNode Set, int Depth)>();
         var deferredWork = new Dictionary<(string, string), List<(SelectionSetNode Set, int Depth)>>();
         var expandedSelections = new HashSet<((string Domain, string Table) Key, SelectionSetNode Set)>(SelectionWorkComparer.Instance);
-        var attemptedTargets = new HashSet<(string, string)>(seedList.Select(s => Key(s.Domain, s.Table)));
+        var attemptedTargets = new HashSet<(string, string)>(seedList.Select(s => Key(s)));
 
         foreach (var seed in seedList)
         {
@@ -204,14 +208,14 @@ public sealed class GoldenQueryCallerView
                 break;
             }
 
-            var ownerKey = Key(seed.Domain, seed.Table);
+            var ownerKey = Key(seed);
             var mapping = await ResolveSeedAsync(seed, ownerKey, map, hiddenColumnsOf, visible, mappings, hidden, ct).ConfigureAwait(false);
-            if (mapping is null || !queriesByOwner.TryGetValue(ownerKey, out var ownerQueries))
+            if (mapping is null)
             {
                 continue;
             }
 
-            EnqueueOwnerRootSelections(ownerQueries, parsedDocuments, ownerKey, mapping, seed.Table, pendingWork);
+            EnqueueOwnerRootSelections(QueriesOf(seed), parsedDocuments, ownerKey, mapping, seed.Table, pendingWork);
         }
 
         while (pendingWork.Count > 0)
@@ -264,7 +268,7 @@ public sealed class GoldenQueryCallerView
                         continue;
                     }
 
-                    var targetKey = Key(relation.Target.Domain, relation.Target.TableName);
+                    var targetKey = Key(relation.Target);
                     if (attemptedTargets.Add(targetKey) && queuedTargetKeys.Add(targetKey))
                     {
                         nextTargets.Add(relation.Target);
@@ -308,7 +312,7 @@ public sealed class GoldenQueryCallerView
                     break;
                 }
 
-                var targetKey = Key(target.Domain, target.TableName);
+                var targetKey = Key(target);
                 var resolvedMapping = await ResolveSeedAsync(
                     new Seed(target.Domain, target.TableName, target),
                     targetKey,
@@ -403,8 +407,10 @@ public sealed class GoldenQueryCallerView
 
     /// <summary>The read context of this caller view.</summary>
     public GoldenQueryReadContext ToContext() => new(
-        IsDatasetVisible: (d, t) => _visible.Contains(Key(d, t)),
-        HiddenIdentifiers: (d, t) => _hidden.TryGetValue(Key(d, t), out var set) ? set : null,
+        IsDatasetVisible: (d, t) => Datasets(d, t).Count > 0,
+        HiddenIdentifiers: (d, t) => Datasets(d, t) is { Count: > 0 } datasets
+            ? datasets.SelectMany(k => _hidden.GetValueOrDefault(k) ?? new HashSet<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null,
         ReferencedDatasets: Referenced);
 
     /// <summary>
@@ -413,7 +419,8 @@ public sealed class GoldenQueryCallerView
     /// </summary>
     private IEnumerable<(string Domain, string Table)>? Referenced(GoldenQuery query)
     {
-        var ownerKey = Key(query.Domain, query.TableName);
+        // An entry without a schema that fits more than one dataset has no owner to resolve its relations with.
+        var ownerKey = Datasets(query.Domain, query.DatasetName) is [var only] ? only : default;
 
         DocumentNode? document;
         if (_parsedDocuments is not null && _parsedDocuments.TryGetValue(query.QueryText, out var cachedDocument))
@@ -575,7 +582,7 @@ public sealed class GoldenQueryCallerView
                 return WalkOutcome.Unresolved;
             }
 
-            var targetKey = Key(relation.Target.Domain, relation.Target.TableName);
+            var targetKey = Key(relation.Target);
             if (!_visible.Contains(targetKey))
             {
                 return WalkOutcome.PolicyDenied;
@@ -671,7 +678,7 @@ public sealed class GoldenQueryCallerView
             }
             else if (mapping.Relations.FirstOrDefault(r => string.Equals(r.Field, name, StringComparison.OrdinalIgnoreCase)) is { } relation)
             {
-                targetKey = Key(relation.Target.Domain, relation.Target.TableName);
+                targetKey = Key(relation.Target);
                 if (!_visible.Contains(targetKey))
                 {
                     return WalkOutcome.PolicyDenied;
@@ -695,7 +702,20 @@ public sealed class GoldenQueryCallerView
         return WalkOutcome.Ok;
     }
 
-    private static (string, string) Key(string domain, string table) => (domain.ToLowerInvariant(), table.ToLowerInvariant());
+    /// <summary>The visible datasets that a name stands for: the one of <c>schema.table</c>, or every one with the table name.</summary>
+    private List<(string Domain, string Name)> Datasets(string domain, string name)
+    {
+        var key = Key(domain, name);
+        return _visible.Contains(key) ? [key]
+            : name.Contains('.', StringComparison.Ordinal) ? []
+            : [.. _visible.Where(k => k.Item1 == key.Item1 && k.Item2.EndsWith("." + key.Item2, StringComparison.Ordinal)).OrderBy(static k => k.Item2, StringComparer.Ordinal)];
+    }
+
+    private static (string, string) Key(Seed seed) => seed.Id is { } id ? Key(id) : Key(seed.Domain, seed.Table);
+
+    private static (string, string) Key(TableIdentifier table) => Key(table.Domain, $"{table.Schema}.{table.TableName}");
+
+    private static (string, string) Key(string domain, string name) => (domain.ToLowerInvariant(), name.ToLowerInvariant());
 
     private sealed class SelectionWorkComparer : IEqualityComparer<((string Domain, string Table) Key, SelectionSetNode Set)>
     {

@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -138,6 +139,37 @@ public sealed class GatewayMcpQueryExecutorMaskingTests
     {
         var rows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["id"] = 1 } };
         (await RunFastPathAsync(Gateway(rows, ("id", ColumnAccessLevel.Clear), ("ssn", ColumnAccessLevel.Mask)))).ShouldBe(false);
+    }
+
+    /// <summary>The number of rows is called the total only when the answer holds every row.</summary>
+    [Theory]
+    [InlineData(3, null, 3, 3)]
+    [InlineData(50, null, 50, 50)]
+    [InlineData(51, null, 50, null)]
+    [InlineData(21, 20, 20, null)]
+    public async Task FastPath_SaysWhenThereAreMoreRows(int found, int? rowLimit, int shown, int? total)
+    {
+        var decision = new TableAccessDecision(new TableIdentifier("sales", "dbo", "customers"), true, new Dictionary<string, ColumnAccessLevel>(), null, []);
+        var rows = Enumerable.Range(1, found).Select(static i => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["id"] = i });
+        TablePageRequest? asked = null;
+        var gateway = new StubGatewayExecutionService
+        {
+            OnExecutePage = (_, _, request, _) =>
+            {
+                asked = request;
+                return Task.FromResult(new TableQueryPage([.. rows.Take(request.First)], decision, null, RowLimit: rowLimit));
+            }
+        };
+        var tool = new McpToolRegistry().FindTool("query_customers") ?? throw new InvalidOperationException();
+
+        var answer = System.Text.Json.Nodes.JsonNode.Parse(await (await CreateAsync(gateway)).ExecuteOperationAsync(tool, "{}", Session()))!;
+
+        (asked!.First, asked.IncludeProbeRow).ShouldBe((51, true));
+        answer["items"]!.AsArray().Count.ShouldBe(shown);
+        answer["count"]!.GetValue<int>().ShouldBe(shown);
+        answer["hasMore"]!.GetValue<bool>().ShouldBe(total is null);
+        answer["totalCount"]?.GetValue<int>().ShouldBe(total!.Value);
+        (answer["totalCount"] is null).ShouldBe(total is null);
     }
 
     private sealed class FixedExecutorProvider(IRequestExecutor executor) : IRequestExecutorProvider

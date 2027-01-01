@@ -251,10 +251,20 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         var maxRows = _options?.GraphQL?.MaxResponseRows > 0 ? _options.GraphQL.MaxResponseRows : 1000;
         if (hasScope && scopeLease.MaxResultRows is > 0)
         {
-            var clampedMax = scopeLease.ClampRows(maxRows);
-            maxRows = includeProbeRow ? (int)Math.Min((long)clampedMax + 1, int.MaxValue) : clampedMax;
+            maxRows = scopeLease.ClampRows(maxRows);
         }
-        var rowLimit = Math.Clamp(first ?? 50, 1, maxRows);
+
+        // The probe row tells that there are more rows, so the limit does not take it away.
+        var rowLimit = Math.Clamp(first ?? 50, 1, includeProbeRow ? (int)Math.Min((long)maxRows + 1, int.MaxValue) : maxRows);
+
+        // Only a database applies the page itself. Every other source is asked for the rows up to the end of the page, which is cut after the row policy.
+        var (sourceOffset, sourceLimit) = (after ?? 0, rowLimit);
+        Autheris.Application.DataSources.Connectors.RowWindow? window = null;
+        if (metadata.Table.DataSourceType != DataSourceType.Sql)
+        {
+            window = new(Math.Max(0, sourceOffset), rowLimit);
+            (sourceOffset, sourceLimit) = (0, (int)Math.Min((long)Math.Max(0, sourceOffset) + rowLimit, int.MaxValue));
+        }
 
         var execArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (queryArguments != null)
@@ -362,8 +372,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 ProjectedColumns: effectiveRequestedFields,
                 Arguments: execArgs,
                 PushdownFilterSql: decision.CombinedRowFilterSql,
-                Limit: rowLimit,
-                Offset: after ?? 0,
+                Limit: sourceLimit,
+                Offset: sourceOffset,
                 RequestHeaders: requestHeaders,
                 Items: pageItems);
             // a connector that opens its own scope copies the caller's ingress from here.
@@ -389,8 +399,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 Arguments: execArgs,
                 RequestedFields: effectiveRequestedFields,
                 RequestHeaders: requestHeaders,
-                Limit: rowLimit,
-                Offset: after ?? 0,
+                Limit: sourceLimit,
+                Offset: sourceOffset,
                 Items: pageItems
             );
 
@@ -427,7 +437,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
                 _options?.DataMasking?.HmacKeyId,
                 MaskingDisabled: decision.MaskingDisabled,
                 MaxBytes: maxBytes,
-                RequestedColumns: (requestedFields != null && requestedFields.Count > 0) ? effectiveRequestedFields : null));
+                RequestedColumns: (requestedFields != null && requestedFields.Count > 0) ? effectiveRequestedFields : null,
+                Window: window));
 
         _usageRecorder?.Record(
             new Autheris.Application.Usage.UsageFact(
@@ -445,22 +456,23 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         var unordered = pageItems.TryGetValue(TableQueryItems.Ordering, out var orderingKind) &&
             string.Equals(orderingKind as string, nameof(Autheris.Application.DataSources.Services.DefaultOrderingKind.None), StringComparison.Ordinal);
 
-        long? totalCount = null;
-        if (countTotal)
+        var totalCount = countTotal ? TotalCountOf(metadata, pageItems, window, rowFilterInSql: rlsPushdownAlreadyOccurred || !decision.HasRowFilter, requireTotalCount) : null;
+        return new TableQueryPage(processedRows, decision, totalCount, unordered, maxRows);
+    }
+
+    /// <summary>The number of rows the caller may see. A count of the database is exact only when the row filter ran in the same statement.</summary>
+    private static long? TotalCountOf(
+        TableMetadata metadata, Dictionary<string, object?> pageItems, Autheris.Application.DataSources.Connectors.RowWindow? window, bool rowFilterInSql, bool required)
+    {
+        if (rowFilterInSql && pageItems.TryGetValue(TableQueryItems.TotalCount, out var counted) && counted is long count)
         {
-            // The count is only exact when the row filter ran in the same statement (not applied afterwards in memory).
-            bool rowFilterInSql = rlsPushdownAlreadyOccurred || !decision.HasRowFilter;
-            if (rowFilterInSql && pageItems.TryGetValue(TableQueryItems.TotalCount, out var countObj) && countObj is long count)
-            {
-                totalCount = count;
-            }
-            else if (requireTotalCount)
-            {
-                throw new GatewayNotImplementedException("The total row count cannot be determined for this data source.");
-            }
+            return count;
         }
 
-        return new TableQueryPage(processedRows, decision, totalCount, unordered);
+        // An HTTP or plugin table returns all its rows.
+        return metadata.Table.DataSourceType is DataSourceType.HttpDeclarative or DataSourceType.HttpPlugin ? window?.VisibleRows
+            : required ? throw new GatewayNotImplementedException("The total row count cannot be determined for this data source.")
+            : null;
     }
 
     /// <summary>

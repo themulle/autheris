@@ -234,6 +234,37 @@ public sealed class GoldenQueryCallerViewTests
         (await EvalAsync("{ orders { customer { name } } }", [Orders, Customers, Accounts])).Count.ShouldBe(1);
     }
 
+    /// <summary>A stored example belongs to the table of its schema; a configured one names no schema and stands for every visible table with the name.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("dbo", new[] { "dbo" }, null, true)]
+    [InlineData("hr", new[] { "dbo" }, null, false)]
+    [InlineData("dbo", new[] { "dbo", "hr" }, "hr", true)]
+    [InlineData("hr", new[] { "dbo", "hr" }, "hr", false)]
+    [InlineData(null, new[] { "dbo" }, null, true)]
+    [InlineData(null, new[] { "dbo", "hr" }, "hr", false)]
+    public async Task Tables_with_one_name_in_two_schemas_are_told_apart(string? schema, string[] visible, string? secretHiddenIn, bool served)
+    {
+        const string text = "{ orders { id secret } }";
+        TableIdentifier In(string s) => new("warehouse", s, "orders");
+        var view = await GoldenQueryCallerView.BuildAsync(
+            visible.Select(s => new GoldenQueryCallerView.Seed("warehouse", "orders", In(s))),
+            new DictGraphQlMap(visible.ToDictionary(In, s => Mapping(In(s), "orders", ["id", "secret"], []))),
+            (_, _) => Task.FromResult<IReadOnlySet<TableIdentifier>>(new HashSet<TableIdentifier>()),
+            (id, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(new HashSet<string>(id == In(secretHiddenIn ?? "-") ? ["secret"] : [])),
+            [new GoldenQuery("q", "warehouse", "orders", "T", "D", text) { FromStore = schema is not null, Schema = schema }],
+            defaultDataSource: null,
+            CancellationToken.None);
+        var repo = new InMemoryGoldenRepo(schema is null ? [] : [new GoldenQueryStoreRecord("1", "t", "warehouse", schema, "orders", GoldenQuerySource.Dbt, "q", "T", null, text, null, new string('a', 64), DateTimeOffset.UtcNow)]);
+        var service = new GoldenQueryService(Options.Create(new GatewayOptions()), NullLogger<GoldenQueryService>.Instance, new NoDemoSwitch(), repo);
+        if (schema is null)
+        {
+            service.RegisterGoldenQuery(new GoldenQuery("q", "warehouse", "orders", "T", "D", text));
+        }
+
+        (await service.GetGoldenQueriesAsync(view.ToContext(), "warehouse", "orders", CancellationToken.None)).Count.ShouldBe(served ? 1 : 0);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task BuildAsync_DenseHubBeyond256Relations_ReferencedRelationAtIndex300_IsServed()

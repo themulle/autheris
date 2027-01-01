@@ -65,6 +65,7 @@ public static class EnforcementCases
         new("page-scope-not-equal-spelling", FactPolicy.Of(Scoped(Where("region", Op.Ne, "EU"))), new(["id", "region"], OrderBy: "id", Limit: 5, Offset: 5)),
         new("page-descending", FactPolicy.Of(Everything), new(["id", "iban"], OrderBy: "id", Descending: true, Limit: 4)),
         new("page-without-order", FactPolicy.Of(Everything), new(["id", "cat"], Limit: 5, Offset: 10)),
+        new("pages-to-the-end", FactPolicy.Of(Scoped(Where("cat", Op.In, "a", "b", "c"))), new(["id", "cat"], PageSize: 7)),
         new("page-first", FactPolicy.Of(Everything), new(Limit: 5, OrderBy: "id")),
         new("filter-text", FactPolicy.Of(Scoped(Where("lvl", Op.Ge, "2"))), Filtered("cat", Op.Eq, "a")),
         new("filter-text-spelling", FactPolicy.Of(Everything), Filtered("region", Op.Eq, "EU")),

@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Sql.Federation.Conjuncts;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Domain.Common;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Nodes;
@@ -19,7 +18,6 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
 {
     private readonly IReadOnlyDictionary<TableIdentifier, string> _stagingNames;
     private readonly IReadOnlyList<ResolvedSourceTable> _tables;
-    private readonly IReadOnlyList<SubtreeExecutionPlan> _subtrees;
     private readonly IReadOnlyDictionary<ColumnReference, SqlNode> _nonColumnHttpReplacements;
     private readonly FederatedStatementNames _names;
     private readonly Dictionary<NamedTableSource, SqlIdentifier> _ownNames = new(ReferenceEqualityComparer.Instance);
@@ -33,13 +31,11 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
         IReadOnlyDictionary<TableIdentifier, string> stagingNames,
         IReadOnlyList<ResolvedSourceTable> tables,
         FederatedStatementNames names,
-        IReadOnlyList<SubtreeExecutionPlan> subtrees,
         IReadOnlyDictionary<ColumnReference, SqlNode> nonColumnHttpReplacements)
     {
         _stagingNames = stagingNames;
         _tables = tables;
         _names = names;
-        _subtrees = subtrees;
         _nonColumnHttpReplacements = nonColumnHttpReplacements;
         _cteScopes.Push(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
     }
@@ -88,20 +84,6 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
 
     public override SqlNode VisitQuerySpecification(QuerySpecification node) => InScope(node.From, () => base.VisitQuerySpecification(node));
 
-    public override SqlNode VisitJoinedTableSource(JoinedTableSource node)
-    {
-        foreach (var subtree in _subtrees)
-        {
-            if (MatchesSubtree(node, subtree))
-            {
-                var name = new SqlIdentifier(_stagingNames[subtree.MemberTables[0].Metadata.Identifier], false);
-                return new NamedTableSource(new SqlQualifiedName([name]), name);
-            }
-        }
-
-        return base.VisitJoinedTableSource(node);
-    }
-
     public override SqlNode VisitNamedTableSource(NamedTableSource node)
     {
         if (IsCteReference(node))
@@ -128,10 +110,9 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
             return node;
         }
 
-        var column = StagedSubtreeColumn(entry.Table, node.Name.Parts[^1]);
-        return node.Name.Parts.Count == 2 && IsNamed(entry, node.Name.Parts[0]) && ReferenceEquals(column, node.Name.Parts[^1])
+        return node.Name.Parts.Count == 2 && IsNamed(entry, node.Name.Parts[0])
             ? node
-            : new ColumnReference(new SqlQualifiedName([entry.Emitted, column]));
+            : new ColumnReference(new SqlQualifiedName([entry.Emitted, node.Name.Parts[^1]]));
     }
 
     public override SqlNode VisitWildcardSelectItem(WildcardSelectItem node) =>
@@ -178,12 +159,6 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
 
     private SqlIdentifier EmittedName(NamedTableSource named, ResolvedSourceTable table)
     {
-        var stagingName = _stagingNames[table.Metadata.Identifier];
-        if (_subtrees.Any(s => s.MemberTables.Contains(table)))
-        {
-            return new SqlIdentifier(stagingName, false);
-        }
-
         if (named.Alias is { } alias)
         {
             return alias;
@@ -197,7 +172,7 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
 
         if (!_ownNames.TryGetValue(named, out var own))
         {
-            var name = stagingName;
+            var name = _stagingNames[table.Metadata.Identifier];
             while (!_names.IsFree(name) || _ownNames.Values.Any(n => string.Equals(n.Value, name, StringComparison.OrdinalIgnoreCase)))
             {
                 name += "_";
@@ -249,40 +224,4 @@ internal sealed class FederationAstRewriter : SqlAstRewriter
     private ResolvedSourceTable Resolve(NamedTableSource node) =>
         _tables.FirstOrDefault(t => TableReferenceNames.IsSameReference(node, t.Target) && _stagingNames.ContainsKey(t.Metadata.Identifier))
         ?? throw new WebSqlPolicyException($"Table '{string.Join(".", node.Name.Parts.Select(static p => p.Value))}' is not part of the resolved cross-source tables.");
-
-    /// <summary>
-    /// #327 / a join node is a subtree only when its table sources are exactly the members of the plan, one member per source. A source that is
-    /// not a named table (a derived table, a VALUES list) is part of no subtree.
-    /// </summary>
-    private static bool MatchesSubtree(TableSource node, SubtreeExecutionPlan plan)
-    {
-        var sources = TableReferenceNames.Entries(node).ToList();
-        var members = plan.MemberTables.ToList();
-        return sources.Count == members.Count &&
-               sources.TrueForAll(s => s is NamedTableSource named &&
-                                       members.FindIndex(m => TableReferenceNames.IsSameReference(named, m.Target)) is >= 0 and var index &&
-                                       RemoveAt(members, index));
-
-        static bool RemoveAt(List<ResolvedSourceTable> list, int index)
-        {
-            list.RemoveAt(index);
-            return true;
-        }
-    }
-
-    /// <summary>
-    /// SQLA-17: a subtree stages a column that two members share as "&lt;alias&gt;_&lt;column&gt;"; a reference to a member's column must name that
-    /// staged column. Any other column keeps its name.
-    /// </summary>
-    private SqlIdentifier StagedSubtreeColumn(ResolvedSourceTable? table, SqlIdentifier column)
-    {
-        if (table is null || _subtrees.FirstOrDefault(s => s.MemberTables.Contains(table)) is not { } subtree ||
-            subtree.ProjectedColumns.Contains(column.Value, StringComparer.OrdinalIgnoreCase))
-        {
-            return column;
-        }
-
-        var staged = $"{TableReferenceNames.Exposed(table.Target)}_{column.Value}";
-        return subtree.ProjectedColumns.Contains(staged, StringComparer.OrdinalIgnoreCase) ? new SqlIdentifier(staged, false) : column;
-    }
 }

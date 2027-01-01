@@ -38,4 +38,14 @@ internal static class TreeJsonScalars
         DateTimeOffset dto => JsonValue.Create(dto.ToString("O", CultureInfo.InvariantCulture)),
         _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture))
     };
+
+    /// <summary>Applies a mask to a scalar as the database wrote it: a number keeps its decimal digits, a time without a zone gets none.</summary>
+    public static JsonNode? Map(JsonNode node, Func<object?, object?> mask)
+    {
+        var clear = node is JsonValue number && number.TryGetValue<decimal>(out var exact) ? exact : JsonNodeToObject(node);
+        var masked = mask(clear);
+        return masked is DateTimeOffset time && clear is string text && text.Length > 10 && text.AsSpan(10).IndexOfAny("Zz+-") < 0
+            ? JsonValue.Create(time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture))
+            : ToJsonNode(masked);
+    }
 }

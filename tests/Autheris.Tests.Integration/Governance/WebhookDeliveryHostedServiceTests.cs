@@ -34,6 +34,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     private readonly WebhookManualTime _clock = new(Start);
     private readonly WebhookCapturingLogger<WebhookDeliveryHostedService> _logger = new();
     private readonly InMemoryCloudEventSubscriptionStore _ceStore = new();
+    private readonly MutableQueuePolicy _policy = new();
     private readonly WebhookCapturingLogger<WebhookDeliveryClient> _clientLogger = new();
     private WebhookDeliveryHostedService _service = null!;
     private IWebhookOutbox Outbox => new GovernanceWebhookOutbox(_repo);
@@ -58,7 +59,11 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
         var policy = new WebhookRetryPolicy(webhooks, _clock, () => 1.0);
         var client = WebhookDeliveryHostedServiceTestExtensions.NewClient(
             new HttpClient(_handler), options, policy, _clientLogger, env, _clock, validator ?? ((_, _, _) => Task.CompletedTask));
-        var services = new ServiceCollection().AddSingleton<Autheris.Application.Events.Interfaces.ICloudEventSubscriptionStore>(_ceStore).BuildServiceProvider();
+        var services = new ServiceCollection().AddLogging()
+            .AddSingleton<Autheris.Application.Events.Interfaces.ICloudEventSubscriptionStore>(_ceStore)
+            .AddSingleton<Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer>(_policy)
+            .AddSingleton<IOptionsMonitor<CdcWebhooksOptions>>(new StaticOptionsMonitor<CdcWebhooksOptions>(new CdcWebhooksOptions()))
+            .AddSingleton(Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = false } })).AddSingleton<TimeProvider>(_clock).AddSingleton<QueuedCdcEventAuthorizer>().BuildServiceProvider();
         _service = new WebhookDeliveryHostedService(
             Outbox, client, new WebhookSubscriptionResolver(options, services), policy, options, _logger, _clock);
     }
@@ -243,15 +248,61 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
         Build(new WebhooksOptions());
         await _ceStore.RegisterSubscriptionAsync(new CloudEventWebhookSubscription(
             "ce-1", "https://hooks.example.com/ce", "*", [CdcOperation.Insert], "ce-secret",
+            CreatedBySid: "S-1-5-21-1", CreatedByGroupSids: [], CreatedByRoles: [], CreatedAt: _clock.GetUtcNow(),
             CustomHeaders: new Dictionary<string, string> { ["X-Api-Key"] = "k" }));
-        await Outbox.EnqueueAsync(Msg("e1", "ce-1", source: WebhookSubscriptionSource.CloudEvent));
+        await Outbox.EnqueueAsync(ChangeEvent("e1"));
 
         await _service.RunOnceAsync("w1", CancellationToken.None);
 
         var (req, body) = _handler.Calls.Single();
         req.Headers.GetValues("X-Api-Key").Single().ShouldBe("k");
         WebhookSignature.TryVerify("ce-secret", req.Headers.GetValues("X-Autheris-Timestamp").Single(), body, req.Headers.GetValues("X-Autheris-Signature-256").Single(), _clock.GetUtcNow()).ShouldBeTrue();
+        body.ShouldBe("""{"id":"e1","data":{"id":1,"iban":"DE00"}}""", "the stamp of the queue is not sent");
         (await DeadLettersAsync()).ShouldBeEmpty();
+    }
+
+    private WebhookOutboxMessage ChangeEvent(string id) => Msg(id, "ce-1", source: WebhookSubscriptionSource.CloudEvent) with
+    {
+        EventSource = "/autheris/cdc/sales/public/orders",
+        PayloadJson = $$$"""{"autherispolicy":"c3RhbXA=","id":"{{{id}}}","data":{"id":1,"iban":"DE00"}}"""
+    };
+
+    /// <summary>The decision of now counts for the first attempt and for every retry; one decision serves all queued events of a subscription and table.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Queued_change_events_are_checked_again_before_every_attempt()
+    {
+        Build(new WebhooksOptions());
+        await _ceStore.RegisterSubscriptionAsync(new CloudEventWebhookSubscription(
+            "ce-1", "https://hooks.example.com/ce", "*", [CdcOperation.Insert], "ce-secret",
+            CreatedBySid: "S-1-5-21-1", CreatedByGroupSids: [], CreatedByRoles: [], CreatedAt: _clock.GetUtcNow()));
+        _handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        await Outbox.EnqueueAsync(ChangeEvent("e1"));
+        await Outbox.EnqueueAsync(ChangeEvent("e2"));
+
+        await _service.RunOnceAsync("w1", CancellationToken.None);
+        (_policy.Decisions, _handler.Calls.Count).ShouldBe((1, 2));
+
+        // A narrower mask reaches the retries.
+        _policy.Judge = payload => StreamSecurityDecision.Allowed(new Dictionary<string, object?> { ["id"] = payload["id"], ["iban"] = "***" });
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await _service.RunOnceAsync("w1", CancellationToken.None);
+        _policy.Decisions.ShouldBe(2);
+        _handler.Calls[^1].Body.ShouldContain("""{"id":1,"iban":"***"}""");
+
+        // An answer that is not available now costs an attempt and sends nothing.
+        _policy.Judge = _ => StreamSecurityDecision.Unavailable("later");
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await _service.RunOnceAsync("w1", CancellationToken.None);
+        (_handler.Calls.Count, await Outbox.CountPendingAsync()).ShouldBe((4, 2));
+
+        // Lost access and a value that may not be masked end an event, with the reason in the record.
+        var judged = 0;
+        _policy.Judge = _ => judged++ == 0 ? StreamSecurityDecision.Denied("revoked") : StreamSecurityDecision.MaskUnknown("unknown");
+        _clock.Advance(TimeSpan.FromMinutes(30));
+        await _service.RunOnceAsync("w1", CancellationToken.None);
+        _handler.Calls.Count.ShouldBe(4);
+        (await DeadLettersAsync()).Select(d => d.LastErrorCode).ShouldBe([WebhookDeliveryErrorCodes.AccessRevoked, WebhookDeliveryErrorCodes.MaskUnknown], ignoreOrder: true);
     }
 
     [Fact]
@@ -439,6 +490,20 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         await WaitHelper.WaitUntil(condition, TimeSpan.FromSeconds(10), "Condition not reached.");
+    }
+
+    private sealed class MutableQueuePolicy : Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer
+    {
+        public int Decisions { get; private set; }
+
+        public Func<IReadOnlyDictionary<string, object?>, StreamSecurityDecision> Judge { get; set; } = StreamSecurityDecision.Allowed;
+
+        public ValueTask<Autheris.Application.Streaming.Interfaces.QueuedEventPolicy> ResolveAsync(
+            TableIdentifier table, IReadOnlyCollection<string> columns, System.Security.Claims.ClaimsPrincipal subscriber, CancellationToken ct = default)
+        {
+            Decisions++;
+            return ValueTask.FromResult(new Autheris.Application.Streaming.Interfaces.QueuedEventPolicy((_, payload) => Judge(payload)));
+        }
     }
 }
 

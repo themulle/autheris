@@ -12,7 +12,7 @@ using Autheris.Application.Sql.Cost;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.KeySet;
 using Autheris.Application.Sql.Federation.Pushdown;
-using Autheris.Application.Sql.Federation.Subtrees;
+using Autheris.Application.Sql.Federation;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -362,7 +362,7 @@ public sealed partial class QueryAnalysisService
             if (_gatewayOptions.WebSql?.CrossSource?.CoLocation?.Enabled == true)
             {
                 var crossSourceOpts = _gatewayOptions.WebSql.CrossSource;
-                var partitions = SubtreeGraphPartitioner.Partition(resolvedTables, _gatewayOptions.DataSources.Connections, crossSourceOpts);
+                var partitions = SourceGroups.Partition(resolvedTables, _gatewayOptions.DataSources.Connections, crossSourceOpts);
                 foreach (var partition in partitions)
                 {
                     if (partition.IsCoLocated && partition.CoLocationGroup != null && partition.Tables.Count > 1)
@@ -371,31 +371,8 @@ public sealed partial class QueryAnalysisService
                             GroupName: partition.CoLocationGroup,
                             Databases: partition.DistinctDatabases,
                             MemberTables: partition.Tables.Select(t => !string.IsNullOrWhiteSpace(t.Target.FullName) ? t.Target.FullName : t.Target.TableName).ToList(),
-                            SingleStatementExecuted: runsAtItsSource || (SubtreeCompiler.PushesDownJoins && partition.Tables.All(SubtreeCompiler.IsPushdownDialect))));
+                            SingleStatementExecuted: runsAtItsSource));
                     }
-                }
-            }
-            // Issue #123: Subtree pushdown analysis (parity with execution eligibility and subtree cap).
-            if (parsedStatement != null && resolvedTables.Count >= 2)
-            {
-                var maxTablesPerSubtree = (_gatewayOptions.WebSql?.CrossSource ?? new CrossSourceOptions()).MaxTablesPerSubtree;
-                var multiReference = Autheris.Application.Sql.Services.CrossSourcePlanner.MultiReferenceTables(resolvedTables);
-                var partitionResult = Autheris.Application.Sql.Federation.Subtrees.SubtreeGraphPartitioner.PartitionSubtrees(
-                    parsedStatement,
-                    resolvedTables,
-                    maxTablesPerSubtree,
-                    t => TryIsPushdownEligible(t, scopeContext.TableDecisions, multiReference));
-                foreach (var st in partitionResult.Subtrees)
-                {
-                    var gen = TrinoSqlEngine.Ast.Generators.SqlDialectGeneratorFactory.GetGenerator(st.Dialect);
-                    var genSql = gen.GenerateSql(new SelectStatement(null, new QuerySpecification(false, st.ProjectedItems, st.RootTableSource, null, null, null), null, null));
-                    outcome.Subtrees.Add(new AnalyzedSubtree(
-                        SubtreeId: st.SubtreeId,
-                        SourceName: st.SourceName,
-                        MemberTables: st.MemberTables.Select(m => m.Metadata.Identifier.ToString()).ToList(),
-                        GeneratedSql: genSql,
-                        ProjectedColumns: st.ProjectedItems.OfType<ColumnSelectItem>().Select(p => p.Alias?.Value ?? "col").ToList()
-                    ));
                 }
             }
         }
@@ -405,29 +382,6 @@ public sealed partial class QueryAnalysisService
             ? (int)Math.Min((long)int.MaxValue, metadata.ExplicitLimitValue.Value)
             : 1000;
         return outcome;
-    }
-
-    internal static bool TryIsPushdownEligible(
-        ResolvedSourceTable table, IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions, ISet<TableIdentifier>? multiReference = null) =>
-        TryIsPushdownEligible(table, id => decisions.TryGetValue(id, out var d) ? d : null, multiReference);
-
-    internal static bool TryIsPushdownEligible(
-        ResolvedSourceTable table, Func<TableIdentifier, TableAccessDecision?> lookupDecision, ISet<TableIdentifier>? multiReference = null)
-    {
-        try
-        {
-            var decision = lookupDecision(table.Metadata.Identifier);
-            if (decision is null)
-            {
-                return false;
-            }
-
-            return SubtreeCompiler.IsPushdownCandidate(table, decision, multiReference ?? new HashSet<TableIdentifier>());
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static TableAccessDecision ResolveFederationTableDecision(

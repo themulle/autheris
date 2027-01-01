@@ -26,6 +26,9 @@ public sealed record MetricViewGuardResult(
     string? InternalCountMeasureColumn = null)
 {
     public static readonly MetricViewGuardResult None = new(null, null, 0, null);
+
+    /// <summary>The rule the compiled statement applies to its groups before the order and the limit.</summary>
+    public SmallGroupSuppression? SmallGroups => HiddenCountColumnAlias is { } alias ? new SmallGroupSuppression(alias, EffectiveMinGroupSize) : null;
 }
 
 /// <summary>
@@ -34,6 +37,8 @@ public sealed record MetricViewGuardResult(
 public static class MetricViewStatementGuard
 {
     public const string RefusalMessage = "The statement is not permitted on a metric view.";
+    public const string WindowRefusalMessage =
+        "Window functions are not permitted on a metric view with a minimum group size: they would read the groups that are withheld. Compute them on the result.";
     public const string HiddenCountAlias = "__autheris_mv_group_count";
 
     private static readonly FastSqlEngine ParserEngine = new();
@@ -150,20 +155,7 @@ public static class MetricViewStatementGuard
 
         // D-MV-8: minimum group size requires a declared exposed non-masked measure column.
         int effectiveK = Math.Max(minGroupSize, mv.EffectiveMinGroupSize ?? 0);
-        string? countMeasure = null;
-        if (effectiveK > 1)
-        {
-            if (string.IsNullOrWhiteSpace(mv.Table.MetricViewCountMeasure) ||
-                !columnsByName.TryGetValue(mv.Table.MetricViewCountMeasure, out var countCol) ||
-                countCol.Role != MetricViewColumnRole.Measure ||
-                countCol.DiscoveryHidden ||
-                decision.GetEffectiveColumnAccess(countCol.ColumnName, mv) == ColumnAccessLevel.Mask)
-            {
-                throw Refuse();
-            }
-
-            countMeasure = countCol.ColumnName;
-        }
+        var countMeasure = effectiveK > 1 ? RequireCountMeasure(select, mv, columnsByName, decision) : null;
 
         // Collect GROUP BY dimensions (unless GROUP BY ALL).
         bool groupByAll = spec.GroupBy?.IsAll == true;
@@ -261,11 +253,27 @@ public static class MetricViewStatementGuard
 
         if (countMeasure is not null && effectiveK > callerEnforcedGroupSize)
         {
-            var augmented = InjectHiddenCountMeasure(sql, tree, countMeasure, HiddenCountAlias, effectiveK);
+            var augmented = InjectHiddenCountMeasure(sql, tree, countMeasure, HiddenCountAlias);
             return new MetricViewGuardResult(augmented, HiddenCountAlias, effectiveK, countMeasure);
         }
 
         return MetricViewGuardResult.None;
+    }
+
+    /// <summary>The measure that gives the size of a group: declared, exposed and not masked. A window function would read the groups that are withheld.</summary>
+    private static string RequireCountMeasure(
+        SelectStatement select, TableMetadata mv, IReadOnlyDictionary<string, TableColumn> columnsByName, TableAccessDecision decision)
+    {
+        if (string.IsNullOrWhiteSpace(mv.Table.MetricViewCountMeasure) ||
+            !columnsByName.TryGetValue(mv.Table.MetricViewCountMeasure, out var countCol) ||
+            countCol.Role != MetricViewColumnRole.Measure ||
+            countCol.DiscoveryHidden ||
+            decision.GetEffectiveColumnAccess(countCol.ColumnName, mv) == ColumnAccessLevel.Mask)
+        {
+            throw Refuse();
+        }
+
+        return ContainsWindow(select) ? throw new WebSqlPolicyException(WindowRefusalMessage, GovernedSqlErrorCodes.PolicyViolation) : countCol.ColumnName;
     }
 
     private static void ValidatePredicatesOnDimensions(
@@ -511,6 +519,8 @@ public static class MetricViewStatementGuard
         return found;
     }
 
+    private static bool ContainsWindow(SqlNode node) => AstReflection.Collect<FunctionCallExpression>(node).Any(static f => f.Window is not null);
+
     private static bool ContainsSubquery(SqlNode node)
     {
         bool found = false;
@@ -544,8 +554,7 @@ public static class MetricViewStatementGuard
         string sql,
         SqlBaseParser.SingleStatementContext tree,
         string countMeasure,
-        string alias,
-        int minGroupSize)
+        string alias)
     {
         var querySpec = FindFirstQuerySpecification(tree);
         var selectItems = querySpec?.selectItem();
@@ -560,30 +569,7 @@ public static class MetricViewStatementGuard
             throw Refuse();
         }
 
-        var quotedMeasure = SqlIdentifierHelper.QuoteIdentifier(countMeasure);
-        var smallGroupFree = $"MEASURE({quotedMeasure}) >= {minGroupSize.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
-
-        // The source removes groups below the minimum before it orders and limits them (HAVING runs first), so a suppressed group never
-        // takes a row of the page. Edits run from the end of the text to its start so earlier positions stay valid.
-        var edits = new List<(int Position, string Text)> { (insertPos, $", MEASURE({quotedMeasure}) AS {alias} ") };
-        if (querySpec.having is { Start: { } havingStart, Stop: { } havingStop } &&
-            havingStart.StartIndex >= 0 && havingStop.StopIndex >= havingStart.StartIndex && havingStop.StopIndex < sql.Length)
-        {
-            edits.Add((havingStart.StartIndex, "("));
-            edits.Add((havingStop.StopIndex + 1, $") AND {smallGroupFree}"));
-        }
-        else if (querySpec.groupBy() is { Stop: { } groupStop } && groupStop.StopIndex >= 0 && groupStop.StopIndex < sql.Length)
-        {
-            edits.Add((groupStop.StopIndex + 1, $" HAVING {smallGroupFree}"));
-        }
-
-        var result = sql;
-        foreach (var (position, text) in edits.OrderByDescending(static e => e.Position))
-        {
-            result = string.Concat(result.AsSpan(0, position), text, result.AsSpan(position));
-        }
-
-        return result;
+        return string.Concat(sql.AsSpan(0, insertPos), $", MEASURE({SqlIdentifierHelper.QuoteIdentifier(countMeasure)}) AS {alias} ", sql.AsSpan(insertPos));
     }
 
     private static string ExtractWhereText(string sql, SqlBaseParser.SingleStatementContext tree)

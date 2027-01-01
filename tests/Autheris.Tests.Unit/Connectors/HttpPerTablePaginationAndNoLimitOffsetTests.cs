@@ -126,18 +126,17 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
             table,
             _ => new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("""{"data":{"items":[{"id":1,"name":"alpha"}]}}""", Encoding.UTF8, "application/json")
+                Content = new StringContent($$$"""{"data":{"items":[{{{string.Join(',', Enumerable.Range(1, 13).Select(i => $$"""{"id":{{i}},"name":"n{{i}}"}"""))}}}]}}""", Encoding.UTF8, "application/json")
             });
         using var _ = factory;
 
         var (rows, _) = await service.ExecuteTableQueryAsync(
             CallerPrincipal(),
             table.Identifier,
-            first: 25,
+            first: 2,
             after: 10);
 
-        rows.Count.ShouldBe(1);
-        rows[0]["name"].ShouldBe("alpha");
+        rows.Select(r => r["name"]).ShouldBe(["n11", "n12"], "the gateway cuts the page");
         factory.Requests.Count.ShouldBe(1);
         var uri = factory.Requests[0];
         uri.AbsolutePath.ShouldBe("/v1/items");
@@ -237,10 +236,10 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
             CallerPrincipal(),
             table.Identifier,
             first: 50,
-            after: 5,
+            after: 1,
             queryArguments: new Dictionary<string, object?> { ["limit"] = 99, ["offset"] = 77 });
 
-        rows.Count.ShouldBe(3);
+        rows.Count.ShouldBe(2);
         factory.Requests.Count.ShouldBe(2);
 
         foreach (var reqUri in factory.Requests)

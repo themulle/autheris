@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using Autheris.Domain.Model;
 
 /// <summary>
@@ -69,18 +70,25 @@ internal static class SmallGroupRule
         }
     }
 
-    /// <summary>The values of a group key in an order of their own, so neither the order of the dimensions nor their names in a request matter first.</summary>
+    /// <summary>
+    /// The values of a group key in an order of their own, so neither the order of the dimensions nor their names in a request matter first. The
+    /// statement of a metric view ranks its groups by the same text (<c>SmallGroupSuppressor</c>): keep both alike.
+    /// </summary>
     private static string CanonicalKey(IReadOnlyDictionary<string, object?> key)
     {
-        var values = key.Select(static kv => (kv.Key, Value: kv.Value switch
-        {
-            null or DBNull => "\0",
-            DateTime t => t.ToString("O", CultureInfo.InvariantCulture),
-            DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),
-            DateTimeOffset t => t.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-            var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty
-        })).ToList();
-        return string.Join('\u001f', values.Select(static v => v.Value).Order(StringComparer.Ordinal))
-            + "\u001e" + string.Join('\u001f', values.OrderBy(static v => v.Key, StringComparer.OrdinalIgnoreCase).Select(static v => v.Value));
+        var values = key.Select(static kv => (kv.Key, Value: TextOf(kv.Value) is { } text ? "1" + Convert.ToHexString(Encoding.UTF8.GetBytes(text)) : "0")).ToList();
+        return string.Join('.', values.Select(static v => v.Value).Order(StringComparer.Ordinal))
+            + "." + string.Join('.', values.OrderBy(static v => v.Key, StringComparer.OrdinalIgnoreCase).Select(static v => v.Value));
     }
+
+    /// <summary>The text a value has in the source.</summary>
+    private static string? TextOf(object? value) => value switch
+    {
+        null or DBNull => null,
+        bool b => b ? "true" : "false",
+        DateTime t => t.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
+        DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),
+        DateTimeOffset t => t.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
+        var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty
+    };
 }

@@ -47,8 +47,8 @@ internal static class PolicyPredicateRowEvaluator
     /// <param name="metadata">The catalog entry.</param>
     /// <param name="kept">The rows for which the predicate is TRUE.</param>
     /// <param name="undecided">
-    /// Counts, per column, the rows left out because a value of the row does not fit the column and so cannot be compared. For an unsupported
-    /// predicate it names the column whose comparison does not fit, when there is one.
+    /// Counts, per column, the rows left out because a value of the row does not fit the column and so cannot be compared; all rows when the
+    /// predicate itself compares the column with a value of another type.
     /// </param>
     public static RowPredicateOutcome TryFilter(
         List<IReadOnlyDictionary<string, object?>> rows,
@@ -81,7 +81,7 @@ internal static class PolicyPredicateRowEvaluator
         {
             if (ex.Column is { } column)
             {
-                undecided[column] = 0;
+                undecided[column] = rows.Count;
             }
 
             kept = [];

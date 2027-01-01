@@ -73,6 +73,15 @@ public sealed class WebhookSubscriptionResolver(
         }
     }
 
+    /// <summary>Checks a queued event of a change subscription with the decision of now; an event of a configured subscription is delivered as it is.</summary>
+    public ValueTask<QueuedEventVerdict> AuthorizeAsync(WebhookOutboxMessage message, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.Source != WebhookSubscriptionSource.CloudEvent ? ValueTask.FromResult(new QueuedEventVerdict(message.PayloadJson))
+            : services.GetService<QueuedCdcEventAuthorizer>() is { } authorizer ? authorizer.CheckAsync(message, ct)
+            : ValueTask.FromResult(new QueuedEventVerdict(string.Empty, WebhookDeliveryErrorCodes.AccessUndecided, Temporary: true)); // change webhooks are switched off
+    }
+
     /// <summary>
     /// Stored secrets are KEK-protected (<c>enc:v2:</c>, or <c>enc:v1:</c> from before the single-domain conversion). A protected value
     /// that cannot be unprotected throws (never signs with the ciphertext); the row's lease expires and the poison-attempt budget bounds

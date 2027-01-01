@@ -680,7 +680,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
     {
         try
         {
-            int first = variables.TryGetValue("limit", out var limObj) && limObj is int l ? l : 50;
+            int first = Math.Max(1, variables.TryGetValue("limit", out var limObj) && limObj is int l ? l : 50);
             IReadOnlyDictionary<string, object?>? forwardedArgs = null;
             if (variables.Count > 0)
             {
@@ -695,15 +695,13 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                 forwardedArgs = filtered.Count > 0 ? filtered : null;
             }
 
-            var (rows, decision) = await _gatewayExecutionService.ExecuteTableQueryAsync(
+            // One row above the limit tells whether there are more; HTTP and plugin tables know their number of rows without another read.
+            var page = await _gatewayExecutionService.ExecuteTablePageAsync(
                 principal,
                 tableId,
-                first: first,
-                after: 0,
-                queryArguments: forwardedArgs,
-                requestedFields: null,
-                requestHeaders: null,
-                ct: cancellationToken).ConfigureAwait(false);
+                new TablePageRequest(First: first == int.MaxValue ? first : first + 1, After: 0, IncludeProbeRow: true, QueryArguments: forwardedArgs),
+                cancellationToken).ConfigureAwait(false);
+            var decision = page.Decision;
 
             if (!decision.IsAllowed)
             {
@@ -711,12 +709,13 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                 return CreateErrorResult(toolName, McpErrorCodes.Forbidden, "Access denied by data governance policy.");
             }
 
+            var size = Math.Min(first, page.RowLimit ?? first);
+            var hasMore = page.Rows.Count > size;
+            var rows = hasMore ? [.. page.Rows.Take(size)] : page.Rows;
             McpResultMasking.Report(McpResultMasking.HasMaskedValues(decision, null, rows));
-            return JsonSerializer.Serialize(new
-            {
-                totalCount = rows.Count,
-                items = rows
-            });
+            return hasMore
+                ? JsonSerializer.Serialize(new { count = rows.Count, hasMore, items = rows })
+                : JsonSerializer.Serialize(new { totalCount = rows.Count, count = rows.Count, hasMore, items = rows });
         }
         catch (GatewayForbiddenException ex)
         {

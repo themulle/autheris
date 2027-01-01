@@ -292,7 +292,9 @@ plugin class, publishing, the SHA-256 hash for `TrustedPluginHashes`, configurat
 - Read per-source values from `PluginExecutionContext.Settings` and credentials from `PluginExecutionContext.Secrets` (section 3.4); one
   plugin can then serve several sources with different upstreams and credentials (the sample declares two).
 - Use `PluginExecutionContext.HttpClientFactory` for outbound HTTP: it always returns the SSRF-protected client.
-- Return raw rows; row policies, masks, limits and audit are applied by the gateway. Do not put upstream bodies or argument values into
+- Return raw rows in a fixed order where the upstream has one: pages follow the order of the rows
+  ([F-GOV-21](f-gov-21-declared-table-keys-and-read-ordering.md#54-http-plugin-and-lakehouse-tables)).
+- Row policies, masks, limits and audit are applied by the gateway. Do not put upstream bodies or argument values into
   exception messages.
 
 ---

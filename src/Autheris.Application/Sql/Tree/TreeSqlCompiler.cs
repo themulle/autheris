@@ -16,7 +16,7 @@ namespace Autheris.Application.Sql.Tree;
 /// <para>Every table level reads from its own derived table
 /// <c>(SELECT … FROM table AS autheris_target WHERE (row filter) AND join AND where ORDER BY … LIMIT …)</c>,
 /// so row filters bind to the reserved alias exactly as in WebSQL and OData, nested limits apply per parent row, and the
-/// outer levels only see governed rows. Masks are SQL literals; HMAC columns are read raw and pseudonymized by the
+/// outer levels only see governed rows. Constant masks are SQL literals; the columns of all other masks are read raw and masked by the
 /// gateway afterwards. Filter, sort and join columns must be effectively Clear. All values are parameters.</para>
 /// </summary>
 public static partial class TreeSqlCompiler
@@ -376,16 +376,16 @@ public static partial class TreeSqlCompiler
             if (level == ColumnAccessLevel.Mask && !context.MaskingDisabled)
             {
                 var rule = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.EffectiveRule(tableAccess.Decision, metadata, column, scopeHmacKey: false);
-                if (IsHmacRule(rule))
+                var showsPartOfTheValue = Autheris.Application.Policy.Enforcement.InMemoryColumnMask.ShowsPartOfTheValue(tableAccess.Decision, column);
+                if (IsHmacRule(rule) || showsPartOfTheValue)
                 {
-                    context.HmacColumns.Add(new TreeHmacColumn(path, column, rule));
+                    context.HmacColumns.Add(new TreeHmacColumn(path, column, rule, showsPartOfTheValue ? node.Table : null));
                     outputs.Add(new OutputColumn(column, column, null));
                     Need(column);
                 }
                 else
                 {
-                    var colMeta = metadata.GetColumn(column);
-                    var isString = colMeta == null || IsStringType(colMeta.DataType);
+                    var isString = metadata.GetColumn(column) is not { } colMeta || IsStringType(colMeta.DataType);
                     var maskExpr = context.Dialect == DatabaseDialect.Databricks
                         ? DatabricksMaskExpression(rule, context, isString)
                         : MaskLiteral(rule, context.Dialect, isString);
@@ -584,7 +584,7 @@ public static partial class TreeSqlCompiler
         var dt = dataType.Trim().ToLowerInvariant();
         if (dt.Contains("interval", StringComparison.Ordinal) || dt.Contains("point", StringComparison.Ordinal) || dt.Contains("polygon", StringComparison.Ordinal) ||
             dt.Contains("geometry", StringComparison.Ordinal) || dt.Contains("geography", StringComparison.Ordinal) || dt.Contains("line", StringComparison.Ordinal) ||
-            dt.Contains("json", StringComparison.Ordinal) || dt.Contains("xml", StringComparison.Ordinal) || dt.Contains("uuid", StringComparison.Ordinal) || dt.Contains("guid", StringComparison.Ordinal))
+            dt.Contains("json", StringComparison.Ordinal) || dt.Contains("xml", StringComparison.Ordinal))
         {
             return true;
         }
@@ -592,6 +592,7 @@ public static partial class TreeSqlCompiler
         var baseType = dt.Split('(', '[', ' ')[0].Trim();
         if (baseType.StartsWith("bit", StringComparison.Ordinal) || baseType.StartsWith("bool", StringComparison.Ordinal)) return false;
         if (baseType is "bigint" or "int8" or "long" or "int" or "integer" or "int4" or "smallint" or "int2" or "tinyint") return false;
+        if (baseType is "date" or "time" or "timetz" or "timestamp" or "timestamptz" or "datetime" or "datetime2" or "datetimeoffset" or "smalldatetime" or "uuid" or "uniqueidentifier") return false;
         if (baseType is "decimal" or "numeric" or "money" or "smallmoney" or "float" or "double" or "real" or "float4" or "float8") return false;
 
         return true;

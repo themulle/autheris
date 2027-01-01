@@ -127,7 +127,6 @@ Autheris.Application.Sql.Cost.SqlStatementCostEstimator.EstimateCostWithHints(Sq
 Autheris.Application.Sql.Endpoints.Services.SqlEndpointLoader.ParseSqlContent(string,string,string?)|156
 Autheris.Application.Sql.Federation.KeySet.DynamicKeySetPlanner.Plan(SqlStatement?,IReadOnlyList<ResolvedSourceTable>,IReadOnlyDictionary<TableIdentifier,TableAccessDecision>,CrossSourceOptions,IReadOnlyDictionary<TableIdentifier,List<SingleTableConjunct>>?)|182
 Autheris.Application.Sql.Federation.Pushdown.PushabilityEvaluator.ValidateExpression(SqlNode,TableMetadata,DatabaseDialect,PredicatePushdownOptions,IReadOnlyDictionary<string,object?>?,bool)|187
-Autheris.Application.Sql.Federation.Subtrees.SubtreeGraphPartitioner.DetermineProjectedItems(IReadOnlyList<ResolvedSourceTable>,QuerySpecification,OrderByClause?,IReadOnlyList<Expression>,IReadOnlyList<ResolvedSourceTable>)|152
 Autheris.Application.Sql.Masking.MaskFunctionCatalog.TryValidateCore(MaskFunction,JsonElement,bool,string?,ParsedMaskParameters,string?)|197
 Autheris.Application.Sql.Materialization.WebSqlMaterializationService.MaterializeAsync(GovernedSqlQueryRequest,ClaimsPrincipal,CancellationToken)|180
 Autheris.Application.Sql.Security.MetricViewStatementGuard.Enforce(string,IReadOnlyDictionary<TableIdentity,TableMetadata>,IReadOnlyDictionary<TableIdentity,TableAccessDecision>,DatabaseDialect,int,bool,int)|204

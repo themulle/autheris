@@ -143,13 +143,15 @@ public sealed record TablePageRequest(
 /// <summary>
 /// Rows of the page, the access decision and (when requested) the total row count. <paramref name="Unordered"/> is true when no
 /// deterministic order could be applied (no orderable column readable in clear text): a transport must not return a
-/// continuation then. Internal signal only; it never reaches a response body.
+/// continuation then. Internal signal only; it never reaches a response body. <paramref name="RowLimit"/> is the largest page the limits of the
+/// installation and the caller allow, without the probe row; a request above it gets that many rows.
 /// </summary>
 public sealed record TableQueryPage(
     IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows,
     TableAccessDecision Decision,
     long? TotalCount,
-    bool Unordered = false);
+    bool Unordered = false,
+    int? RowLimit = null);
 
 /// <summary>
 /// Keys of <see cref="DataSourceExecutionContext.Items"/> that carry ordering, filtering and counting between the gateway and the

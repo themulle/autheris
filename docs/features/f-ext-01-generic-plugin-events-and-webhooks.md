@@ -118,6 +118,9 @@ The outbox is the table `WEBHOOK_OUTBOX`, created by governance migration `0002`
 | Other network failure | Retry | `network` |
 | Malformed target URL | Permanent | `invalid_url` |
 | Secret required but missing | Permanent | `secret_missing` |
+| Change event: the subscriber may not read it any more, or the current row rule reads a value that is stored masked | Permanent | `access_revoked` |
+| Change event: a column is masked now and the event does not say whether the stored value is masked already | Permanent | `mask_unknown` |
+| Change event: the access cannot be checked now | Retry | `access_undecided` |
 
 - **Backoff (full jitter):** the delay before attempt `n + 1` is uniformly distributed in `[0, min(RetryMaxDelaySeconds, RetryBaseSeconds * 2^(n-1))]`. A server-requested `Retry-After` (capped) wins when it is larger.
 - **Attempt budget:** a retryable failure on the last attempt (`attempt >= MaxAttempts`) dead-letters the row with `max_attempts_exceeded`; a claimed row that already exceeds its budget (lease expired repeatedly) is dead-lettered the same way.

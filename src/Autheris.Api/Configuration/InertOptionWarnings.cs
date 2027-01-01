@@ -10,6 +10,7 @@ namespace Autheris.Api.Configuration;
 public static class InertOptionWarnings
 {
     private static readonly CdcStreamConsumersOptions ConsumerDefaults = new();
+    private static readonly CrossSourceOptions JoinDefaults = new();
 
     /// <summary>Returns one message per configured setting that is partly or fully inert.</summary>
     public static IReadOnlyList<string> Collect(GatewayOptions options)
@@ -43,6 +44,11 @@ public static class InertOptionWarnings
         if (options.Webhooks.Subscriptions.Exists(static s => s.PropagateTraceContext))
         {
             warnings.Add("Gateway:Webhooks:Subscriptions:*:PropagateTraceContext has no effect: deliveries carry no trace context.");
+        }
+
+        if (options.CrossSource.MaxTablesPerSubtree != JoinDefaults.MaxTablesPerSubtree || options.WebSql.CrossSource.MaxTablesPerSubtree != JoinDefaults.MaxTablesPerSubtree)
+        {
+            warnings.Add("Gateway:CrossSource:MaxTablesPerSubtree and Gateway:WebSql:CrossSource:MaxTablesPerSubtree have no effect: joins are not pushed down to a source.");
         }
 
         return warnings;

@@ -14,7 +14,6 @@ using Autheris.Application.DataSources.Connectors;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Olap;
 using Autheris.Application.Sql;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.Sql.Security;
 using Autheris.Application.Sql.Services;
 using Autheris.Domain.Audit;
@@ -56,84 +55,6 @@ public sealed class WebSqlCoLocatedDataSourcesSecurityTests
         // 3. Authorized catalog prefix is accepted
         var threePartAuthorizedSql = "SELECT * FROM crm.dbo.users";
         Should.NotThrow(() => TableQualificationValidator.Validate(threePartAuthorizedSql, allowedCatalogs));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void T_SEC_DATA132_02_IndependentRLS_PerDatabaseEnforced()
-    {
-        var id1 = new TableIdentifier("sales", "dbo", "Orders");
-        var meta1 = new TableMetadata
-        {
-            Identifier = id1,
-            Table = new Table { TableName = "Orders", SchemaName = "dbo", SourceName = "sales", PhysicalDatabaseName = "DB_Sales", SourceType = "SqlServer" }
-        };
-        var id2 = new TableIdentifier("crm", "dbo", "Customers");
-        var meta2 = new TableMetadata
-        {
-            Identifier = id2,
-            Table = new Table { TableName = "Customers", SchemaName = "dbo", SourceName = "crm", PhysicalDatabaseName = "DB_CRM", SourceType = "SqlServer" }
-        };
-
-        var tables = new List<ResolvedSourceTable>
-        {
-            new(new TableAccessTarget(null, "dbo", "Orders", null, "dbo.Orders"), id1, meta1, "sales"),
-            new(new TableAccessTarget(null, "dbo", "Customers", null, "dbo.Customers"), id2, meta2, "crm")
-        };
-
-        var decisions = new Dictionary<TableIdentifier, TableAccessDecision>
-        {
-            [id1] = TableAccessDecision.Allowed(id1, new Dictionary<string, ColumnAccessLevel>()) with
-            {
-                CombinedRowFilterSql = "Orders.tenant_id = 'T1'"
-            },
-            [id2] = TableAccessDecision.Allowed(id2, new Dictionary<string, ColumnAccessLevel>()) with
-            {
-                CombinedRowFilterSql = "Customers.status = 'ACTIVE'"
-            }
-        };
-
-        // Assert independent isolation passes without interference
-        Should.NotThrow(() => SubtreeCompiler.ValidatePolicyIsolation(tables, decisions));
-        decisions[id1].CombinedRowFilterSql.ShouldBe("Orders.tenant_id = 'T1'");
-        decisions[id2].CombinedRowFilterSql.ShouldBe("Customers.status = 'ACTIVE'");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void T_SEC_DATA132_03_CrossDatabaseCorrelatedRLS_Rejected()
-    {
-        var id1 = new TableIdentifier("sales", "dbo", "Orders");
-        var meta1 = new TableMetadata
-        {
-            Identifier = id1,
-            Table = new Table { TableName = "Orders", SchemaName = "dbo", SourceName = "sales", PhysicalDatabaseName = "DB_Sales", SourceType = "SqlServer" }
-        };
-        var id2 = new TableIdentifier("crm", "dbo", "Customers");
-        var meta2 = new TableMetadata
-        {
-            Identifier = id2,
-            Table = new Table { TableName = "Customers", SchemaName = "dbo", SourceName = "crm", PhysicalDatabaseName = "DB_CRM", SourceType = "SqlServer" }
-        };
-
-        var tables = new List<ResolvedSourceTable>
-        {
-            new(new TableAccessTarget(null, "dbo", "Orders", null, "dbo.Orders"), id1, meta1, "sales"),
-            new(new TableAccessTarget(null, "dbo", "Customers", null, "dbo.Customers"), id2, meta2, "crm")
-        };
-
-        // Correlated row filter referencing external database DB_CRM or Customers table fails closed
-        var decisions = new Dictionary<TableIdentifier, TableAccessDecision>
-        {
-            [id1] = TableAccessDecision.Allowed(id1, new Dictionary<string, ColumnAccessLevel>()) with
-            {
-                CombinedRowFilterSql = "Orders.customer_id IN (SELECT id FROM DB_CRM.dbo.Customers WHERE region = 'US')"
-            },
-            [id2] = TableAccessDecision.Allowed(id2, new Dictionary<string, ColumnAccessLevel>())
-        };
-
-        var ex = Should.Throw<GatewaySecurityException>(() => SubtreeCompiler.ValidatePolicyIsolation(tables, decisions));
-        ex.ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
     }
 
     [Fact]

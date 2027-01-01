@@ -19,7 +19,7 @@ namespace Autheris.Application.DataSources.Connectors;
 /// DANGER switch. <paramref name="VirtualFilterEnforcement"/> (F-GOV-14, C-6) is the gateway semi-join for the
 /// table's applied Virtual Filters; it is passed here explicitly and never through <c>session.Items</c>.
 /// <paramref name="SkipUpstream"/> (WI-6, Tier 0) skips only the connector call: all guards and the coverage check still
-/// run, and it requires an enforcement (otherwise the read is denied).
+/// run, and it requires an enforcement (otherwise the read is denied). <paramref name="Window"/> is the page of a source that does not page itself.
 /// </summary>
 public sealed record GovernedRowPolicy(
     IColumnMaskingProvider MaskingProvider,
@@ -29,7 +29,21 @@ public sealed record GovernedRowPolicy(
     long? MaxBytes = null,
     VirtualFilterEnforcement? VirtualFilterEnforcement = null,
     bool SkipUpstream = false,
-    IReadOnlyCollection<string>? RequestedColumns = null);
+    IReadOnlyCollection<string>? RequestedColumns = null,
+    RowWindow? Window = null);
+
+/// <summary>The page of a read whose source does not page itself. It is cut after the row policy, so a page counts visible rows only.</summary>
+public sealed class RowWindow(int offset, int limit)
+{
+    /// <summary>The number of rows the caller may see, known after the read.</summary>
+    public int? VisibleRows { get; private set; }
+
+    internal List<IReadOnlyDictionary<string, object?>> Cut(List<IReadOnlyDictionary<string, object?>> visible)
+    {
+        VisibleRows = visible.Count;
+        return offset == 0 && visible.Count <= limit ? visible : [.. visible.Skip(offset).Take(limit)];
+    }
+}
 
 /// <summary>
 /// Rows after governance. <paramref name="RowsBeforeVirtualFilter"/> is the number of upstream rows the Virtual
@@ -299,6 +313,8 @@ public static class GovernedConnectorReader
             rowPolicy.EnsureRowsCanBeFiltered();
             filtered = rowPolicy.FilterRows(filtered);
         }
+
+        filtered = policy.Window?.Cut(filtered) ?? filtered;
 
         var projected = new List<IReadOnlyDictionary<string, object?>>(filtered.Count);
         foreach (var row in filtered)

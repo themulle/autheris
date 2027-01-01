@@ -121,7 +121,148 @@ public sealed class StreamDecisionSourceTests
         refused.IsNotEnforceable.ShouldBeTrue();
     }
 
-    private AccessDecisionPoint Pdp()
+    [Theory]
+    [InlineData("same", true, "EU", "7")]
+    [InlineData("revoked", false, null, null)]
+    [InlineData("other rows", false, null, null)]
+    [InlineData("same rows, written differently", true, "EU", "7")]
+    [InlineData("column masked", true, "EU", null)]
+    [InlineData("column hidden", true, "EU", null)]
+    [InlineData("rows by a column that is stored masked", false, null, null)]
+    public async Task A_queued_event_is_judged_by_the_policy_of_now(string change, bool delivered, string? region, string? client)
+    {
+        static ConsentRowFilter Filter(string column, string op, string json) => new() { ColumnName = column, Operator = op, ValueType = "string", ValueJson = json };
+        static ConsentColumnRule[] Rules(ColumnAccessLevel client) => [.. new[] { ("id", ColumnAccessLevel.Clear), ("region", ColumnAccessLevel.Clear), ("client_id", client) }
+            .Select(static r => new ConsentColumnRule { ColumnName = r.Item1, AccessLevel = r.Item2, Origin = ColumnRuleOrigin.Stated })];
+        var maskedFirst = change.StartsWith("rows by", StringComparison.Ordinal);
+        var first = Grant(scope: null);
+        first.RowFilters = [Filter("region", "EQ", "\"EU\"")];
+        first.ColumnRules = maskedFirst ? Rules(ColumnAccessLevel.Mask) : [];
+        await _consents.CreateConsentAsync(first);
+        var queued = await Enforcer(Pdp()).EvaluateAndMaskAsync(Event("EU"), Principal());
+        queued.PolicyStamp.ShouldNotBeNull();
+
+        var consentsNow = new FakeConsentRepository();
+        var second = Grant(scope: null);
+        second.RowFilters = change switch
+        {
+            "other rows" => [Filter("region", "EQ", "\"US\"")],
+            "same rows, written differently" => [Filter("region", "IN", "[\"EU\"]")],
+            "rows by a column that is stored masked" => [Filter("client_id", "NE", "\"7\"")],
+            _ => [Filter("region", "EQ", "\"EU\"")]
+        };
+        second.ColumnRules = change switch
+        {
+            "column masked" => Rules(ColumnAccessLevel.Mask),
+            "column hidden" => Rules(ColumnAccessLevel.Deny),
+            _ => []
+        };
+        if (change != "revoked")
+        {
+            await consentsNow.CreateConsentAsync(change == "same" ? first : second);
+        }
+
+        var policy = await Enforcer(Pdp(consentsNow, new InMemoryConsentCacheService())).ResolveAsync(Orders, [.. queued.MaskedPayload!.Keys], Principal());
+        var judged = policy.Judge(queued.PolicyStamp, queued.MaskedPayload!);
+
+        judged.IsAllowed.ShouldBe(delivered);
+        judged.IsUnavailable.ShouldBeFalse();
+        ReferenceEquals(judged.MaskedPayload, queued.MaskedPayload).ShouldBe(change == "same", "an unchanged policy keeps the stored body");
+        if (delivered)
+        {
+            judged.MaskedPayload!["region"].ShouldBe(region);
+            judged.MaskedPayload.GetValueOrDefault("client_id").ShouldBe(client);
+            judged.MaskedPayload.ContainsKey("client_id").ShouldBe(change != "column hidden");
+        }
+    }
+
+    private static readonly MaskingRule Pseudonym = new() { RuleType = "HMAC_SHA256" };
+
+    private static MaskingRule RuleOf(string name) => name switch
+    {
+        "pseudonym" => Pseudonym,
+        "pseudonym of another key" => Pseudonym with { HmacKeyId = "other" },
+        "last characters" => new MaskingRule { RuleType = "PARTIAL_MASK", KeepPrefix = 0, KeepSuffix = 2 },
+        _ => new MaskingRule { RuleType = "REDACT", Replacement = "[HIDDEN]" }
+    };
+
+    /// <summary>The enforcer with the masks of production, for one level of the other column and one mask of the client.</summary>
+    private static Autheris.Application.Streaming.Services.StreamRlsPolicyEnforcer RealMasks(string mask, ColumnAccessLevel client = ColumnAccessLevel.Mask, ColumnAccessLevel id = ColumnAccessLevel.Clear)
+    {
+        var table = Table(EnforcementMode.AutherisEnforced) with
+        {
+            ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase) { ["client_id"] = RuleOf(mask) }
+        };
+        var decision = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["id"] = id, ["region"] = ColumnAccessLevel.Clear, ["client_id"] = client
+        });
+        return StreamRlsPolicyEnforcerTestFactory.Create(new Autheris.Tests.Unit.Catalog.Discovery.FakeAccessDecisionPoint(_ => decision), new InMemoryTableMetadataRepository(table), new ColumnMaskingProvider());
+    }
+
+    private static async Task<StreamSecurityDecision> JudgeAsync(Autheris.Application.Streaming.Services.StreamRlsPolicyEnforcer now, StreamSecurityDecision queued, bool withStamp = true) =>
+        (await now.ResolveAsync(Orders, [.. queued.MaskedPayload!.Keys], Principal())).Judge(withStamp ? queued.PolicyStamp : null, queued.MaskedPayload!);
+
+    /// <summary>A change that does not touch the mask of a column leaves its value as the receiver knows it: a mask is not applied to its own result.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("pseudonym")]
+    [InlineData("last characters")]
+    [InlineData("constant")]
+    public async Task A_queued_value_keeps_its_mask_when_another_column_changes(string mask)
+    {
+        var queued = await RealMasks(mask).EvaluateAndMaskAsync(Event("EU"), Principal());
+        var now = RealMasks(mask, id: ColumnAccessLevel.Deny);
+
+        var judged = await JudgeAsync(now, queued);
+
+        judged.MaskedPayload!.ContainsKey("id").ShouldBeFalse();
+        judged.MaskedPayload["client_id"].ShouldBe(queued.MaskedPayload!["client_id"]);
+        judged.MaskedPayload["client_id"].ShouldBe((await now.EvaluateAndMaskAsync(Event("EU"), Principal())).MaskedPayload!["client_id"]);
+    }
+
+    /// <summary>A column that becomes masked gets the mask a new event gets. One that gets another mask is redacted: its clear value is not stored.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("pseudonym", ColumnAccessLevel.Clear, "pseudonym", null)]
+    [InlineData("last characters", ColumnAccessLevel.Mask, "pseudonym", "[REDACTED]")]
+    [InlineData("pseudonym", ColumnAccessLevel.Mask, "pseudonym of another key", "[REDACTED]")]
+    [InlineData("pseudonym", ColumnAccessLevel.Mask, "constant", "[HIDDEN]")]
+    public async Task A_queued_value_follows_a_narrower_mask(string maskThen, ColumnAccessLevel levelThen, string maskNow, string? expected)
+    {
+        var queued = await RealMasks(maskThen, levelThen).EvaluateAndMaskAsync(Event("EU"), Principal());
+        var now = RealMasks(maskNow);
+
+        var judged = await JudgeAsync(now, queued);
+
+        judged.IsAllowed.ShouldBeTrue();
+        judged.MaskedPayload!["client_id"].ShouldBe(expected ?? (await now.EvaluateAndMaskAsync(Event("EU"), Principal())).MaskedPayload!["client_id"]);
+    }
+
+    /// <summary>A stored event without a stamp: a value is delivered only when the mask of now leaves it or it has the form of the pseudonym.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("pseudonym", ColumnAccessLevel.Mask, "pseudonym", true)]
+    [InlineData("constant", ColumnAccessLevel.Mask, "constant", true)]
+    [InlineData("pseudonym", ColumnAccessLevel.Clear, "constant", true)]
+    [InlineData("pseudonym", ColumnAccessLevel.Clear, "pseudonym", false)]
+    [InlineData("last characters", ColumnAccessLevel.Mask, "pseudonym", false)]
+    public async Task A_queued_event_without_a_stamp_is_delivered_only_with_values_that_are_masked(string maskThen, ColumnAccessLevel levelThen, string maskNow, bool delivered)
+    {
+        var queued = await RealMasks(maskThen, levelThen).EvaluateAndMaskAsync(Event("EU"), Principal());
+        var now = RealMasks(maskNow);
+
+        var judged = await JudgeAsync(now, queued, withStamp: false);
+
+        judged.IsAllowed.ShouldBe(delivered);
+        judged.IsMaskUnknown.ShouldBe(!delivered);
+        if (delivered)
+        {
+            judged.MaskedPayload!["client_id"].ShouldBe((await now.EvaluateAndMaskAsync(Event("EU"), Principal())).MaskedPayload!["client_id"]);
+        }
+    }
+
+    private AccessDecisionPoint Pdp(FakeConsentRepository? consents = null, InMemoryConsentCacheService? cache = null)
     {
         var policy = new VirtualFilter
         {
@@ -138,7 +279,7 @@ public sealed class StreamDecisionSourceTests
             }
         };
         return StreamRlsPolicyEnforcerTestFactory.DecisionPoint(
-            _consents, new ConsentResolutionService(), _cache,
+            consents ?? _consents, new ConsentResolutionService(), cache ?? _cache,
             rowScopes: new RowScopeCompiler(
                 new FixedSnapshot(new VirtualFilterSnapshot(1, [policy], [])), new StructuredFilterSqlBuilder(), rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer())));
     }

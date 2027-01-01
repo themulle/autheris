@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Connectors;
@@ -20,7 +19,7 @@ internal readonly record struct FederatedTableReadFacts(
     int? RowsBeforeVirtualFilter,
     PathLookupStats? PathLookup);
 
-/// <summary>The audit records of a federated staging read (dual-tier for a same-source subtree). No key values are recorded.</summary>
+/// <summary>The audit records of a federated staging read. No key values are recorded.</summary>
 internal static class FederatedSourceReadAudit
 {
     public static IReadOnlyList<FederatedPendingAudit> ForTable(StagingTableRequest req, FederatedTableReadFacts facts)
@@ -54,49 +53,6 @@ internal static class FederatedSourceReadAudit
         }
 
         return [new FederatedPendingAudit(AuditEventTypes.WebSqlCrossSourceSourceRead, req.Metadata.Identifier.ToString(), JsonSerializer.Serialize(details))];
-    }
-
-    public static IReadOnlyList<FederatedPendingAudit> ForSubtree(
-        StagingTableRequest req,
-        SubtreeExecutionPlan subtree,
-        int rowCount,
-        long stagedBytes,
-        long executionMs,
-        bool inDbMaskingExecuted)
-    {
-        var memberNames = subtree.MemberTables.Select(m => m.Metadata.Identifier.ToString()).ToList();
-        var audits = new List<FederatedPendingAudit>(memberNames.Count + 1)
-        {
-            new(AuditEventTypes.WebSqlCrossSourceSubtreeRead, string.Join(",", memberNames), JsonSerializer.Serialize(new Dictionary<string, object?>
-            {
-                ["subtreeId"] = subtree.SubtreeId,
-                ["sourceName"] = subtree.SourceName,
-                ["stagingName"] = req.StagingName,
-                ["dialect"] = subtree.Dialect.ToString(),
-                ["memberTables"] = memberNames,
-                ["rowCount"] = rowCount,
-                ["stagedRowCount"] = rowCount,
-                ["stagedBytes"] = stagedBytes,
-                ["executionMs"] = executionMs
-            }))
-        };
-
-        foreach (var member in subtree.MemberTables)
-        {
-            audits.Add(new FederatedPendingAudit(AuditEventTypes.WebSqlCrossSourceSourceRead, member.Metadata.Identifier.ToString(), JsonSerializer.Serialize(new Dictionary<string, object?>
-            {
-                ["table"] = member.Metadata.Identifier.ToString(),
-                ["stagingName"] = req.StagingName,
-                ["dataSourceType"] = member.Metadata.Table.DataSourceType.ToString(),
-                ["sourceName"] = subtree.SourceName,
-                ["subtreeId"] = subtree.SubtreeId,
-                ["rowCount"] = rowCount,
-                ["rlsPushedDown"] = true,
-                ["inDbMaskingExecuted"] = inDbMaskingExecuted
-            })));
-        }
-
-        return audits;
     }
 
     /// <summary>F-GOV-14 (FR-9): which tier read the table and how many rows the gateway enforcement removed (no key values).</summary>

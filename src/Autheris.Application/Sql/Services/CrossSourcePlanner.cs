@@ -10,7 +10,6 @@ using Autheris.Application.Olap;
 using Autheris.Application.Sql.Federation.Conjuncts;
 using Autheris.Application.Sql.Federation.KeySet;
 using Autheris.Application.Sql.Federation.Pushdown;
-using Autheris.Application.Sql.Federation.Subtrees;
 using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
@@ -141,8 +140,8 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             var dec = tableDecisions[i];
             if (!RequiredFiltersSatisfied(t, dec, clientConstrainedColumns: null))
             {
-                // PARITY-GAP-017: a pushed column predicate satisfies the rule too; a single staged table is judged again once its pushdown
-                // filter exists (below), every other table (subtree member) is rejected right after the partition. Never skipped.
+                // PARITY-GAP-017: a pushed column predicate satisfies the rule too; the table is judged again once its pushdown filter exists
+                // (below). Never skipped.
                 requiredFilterPending.Add(DecisionKey(t));
             }
         }
@@ -235,41 +234,6 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         // A table that is read by the keys of another one is staged after it, whatever their order in the statement.
         var plannedTables = DynamicKeySetPlanner.DrivingTablesFirst(tables, keySetPlans);
 
-        // Issue #123: AST Subtree Graph Partitioning
-        var partitionResult = SubtreeGraphPartitioner.Partition(
-            statement, plannedTables, options.MaxTablesPerSubtree,
-            t => SubtreeCompiler.IsPushdownCandidate(t, RequireDecision(decisions, t), multiReference));
-        var subtreePlans = new List<SubtreeExecutionPlan>();
-
-        var singleIds = new HashSet<TableIdentifier>(partitionResult.RemainingSingleTables.Select(DecisionKey));
-        if (requiredFilterPending.Any(id => !singleIds.Contains(id)))
-        {
-            throw RequiredFilterMissing();
-        }
-
-        foreach (var st in partitionResult.Subtrees)
-        {
-            var plan = SubtreeCompiler.Compile(st, decisions, options, _sqlEngine, user);
-            subtreePlans.Add(plan);
-        }
-
-        // Validate that cross-source joins do not target masked subtree output columns
-        if (metadata.JoinColumnReferences != null && metadata.JoinColumnReferences.Count > 0)
-        {
-            foreach (var stPlan in subtreePlans)
-            {
-                foreach (var maskedCol in stPlan.MaskedColumns)
-                {
-                    if (metadata.JoinColumnReferences.Any(jc => string.Equals(jc.ColumnName, maskedCol, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        throw new WebSqlPolicyException(
-                            $"Security Policy Violation: Column '{maskedCol}' in subtree '{stPlan.SubtreeId}' is protected by masking and cannot be used in a relational JOIN predicate across data sources (SEC-FED-19).",
-                            GovernedSqlErrorCodes.FilterOnMaskedColumn);
-                    }
-                }
-            }
-        }
-
         var stagingRequests = new List<StagingTableRequest>();
         var stagingNames = new List<string>();
         int stagingIndex = 0;
@@ -287,37 +251,11 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             return name;
         }
 
-        // Process Subtrees first
-        foreach (var stPlan in subtreePlans)
-        {
-            string stagingName = NextStagingName();
-            stagingNames.Add(stagingName);
-
-            foreach (var m in stPlan.MemberTables)
-            {
-                identifierToStaging[DecisionKey(m)] = stagingName;
-            }
-
-            var rootMember = stPlan.MemberTables[0];
-            var rootDecision = RequireDecision(decisions, rootMember);
-
-            stagingRequests.Add(new StagingTableRequest(
-                Reference: rootMember.Target,
-                Metadata: stPlan.SyntheticMetadata,
-                Decision: rootDecision,
-                StagingName: stagingName,
-                Projection: stPlan.ProjectedColumns,
-                PushdownFilter: null,
-                VirtualFilterPlan: null,
-                Subtree: stPlan));
-        }
-
         // PARITY-GAP-018: the staged projection comes from the AST (21..24), never from the text of the select list.
         var statementColumns = StatementColumnReferences.Collect(statement);
         var nonColumnHttpReplacements = new Dictionary<ColumnReference, SqlNode>(ReferenceEqualityComparer.Instance);
 
-        // Process remaining single tables
-        foreach (var t in partitionResult.RemainingSingleTables)
+        foreach (var t in plannedTables)
         {
             var identifier = DecisionKey(t);
             if (identifierToStaging.ContainsKey(identifier))
@@ -454,7 +392,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
             _timeZoneState?.IsAvailable(TargetSqlDialect.DuckDb) ?? false,
             (qualifier, column) => IsMaskedOrDenied(qualifier, column, tables, tableDecisions));
 
-        var rewriter = new FederationAstRewriter(identifierToStaging, tables, names, subtreePlans, nonColumnHttpReplacements);
+        var rewriter = new FederationAstRewriter(identifierToStaging, tables, names, nonColumnHttpReplacements);
         var rewrittenAst = (SqlStatement)rewriter.Visit(statement);
 
         if (parameters?.ListShapes is { IsEmpty: false } listShapes)
@@ -539,7 +477,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
         tables.GroupBy(DecisionKey).Where(static g => g.Count() > 1).Select(static g => g.Key).ToHashSet();
 
     /// <summary>
-    /// A multiply referenced table is staged once, whole: filters, key sets and subtree pushdown are decided per reference, so none of them
+    /// A multiply referenced table is staged once, whole: filters and key sets are decided per reference, so none of them
     /// may be derived from one reference and applied to the others. A table that takes request arguments for any of its references is
     /// refused, because one staged table cannot serve references whose arguments differ.
     /// </summary>

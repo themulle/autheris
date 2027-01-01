@@ -33,6 +33,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
   deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
 - Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
+- Change events that were queued for a webhook before the upgrade do not say which values are masked. An event is delivered when every value of a
+  column that is masked now is known to be masked or can be replaced by a constant; a pseudonym is recognized by its form and stays as it is.
+  Any other event becomes a dead letter with the error code `mask_unknown`, and one whose current row rule reads a masked column ends with
+  `access_revoked`. Let the queue run empty before the upgrade to avoid both.
+- Webhook workers of 3.5.0 and of this version must not work on one queue at the same time. An old worker sends the internal attribute
+  `autherispolicy` of new rows to the receiver and does not check the access again. Stop the old replicas before the first new one starts, or switch
+  change webhooks off until all replicas are replaced.
+- Window functions in SQL on a Databricks metric view with a minimum group size above 1 (the default is 5) are refused. Compute them on the result.
+- MCP table tools return `count` (the returned rows) and `hasMore`. `totalCount` is present only when all rows were returned; before, it was the
+  number of returned rows in every answer.
 - The first dbt sync after the upgrade adds the columns that the manifest declares and that existing tables did not have yet, and opens a
   connection to their sources for it, also in a dry run (#2082). They are masked until somebody decides about them, and a table with such a column
   is refused by Envoy `ext_authz`, which cannot mask, until all its new columns are decided. `SELECT *`, exports and the GraphQL
@@ -41,6 +51,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   3.5.0, decide about all new columns: that version shows a column that is still undecided to everybody with an unmask grant on the table.
 - Semantic models that an import hides (no `product_owner`, `visibility: hidden`, an unresolved base table) disappear from the catalog of users with
   the next import. An import that finds the reason gone shows the model again.
+- HTTP, plugin and lakehouse tables return at most the requested number of rows, 50 when the request names none (MCP table tools, `tableRecords`).
+  A client that relied on getting all rows passes the limit it needs, up to `Gateway:GraphQL:MaxResponseRows`.
 
 ### Added
 - Reads that only the protection class of a table allows are named and counted (#2064). The audit entry lists a reference such as
@@ -81,9 +93,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   missing grant (`READ`) instead of answering `ALLOWED` (#2080). The columns are still checked by name and listed with the level `DENY`.
 
 ### Fixed
+- SQL on a Databricks metric view with a minimum group size leaves out the smallest of the remaining groups when a group is below the minimum, as the
+  semantic layer does; among groups of the same size the group key decides, in the same order in both. Before, the small group followed from the total. The rule is part of the
+  statement in Databricks and applies before `HAVING`, `ORDER BY` and `LIMIT` of the client.
+- The number of rows and the offset of a request take effect on HTTP tables, plugin tables and lakehouse tables: `sample_rows`, OData
+  `$top` and `$skip`, and `tableRecords` in GraphQL. The gateway cuts the page after the row policy. Before, every page had all rows, and the
+  next link of OData led to the same page again; for a table with a primary key it was refused with 501. The pages follow the order of the source
+  ([F-GOV-21](docs/features/f-gov-21-declared-table-keys-and-read-ordering.md#54-http-plugin-and-lakehouse-tables)).
+- OData adds the next link also when `$top` reaches `Gateway:GraphQL:MaxResponseRows`.
+- GraphQL over a database shows the configured mask (the last characters, the year, a rounded number, the mail domain) like the other channels,
+  instead of a constant or `null`.
+- Golden queries that were imported for a table are shown for that table only, not for a table with the same name in another schema.
+- Change events in the webhook queue are checked with the current decision before every attempt, also before a retry. An event whose subscriber lost
+  access is not sent and becomes a dead letter with the error code `access_revoked`; a narrower mask or a hidden column applies to the stored
+  values: a value keeps its mask while the mask of the column is the same, and is redacted when the column has another one. A check that cannot be answered now (`access_undecided`) is repeated within the normal number of attempts.
 - Conditional requests whose `If-Match` or `If-None-Match` value holds bytes above ASCII are answered by the endpoint instead of an empty 400 (#2083).
 - One value that does not fit its column (a text in a number column, NaN) no longer empties the answer of an HTTP or plugin table, a data product or a
   relation for callers with a row policy on that column. The row is left out, as for dates, and the log names table, column and number of rows.
+  A number that the source sends as text (`"12.5"`) is compared as a number.
+- A finished statement or a materialization is not lost when a store fails for a moment: the access is checked once more before the result is
+  refused, and the log names the reason. The order in which the database returns the grants no longer matters.
 - Semantic models that an import keeps hidden are stored as hidden. Before, users with a grant or with visibility of the container saw them (#2066).
   The import and the dataset setting hide a model independently: an import never shows a model that an administrator hid, and an administrator
   cannot show a model that the import hides; the answer of the dataset settings names such a model with `hiddenByImport`.

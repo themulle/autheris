@@ -118,7 +118,7 @@ public sealed class EffectiveTablePolicy
         EnsureRowsCanBeFiltered();
         if (RowPolicy is not { } policy)
         {
-            return InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters);
+            return InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters, _undecided);
         }
 
         return PolicyPredicateRowEvaluator.TryFilter(rows, policy.Predicate, _metadata!, out var kept, _undecided) == RowPredicateOutcome.Enforceable ? kept : throw Refusal();
@@ -142,6 +142,11 @@ public sealed class EffectiveTablePolicy
 
     /// <summary><see cref="FilterRows"/> for one row of a read; the read ends with <see cref="ReportUndecidedRows"/>.</summary>
     public bool Admits(IReadOnlyDictionary<string, object?> row) => KeepVisible([row]).Count == 1;
+
+    /// <summary>True when no row rule reads one of <paramref name="columns"/>, whose stored values are not the ones of the source.</summary>
+    internal bool CanDecideRowsWithout(IReadOnlyCollection<string> columns) =>
+        columns.Count == 0 || (!RestrictsRows && Cells is null)
+        || (RestrictsRows == (RowPolicy is not null) && !Predicates().SelectMany(static p => p.ReferencedColumns).Any(c => columns.Contains(c, StringComparer.OrdinalIgnoreCase)));
 
     /// <summary>The scopes per cell that cover a row, by position; null when the decision has none. Empty: no grant covers the row.</summary>
     internal IReadOnlyList<int>? ScopesOf(IReadOnlyDictionary<string, object?> row)

@@ -32,7 +32,7 @@ public sealed partial class QueryAnalysisService
         /// <summary>The columns that nested blocks of the accepted SQL statements select.</summary>
         public List<(TableMetadata Table, TableColumn Column)> NestedReads { get; } = [];
 
-        /// <summary>Per-table decisions captured during evaluation so SQL explain subtree partitioning mirrors execution.</summary>
+        /// <summary>Per-table decisions captured during evaluation so the analysis of a statement uses the same ones.</summary>
         public Dictionary<TableIdentifier, TableAccessDecision> TableDecisions { get; } = new();
     }
 

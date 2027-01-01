@@ -44,6 +44,7 @@ public static class EventsServiceCollectionExtensions
         // While disabled no delivery service runs and the subscription endpoints answer 501.
         if (cdcWebhooksEnabled)
         {
+            services.AddSingleton<QueuedCdcEventAuthorizer>();
             services.AddHostedService<CdcWebhookDeliveryService>();
             services.AddHostedService<Autheris.Api.Hosting.CdcWebhookStartupCheck>();
         }

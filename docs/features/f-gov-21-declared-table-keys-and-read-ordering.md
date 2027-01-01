@@ -260,6 +260,10 @@ The bulk table stream seeks on the primary key (else the first unique index whos
 
 `@odata.nextLink` is emitted whenever the look-ahead row proves more rows, for keyed, unique-indexed and unkeyed tables alike. Each path segment (domain, schema, table) is URI-escaped; the link carries only the client's own query options.
 
+### 5.4 HTTP, plugin and lakehouse tables
+
+These sources apply no order of the gateway. Every page reads the rows of the source again, and the gateway cuts the page after the row policy, in the order in which the source returned them. The rules of section 5.2 (default ordering, refusal without an orderable column) do not apply, and no answer tells that the order is not guaranteed: when the source changes its order or its rows between two requests, a row can be missing or appear twice. The order of a plugin table whose argument takes several keys (batch read) can differ from call to call. Read such a table with one request that is large enough, or page only over a source that documents a fixed order. Their OData next link continues with `$skip`.
+
 ---
 
 ## 6. Least-Privilege Grants

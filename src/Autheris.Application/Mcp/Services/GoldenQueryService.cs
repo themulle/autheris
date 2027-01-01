@@ -189,7 +189,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
         try
         {
             // Default deny: without a visibility delegate nothing is visible.
-            if (context.IsDatasetVisible is not { } datasetVisible || !datasetVisible(query.Domain, query.TableName))
+            if (context.IsDatasetVisible is not { } datasetVisible || !datasetVisible(query.Domain, query.DatasetName))
             {
                 return false;
             }
@@ -208,7 +208,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
 
             if (context.HiddenIdentifiers is { } hiddenOf)
             {
-                var hidden = hiddenOf(query.Domain, query.TableName);
+                var hidden = hiddenOf(query.Domain, query.DatasetName);
                 if (hidden is { Count: > 0 } && MentionsHiddenIdentifier(query, hidden))
                 {
                     return false;
@@ -252,7 +252,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
 
             var rows = await _repository.GetAllEntriesAsync(ct).ConfigureAwait(false);
             var entries = rows
-                .Select(r => new GoldenQuery(r.SourceKey, r.Domain, r.TableName, r.Title, r.Description ?? string.Empty, r.QueryText, r.VariablesJson, [r.Source.ToString().ToLowerInvariant()], r.UpdatedAt) { FromStore = true })
+                .Select(r => new GoldenQuery(r.SourceKey, r.Domain, r.TableName, r.Title, r.Description ?? string.Empty, r.QueryText, r.VariablesJson, [r.Source.ToString().ToLowerInvariant()], r.UpdatedAt) { FromStore = true, Schema = r.Schema })
                 .ToList();
             var configCopies = rows
                 .Where(r => r.Source == GoldenQuerySource.Config)

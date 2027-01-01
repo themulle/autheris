@@ -30,14 +30,8 @@ public static class KnownDifferences
                 && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => a.Op == Op.Ne && Facts.Column(a.Column).Type == FactType.Text)),
         new("not-equal-page-in-memory", "A page over such a row scope holds the rows that follow: the values left out take no place in limit and offset. Only exactly these rows are accepted",
             d => InMemory(d) && d is { Aspect: Aspect.ExtraRows, Asked: { GroupBy: null, Limit: not null } } && RowsOfPageInMemory(d).SetEquals(d.Detail.Split(','))),
-        new("sample-count", "The number of sample rows has no effect on HTTP and plugin tables",
-            d => d is { Channel: "mcp-sample", Aspect: Aspect.ExtraRows, Source.Kind: SourceKind.Http or SourceKind.Plugin } && d.Case.Request.Limit is not null),
-        new("page-offset", "The offset of a page has no effect on HTTP and plugin tables over OData",
-            d => d is { Channel: "odata", Source.Kind: SourceKind.Http or SourceKind.Plugin, Case.Request.Offset: > 0, Aspect: Aspect.MissingRows or Aspect.ExtraRows }),
 
         // masks
-        new("tree-mask", "GraphQL over a SQL source shows a constant or NULL instead of the configured mask",
-            d => d is { Aspect: Aspect.Cell, Source.Kind: SourceKind.Sql } && Tree.Contains(d.Channel) && !LevelsDiffer(d)),
         new("cell-levels", "A column that some grants of the caller clear, mask or hide only in their rows has its strictest form in all rows, except in SQL and change events",
             d => LevelsDiffer(d) && d.Aspect == Aspect.Cell && (InMemory(d) || Tree.Contains(d.Channel))),
         new("masked-or-hidden-column", "A column that one grant masks and another hides is NULL in every row",

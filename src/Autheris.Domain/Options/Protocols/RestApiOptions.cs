@@ -257,7 +257,7 @@ public sealed class CrossSourceOptions
     public int TimeoutSeconds { get; init; } = 30;
 
     /// <summary>
-    /// Maximum number of tables in one join that is pushed down to its source (default 12). Has no effect while joins of several tables are not pushed down.
+    /// Has no effect: joins are not pushed down to a source. Accepted so that an existing configuration still starts.
     /// </summary>
     public int MaxTablesPerSubtree { get; init; } = 12;
 

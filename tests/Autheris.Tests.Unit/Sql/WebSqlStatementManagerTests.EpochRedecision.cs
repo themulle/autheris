@@ -393,6 +393,31 @@ public sealed partial class WebSqlStatementManagerTests
         await AssertNoRowsAsync(id);
     }
 
+    /// <summary>A store that fails for a moment is asked once more; the log names the reason and the table, never the text of the exception.</summary>
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("exception", 1, true)]
+    [InlineData("exception", 2, false)]
+    [InlineData("transient denial", 1, true)]
+    [InlineData("transient denial", 2, false)]
+    public async Task ShortFailureOfTheDecision_IsAskedOnceMore_AndNeverServesTheRowsByItself(string failure, int failures, bool served)
+    {
+        using var logs = new Autheris.Tests.Unit.ConsentRequests.CapturingLoggerProvider();
+        using var factory = new Microsoft.Extensions.Logging.LoggerFactory([logs]);
+        _serviceProvider.GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory)).Returns(factory);
+        var calls = 0;
+        var (id, _, _, _) = await RunAndChangeEpochAsync(() => ++calls > failures ? Decision()
+            : failure == "exception" ? throw new InvalidOperationException("secret value")
+            : TableAccessDecision.Denied(BigTable, "store") with { IsTransientFailure = true, Reasons = [new DecisionReason(DecisionStep.DefaultDeny, "STORE_UNAVAILABLE", "Store", null)] });
+
+        (await _manager.GetStatusOrWaitAsync(id, TestUser, TestOwner, TimeSpan.FromSeconds(30))).State.ShouldBe(served ? "FINISHED" : "FAILED");
+
+        calls.ShouldBe(2);
+        var lines = logs.Entries.Select(static e => $"{e.Message} {e.Exception}").Where(static l => l.Contains("stored result", StringComparison.Ordinal)).ToList();
+        lines.Count.ShouldBe(served ? 0 : 1);
+        lines.ShouldAllBe(l => l.Contains(failure == "exception" ? "InvalidOperationException" : "Denied STORE_UNAVAILABLE", StringComparison.Ordinal) && !l.Contains("secret", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task CrossSourceStatement_WithOnlyTheSecondGrantRevoked_ServesNoRowsAfterAnEpochChange()
