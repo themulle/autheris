@@ -584,7 +584,7 @@ public static partial class TreeSqlCompiler
         var dt = dataType.Trim().ToLowerInvariant();
         if (dt.Contains("interval", StringComparison.Ordinal) || dt.Contains("point", StringComparison.Ordinal) || dt.Contains("polygon", StringComparison.Ordinal) ||
             dt.Contains("geometry", StringComparison.Ordinal) || dt.Contains("geography", StringComparison.Ordinal) || dt.Contains("line", StringComparison.Ordinal) ||
-            dt.Contains("json", StringComparison.Ordinal) || dt.Contains("xml", StringComparison.Ordinal) || dt.Contains("uuid", StringComparison.Ordinal) || dt.Contains("guid", StringComparison.Ordinal))
+            dt.Contains("json", StringComparison.Ordinal) || dt.Contains("xml", StringComparison.Ordinal))
         {
             return true;
         }
@@ -592,6 +592,7 @@ public static partial class TreeSqlCompiler
         var baseType = dt.Split('(', '[', ' ')[0].Trim();
         if (baseType.StartsWith("bit", StringComparison.Ordinal) || baseType.StartsWith("bool", StringComparison.Ordinal)) return false;
         if (baseType is "bigint" or "int8" or "long" or "int" or "integer" or "int4" or "smallint" or "int2" or "tinyint") return false;
+        if (baseType is "date" or "time" or "timetz" or "timestamp" or "timestamptz" or "datetime" or "datetime2" or "datetimeoffset" or "smalldatetime" or "uuid" or "uniqueidentifier") return false;
         if (baseType is "decimal" or "numeric" or "money" or "smallmoney" or "float" or "double" or "real" or "float4" or "float8") return false;
 
         return true;
