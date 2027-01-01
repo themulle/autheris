@@ -107,9 +107,11 @@ public sealed class EffectiveTablePolicyTests
         policy.RowsCanBeFiltered.ShouldBe(expected);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the filter of a grant on a source that is not a database stays text
     [Trait("Category", "Security")]
-    public void A_row_value_that_does_not_fit_its_column_leaves_the_row_out_and_no_other()
+    public void A_row_value_that_does_not_fit_its_column_leaves_the_row_out_and_no_other(bool textOnly)
     {
         var table = Orders with
         {
@@ -118,13 +120,14 @@ public sealed class EffectiveTablePolicyTests
         var eu = Region("EU");
         var atLeastOne = PolicyPredicate.Create(
             new BinaryExpression(new ColumnReference(new SqlQualifiedName("amount")), BinaryOperator.GreaterThanOrEqual, new LiteralExpression(1L, LiteralType.Integer)), new Dictionary<string, PolicyValue>());
-        var policy = EffectiveTablePolicy.Of(Allowed().WithAdditionalRowPolicy(PolicyOf(eu.And(atLeastOne))), table);
+        var policy = EffectiveTablePolicy.Of(
+            textOnly ? Allowed() with { CombinedRowFilterSql = "region = 'EU' AND amount >= 1" } : Allowed().WithAdditionalRowPolicy(PolicyOf(eu.And(atLeastOne))), table);
         static IReadOnlyDictionary<string, object?> Amount(object? value, string region = "EU") => new Dictionary<string, object?> { ["region"] = region, ["amount"] = value };
-        List<IReadOnlyDictionary<string, object?>> rows = [Amount(2), Amount("n/a"), Amount(""), Amount(double.NaN), Amount(0), Amount(null), Amount("n/a", "US"), Amount(3m)];
+        List<IReadOnlyDictionary<string, object?>> rows = [Amount(2), Amount("n/a"), Amount(""), Amount(double.NaN), Amount(0), Amount(null), Amount("n/a", "US"), Amount(3m), Amount("2.5"), Amount("0.5")];
 
-        policy.FilterRows(rows).Select(r => r["amount"]).ShouldBe([2, 3m]);
+        policy.FilterRows(rows).Select(r => r["amount"]).ShouldBe([2, 3m, "2.5"]);
 
-        rows.Count(policy.Admits).ShouldBe(2);
+        rows.Count(policy.Admits).ShouldBe(3);
         var log = new Autheris.Tests.Common.CapturingLogger();
         policy.ReportUndecidedRows(log);
         policy.ReportUndecidedRows(log); // one warning per read
@@ -132,6 +135,26 @@ public sealed class EffectiveTablePolicyTests
         warning.ShouldContain("orders");
         warning.ShouldContain("amount (4 rows)");
         warning.ShouldNotContain("n/a");
+    }
+
+    /// <summary>Stored results compare the text of a filter that is not typed, and the store returns the grants in any order.</summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public void The_filter_text_does_not_depend_on_the_order_of_the_grants()
+    {
+        var user = new Autheris.Domain.Common.Sid("S-1-5-21-1");
+        List<Consent> grants = [.. new[] { "EU", "US", "CH" }.Select(region => new Consent
+        {
+            TableIdentifier = Orders.Identifier, GranteeSid = user, GranteeType = GranteeType.User, Effect = ConsentEffect.Allow,
+            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+            RowFilters = [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = $"\"{region}\"" }]
+        })];
+        string? Text(IReadOnlyList<Consent> order) => new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(
+            user, new HashSet<Autheris.Domain.Common.Sid>(), new HashSet<string>(), Orders.Identifier, order, Autheris.Domain.Common.DatabaseDialect.PostgreSql).CombinedRowFilterSql;
+
+        Text(grants).ShouldNotBeNull().ShouldContain("CH");
+        Text([grants[2], grants[0], grants[1]]).ShouldBe(Text(grants));
+        Text([grants[1], grants[2], grants[0]]).ShouldBe(Text(grants));
     }
 
     [Theory]

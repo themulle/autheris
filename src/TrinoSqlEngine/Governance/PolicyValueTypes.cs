@@ -103,7 +103,7 @@ public static class PolicyValueTypes
 
     /// <summary>
     /// The value of a row for a column of <paramref name="columnType"/>, so that it compares with a converted policy value: sources that carry
-    /// JSON deliver dates and uuids as text. False when the value is not one of the type (the row cannot be judged).
+    /// JSON deliver dates, uuids and some numbers as text. False when the value is not one of the type (the row cannot be judged).
     /// </summary>
     internal static bool TryReadRowValue(object? value, string? columnType, TargetSqlDialect dialect, out object? typed)
     {
@@ -115,6 +115,12 @@ public static class PolicyValueTypes
 
         if (CatalogValueNormalizer.KindOf(columnType) is CatalogValueNormalizer.Kind.Text or CatalogValueNormalizer.Kind.Unsupported)
         {
+            return true;
+        }
+
+        if (RowValueKind(columnType) == typeof(decimal))
+        {
+            typed = value is string text && decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : value;
             return true;
         }
 

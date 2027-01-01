@@ -32,7 +32,8 @@ public static partial class InMemoryRowFilterEvaluator
         List<IReadOnlyDictionary<string, object?>> rows,
         string rowFilterSql,
         TableMetadata metadata,
-        IReadOnlyDictionary<string, object?>? parameters)
+        IReadOnlyDictionary<string, object?>? parameters,
+        Dictionary<string, int> undecided)
     {
         if (rows.Count == 0 || string.IsNullOrWhiteSpace(rowFilterSql))
         {
@@ -58,7 +59,8 @@ public static partial class InMemoryRowFilterEvaluator
 
         if (TryParseTypedPredicate(expanded, metadata, out var predicate))
         {
-            return PolicyPredicateRowEvaluator.Filter(rows, predicate, metadata);
+            PolicyPredicateRowEvaluator.TryFilter(rows, predicate, metadata, out var kept, undecided);
+            return kept;
         }
 
         var result = new List<IReadOnlyDictionary<string, object?>>(rows.Count);
@@ -200,16 +202,22 @@ public static partial class InMemoryRowFilterEvaluator
     /// <summary>
     /// Filters <paramref name="rows"/> by a SQL row-filter string through the typed predicate parser or AST evaluator (never fails open).
     /// </summary>
+    /// <param name="rows">The rows as the source returned them.</param>
+    /// <param name="rowFilterSql">The filter.</param>
+    /// <param name="metadata">The catalog entry.</param>
+    /// <param name="parameters">The values of the markers of the filter.</param>
+    /// <param name="undecided">Counts, per column, the rows left out because a value does not fit its column.</param>
     public static List<IReadOnlyDictionary<string, object?>> FilterRows(
         List<IReadOnlyDictionary<string, object?>> rows,
         string rowFilterSql,
         TableMetadata metadata,
-        IReadOnlyDictionary<string, object?>? parameters = null)
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        Dictionary<string, int>? undecided = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(metadata);
 
-        return FilterRowsViaAstOrTyped(rows, rowFilterSql, metadata, parameters);
+        return FilterRowsViaAstOrTyped(rows, rowFilterSql, metadata, parameters, undecided ?? []);
     }
 
     private static List<List<string>> ParseTuples(string tupleString)

@@ -82,6 +82,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         var applicable = activeConsents
             .Where(c => IsApplicable(c, table, now, userSid, subjectGroupSids, userRoles, allUserSids, _grantLimits)
                         && !(isHiddenTable && c.IsPatternGrant && c.Effect == ConsentEffect.Allow))
+            .OrderBy(static c => c.Id) // the store returns them in any order; the same grants give the same filter text
             .ToList();
 
         // Separate into A (ALLOW) and D (DENY). Write-only consents (WriteRules without ColumnRules) never grant read access.

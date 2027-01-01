@@ -118,7 +118,7 @@ public sealed class EffectiveTablePolicy
         EnsureRowsCanBeFiltered();
         if (RowPolicy is not { } policy)
         {
-            return InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters);
+            return InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters, _undecided);
         }
 
         return PolicyPredicateRowEvaluator.TryFilter(rows, policy.Predicate, _metadata!, out var kept, _undecided) == RowPredicateOutcome.Enforceable ? kept : throw Refusal();

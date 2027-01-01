@@ -23,6 +23,7 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// What a stored result (a finished statement, a materialization) was authorized under: the policy each accessed table was decided under
@@ -130,6 +131,7 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
         var (reads, complete) = Reads();
         if (!complete && !(Volatile.Read(ref _start) is { } start && stamp is not null && start.IsUnchanged(stamp, services, tables: null)))
         {
+            LogRefusal(services, "PolicyNotRecorded", table: null);
             return false; // a table whose policy is not known cannot be decided again
         }
 
@@ -208,17 +210,39 @@ internal sealed class WebSqlStatementBinding(string principalDigest, bool groupR
             return false;
         }
 
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            return await StoredResultGate.CheckAsync(
-                services, user, groupResolutionComplete, reads, decisionPoint, metadataRepository, TimeOf(services).GetUtcNow(),
-                governanceChanged ? services.GetService<IHitLStepUpEnforcer>() : null, ct).ConfigureAwait(false) is null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return false;
+            string reason;
+            TableIdentifier? table = null;
+            var final = attempt > 1;
+            try
+            {
+                if (await StoredResultGate.CheckAsync(
+                    services, user, groupResolutionComplete, reads, decisionPoint, metadataRepository, TimeOf(services).GetUtcNow(),
+                    governanceChanged ? services.GetService<IHitLStepUpEnforcer>() : null, ct).ConfigureAwait(false) is not { } refusal)
+                {
+                    return true;
+                }
+
+                // Asked once more only when a store did not answer; the catalog reports that like a missing table.
+                final |= refusal.Refusal != StoredResultRefusal.TableUnavailable && refusal.Decision?.IsTransientFailure != true;
+                (reason, table) = ($"{refusal.Refusal} {refusal.Decision?.Reasons.FirstOrDefault().Code}".TrimEnd(), refusal.Table);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                reason = ex.GetType().Name; // the message can carry a value
+            }
+
+            if (final)
+            {
+                LogRefusal(services, reason, table);
+                return false;
+            }
         }
     }
+
+    private static void LogRefusal(IServiceProvider services, string reason, TableIdentifier? table) =>
+        services.GetService<ILoggerFactory>()?.CreateLogger<WebSqlStatementBinding>().LogWarning("A stored result is not handed out again: {Reason} (table {Table}).", reason, table);
 
     /// <summary>
     /// A statement names a data product as <c>products.schema.name</c>, a semantic model as <c>semantic.model</c> and all of them as
