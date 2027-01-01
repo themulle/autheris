@@ -37,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   applies the current decision to their stored values; an event whose current row rule reads a masked column is dropped with `access_revoked`.
 - Semantic models that an import hides (no `product_owner`, `visibility: hidden`, an unresolved base table) disappear from the catalog of users with
   the next import. An import that finds the reason gone shows the model again.
+- HTTP, plugin and lakehouse tables return at most the requested number of rows, 50 when the request names none (MCP table tools, `tableRecords`).
+  A client that relied on getting all rows passes the limit it needs, up to `Gateway:GraphQL:MaxResponseRows`.
 
 ### Added
 - Reads that only the protection class of a table allows are named and counted (#2064). The audit entry lists a reference such as
@@ -67,11 +69,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   counts), and `GET /api/v1/usage/grants/invalid` no longer contains them.
 
 ### Fixed
+- SQL on a Databricks metric view with a minimum group size leaves out the smallest of the remaining groups when a group is below the minimum, as the
+  semantic layer does; groups of the same size are left out together. Before, the small group followed from the total. The rule is part of the
+  statement in Databricks and applies before `HAVING`, `ORDER BY` and `LIMIT` of the client.
+- The number of rows and the offset of a request take effect on HTTP tables, plugin tables and lakehouse tables: `sample_rows`, OData
+  `$top` and `$skip`, and `tableRecords` in GraphQL. The gateway cuts the page after the row policy. Before, every page had all rows, and the
+  next link of OData led to the same page again.
+- GraphQL over a database shows the configured mask (the last characters, the year, a rounded number, the mail domain) like the other channels,
+  instead of a constant or `null`.
+- Golden queries that were imported for a table are shown for that table only, not for a table with the same name in another schema.
 - Change events in the webhook queue are checked with the current decision before every attempt, also before a retry. An event whose subscriber lost
   access is not sent and becomes a dead letter with the error code `access_revoked`; a narrower mask or a hidden column applies to the stored
   values. A check that cannot be answered now (`access_undecided`) is repeated within the normal number of attempts.
 - One value that does not fit its column (a text in a number column, NaN) no longer empties the answer of an HTTP or plugin table, a data product or a
   relation for callers with a row policy on that column. The row is left out, as for dates, and the log names table, column and number of rows.
+  A number that the source sends as text (`"12.5"`) is compared as a number.
+- A finished statement or a materialization is not lost when a store fails for a moment: the access is checked once more before the result is
+  refused, and the log names the reason. The order in which the database returns the grants no longer matters.
 - Semantic models that an import keeps hidden are stored as hidden. Before, users with a grant or with visibility of the container saw them (#2066).
   The import and the dataset setting hide a model independently: an import never shows a model that an administrator hid, and an administrator
   cannot show a model that the import hides; the answer of the dataset settings names such a model with `hiddenByImport`.
