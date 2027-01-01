@@ -37,6 +37,8 @@ public sealed record MetricViewGuardResult(
 public static class MetricViewStatementGuard
 {
     public const string RefusalMessage = "The statement is not permitted on a metric view.";
+    public const string WindowRefusalMessage =
+        "Window functions are not permitted on a metric view with a minimum group size: they would read the groups that are withheld. Compute them on the result.";
     public const string HiddenCountAlias = "__autheris_mv_group_count";
 
     private static readonly FastSqlEngine ParserEngine = new();
@@ -163,6 +165,11 @@ public static class MetricViewStatementGuard
                 decision.GetEffectiveColumnAccess(countCol.ColumnName, mv) == ColumnAccessLevel.Mask)
             {
                 throw Refuse();
+            }
+
+            if (ContainsWindow(select))
+            {
+                throw new WebSqlPolicyException(WindowRefusalMessage, GovernedSqlErrorCodes.PolicyViolation);
             }
 
             countMeasure = countCol.ColumnName;
@@ -513,6 +520,8 @@ public static class MetricViewStatementGuard
         });
         return found;
     }
+
+    private static bool ContainsWindow(SqlNode node) => AstReflection.Collect<FunctionCallExpression>(node).Any(static f => f.Window is not null);
 
     private static bool ContainsSubquery(SqlNode node)
     {

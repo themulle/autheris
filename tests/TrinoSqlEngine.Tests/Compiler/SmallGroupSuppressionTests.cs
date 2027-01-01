@@ -13,7 +13,7 @@ using Xunit;
 
 /// <summary>
 /// Small groups of a grouped read of a metric view, run in DuckDB: EU has 10 rows, US and CH 7 each, IT 8 and DE 3; the minimum is 5. With DE in the
-/// request the smallest of the others (US and CH) are withheld too.
+/// request the smallest of the others is withheld too: CH, which comes before US of the same size.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class SmallGroupSuppressionTests
@@ -27,7 +27,7 @@ public sealed class SmallGroupSuppressionTests
             TargetDialect = TargetSqlDialect.Databricks,
             TokenGuards = SqlTokenSecurityOptions.Strict,
             AllowExperimentalDialect = true,
-            AllowedFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "measure" },
+            AllowedFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "measure", "lag", "count", "row_number" },
             EnforcedMaxRows = 1000,
             SmallGroups = new SmallGroupSuppression("n", minimum),
             Policy = new GovernancePolicy
@@ -76,16 +76,16 @@ public sealed class SmallGroupSuppressionTests
     private const string Columns = "SELECT region, MEASURE(revenue) AS total, MEASURE(row_count) AS n FROM analytics.sales_mv ";
 
     [Theory]
-    [InlineData("GROUP BY region ORDER BY region", "EU,IT")]
-    [InlineData("GROUP BY ALL ORDER BY region DESC", "IT,EU")]
-    [InlineData("GROUP BY region ORDER BY total DESC", "EU,IT")]
-    [InlineData("GROUP BY region ORDER BY 0 - total", "EU,IT")]
-    [InlineData("GROUP BY region ORDER BY MEASURE(revenue) / 2, region", "IT,EU")]
+    [InlineData("GROUP BY region ORDER BY region", "EU,IT,US")]
+    [InlineData("GROUP BY ALL ORDER BY region DESC", "US,IT,EU")]
+    [InlineData("GROUP BY region ORDER BY total DESC", "EU,IT,US")]
+    [InlineData("GROUP BY region ORDER BY 0 - total", "EU,IT,US")]
+    [InlineData("GROUP BY region ORDER BY MEASURE(revenue) / 2, region", "US,IT,EU")]
     [InlineData("GROUP BY region ORDER BY 2 DESC LIMIT 1", "EU")]
-    [InlineData("GROUP BY region ORDER BY region OFFSET 1 LIMIT 5", "IT")]
+    [InlineData("GROUP BY region ORDER BY region OFFSET 1 LIMIT 5", "IT,US")]
     // A condition on the groups does not hide the small one from the rule.
-    [InlineData("GROUP BY region HAVING MEASURE(row_count) >= 5 ORDER BY region", "EU,IT")]
-    [InlineData("GROUP BY region HAVING MEASURE(revenue) < 90 OR region = 'DE' ORDER BY region", "IT")]
+    [InlineData("GROUP BY region HAVING MEASURE(row_count) >= 5 ORDER BY region", "EU,IT,US")]
+    [InlineData("GROUP BY region HAVING MEASURE(revenue) < 90 OR region = 'DE' ORDER BY region", "IT,US")]
     // No small group in the request: every group is shown.
     [InlineData("WHERE region <> 'DE' GROUP BY region ORDER BY region", "CH,EU,IT,US")]
     // One group beside the small one follows from the total, so none is shown.
@@ -99,7 +99,7 @@ public sealed class SmallGroupSuppressionTests
 
     [Fact]
     public void Distinct_rows_are_ordered_by_a_column_of_the_result() =>
-        Assert.Equal(["EU", "IT"], Run("SELECT DISTINCT region, MEASURE(row_count) AS n FROM analytics.sales_mv GROUP BY region ORDER BY region"));
+        Assert.Equal(["EU", "IT", "US"], Run("SELECT DISTINCT region, MEASURE(row_count) AS n FROM analytics.sales_mv GROUP BY region ORDER BY region"));
 
     [Fact]
     public void The_limit_applies_after_the_groups_are_withheld_and_the_names_stay()
@@ -111,6 +111,13 @@ public sealed class SmallGroupSuppressionTests
         Assert.Contains("AS `measure(revenue)`", sql, StringComparison.Ordinal);
         Assert.Contains("GROUP BY `region`", sql, StringComparison.Ordinal);
     }
+
+    /// <summary>A window function is computed before the small groups are left out, so it would show them.</summary>
+    [Theory]
+    [InlineData("SELECT region, LAG(region) OVER (ORDER BY region) AS previous, MEASURE(row_count) AS n FROM analytics.sales_mv GROUP BY region")]
+    [InlineData("SELECT region, COUNT(*) OVER () AS groups, MEASURE(row_count) AS n FROM analytics.sales_mv GROUP BY region")]
+    [InlineData("SELECT region, MEASURE(row_count) AS n FROM analytics.sales_mv GROUP BY region ORDER BY ROW_NUMBER() OVER (ORDER BY region)")]
+    public void A_window_function_over_the_groups_is_refused(string sql) => Assert.Throws<SecurityException>(() => Compile(sql, Request()));
 
     [Fact]
     public void A_statement_whose_group_size_is_unknown_is_refused()
