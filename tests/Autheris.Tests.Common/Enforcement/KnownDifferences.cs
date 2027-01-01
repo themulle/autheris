@@ -30,6 +30,8 @@ public static class KnownDifferences
         new("not-equal-spelling-in-memory", "A row scope with 'not equal' also leaves out values that differ only in case or trailing spaces where rows are filtered in memory",
             d => InMemory(d) && (d.Aspect == Aspect.MissingRows || (d.Case.Request.GroupBy is not null && d.Aspect == Aspect.ExtraRows) || d is { Aspect: Aspect.Cell, Subject: "n" or "total" })
                 && d.Case.Policy.Grants.SelectMany(g => g.Scope).Any(a => a.Op == Op.Ne && Facts.Column(a.Column).Type == FactType.Text)),
+        new("not-equal-page-in-memory", "A page over such a row scope holds the rows that follow: the values left out take no place in limit and offset. Only exactly these rows are accepted",
+            d => InMemory(d) && d is { Aspect: Aspect.ExtraRows, Asked: { GroupBy: null, Limit: not null } } && RowsOfPageInMemory(d).SetEquals(d.Detail.Split(','))),
         new("sample-count", "The number of sample rows has no effect on HTTP and plugin tables",
             d => d is { Channel: "mcp-sample", Aspect: Aspect.ExtraRows, Source.Kind: SourceKind.Http or SourceKind.Plugin } && d.Case.Request.Limit is not null),
         new("page-offset", "The offset of a page has no effect on HTTP and plugin tables over OData",
@@ -91,6 +93,13 @@ public static class KnownDifferences
 
     /// <summary>The row policy is evaluated by .NET code and not by the database of the source.</summary>
     private static bool InMemory(Difference d) => d.Source.Kind != SourceKind.Sql || d.Channel is "graphql-relation" or "change-event";
+
+    /// <summary>The keys a page has in addition to the expected ones when the row scopes are evaluated in memory; all of them are in the scope.</summary>
+    private static HashSet<string> RowsOfPageInMemory(Difference d)
+    {
+        IEnumerable<string> Keys(bool inMemory) => (new EnforcementOracle(d.Source.FoldsText, inMemory).Expected(d.Case with { Request = d.Asked }, d.Source.Rows, protectGroups: false).Rows ?? []).Select(r => r["id"]!);
+        return Keys(inMemory: true).Except(Keys(inMemory: false)).ToHashSet(StringComparer.Ordinal);
+    }
 
     /// <summary>The statement of the caller runs in DuckDB over rows that were read before.</summary>
     private static bool Staged(Difference d) => d.Channel is "olap" or "cross-source" || d.Source.Kind != SourceKind.Sql;

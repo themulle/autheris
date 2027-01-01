@@ -12,6 +12,9 @@ public enum Aspect { Refused, Answered, RefusalKind, MissingRows, ExtraRows, Ord
 /// <summary>One difference. <paramref name="Subject"/> is the refusal kind, the column or the row, depending on the aspect.</summary>
 public sealed record Difference(EnforcementCase Case, FactSource Source, string Channel, Aspect Aspect, string Subject, string Detail)
 {
+    /// <summary>The request as the channel sent it: with the row cap of the channel when the case asks for more.</summary>
+    public FactRequest Asked { get; init; } = Case.Request;
+
     public override string ToString() => $"{Channel} on {Source.Key}: {Aspect} {Subject}: {Detail}";
 }
 
@@ -73,7 +76,7 @@ public sealed class EnforcementRunner(EnforcementHost host)
 
         var found = EnforcementComparer.Compare(expected, actual, asked, _tokens, source.Kind != SourceKind.Sql || channel.MasksInGateway ? "gateway" : source.FoldsText ? "SQL Server" : "PostgreSQL")
             .Concat(EnforcementComparer.Leaks(expected, actual, asked, source.Rows, source.FoldsText));
-        return (expected.Rows is { Count: > 0 }, [.. found.Select(d => new Difference(c, source, channel.Name, d.Aspect, d.Subject, d.Detail))]);
+        return (expected.Rows is { Count: > 0 }, [.. found.Select(d => new Difference(c, source, channel.Name, d.Aspect, d.Subject, d.Detail) { Asked = asked.Request })]);
     }
 
     /// <summary>The rows the caller changed must be the rows he can see.</summary>
