@@ -5,13 +5,16 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Autheris.Api.Endpoints;
+using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Provisioning;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Autheris.Tests.Unit.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 using static Autheris.Tests.Unit.Databricks.Provisioning.UcProvisioningScenario;
@@ -35,12 +38,41 @@ public sealed class ProvisioningEndpointsTests
         var pattern = new Consent { ObjectPattern = Source + ".sales.*", DataSource = Source };
         _store.Feedback[provisioned.Id] = new UcGrantFeedback(provisioned.Id, Source, UcGrantState.Provisioned, null, Now, Now);
 
-        var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, pattern], Options(), _store, IndividualGrantLimits.Unbounded, CancellationToken.None);
+        var result = await ProvisioningEndpoints.LookupAsync([provisioned, pending, otherSource, pattern], Options(), _store, IndividualGrantLimits.Unbounded, Now, CancellationToken.None);
 
         result[provisioned.Id].ShouldBe(new GrantProvisioningDto("databricks:dbx", "PROVISIONED", null, Now));
         result[pending.Id].State.ShouldBe("PENDING");
         result.ContainsKey(otherSource.Id).ShouldBeFalse();
         result[pattern.Id].ReasonCode.ShouldBe(UcReasonCodes.PatternGrant);
+    }
+
+    [Theory]
+    [InlineData(0, "PENDING")]
+    [InlineData(29, "PENDING")]
+    [InlineData(31, "REVOKED")]
+    public async Task Grant_without_feedback_is_pending_while_it_is_valid_at_the_time_of_the_answer(int daysLater, string expected)
+    {
+        var grant = Grant(Now);
+
+        var result = await ProvisioningEndpoints.LookupAsync([grant], Options(), _store, IndividualGrantLimits.Unbounded, Now.AddDays(daysLater), CancellationToken.None);
+
+        result[grant.Id].State.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(0, "PENDING")]
+    [InlineData(31, "REVOKED")]
+    public async Task Grant_endpoint_answers_the_state_at_the_time_of_its_clock(int daysLater, string expected)
+    {
+        var grant = Grant(Now);
+        var consents = NullFake.Create<IConsentRepository>((method, _) =>
+            method.Name == nameof(IConsentRepository.GetConsentByIdAsync) ? Task.FromResult<Consent?>(grant) : NullFake.UseDefault);
+
+        var (status, body) = await ExecuteAsync(await ConsentApiEndpoints.GetGrantByIdAsync(
+            grant.Id, Context("GovernanceAdmin"), consents, gatewayOptions: Monitor(), provisioningStore: _store, timeProvider: new FakeTimeProvider(Now.AddDays(daysLater))));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldContain($"\"state\":\"{expected}\"");
     }
 
     [Fact]

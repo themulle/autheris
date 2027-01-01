@@ -84,10 +84,10 @@ public static class ProvisioningEndpoints
 
     /// <summary>
     /// The provisioning state of each grant on a provisioning-managed data source, keyed by grant id. Grants on other sources are
-    /// absent (their field stays null).
+    /// absent (their field stays null). Without feedback the validity at <paramref name="now"/> decides the state.
     /// </summary>
     internal static async Task<IReadOnlyDictionary<Guid, GrantProvisioningDto>> LookupAsync(
-        IReadOnlyCollection<Consent> grants, GatewayOptions options, IUcProvisioningStore? store, IIndividualGrantLimits grantLimits, CancellationToken ct)
+        IReadOnlyCollection<Consent> grants, GatewayOptions options, IUcProvisioningStore? store, IIndividualGrantLimits grantLimits, DateTimeOffset now, CancellationToken ct)
     {
         var result = new Dictionary<Guid, GrantProvisioningDto>();
         if (store is null || grants.Count == 0)
@@ -103,7 +103,6 @@ public static class ProvisioningEndpoints
             }
 
             var target = "databricks:" + found.Name;
-            var now = TimeProvider.System.GetUtcNow();
             var ids = bySource.Where(g => !g.IsPatternGrant).Select(g => g.Id).ToList();
             var rows = ids.Count == 0
                 ? new Dictionary<Guid, UcGrantFeedback>()
