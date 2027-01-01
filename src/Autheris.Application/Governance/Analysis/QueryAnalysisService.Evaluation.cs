@@ -482,5 +482,6 @@ public sealed partial class QueryAnalysisService
         public int EstimatedCost { get; set; }
         public int? EstimatedRows { get; set; }
         public QueryStatementCost? StatementCost { get; set; }
+        public TrinoSqlEngine.Ast.Nodes.SqlStatement? Statement { get; set; }
     }
 }

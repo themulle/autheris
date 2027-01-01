@@ -94,6 +94,7 @@ public sealed partial class QueryAnalysisService
             }
 
             outcome.Diagnostics.RemoveAll(static d => string.Equals(d.Code, QueryDiagnosticCodes.MaskedColumnInFilter, StringComparison.Ordinal));
+            scopeContext.NestedReads.AddRange(SqlNestedColumnReads.Of(outcome.Statement, tableLookup));
         }
 
         if (compileOutcome?.Failure is { } failure)

@@ -137,6 +137,9 @@ public sealed record AnalyzedOutputColumn(
     public bool IsMasked => EffectiveAccessLevel == ColumnAccessLevel.Mask;
 }
 
+/// <summary>A column that the caller gets masked, for every row or for some.</summary>
+public sealed record QueryMaskedColumn(string Dataset, string Column);
+
 /// <summary>
 /// Issue #79: A deprecated field referenced by an analyzed query.
 /// </summary>
@@ -190,6 +193,12 @@ public sealed record QueryValidationReport(
     IReadOnlyDictionary<string, IReadOnlyList<string>>? PopulatedReferencedTables = null,
     IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>? IndexHints = null)
 {
+    /// <summary>
+    /// The columns the principal gets masked: output columns, and columns that a common table expression or a subquery of a SQL statement selects,
+    /// which can reach the output under another name. Null when there is none.
+    /// </summary>
+    public IReadOnlyList<QueryMaskedColumn>? MaskedColumns { get; init; }
+
     public int EstimatedCost => CostEstimate.EstimatedCost;
     public int MaxAllowedCost => CostEstimate.MaxAllowedCost;
     public bool IsWithinCostLimit => CostEstimate.IsWithinCostLimit;

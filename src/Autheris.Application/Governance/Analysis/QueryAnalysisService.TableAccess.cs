@@ -29,6 +29,9 @@ public sealed partial class QueryAnalysisService
         /// <summary>Access per table for the principal of this request (queries of one request run sequentially).</summary>
         public Dictionary<TableIdentifier, AnalyzedTableAccess> AccessCache { get; } = new();
 
+        /// <summary>The columns that nested blocks of the accepted SQL statements select.</summary>
+        public List<(TableMetadata Table, TableColumn Column)> NestedReads { get; } = [];
+
         /// <summary>Per-table decisions captured during evaluation so SQL explain subtree partitioning mirrors execution.</summary>
         public Dictionary<TableIdentifier, TableAccessDecision> TableDecisions { get; } = new();
     }
@@ -107,6 +110,18 @@ public sealed partial class QueryAnalysisService
         var hasGrant = string.Equals(CatalogVisibility.ComputeAccessStatus(table.Identifier, activeConsents), "GRANTED", StringComparison.OrdinalIgnoreCase);
         var knowsCatalog = isAdmin || await IsOwnerAsync(table.Identifier, effectiveSid, scopeContext, ct).ConfigureAwait(false);
         return scopeContext.AccessCache[table.Identifier] = new AnalyzedTableAccess(allowed, hasGrant, knowsCatalog, hasRowFilter, levels);
+    }
+
+    private static List<QueryMaskedColumn>? MaskedColumnsOf(List<AnalyzedOutputColumn> outputColumns, AnalysisScopeContext scopeContext)
+    {
+        static bool IsMasked(ColumnAccessLevel level) => level is ColumnAccessLevel.Mask or ColumnAccessLevel.RowDependent;
+        var masked = outputColumns.Where(static c => IsMasked(c.EffectiveAccessLevel)).Select(static c => new QueryMaskedColumn(c.Dataset, c.Column))
+            .Concat(scopeContext.NestedReads
+                .Where(r => scopeContext.AccessCache.TryGetValue(r.Table.Identifier, out var access) && access.IsAllowed && IsMasked(access.LevelOf(r.Column)))
+                .Select(static r => new QueryMaskedColumn(FormatDatasetId(r.Table.Identifier), r.Column.ColumnName)))
+            .Distinct()
+            .ToList();
+        return masked.Count > 0 ? masked : null;
     }
 
     private static ColumnAccessLevel Known(ColumnAccessLevel level) => Enum.IsDefined(level) ? level : ColumnAccessLevel.Deny;

@@ -48,7 +48,7 @@ public sealed partial class QueryAnalysisService
         {
             var normalizedSql = SqlParameterExtractor.NormalizeForAst(trimmed);
             var (tree, _) = await FastSqlEngine.Default.ParseAsync(normalizedSql.AsMemory(), null, ct).ConfigureAwait(false);
-            parsedStatement = new SqlAstBuilder(new AstBuilderOptions
+            outcome.Statement = parsedStatement = new SqlAstBuilder(new AstBuilderOptions
             {
                 EnforceFunctionPolicy = true,
                 AllowedFunctions = SqlDialectMapper.AllSafeDialectFunctions

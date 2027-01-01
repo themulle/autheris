@@ -640,7 +640,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             CostEstimate: costEstimate,
             DeprecatedFields: deprecatedFields,
             PopulatedReferencedTables: populatedReferencedTables,
-            IndexHints: isValid && accessRequirements.IsFullyAuthorized && indexHints.Count > 0 ? indexHints : null);
+            IndexHints: isValid && accessRequirements.IsFullyAuthorized && indexHints.Count > 0 ? indexHints : null) { MaskedColumns = MaskedColumnsOf(outputColumns, scopeContext) };
 
         if (_auditLogRepository != null)
         {

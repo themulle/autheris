@@ -75,6 +75,39 @@ public sealed class QueryAnalysisExecutionLevelTests
     }
 
     [Theory]
+    [InlineData("WITH x AS (SELECT order_id, note FROM demo.main.orders) SELECT order_id, note FROM x")]
+    [InlineData("WITH x AS (SELECT note AS n FROM demo.main.orders), y AS (SELECT n FROM x) SELECT * FROM y")]
+    [InlineData("SELECT d.n FROM (SELECT o.note AS n FROM demo.main.orders o) d")]
+    [InlineData("SELECT * FROM (SELECT * FROM demo.main.orders) d")]
+    [InlineData("WITH x AS (SELECT CAST(order_id AS varchar) AS n FROM demo.main.orders UNION ALL SELECT note FROM demo.main.orders) SELECT n FROM x")]
+    [InlineData("SELECT CAST(order_id AS varchar) AS note FROM demo.main.orders UNION ALL SELECT note FROM demo.main.orders")]
+    [InlineData("SELECT CAST(order_id AS varchar) AS n FROM demo.main.orders UNION ALL SELECT n FROM (SELECT UPPER(note) AS n FROM demo.main.orders) d")]
+    [InlineData("SELECT order_id, (SELECT note FROM demo.main.orders LIMIT 1) AS n FROM demo.main.orders")]
+    public async Task Masked_column_that_reaches_the_output_through_a_nested_block_is_named(string sql)
+    {
+        using var env = new Env([DataGrant(Caller)], []);
+
+        (await env.ExecutionAcceptsAsync(sql, Principal())).ShouldBeTrue();
+        var verdict = QueryAnalysisVerdict.From(await env.AnalyzeAsync(sql, Principal()));
+        verdict.Label.ShouldBe("ALLOWED");
+        verdict.MaskedColumns.ShouldNotBeNull().ShouldContain(new QueryMaskedColumn("demo.main.orders", "note"));
+    }
+
+    [Theory]
+    [InlineData("WITH x AS (SELECT order_id FROM demo.main.orders) SELECT * FROM x")]
+    [InlineData("WITH orders AS (SELECT order_id AS note FROM demo.main.orders) SELECT note FROM orders")]
+    [InlineData("SELECT d.order_id FROM (SELECT order_id FROM demo.main.orders) d")]
+    public async Task Masked_column_that_no_block_selects_is_not_named(string sql)
+    {
+        using var env = new Env([DataGrant(Caller)], []);
+
+        (await env.ExecutionAcceptsAsync(sql, Principal())).ShouldBeTrue();
+        var verdict = QueryAnalysisVerdict.From(await env.AnalyzeAsync(sql, Principal()));
+
+        (verdict.Label, verdict.MaskedColumns).ShouldBe(("ALLOWED", null));
+    }
+
+    [Theory]
     [InlineData("SELECT order_id, note FROM demo.main.orders WHERE note = 'x'", "FILTER_ON_MASKED_COLUMN")]
     [InlineData("SELECT note FROM demo.main.orders ORDER BY note", "FILTER_ON_MASKED_COLUMN")]
     [InlineData("SELECT a.note FROM demo.main.orders a JOIN demo.main.orders b ON a.note = b.note", null)]
