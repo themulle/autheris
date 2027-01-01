@@ -87,7 +87,8 @@ public sealed class UnmaskGrantHostPathTests : IClassFixture<UnmaskGrantHostPath
     [InlineData("SELECT MAX(value) AS top FROM default.main.air1", true)]
     [InlineData("SELECT client_id FROM default.main.air1 WHERE value > 4", true)]
     [InlineData("SELECT value FROM default.main.air1 WHERE id = 5", false)]
-    public async Task Dry_run_and_analysis_agree_with_the_execution(string sql, bool allowed)
+    [InlineData("SELECT id, value FROM default.main.air1", true, "id")]
+    public async Task Dry_run_and_analysis_agree_with_the_execution(string sql, bool allowed, string? masked = null)
     {
         _fixture.CallerSid = RowFilterChannelParityTests.Fixture.DavidSid;
         var client = _fixture.Client();
@@ -98,12 +99,15 @@ public sealed class UnmaskGrantHostPathTests : IClassFixture<UnmaskGrantHostPath
         using var dryRun = await JsonOrFailAsync(await client.PostAsJsonAsync("/api/v1/sql", new { sql, dryRun = true }));
         dryRun.RootElement.GetProperty("verdict").GetString().ShouldBe(allowed ? "ALLOWED" : "DENIED", dryRun.RootElement.ToString());
 
+        var maskedColumns = dryRun.RootElement.GetProperty("maskedColumns");
+        (maskedColumns.ValueKind == JsonValueKind.Null ? null : maskedColumns.EnumerateArray().ShouldHaveSingleItem().GetProperty("column").GetString()).ShouldBe(masked);
+
         using var analysis = await JsonOrFailAsync(await client.PostAsJsonAsync("/api/v1/governance/queries/analyze", new { queries = new[] { new { sqlQuery = sql } } }));
         var requirements = analysis.RootElement.GetProperty("accessRequirements");
         requirements.GetProperty("isFullyAuthorized").GetBoolean().ShouldBe(allowed, analysis.RootElement.ToString());
         foreach (var column in analysis.RootElement.GetProperty("validationReport").GetProperty("outputColumns").EnumerateArray())
         {
-            column.GetProperty("effectiveAccessLevel").ToString().ShouldBe("CLEAR", StringCompareShould.IgnoreCase);
+            column.GetProperty("effectiveAccessLevel").ToString().ShouldBe(column.GetProperty("column").GetString() == masked ? "MASK" : "CLEAR", StringCompareShould.IgnoreCase);
         }
     }
 

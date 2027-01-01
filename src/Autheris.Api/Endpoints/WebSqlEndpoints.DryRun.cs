@@ -118,6 +118,7 @@ public static partial class WebSqlEndpoints
                 rowsPerRequest = cost.RowsPerRequest,
                 requests = cost.Requests
             },
+            maskedColumns = verdict.MaskedColumns,
             indexHints = verdict.Allowed && result.ValidationReport.IndexHints is { Count: > 0 } hints ? hints : null,
             diagnostics
         }).ExecuteAsync(httpContext).ConfigureAwait(false);

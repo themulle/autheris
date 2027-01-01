@@ -446,6 +446,11 @@ public sealed partial class QueryAnalysisService
             {
                 missingConsents.Add(mc);
             }
+            else if (mc.IsRequired && missingConsents.FindIndex(m => !m.IsRequired && m with { IsRequired = true, SuggestedPurpose = mc.SuggestedPurpose } == mc) is var known and >= 0)
+            {
+                // One statement executes without the grant, another one does not.
+                missingConsents[known] = mc;
+            }
         }
 
         if (source.HasRowFilters) hasRowFilters = true;

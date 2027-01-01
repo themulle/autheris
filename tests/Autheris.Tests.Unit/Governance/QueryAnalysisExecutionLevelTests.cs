@@ -57,6 +57,60 @@ public sealed class QueryAnalysisExecutionLevelTests
         result.ValidationReport.OutputColumns.ShouldAllBe(c => c.EffectiveAccessLevel == ColumnAccessLevel.Clear);
     }
 
+    [Fact]
+    public async Task Statement_that_returns_a_masked_column_is_allowed_and_names_it()
+    {
+        using var env = new Env([DataGrant(Caller)], []);
+        const string output = "SELECT order_id, note FROM demo.main.orders";
+
+        (await env.ExecutionAcceptsAsync(output, Principal())).ShouldBeTrue();
+        var result = await env.AnalyzeAsync(output, Principal());
+
+        var verdict = QueryAnalysisVerdict.From(result);
+        (verdict.Label, verdict.ErrorCode, verdict.Message).ShouldBe(("ALLOWED", null, null));
+        verdict.MaskedColumns.ShouldBe([new QueryMaskedColumn("demo.main.orders", "note")]);
+        var exception = result.AccessRequirements.MaskedColumnExceptions.ShouldHaveSingleItem();
+        (exception.Column, exception.RequestedLevel, exception.IsRequired).ShouldBe(("note", "READ_CLEARTEXT", false));
+        QueryAnalysisVerdict.From(await env.AnalyzeAsync("SELECT order_id FROM demo.main.orders", Principal())).MaskedColumns.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("SELECT order_id, note FROM demo.main.orders WHERE note = 'x'", "FILTER_ON_MASKED_COLUMN")]
+    [InlineData("SELECT note FROM demo.main.orders ORDER BY note", "FILTER_ON_MASKED_COLUMN")]
+    [InlineData("SELECT a.note FROM demo.main.orders a JOIN demo.main.orders b ON a.note = b.note", null)]
+    [InlineData("SELECT note, COUNT(*) AS n FROM demo.main.orders GROUP BY note", null)]
+    [InlineData("SELECT MAX(note) AS n FROM demo.main.orders", "AGGREGATION_ON_MASKED_COLUMN")]
+    public async Task Masked_column_that_the_statement_computes_with_is_denied_like_the_execution(string sql, string? code)
+    {
+        using var env = new Env([DataGrant(Caller)], []);
+
+        (await env.ExecutionAcceptsAsync(sql, Principal())).ShouldBeFalse();
+        var verdict = QueryAnalysisVerdict.From(await env.AnalyzeAsync(sql, Principal()));
+
+        verdict.Allowed.ShouldBeFalse();
+        verdict.MaskedColumns.ShouldBeNull();
+        if (code is not null)
+        {
+            verdict.ErrorCode.ShouldBe(code);
+        }
+    }
+
+    [Fact]
+    public async Task Grant_that_one_statement_of_a_batch_needs_stays_required()
+    {
+        using var env = new Env([DataGrant(Caller)], []);
+
+        var result = await env.Analysis.AnalyzeQueriesAsync(
+            [
+                QueryAnalysisItem.FromSql("SELECT note FROM demo.main.orders", dataSource: "demo", name: "output"),
+                QueryAnalysisItem.FromSql("SELECT order_id FROM demo.main.orders WHERE note = 'x'", dataSource: "demo", name: "filter")
+            ],
+            Principal());
+
+        result.AccessRequirements.MaskedColumnExceptions.ShouldHaveSingleItem().IsRequired.ShouldBeTrue();
+        result.AccessRequirements.IsFullyAuthorized.ShouldBeFalse();
+    }
+
     public static TheoryData<string> UnmaskGrantsThatDoNotCount => new() { "expired", "not_yet", "other_column", "other_grantee", "degraded_groups" };
 
     [Theory]

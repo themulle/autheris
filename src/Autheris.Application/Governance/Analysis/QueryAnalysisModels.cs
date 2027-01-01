@@ -207,7 +207,11 @@ public sealed record RequestableConsentItem(
     string Dataset,
     string? Column,
     string RequestedLevel,
-    string SuggestedPurpose);
+    string SuggestedPurpose)
+{
+    /// <summary>False when the execution accepts the statement without the grant: it then returns the column masked.</summary>
+    public bool IsRequired { get; init; } = true;
+}
 
 /// <summary>
 /// Issue #79: Output 2 of static query analysis — access requirements report.
@@ -220,8 +224,9 @@ public sealed record QueryAccessRequirementsReport(
     int HiddenMissingDatasetsCount = 0,
     string? HiddenDatasetsHint = null)
 {
+    /// <summary>Whether the statement executes as it is. Columns that it returns masked do not stand against that.</summary>
     public bool IsFullyAuthorized =>
-        MissingConsents.Count == 0 &&
+        !MissingConsents.Any(static m => m.IsRequired) &&
         HiddenMissingDatasetsCount == 0 &&
         !IsBlockedByMandatoryFilter;
 
