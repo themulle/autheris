@@ -10,14 +10,20 @@ using Autheris.Domain.Model;
 /// </summary>
 public static class CatalogImportHold
 {
-    /// <summary>Source marker holding the import that keeps the entry hidden; blank when that import shows it again.</summary>
-    public const string MetaKey = "discovery_hidden_by";
+    /// <summary>
+    /// Source marker holding the import that keeps the entry hidden; blank when that import shows it again. The prefix is reserved: a source cannot set
+    /// the key, and it is neither shown nor searchable.
+    /// </summary>
+    public const string MetaKey = "autheris.discovery_hidden_by";
 
     public static bool Holds(Table table)
     {
         ArgumentNullException.ThrowIfNull(table);
         return table.SourceMeta is { } meta && meta.TryGetValue(MetaKey, out var by) && !string.IsNullOrWhiteSpace(by);
     }
+
+    /// <summary>For answers that name the hold only when there is one.</summary>
+    public static bool? HoldsOrNull(Table? table) => table is not null && Holds(table) ? true : null;
 
     /// <summary>The source marker for the next write: the stored one with the hold of <paramref name="origin"/> set or lifted.</summary>
     public static IReadOnlyDictionary<string, string>? Apply(Table? stored, string origin, bool hold)

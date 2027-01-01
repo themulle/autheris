@@ -265,7 +265,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer, IQueuedE
         }
 
         var rowScopes = policy.ScopesOf(rawPayload);
-        if (!Admits(policy, rawPayload) || rowScopes is { Count: 0 })
+        if (!policy.Admits(rawPayload) || rowScopes is { Count: 0 })
         {
             _logger.LogDebug("Streaming event '{EventId}' filtered out by the row policy", eventId);
             return StreamSecurityDecision.Denied("Filtered by row-level security");
@@ -324,19 +324,6 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer, IQueuedE
 
     private static string LevelsOf(TableAccessDecision decision, TableMetadata metadata) => string.Join('\n', metadata.Columns
         .Select(c => $"{c.ColumnName.ToUpperInvariant()}={(int)decision.GetEffectiveColumnAccess(c.ColumnName, metadata)}").Order(StringComparer.Ordinal));
-
-    /// <summary>An event with a value the policy cannot compare is left out alone; the subscription goes on with the next one.</summary>
-    private static bool Admits(EffectiveTablePolicy policy, IReadOnlyDictionary<string, object?> payload)
-    {
-        try
-        {
-            return policy.Admits(payload);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayForbiddenException)
-        {
-            return false;
-        }
-    }
 
     private bool IsTokenExpired(ClaimsPrincipal subscriber)
     {

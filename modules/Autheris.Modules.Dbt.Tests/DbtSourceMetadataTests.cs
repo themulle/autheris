@@ -408,6 +408,7 @@ public sealed class DbtSourceMetadataTests
             ["autheris.non_personal"] = "false",
             ["autheris.object_kind"] = "table",
             ["autheris.count_measure"] = "cnt",
+            [Autheris.Application.Catalog.Services.CatalogImportHold.MetaKey] = "x",
             ["required_filter_columns"] = "[\"tenant_id\"]",
             ["required_filter_column_groups"] = "[[\"id\"]]",
             ["requiredFilterColumns"] = "[\"id\"]",
@@ -442,7 +443,7 @@ public sealed class DbtSourceMetadataTests
         foreach (var forbidden in new[]
         {
             "rls_filter", "owner_email", "autheris", "autheris.min_group_size", "autheris.non_personal",
-            "autheris.object_kind", "autheris.count_measure", "required_filter_columns", "required_filter_column_groups",
+            "autheris.object_kind", "autheris.count_measure", Autheris.Application.Catalog.Services.CatalogImportHold.MetaKey, "required_filter_columns", "required_filter_column_groups",
             "requiredFilterColumns", "pii", "is_pii", "sensitivity", "classification_review", "release_stage",
             "indexes", "synthetic_samples", "golden_queries", "long_description", "origin", "history"
         })

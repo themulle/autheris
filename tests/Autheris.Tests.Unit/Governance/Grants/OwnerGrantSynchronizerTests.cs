@@ -42,7 +42,7 @@ public sealed partial class OwnerGrantSynchronizerTests
     private static readonly Sid OtherUserSid = new("S-1-5-21-1001-2002-3003-30");
     private static readonly Sid GroupA = new("S-1-5-21-1001-2002-3003-512");
     private static readonly Sid GroupB = new("S-1-5-21-1001-2002-3003-513");
-    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset T0 = DateTimeOffset.UtcNow; // grants are also read with the system clock
 
     [Fact]
     public void GrantPolicy_OwnerKind_AllowsStandingGroupGrant_AndRejectsUserGrant()

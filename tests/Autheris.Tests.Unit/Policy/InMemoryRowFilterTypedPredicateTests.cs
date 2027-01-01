@@ -139,7 +139,7 @@ public sealed class InMemoryRowFilterTypedPredicateTests
     public void ComparisonOfDifferentKinds_DeniesAllRows_NoImplicitCoercion()
     {
         Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), Policy(Predicate(Binary(Col("id"), BinaryOperator.Equal, Str("1")))), Meta));
-        Should.Throw<GatewayForbiddenException>(() => Filter(Rows(), Policy(Predicate(Binary(Col("region"), BinaryOperator.Equal, Int(1)))), Meta));
+        Filter(Rows(), Policy(Predicate(Binary(Col("region"), BinaryOperator.Equal, Int(1)))), Meta).ShouldBeEmpty("no row holds a number in this text column");
     }
 
     [Fact]

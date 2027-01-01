@@ -70,8 +70,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Change events in the webhook queue are checked with the current decision before every attempt, also before a retry. An event whose subscriber lost
   access is not sent and becomes a dead letter with the error code `access_revoked`; a narrower mask or a hidden column applies to the stored
   values. A check that cannot be answered now (`access_undecided`) is repeated within the normal number of attempts.
+- One value that does not fit its column (a text in a number column, NaN) no longer empties the answer of an HTTP or plugin table, a data product or a
+  relation for callers with a row policy on that column. The row is left out, as for dates, and the log names table, column and number of rows.
 - Semantic models that an import keeps hidden are stored as hidden. Before, users with a grant or with visibility of the container saw them (#2066).
-  The import and the dataset setting hide a model independently: an import never shows a model that an administrator hid.
+  The import and the dataset setting hide a model independently: an import never shows a model that an administrator hid, and an administrator
+  cannot show a model that the import hides; the answer of the dataset settings names such a model with `hiddenByImport`.
 - A grant with a scope per cell whose key source table is inactive is refused like a grant with one scope.
 - A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its
   result when grants of others are written before it is fetched. It ends when a new query would be decided differently: after a change of the

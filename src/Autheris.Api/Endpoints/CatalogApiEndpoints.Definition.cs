@@ -417,6 +417,11 @@ public sealed record DatasetCatalogSettingsDto(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     System.Collections.Generic.IReadOnlyDictionary<string, object>? Keys = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    object? Protection = null);
+    object? Protection = null)
+{
+    /// <summary>True when an import keeps the entry hidden, whatever <c>discoveryHidden</c> says; absent otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HiddenByImport { get; init; }
+}
 
 public sealed record SetRelationCrossDataSourceDto(bool AllowCrossDataSource);

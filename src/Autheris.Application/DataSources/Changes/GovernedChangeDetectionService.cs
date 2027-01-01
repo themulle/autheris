@@ -310,8 +310,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
         }
 
         var columnsToProject = ResolveProjectedColumns(request.SelectColumns, metadata, decision);
-        var upserted = new List<IReadOnlyDictionary<string, object?>>();
-        var removed = new List<IReadOnlyDictionary<string, object?>>();
+        List<IReadOnlyDictionary<string, object?>> upserted = [], removed = [];
 
         foreach (var pk in orderedKeys)
         {
@@ -342,6 +341,7 @@ public sealed partial class GovernedChangeDetectionService : IGovernedChangeDete
             }
         }
 
+        rowPolicy.ReportUndecidedRows();
         var nextCursor = IssueCursor(request.Table, request.User, effectiveVersion);
 
         var actorSid = request.User.GetUserSid() ?? new Sid(request.User.Identity?.Name ?? "anonymous");
