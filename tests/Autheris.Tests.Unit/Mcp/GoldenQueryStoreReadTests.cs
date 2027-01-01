@@ -117,7 +117,7 @@ public sealed class GoldenQueryStoreReadTests
     public async Task Entry_for_invisible_owning_dataset_hidden()
     {
         var fixture = new Fixture { Rows = [Row("payroll", "dbt-1", "payroll { id }"), Row("orders", "dbt-2", "orders { id }")] };
-        var context = new GoldenQueryReadContext(IsDatasetVisible: (_, table) => table == "orders");
+        var context = new GoldenQueryReadContext(IsDatasetVisible: (_, table) => table.EndsWith(".orders", StringComparison.Ordinal));
 
         var served = await fixture.Service.GetGoldenQueriesAsync(context, null, null, CancellationToken.None);
 
