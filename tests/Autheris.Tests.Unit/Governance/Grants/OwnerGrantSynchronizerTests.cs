@@ -369,7 +369,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             GranteeType = GranteeType.User,
             GranteeSid = OtherUserSid,
             ValidFrom = T0.AddMinutes(-1),
-            ValidTo = T0.AddDays(30),
+            ValidTo = OwnerGrantSynchronizer.OwnerGrantValidTo, // the procedure service reads the system clock
             GrantSource = ConsentGrantSource.ConsentRequest,
             GrantKind = PermissionGrantKind.Data,
             ColumnRules =

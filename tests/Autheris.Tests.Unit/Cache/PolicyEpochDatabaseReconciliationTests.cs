@@ -174,7 +174,7 @@ public sealed class PolicyEpochDatabaseReconciliationTests
     public async Task AccessProfile_change_is_observed_by_other_replica_when_redis_bump_is_lost()
     {
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-13T10:00:00Z", CultureInfo.InvariantCulture));
-        var repository = new InMemoryAccessProfileRepository();
+        var repository = new InMemoryAccessProfileRepository(timeProvider: time);
         await repository.UpsertProfileAsync(new AccessProfile
         {
             ProfileId = "analysts",
@@ -210,7 +210,7 @@ public sealed class PolicyEpochDatabaseReconciliationTests
     public async Task AccessProfile_owner_grant_change_is_observed_by_other_replica_when_redis_bump_is_lost()
     {
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-13T10:00:00Z", CultureInfo.InvariantCulture));
-        var repository = new InMemoryAccessProfileRepository();
+        var repository = new InMemoryAccessProfileRepository(timeProvider: time);
         await repository.UpsertProfileAsync(new AccessProfile
         {
             ProfileId = "owners",
