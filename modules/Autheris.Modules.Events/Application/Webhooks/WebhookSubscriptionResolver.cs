@@ -77,9 +77,9 @@ public sealed class WebhookSubscriptionResolver(
     public ValueTask<QueuedEventVerdict> AuthorizeAsync(WebhookOutboxMessage message, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return message.Source == WebhookSubscriptionSource.CloudEvent
-            ? services.GetRequiredService<QueuedCdcEventAuthorizer>().CheckAsync(message, ct)
-            : ValueTask.FromResult(new QueuedEventVerdict(message.PayloadJson));
+        return message.Source != WebhookSubscriptionSource.CloudEvent ? ValueTask.FromResult(new QueuedEventVerdict(message.PayloadJson))
+            : services.GetService<QueuedCdcEventAuthorizer>() is { } authorizer ? authorizer.CheckAsync(message, ct)
+            : ValueTask.FromResult(new QueuedEventVerdict(string.Empty, WebhookDeliveryErrorCodes.AccessUndecided, Temporary: true)); // change webhooks are switched off
     }
 
     /// <summary>

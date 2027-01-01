@@ -124,7 +124,7 @@ public sealed class QueuedCdcEventAuthorizer(
         if (HitLStepUpStreamFilter.IsEnabled(gatewayOptions.Value)
             && await HitLStepUpStreamFilter.IsBlockedAsync(scope.ServiceProvider.GetService<IHitLStepUpEnforcer>(), table, logger, ct).ConfigureAwait(false))
         {
-            return (null, false);
+            return (null, true); // also the answer when the table could not be classified, so a later attempt asks again
         }
 
         var (principal, dropReason) = await _creators.ResolveAsync(subscription, scope.ServiceProvider, options.CurrentValue, snapshot, ct).ConfigureAwait(false);

@@ -63,7 +63,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
             .AddSingleton<Autheris.Application.Events.Interfaces.ICloudEventSubscriptionStore>(_ceStore)
             .AddSingleton<Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer>(_policy)
             .AddSingleton<IOptionsMonitor<CdcWebhooksOptions>>(new StaticOptionsMonitor<CdcWebhooksOptions>(new CdcWebhooksOptions()))
-            .AddSingleton(options).AddSingleton<TimeProvider>(_clock).AddSingleton<QueuedCdcEventAuthorizer>().BuildServiceProvider();
+            .AddSingleton(Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = false } })).AddSingleton<TimeProvider>(_clock).AddSingleton<QueuedCdcEventAuthorizer>().BuildServiceProvider();
         _service = new WebhookDeliveryHostedService(
             Outbox, client, new WebhookSubscriptionResolver(options, services), policy, options, _logger, _clock);
     }
