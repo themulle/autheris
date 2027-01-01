@@ -132,6 +132,28 @@ public sealed class EnforcementHarnessTests
         }
     }
 
+    /// <summary>The page of a case of the nightly run: the row scope in memory leaves out rows 30 and 29, so the page ends at 18 and 17.</summary>
+    [Theory]
+    [InlineData("web", SourceKind.Http, "18,17", true)]
+    [InlineData("plug", SourceKind.Plugin, "17,18", true)]
+    [InlineData("pg", SourceKind.Sql, "18,17", false)]
+    [InlineData("web", SourceKind.Http, "18", false)]
+    [InlineData("web", SourceKind.Http, "18,17,16", false)]
+    [InlineData("web", SourceKind.Http, "18,33", false)]
+    public void Shifted_page_of_a_not_equal_scope_is_accepted_with_exactly_its_rows(string key, SourceKind kind, string extra, bool accepted)
+    {
+        var levels = new Dictionary<string, CellLevel>();
+        var page = new EnforcementCase("page", FactPolicy.Of(new FactGrant([new Atom("region", Op.Ne, "EU")], levels), new FactGrant([new Atom("cat", Op.In, "a", "b")], levels)),
+            new FactRequest(["id"], OrderBy: "id", Descending: true, Limit: 6, Offset: 5));
+        Difference Of(EnforcementCase c) => new(c, new FactSource(key, kind, key, Rows), "rest", Aspect.ExtraRows, "2", extra);
+
+        Expected(page).Rows!.Select(r => r["id"]).ShouldBe(["24", "23", "22", "21", "20", "19"]);
+        KnownDifferences.Find(Of(page))?.Id.ShouldBe("not-equal-page-in-memory");
+        (KnownDifferences.Find(Of(page)) is not null).ShouldBe(accepted);
+        KnownDifferences.Find(Of(page with { Policy = FactPolicy.Of(new FactGrant([], levels)) })).ShouldBeNull();
+        KnownDifferences.Find(Of(page with { Request = new FactRequest(["id"]) })).ShouldBeNull();
+    }
+
     private static Dictionary<string, string?> Keyed(string? id) => new() { ["id"] = id };
 
     private static IReadOnlyList<Aspect> Leaks(EnforcementCase c, Observation answer) => [.. EnforcementComparer.Leaks(Expected(c), answer, c, Rows).Select(d => d.Aspect).Distinct()];

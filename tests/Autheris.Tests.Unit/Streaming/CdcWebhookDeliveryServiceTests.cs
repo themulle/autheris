@@ -650,7 +650,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         var epoch = new Autheris.Infrastructure.Cache.EpochValidationService();
         var cache = new Autheris.Infrastructure.Cache.ConsentCacheService(
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
-            epoch, new Autheris.Infrastructure.Messaging.InProcessChannelEventBus());
+            epoch, new Autheris.Infrastructure.Messaging.InProcessChannelEventBus(), timeProvider: time);
         var masking = new Autheris.Application.Services.ColumnMaskingProvider(Options.Create(new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "Test-Vault-Key" }

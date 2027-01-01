@@ -8,7 +8,11 @@ namespace Autheris.Tests.Common.Enforcement;
 /// product: it filters, masks, sorts and pages the rows with LINQ.
 /// </summary>
 /// <param name="foldText">The database of the source compares text without case and trailing spaces.</param>
-public sealed class EnforcementOracle(bool foldText)
+/// <param name="scopesInMemory">
+/// Row scopes on text are read as the gateway reads them where it filters rows itself: 'equal' is exact and 'not equal' ignores case and trailing
+/// spaces. Not the expected answer, only what <see cref="KnownDifferences"/> needs to recognise one.
+/// </param>
+public sealed class EnforcementOracle(bool foldText, bool scopesInMemory = false)
 {
     /// <summary>Prefix of an expected pseudonym: the harness has no key, so the comparison only checks that the clear value after the mark is not shown.</summary>
     public const string TokenMark = "\u0001token:";
@@ -33,7 +37,10 @@ public sealed class EnforcementOracle(bool foldText)
     }
 
     public bool Covers(FactGrant grant, FactRow row) =>
-        grant.Scope.All(a => Holds(a, row)) && (!grant.Policy || PolicyKeys.Cats.Contains(row["cat"]!));
+        grant.Scope.All(a => ScopeHolds(a, row)) && (!grant.Policy || PolicyKeys.Cats.Contains(row["cat"]!));
+
+    private bool ScopeHolds(Atom atom, FactRow row) =>
+        (scopesInMemory && Facts.Column(atom.Column).Type == FactType.Text ? new EnforcementOracle(foldText: atom.Op == Op.Ne) : this).Holds(atom, row);
 
     public bool RowVisible(FactPolicy policy, FactRow row) =>
         Fits(policy) && policy.Grants.Any(g => Covers(g, row)) && (policy.Hard == HardPolicy.None || PolicyKeys.Cats.Contains(row["cat"]!));

@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Change events in the webhook queue are checked with the current decision before every attempt, also before a retry. An event whose subscriber lost
   access is not sent and becomes a dead letter with the error code `access_revoked`; a narrower mask or a hidden column applies to the stored
   values. A check that cannot be answered now (`access_undecided`) is repeated within the normal number of attempts.
+- Conditional requests whose `If-Match` or `If-None-Match` value holds bytes above ASCII are answered by the endpoint instead of an empty 400 (#2083).
 - One value that does not fit its column (a text in a number column, NaN) no longer empties the answer of an HTTP or plugin table, a data product or a
   relation for callers with a row policy on that column. The row is left out, as for dates, and the log names table, column and number of rows.
   A number that the source sends as text (`"12.5"`) is compared as a number.
