@@ -777,7 +777,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     /// Columns whose <see cref="ColumnAccessLevel.Mask"/> comes from catalog sensitivity only: no explicit base or scope-specific
     /// column rule exists and the consent allows the columns unconstrained. Only these may be lifted by <c>cleared_columns</c>.
     /// </summary>
-    private static HashSet<string>? ComputeSensitivityOnlyMask(TableAccessDecision decision, TableMetadata meta)
+    internal static HashSet<string>? ComputeSensitivityOnlyMask(TableAccessDecision decision, TableMetadata meta)
     {
         try
         {

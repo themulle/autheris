@@ -88,7 +88,7 @@ A column that the manifest declares and an existing catalog table does not have 
 **Tables that Autheris has granted in Unity Catalog.** Such a grant shows the whole physical table, also a column the catalog does not know, and any mask withdraws it. So it depends on what is declared for the new column:
 
 - The manifest declares it protected: `meta.sensitivity` or a protection class from `CONFIDENTIAL`, a classification other than `PUBLIC`, or a tag that stands for one of these or for a mask (`email`, `ssn`, `pseudonym`). The sync adds the column masked, and the grants of Autheris on the table are withdrawn, as for a protected column the catalog already knows. A warning names the table.
-- Only the governance file declares it protected (a `masking_rule` or a `sensitivity` from `CONFIDENTIAL`): the governance import registers the column itself, in the same write as the protection, when the source has it. Its type is the `data_type` of the entry, or `string`. The grants are withdrawn.
+- Only the governance file declares it protected (a `masking_rule` or a `sensitivity` from `CONFIDENTIAL`): the governance import registers the column itself, in the same write as the protection, when the source has it. Its type is the `data_type` of the entry. Without one it is `string` (the warning says so) until a manifest sync or an uploaded definition names the type; the sync leaves every other stored type alone. The grants are withdrawn.
 - Nobody declares a protection: the column is reported and not added, and the grants stay. To have it added all the same, declare a protection, revoke the grants, or upload the definition of the table with the column.
 
 **The source decides whether the column exists.** Before it adds a column, the sync (dry run included) selects it from the table with a condition that is always false, so the source checks the name and reads no row. This opens a connection to the source and can start a stopped warehouse. The added columns are listed in `addedColumns` (`table`, `column`, `dataType`) with `addedColumnsCount` and `addedColumnsTruncated`, all others in `skippedColumns` (`table`, `column`, `reason`) with `skippedColumnsCount` and `skippedColumnsTruncated` (at most 500 items each). A skipped column does not fail the sync. The next sync asks again, because the source may have the column by then.
@@ -122,7 +122,7 @@ A decision is one of these:
 
 After the decision the usual rules apply: unmask grants and released columns count, and a later import cannot relax the protection.
 
-**A release that adds a protected column.** The governance import refuses a `masking_rule` or `sensitivity` for a column the catalog does not have, and asks the source to say why. The response lists these columns in `unknownColumns` (`table`, `column`, `code`; at most 500 items):
+**A release that adds a protected column.** The governance import refuses a mask or a `sensitivity` from `CONFIDENTIAL` for a column the catalog does not have, and asks the source to say why. An entry that declares no protection for such a column (`"none"`, `false`, a low `sensitivity`) is ignored with a warning on every table. A file that names a table twice is refused; put everything about a table into one entry. The response lists these columns in `unknownColumns` (`table`, `column`, `code`; at most 500 items):
 
 | `code` | Meaning | Dry run | Import |
 | :--- | :--- | :--- | :--- |
@@ -131,7 +131,6 @@ After the decision the usual rules apply: unmask grants and released columns cou
 | `COLUMN_UNVERIFIED` | The source gave no answer; the message says why: not reachable, too slow, no permission, or the limit of statements. | refused | refused |
 | `COLUMN_REGISTERED` | The table is granted in Unity Catalog and the source has the column. The import registers it with its protection. | accepted, with a warning | accepted, with a warning |
 | `COLUMN_NOT_SYNCED` | The table belongs to a delegated source. | refused | refused |
-| `COLUMN_NOT_SYNCED` | The table is granted in Unity Catalog and the entry declares no protection (`"none"`, `false` or a low `sensitivity`). | ignored, with a warning | ignored, with a warning |
 
 So a pipeline needs no special case: change the source, run both dry runs, then the sync, then the governance import. The dry run of the governance import does not know the manifest. If the manifest does not declare the column, the dry run accepts it and the import refuses it; compare `unknownColumns` with `addedColumns` of the dry run of the sync to see that earlier.
 

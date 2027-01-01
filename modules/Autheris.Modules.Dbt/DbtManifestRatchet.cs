@@ -255,7 +255,7 @@ internal static class DbtManifestRatchet
                 result[k] = v;
             }
         }
-
+        DbtDefaultColumnType.Keep(stored, result);
         if (removedKeys is not null)
         {
             foreach (var storedKey in stored.Keys)

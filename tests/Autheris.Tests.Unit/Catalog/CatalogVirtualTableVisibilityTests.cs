@@ -226,7 +226,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         var options = Wp0.Options();
         var service = CatalogVisibilityTestFactory.Create(repo, consents, options);
         var mcp = new McpDatasetCatalog(
-            repo, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            repo, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(options), visibilityService: service);
         var user = Wp0.User("S-USER");
 
@@ -267,7 +267,7 @@ public sealed class CatalogVirtualTableVisibilityTests
         var rest = new CatalogDiscoveryService(tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(options), service);
         var restNames = (await rest.ListDatasetsAsync(Wp0.Context(user))).Select(s => $"{s.Domain}.{s.Schema}.{s.Table}").Order().ToList();
         var mcp = new McpDatasetCatalog(
-            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(options), visibilityService: service);
         var mcpNames = (await mcp.ListDatasetsAsync(user)).Datasets.Select(d => d.Id).Order().ToList();
         var accessor = Substitute.For<IHttpContextAccessor>();

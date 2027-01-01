@@ -221,7 +221,7 @@ public sealed partial class MaskedCatalogTextTests
                 new FakeDiscoveryTableRepository { Tables = { table } },
                 new TestInMemoryConsentRepository(consents, filterWindow: false),
                 new FakeMcpGatewayExecution(),
-                new FakeMcpAuditRepo(),
+                new FakeMcpAuditRepo(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
                 options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
                 discoveryService: discovery);
             var desc = await mcp.DescribeDatasetAsync(principal, "crm.dbo.customers", language: null, brief: channel == "mcp-brief");
@@ -282,7 +282,7 @@ public sealed partial class MaskedCatalogTextTests
             new FakeDiscoveryTableRepository { Tables = { table } },
             new TestInMemoryConsentRepository(consents, filterWindow: false),
             new FakeMcpGatewayExecution(),
-            new FakeMcpAuditRepo(),
+            new FakeMcpAuditRepo(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
             discoveryService: discovery);
         var desc = await mcp.DescribeDatasetAsync(principal, "crm.dbo.customers", language: null, brief: false);
@@ -416,7 +416,7 @@ public sealed partial class MaskedCatalogTextTests
             goldenQueryService: golden,
             options: opts,
             graphQlMap: new FakeGraphQlMap(CustomersId),
-            discoveryService: discovery);
+            discoveryService: discovery, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var desc = await mcp.DescribeDatasetAsync(principal, "crm.dbo.customers", language: null, brief: false);
         desc.Examples.Select(e => e.Title).ShouldBe(["List IDs"]);
@@ -621,7 +621,7 @@ public sealed partial class MaskedCatalogTextTests
             goldenQueryService: golden,
             options: opts,
             graphQlMap: new FakeGraphQlMap(CustomersId),
-            discoveryService: discovery);
+            discoveryService: discovery, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
         var descFull = await mcp.DescribeDatasetAsync(restrictedUser, "crm.dbo.customers", language: null, brief: false);
         var ssnMcp = descFull.Columns.Single(c => c.Name == "ssn");

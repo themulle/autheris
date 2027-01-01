@@ -152,7 +152,7 @@ internal sealed class GlossaryHarness
                 repository, new FakeAuditWriter(), gateway,
                 Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(repository, consents, gateway.Value),
                 consentRepository: consents, discoveryService: discovery);
-            var mcp = new McpDatasetCatalog(repository, consents, new StubGatewayExecutionService(), InertDependency.Of<IAuditLogRepository>(), options: gateway, discoveryService: discovery);
+            var mcp = new McpDatasetCatalog(repository, consents, new StubGatewayExecutionService(), InertDependency.Of<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), options: gateway, discoveryService: discovery);
             return (discovery, search, mcp);
         }
     }

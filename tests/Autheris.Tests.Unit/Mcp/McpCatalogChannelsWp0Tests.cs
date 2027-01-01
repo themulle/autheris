@@ -59,7 +59,7 @@ public sealed class McpCatalogChannelsWp0Tests
             Substitute.For<ILineageGraphStore>(),
             tables,
             gatewayOptions: gatewayOptions);
-        var datasets = new McpDatasetCatalog(tables, consentRepo, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), options: gatewayOptions,
+        var datasets = new McpDatasetCatalog(tables, consentRepo, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), options: gatewayOptions,
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consentRepo, options));
         return new Harness(new McpResourceProvider(discovery, dispatcher), dispatcher, tools, datasets);
     }

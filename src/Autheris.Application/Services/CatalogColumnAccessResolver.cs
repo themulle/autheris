@@ -109,6 +109,14 @@ internal static class CatalogColumnAccessResolver
         }
     }
 
+    /// <summary>The levels a decision of the decision point applies to the columns of <paramref name="table"/>; a denied one yields Deny for all.</summary>
+    public static IReadOnlyDictionary<string, ColumnAccessLevel> Of(TableMetadata table, TableAccessDecision decision)
+    {
+        var levels = decision.IsAllowed ? LevelsFromDecision(table, decision) : AllDeny(table);
+        ApplyCatalogDenyRules(levels, table);
+        return levels;
+    }
+
     /// <summary>
     /// Every scope named by a consent column rule of the table: the worst-case hardening set for a principal whose token
     /// scopes are unknown (impersonated analysis target).

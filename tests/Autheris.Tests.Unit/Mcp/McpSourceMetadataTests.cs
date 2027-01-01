@@ -325,7 +325,7 @@ public sealed class McpSourceMetadataTests
             repo,
             consents,
             new StubGatewayExecutionService(),
-            auditRepo,
+            auditRepo, Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: gwOpts,
             visibilityService: visibility,
             discoveryService: discovery,

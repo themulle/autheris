@@ -314,10 +314,7 @@ public static class DbtUnknownColumnCodes
     /// <summary>The catalog does not have the column and the source could not be asked.</summary>
     public const string Unverified = "COLUMN_UNVERIFIED";
 
-    /// <summary>
-    /// The catalog does not have the column and gets none: the source protects the table itself (refused), or Autheris has granted the table in
-    /// Unity Catalog and the entry declares no protection (ignored).
-    /// </summary>
+    /// <summary>The catalog does not have the column and gets none, because the source protects the table itself.</summary>
     public const string NotSynced = "COLUMN_NOT_SYNCED";
 
     /// <summary>The import registered the column together with its declared protection, because a Unity Catalog grant of Autheris shows it (in dry run: would register).</summary>
