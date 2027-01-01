@@ -27,6 +27,9 @@ internal static class DbtCatalogPrivacyMeta
     private static readonly string[] Art9TagNames = ["GDPR.Article9"];
     private static readonly string[] PiiTagNames = ["PII"];
 
+    /// <summary>Tags for which the sync proposes a mask.</summary>
+    private static readonly string[] MaskTags = ["email", "ssn", "pseudonym"];
+
     public static async Task<(int? MinGroupSize, bool NonPersonal)> ApplyAsync(
         DbtModelDefinition model,
         TableMetadata? existingMetadata,
@@ -243,6 +246,19 @@ internal static class DbtCatalogPrivacyMeta
         }
 
         return (rawMinGroup, rawNonPersonal, hasMinGroup, hasNonPersonal);
+    }
+
+    /// <summary>
+    /// Whether the manifest declares <paramref name="column"/> protected: a sensitivity or protection class from Confidential, a classification
+    /// other than public, or a tag that stands for one or for a mask. The name of the column alone declares nothing.
+    /// </summary>
+    internal static bool DeclaresProtection(DbtColumnDefinition column, IReadOnlySet<string> activeCodes)
+    {
+        Dictionary<string, string>? tagScratch = null;
+        return (column.Meta.TryGetValue("sensitivity", out var sensitivity) && !string.IsNullOrWhiteSpace(sensitivity) && DbtManifestRatchet.ClassifySensitivityRank(sensitivity) >= 3) ||
+               TryGetSensitiveColumnMetaReason(column.Meta, activeCodes, out _) ||
+               TryGetSensitiveColumnTagReason(column.Tags, activeCodes, ref tagScratch, out _) ||
+               column.Tags.Any(static t => MaskTags.Any(m => t.Contains(m, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static bool HasSensitiveOrPersonalColumn(

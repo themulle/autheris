@@ -58,6 +58,7 @@ public sealed class CatalogTablePersistedProjection
         "TableColumn.Description", "TableColumn.LongDescription", "TableColumn.Texts", "TableColumn.DocumentationSource",
         "TableColumn.Meta",
         "MaskingRule.RuleType", "MaskingRule.PatternOrFormat", "MaskingRule.Replacement", "MaskingRule.HmacKeyId",
+        "MaskingRule.AwaitingDecision",
         "TableMetadata.Table", "TableMetadata.Columns", "TableMetadata.ColumnMaskingRules",
         "TableMetadata.ColumnClassifications", "TableMetadata.ColumnMaskOverrides",
         "TableMetadata.PrimaryKeyColumns",
@@ -206,6 +207,7 @@ public sealed class CatalogTablePersistedProjection
                 values[prefix + ".mask.pattern_or_format"] = rule.PatternOrFormat;
                 values[prefix + ".mask.replacement"] = rule.Replacement;
                 values[prefix + ".mask.hmac_key_id"] = rule.HmacKeyId;
+                values[prefix + ".mask.awaiting_decision"] = rule.AwaitingDecision ? "1" : null;
             }
 
             ProjectColumnClassifications(values, prefix, column.ColumnName, metadata.ColumnClassifications);

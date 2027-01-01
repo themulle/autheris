@@ -176,6 +176,7 @@ public sealed class WebSqlCoLocatedDataSourcesTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             gatewayOptions: Options.Create(gatewayOptions));
 
         var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-1")], "TestAuth"));
@@ -242,6 +243,7 @@ public sealed class WebSqlCoLocatedDataSourcesTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             gatewayOptions: Options.Create(gatewayOptions));
 
         var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-1")], "TestAuth"));

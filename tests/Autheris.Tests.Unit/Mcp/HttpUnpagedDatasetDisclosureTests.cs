@@ -103,6 +103,27 @@ public sealed class HttpUnpagedDatasetDisclosureTests
         (await mcpCatalog.DescribeDatasetAsync(user, SqlId.ToString())).Warnings.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(true, ColumnAccessLevel.Mask, true)]
+    [InlineData(false, ColumnAccessLevel.Mask, false)]
+    [InlineData(true, ColumnAccessLevel.Deny, false)]
+    public async Task DescribeDataset_SaysThatANewColumnWaitsForADecision(bool awaiting, ColumnAccessLevel level, bool expected)
+    {
+        var table = MakeTable(SqlId, DataSourceType.Sql);
+        var column = table.Columns[^1].ColumnName;
+        var repo = new FakeDiscoveryTableRepository();
+        repo.Tables.Add(table with { ColumnMaskingRules = new Dictionary<string, MaskingRule> { [column] = MaskingRule.ForUndecidedColumn() with { AwaitingDecision = awaiting } } });
+        var pdp = new FakeAccessDecisionPoint(req => TableAccessDecision.Allowed(
+            req.Object.Identifier,
+            req.Object.Columns.ToDictionary(c => c.ColumnName, c => c.ColumnName == column ? level : ColumnAccessLevel.Clear, StringComparer.OrdinalIgnoreCase)));
+        var mcpCatalog = new McpDatasetCatalog(
+            repo, new FakeDiscoveryConsentRepository(), new StubGatewayExecutionService(), discoveryService: DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp));
+
+        var warnings = (await mcpCatalog.DescribeDatasetAsync(GrantedUser(), SqlId.ToString())).Warnings;
+
+        (warnings?.Contains(McpDatasetDescription.UndecidedColumnsNotice) ?? false).ShouldBe(expected);
+    }
+
     [Fact]
     public async Task DescribeDataset_FallbackWithoutDiscovery_DisclosesSinglePageReadForStrategyNoneAndNull()
     {

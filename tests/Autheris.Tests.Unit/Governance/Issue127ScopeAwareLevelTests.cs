@@ -16,6 +16,7 @@ using Autheris.Domain.Model;
 using NSubstitute;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 using static Autheris.Tests.Unit.Mcp.ScopeLevelTestKit;
 
 /// <summary>
@@ -29,7 +30,7 @@ public sealed class Issue127ScopeAwareLevelTests
     private static readonly ConsentColumnRule GradeClear = Rule("grade", ColumnAccessLevel.Clear);
 
     private static Task<QueryAnalysisResult> AnalyzeAsync(IReadOnlyList<Consent> consents, ClaimsPrincipal caller, ClaimsPrincipal? target = null) =>
-        new QueryAnalysisService(MetadataRepository(CreateTable()), ConsentRepository(consents))
+        new QueryAnalysisService(MetadataRepository(CreateTable()), ConsentRepository(consents), AnalysisDecisions.Over(ConsentRepository(consents)))
             .AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], caller, target);
 
     private static ClaimsPrincipal Simulator() => new(new ClaimsIdentity(

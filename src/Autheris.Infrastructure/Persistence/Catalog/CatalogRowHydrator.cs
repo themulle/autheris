@@ -155,7 +155,8 @@ internal static partial class CatalogRowHydrator
                 !string.Equals(existingRule.PatternOrFormat, incomingRule.PatternOrFormat, StringComparison.Ordinal) ||
                 !string.Equals(existingRule.Replacement, incomingRule.Replacement, StringComparison.Ordinal) ||
                 !string.Equals(existingRule.HmacKeyId, incomingRule.HmacKeyId, StringComparison.Ordinal) ||
-                existingRule.IsHmac != incomingRule.IsHmac)
+                existingRule.IsHmac != incomingRule.IsHmac ||
+                existingRule.AwaitingDecision != incomingRule.AwaitingDecision)
             {
                 return true;
             }

@@ -468,6 +468,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             testTargetMap: null,
             logger: syncLogger,
             auditLog: new InMemoryAuditLogRepository(),
+            columnProbe: FakeSourceColumnProbe.Unavailable,
             semanticCatalog: catalog);
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(dbtManifestJson));

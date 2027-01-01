@@ -128,6 +128,7 @@ public sealed class QueryAnalysisExecutionCostModelTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             costAnalysisEngine: engine);
 
         var caller = CreatePrincipal("user-1");
@@ -162,6 +163,7 @@ public sealed class QueryAnalysisExecutionCostModelTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             costAnalysisEngine: engine);
 
         var caller = CreatePrincipal("user-1");
@@ -201,6 +203,7 @@ public sealed class QueryAnalysisExecutionCostModelTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             analysisOptions: new QueryAnalysisOptions { MaxAllowedCost = 5 },
             costAnalysisEngine: engine);
 
@@ -241,6 +244,7 @@ public sealed class QueryAnalysisExecutionCostModelTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             gatewayOptions: Options.Create(options),
             costAnalysisEngine: engine);
 
@@ -278,7 +282,7 @@ public sealed class QueryAnalysisExecutionCostModelTests
                 ValidTo = DateTimeOffset.UtcNow.AddDays(5)
             }]);
 
-        var service = new QueryAnalysisService(metadataRepo, consentRepo);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
 
         var queryStr = "query { orders(orderBy: { ssn: ASC }) { id } }";
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromGraphQl(queryStr)], caller);
@@ -311,7 +315,7 @@ public sealed class QueryAnalysisExecutionCostModelTests
             }]);
 
         // costAnalysisEngine is omitted / null
-        var service = new QueryAnalysisService(metadataRepo, consentRepo);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
         var caller = CreatePrincipal("user-1");
 
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromGraphQl("{ orders { id } }")], caller);

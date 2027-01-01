@@ -58,7 +58,7 @@ public sealed class ClassificationIngestionSyncTests
             Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } }),
             sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
-            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
+            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(columns));
 
     private static string Manifest(string columnsJson) => $$"""
@@ -108,7 +108,7 @@ public sealed class ClassificationIngestionSyncTests
             new FakeDbtProposalRepository(), metaRepo, new FakeLineageGraphStore(), epochRepository: null,
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
-            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
+            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         const string manifest = """
@@ -197,7 +197,7 @@ public sealed class ClassificationIngestionSyncTests
             new FakeDbtProposalRepository(), metaRepo, new FakeLineageGraphStore(), epochRepository: null,
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
-            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
+            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         // Re-ingestion where the source dropped every classification, or downgrades it to PUBLIC, must never remove
@@ -249,7 +249,7 @@ public sealed class ClassificationIngestionSyncTests
             new FakeDbtProposalRepository(), metaRepo, new FakeLineageGraphStore(), epochRepository: null,
             options, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
-            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
+            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         // Step 1: Sync manifest with unknown (malformed) classification "02_internal" -> warning + fail-closed CONFIDENTIAL / INGESTION.
@@ -405,7 +405,7 @@ public sealed class ClassificationIngestionSyncTests
             new FakeDbtProposalRepository(), metaRepo, new FakeLineageGraphStore(), epochRepository: null,
             dbtOptions, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
             tagImport: null, artifactStore: null, testTargetMap: null,
-            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(),
+            NullLogger<DbtMetadataIngestionService>.Instance, new NullAuditLogRepository(), Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo, timeProvider: time, ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
 
         const string manifestUnknown = """

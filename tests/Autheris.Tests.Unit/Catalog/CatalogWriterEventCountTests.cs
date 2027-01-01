@@ -216,6 +216,7 @@ public sealed class DbtSyncCatalogEventCountTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: new NullAuditLogRepository(),
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             catalogWriteScopeFactory: scopeFactory);
     }
 

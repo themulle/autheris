@@ -41,41 +41,42 @@ public sealed partial class QueryAnalysisService
         }
 
         var canonicalDataset = FormatDatasetId(table.Identifier);
-        var (hasTableGrant, isOwner) = await ResolveTableAccessFlagsAsync(
-            table,
-            effectiveSid,
-            isAdmin,
-            scopeContext,
-            activeConsents,
-            ct).ConfigureAwait(false);
+        var access = await ResolveTableAccessAsync(table, effectiveSid, isAdmin, scopeContext, activeConsents, ct).ConfigureAwait(false);
 
         // Name resolution already drops tables hidden from the principal; should one reach this point it gets the unknown answer, byte for byte.
-        if (table.Table.DiscoveryHidden && !hasTableGrant && !isOwner && !isAdmin)
+        if (table.Table.DiscoveryHidden && !access.IsVisible)
         {
             outcome.Diagnostics.Add(UnknownDatasetDiagnostic(rawDatasetName, queryName));
             return;
         }
 
-        if (!hasTableGrant && !isOwner && !isAdmin)
+        if (!access.IsAllowed && !access.HasGrant)
         {
-            scopeContext.TableDecisions[table.Identifier] = TableAccessDecision.Denied(table.Identifier, "Missing read grant.");
             outcome.MissingConsents.Add(new RequestableConsentItem(
                 Dataset: canonicalDataset,
                 Column: null,
                 RequestedLevel: "READ",
                 SuggestedPurpose: $"Read access to dataset '{canonicalDataset}' required by query '{queryName}'."));
 
-            // Table-level stop, independent of the catalog visibility value: without a table grant, ownership or administrator class the
+            // Table-level stop, independent of the catalog visibility value: without read access, ownership or administrator class the
             // column stage (select * expansion, OutputColumns, UnknownColumn, column-level requests) would disclose which columns exist.
-            return;
+            if (!access.KnowsCatalog)
+            {
+                scopeContext.TableDecisions[table.Identifier] = TableAccessDecision.Denied(table.Identifier, "Missing read grant.");
+                return;
+            }
+        }
+        else if (!access.IsAllowed)
+        {
+            // A grant exists, but the execution refuses the table all the same (explicit deny, purpose, unresolved groups, ...).
+            outcome.Diagnostics.Add(new QueryValidationDiagnostic(
+                TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied,
+                TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyDenied),
+                QueryName: queryName,
+                BlocksExecution: true));
         }
 
-        var tableAllowConsents = activeConsents
-            .Where(c => c.TableIdentifier == table.Identifier && c.Effect == ConsentEffect.Allow)
-            .ToList();
-
-        if (!string.IsNullOrWhiteSpace(table.Table.RlsExpression) ||
-            tableAllowConsents.Any(c => c.RowFilters is { Count: > 0 } || c.RowScope is { Count: > 0 }))
+        if (!string.IsNullOrWhiteSpace(table.Table.RlsExpression) || access.HasRowFilter)
         {
             outcome.HasRowFilters = true;
         }
@@ -90,38 +91,20 @@ public sealed partial class QueryAnalysisService
             outcome,
             ct).ConfigureAwait(false);
 
-        var (columnLevels, resolverAllowed) = ResolveTableColumnLevels(table, effectivePrincipal, effectiveSid, activeConsents, scopeContext);
-        var decisionColumns = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
-        var hasRestrictedColumn = false;
-        foreach (var catalogCol in table.Columns)
-        {
-            var effectiveLevel = ResolveEffectiveColumnAccess(catalogCol, columnLevels, isOwner, isAdmin);
-            decisionColumns[catalogCol.ColumnName] = effectiveLevel;
-            if (effectiveLevel != ColumnAccessLevel.Clear)
-            {
-                hasRestrictedColumn = true;
-            }
-        }
-
-        if (!isAdmin && !isOwner && !resolverAllowed)
-        {
-            scopeContext.TableDecisions[table.Identifier] = TableAccessDecision.Denied(table.Identifier, "Access resolution denied or failed.");
-        }
-        else
-        {
-            scopeContext.TableDecisions[table.Identifier] = TableAccessDecision.Allowed(
+        scopeContext.TableDecisions[table.Identifier] = access.IsAllowed
+            ? TableAccessDecision.Allowed(
                 table.Identifier,
-                decisionColumns,
-                hasUnconstrainedColumnAllow: !hasRestrictedColumn);
-        }
+                access.Levels,
+                hasUnconstrainedColumnAllow: table.Columns.All(c => access.LevelOf(c) == ColumnAccessLevel.Clear))
+            : TableAccessDecision.Denied(table.Identifier, "Access resolution denied or failed.");
 
         var emittedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (selectAllColumns)
         {
             foreach (var catalogCol in table.Columns)
             {
-                var accessLevel = ResolveEffectiveColumnAccess(catalogCol, columnLevels, isOwner, isAdmin);
-                if (accessLevel == ColumnAccessLevel.Deny)
+                var accessLevel = access.LevelOf(catalogCol);
+                if (access.Hides(accessLevel))
                 {
                     continue;
                 }
@@ -132,6 +115,7 @@ public sealed partial class QueryAnalysisService
                     queryName,
                     catalogCol,
                     accessLevel,
+                    access.IsAllowed,
                     sunsetRules,
                     outcome,
                     emittedColumns);
@@ -145,10 +129,10 @@ public sealed partial class QueryAnalysisService
 
             var accessLevel = catalogCol is null
                 ? ColumnAccessLevel.Deny
-                : ResolveEffectiveColumnAccess(catalogCol, columnLevels, isOwner, isAdmin);
+                : access.LevelOf(catalogCol);
 
             // Denied columns are treated identically to nonexistent columns: raw caller casing, no type, no access level, no hints.
-            if (catalogCol == null || accessLevel == ColumnAccessLevel.Deny)
+            if (catalogCol == null || access.Hides(accessLevel))
             {
                 outcome.Diagnostics.Add(new QueryValidationDiagnostic(
                     QueryDiagnosticCodes.UnknownColumn,
@@ -165,6 +149,7 @@ public sealed partial class QueryAnalysisService
                 queryName,
                 catalogCol,
                 accessLevel,
+                access.IsAllowed,
                 sunsetRules,
                 outcome,
                 emittedColumns);
@@ -179,9 +164,9 @@ public sealed partial class QueryAnalysisService
 
                 var accessLevel = catalogCol is null
                     ? ColumnAccessLevel.Deny
-                    : ResolveEffectiveColumnAccess(catalogCol, columnLevels, isOwner, isAdmin);
+                    : access.LevelOf(catalogCol);
 
-                if (catalogCol == null || accessLevel == ColumnAccessLevel.Deny)
+                if (catalogCol == null || access.Hides(accessLevel))
                 {
                     outcome.Diagnostics.Add(new QueryValidationDiagnostic(
                         QueryDiagnosticCodes.UnknownColumn,
@@ -200,9 +185,9 @@ public sealed partial class QueryAnalysisService
 
             var filterAccess = catalogCol is null
                 ? ColumnAccessLevel.Deny
-                : ResolveEffectiveColumnAccess(catalogCol, columnLevels, isOwner, isAdmin);
+                : access.LevelOf(catalogCol);
 
-            if (catalogCol == null || filterAccess == ColumnAccessLevel.Deny)
+            if (catalogCol == null || access.Hides(filterAccess))
             {
                 if (IsVirtualFilterParameter(table, canonicalDataset, filterColName))
                 {
@@ -218,7 +203,7 @@ public sealed partial class QueryAnalysisService
                 continue;
             }
 
-            if (filterAccess == ColumnAccessLevel.Mask)
+            if (access.IsAllowed && filterAccess != ColumnAccessLevel.Clear)
             {
                 outcome.Diagnostics.Add(new QueryValidationDiagnostic(
                     QueryDiagnosticCodes.MaskedColumnInFilter,
@@ -244,6 +229,7 @@ public sealed partial class QueryAnalysisService
         string queryName,
         TableColumn catalogCol,
         ColumnAccessLevel accessLevel,
+        bool tableReadable,
         IReadOnlyList<FieldSunsettingRule> sunsetRules,
         SingleQueryAnalysisOutcome outcome,
         HashSet<string> emittedColumns)
@@ -259,7 +245,8 @@ public sealed partial class QueryAnalysisService
             DataType: catalogCol.DataType,
             EffectiveAccessLevel: accessLevel));
 
-        if (accessLevel == ColumnAccessLevel.Mask)
+        // Without read access to the table the READ request already covers the column.
+        if (tableReadable && accessLevel != ColumnAccessLevel.Clear)
         {
             outcome.MissingConsents.Add(new RequestableConsentItem(
                 Dataset: canonicalDataset,
@@ -279,79 +266,18 @@ public sealed partial class QueryAnalysisService
             QueryName: queryName,
             Dataset: rawDatasetName);
 
-    private async Task<(bool HasTableGrant, bool IsOwner)> ResolveTableAccessFlagsAsync(
-        TableMetadata table,
-        Sid effectiveSid,
-        bool isAdmin,
-        AnalysisScopeContext scopeContext,
-        IReadOnlyList<Consent> activeConsents,
-        CancellationToken ct)
-    {
-        var accessStatus = CatalogVisibility.ComputeAccessStatus(table.Identifier, activeConsents, pendingRequests: null, isAdmin: isAdmin);
-        var hasTableGrant = string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase);
-
-        if (scopeContext.IsReadOnly || _dataOwnershipRepository == null)
-        {
-            return (hasTableGrant, false);
-        }
-
-        if (scopeContext.OwnershipCache.TryGetValue(table.Identifier, out var cachedOwner))
-        {
-            return (hasTableGrant, cachedOwner);
-        }
-
-        var isOwner = false;
-        try
-        {
-            isOwner = await _dataOwnershipRepository.IsAuthorizedApproverForTableAsync(table.Identifier, effectiveSid, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Fail-safe
-        }
-
-        scopeContext.OwnershipCache[table.Identifier] = isOwner;
-        return (hasTableGrant, isOwner);
-    }
-
     private async Task<HashSet<string>?> ResolveVisibleColumnSetAsync(
         TableMetadata table,
-        ClaimsPrincipal effectivePrincipal,
         Sid effectiveSid,
         bool isAdmin,
         AnalysisScopeContext scopeContext,
         IReadOnlyList<Consent> activeConsents,
         CancellationToken ct)
     {
-        var (hasTableGrant, isOwner) = await ResolveTableAccessFlagsAsync(
-            table,
-            effectiveSid,
-            isAdmin,
-            scopeContext,
-            activeConsents,
-            ct).ConfigureAwait(false);
-
-        if (!hasTableGrant && !isOwner && !isAdmin)
-        {
-            return null;
-        }
-
-        var (columnLevels, resolverAllowed) = ResolveTableColumnLevels(table, effectivePrincipal, effectiveSid, activeConsents, scopeContext);
-        if (!isAdmin && !isOwner && !resolverAllowed)
-        {
-            return null;
-        }
-
-        var visible = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var col in table.Columns)
-        {
-            if (ResolveEffectiveColumnAccess(col, columnLevels, isOwner, isAdmin) != ColumnAccessLevel.Deny)
-            {
-                visible.Add(col.ColumnName);
-            }
-        }
-
-        return visible;
+        var access = await ResolveTableAccessAsync(table, effectiveSid, isAdmin, scopeContext, activeConsents, ct).ConfigureAwait(false);
+        return access.IsAllowed || access.KnowsCatalog
+            ? table.Columns.Where(c => !access.Hides(access.LevelOf(c))).Select(static c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
     }
 
     private async Task EvaluateMandatoryVirtualFiltersAsync(
@@ -412,102 +338,6 @@ public sealed partial class QueryAnalysisService
         }
 
         return false;
-    }
-
-    /// <summary>Token scopes of the evaluated principal; <c>Scopes</c> is empty for an impersonated target.</summary>
-    private sealed record AnalysisScopeContext(IReadOnlySet<string> Scopes, bool TargetImpersonated, bool IsReadOnly)
-    {
-        /// <summary>Levels per table for the principal of this request (queries of one request run sequentially).</summary>
-        public Dictionary<TableIdentifier, (IReadOnlyDictionary<string, ColumnAccessLevel> Levels, bool ResolverAllowed)> LevelCache { get; } = new();
-
-        /// <summary>Ownership flags per table cached for the effective principal within a request.</summary>
-        public Dictionary<TableIdentifier, bool> OwnershipCache { get; } = new();
-
-        /// <summary>Per-table decisions captured during evaluation so SQL explain subtree partitioning mirrors execution.</summary>
-        public Dictionary<TableIdentifier, TableAccessDecision> TableDecisions { get; } = new();
-    }
-
-    private static ColumnAccessLevel ResolveEffectiveColumnAccess(
-        TableColumn column,
-        IReadOnlyDictionary<string, ColumnAccessLevel> columnLevels,
-        bool isOwner,
-        bool isAdmin)
-    {
-        if (isAdmin || isOwner)
-        {
-            return ColumnAccessLevel.Clear;
-        }
-
-        return columnLevels.TryGetValue(column.ColumnName, out var level) ? level : ColumnAccessLevel.Deny;
-    }
-
-    /// <summary>
-    /// Issue #127: predicted level per column, resolved once per table by the data-path resolver so the analysis never
-    /// promises more than the execution delivers. An impersonated target has
-    /// no known token: the prediction is the minimum of the evaluation without scopes and the evaluation with every scope named
-    /// by a rule of the table. A resolver failure denies every column.
-    /// </summary>
-    private (IReadOnlyDictionary<string, ColumnAccessLevel> Levels, bool ResolverAllowed) ResolveTableColumnLevels(
-        TableMetadata table,
-        ClaimsPrincipal principal,
-        Sid sid,
-        IReadOnlyList<Consent> activeConsents,
-        AnalysisScopeContext scopeContext)
-    {
-        if (scopeContext.LevelCache.TryGetValue(table.Identifier, out var cached))
-        {
-            return cached;
-        }
-
-        Dictionary<string, ColumnAccessLevel> levels;
-        var resolverAllowed = false;
-        try
-        {
-            var groups = principal.GetGroupSids();
-            var roles = principal.GetUserRoles();
-
-            var evaluations = new List<IReadOnlySet<string>> { scopeContext.Scopes };
-            if (scopeContext.TargetImpersonated)
-            {
-                var worstCase = CatalogColumnAccessResolver.AllRuleScopes(table, activeConsents);
-                if (worstCase.Count > 0)
-                {
-                    evaluations.Add(worstCase);
-                }
-
-                // the target may hold a restricted scope; predict that case too (only while the restriction is
-                // enabled). The minimum across evaluations keeps the prediction on the safe side.
-                if (_restrictedScopes.Scopes.Count > 0)
-                {
-                    evaluations.Add(_restrictedScopes.Scopes);
-                }
-            }
-
-            levels = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, activeConsents, evaluations[0]);
-            for (var i = 1; i < evaluations.Count; i++)
-            {
-                var other = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, activeConsents, evaluations[i]);
-                foreach (var (column, level) in other)
-                {
-                    if (level < levels[column])
-                    {
-                        levels[column] = level;
-                    }
-                }
-            }
-
-            resolverAllowed = true;
-        }
-        catch (Exception ex)
-        {
-            // Fail closed; only the table and the exception type are logged (no consent content, scopes or values).
-            _logger?.LogWarning("Column level prediction failed for {Table} ({ExceptionType}); all columns denied.", table.Identifier.ToString(), ex.GetType().Name);
-            levels = CatalogColumnAccessResolver.AllDeny(table);
-        }
-
-        CatalogColumnAccessResolver.ApplyCatalogDenyRules(levels, table);
-        scopeContext.LevelCache[table.Identifier] = (levels, resolverAllowed);
-        return (levels, resolverAllowed);
     }
 
     private static void CheckDeprecatedField(
@@ -616,6 +446,11 @@ public sealed partial class QueryAnalysisService
             {
                 missingConsents.Add(mc);
             }
+            else if (mc.IsRequired && missingConsents.FindIndex(m => !m.IsRequired && m with { IsRequired = true, SuggestedPurpose = mc.SuggestedPurpose } == mc) is var known and >= 0)
+            {
+                // One statement executes without the grant, another one does not.
+                missingConsents[known] = mc;
+            }
         }
 
         if (source.HasRowFilters) hasRowFilters = true;
@@ -647,5 +482,6 @@ public sealed partial class QueryAnalysisService
         public int EstimatedCost { get; set; }
         public int? EstimatedRows { get; set; }
         public QueryStatementCost? StatementCost { get; set; }
+        public TrinoSqlEngine.Ast.Nodes.SqlStatement? Statement { get; set; }
     }
 }

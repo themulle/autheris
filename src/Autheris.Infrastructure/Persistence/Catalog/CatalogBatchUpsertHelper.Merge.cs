@@ -173,7 +173,7 @@ internal static partial class CatalogBatchUpsertHelper
     /// <summary>
     /// Plans the global mask override row of one column. A stored row that already holds the wanted mask is neither deleted nor rewritten.
     /// A changed row keeps its catalog text unless the caller set one (<see cref="TableMetadata.ColumnMaskOverrides"/> of the request). A row
-    /// without a wanted mask is removed only by a replace write; every other write keeps it.
+    /// without a wanted mask is removed only by a replace write or as the mask of an undecided column the write releases; every other write keeps it.
     /// </summary>
     private static void PlanMaskOverride(
         Guid columnId,
@@ -187,7 +187,7 @@ internal static partial class CatalogBatchUpsertHelper
         storedMasks.TryGetValue(columnId, out var stored);
         if (!merged.ColumnMaskingRules.TryGetValue(columnName, out var rule))
         {
-            if (stored is not null && merged.WriteIntent.Mode == CatalogWriteMode.Replace)
+            if (stored is not null && (merged.WriteIntent.Mode == CatalogWriteMode.Replace || IsReleased(merged.WriteIntent, columnName, stored)))
             {
                 deleteColumnIds.Add(columnId);
             }
@@ -210,6 +210,10 @@ internal static partial class CatalogBatchUpsertHelper
         var (functionCode, paramsJson, keyRef) = MaskingRuleOverrideMapper.FromRule(rule);
         insertRows.Add(new CatalogBatchSqlBuilder.MaskOverrideInsertRow(columnId, functionCode, paramsJson, keyRef, catalogText));
     }
+
+    private static bool IsReleased(CatalogWriteIntent intent, string columnName, StoredMaskOverride stored) =>
+        intent.ReleasedColumns.Contains(columnName, StringComparer.OrdinalIgnoreCase) &&
+        string.Equals(stored.ParamsJson, UndecidedColumnMask.StoredParams, StringComparison.Ordinal);
 
     private static bool HoldsMask(StoredMaskOverride stored, MaskingRule rule)
     {

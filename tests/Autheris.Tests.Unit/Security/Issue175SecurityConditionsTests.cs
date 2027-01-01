@@ -227,6 +227,7 @@ public class Issue175SecurityConditionsTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             gatewayOptions: Options.Create(gatewayOptions),
             costAnalysisEngine: engine);
 
@@ -317,6 +318,7 @@ fragment FragB on User {
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             costAnalysisEngine: engine);
 
         var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromGraphQl("{ users { id name } }")], caller);
@@ -327,7 +329,7 @@ fragment FragB on User {
 
         // Verification: Only catalog metadata was loaded; zero data query executions or database connections occurred
         await metadataRepo.Received().QueryTablesAsync(Arg.Any<CatalogTableQuery>(), Arg.Any<CancellationToken>());
-        await consentRepo.Received(1).GetAllActiveConsentsForSubjectsAsync(
+        await consentRepo.Received().GetAllActiveConsentsForSubjectsAsync(
             Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
@@ -352,7 +354,7 @@ fragment FragB on User {
         consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
-        var service = new QueryAnalysisService(metadataRepo, consentRepo, costAnalysisEngine: engine);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo), costAnalysisEngine: engine);
         var unprivilegedCaller = CreatePrincipal("unprivileged-user");
 
         // 1. Query non-existent dataset
@@ -378,7 +380,7 @@ fragment FragB on User {
         var targetPrincipal = CreatePrincipal("target-admin");
         var metadataRepoSpy = Substitute.For<ITableMetadataRepository>();
 
-        var impersonationService = new QueryAnalysisService(metadataRepoSpy, consentRepo);
+        var impersonationService = new QueryAnalysisService(metadataRepoSpy, consentRepo, AnalysisDecisions.Over(consentRepo));
 
         var act = async () => await impersonationService.AnalyzeQueriesAsync(
             [QueryAnalysisItem.FromGraphQl("{ secret_ledger { id } }")],

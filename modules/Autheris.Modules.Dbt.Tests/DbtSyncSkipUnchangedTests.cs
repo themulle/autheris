@@ -259,6 +259,7 @@ public sealed class DbtSyncSkipUnchangedTests
                 testTargetMap: null,
                 logger: NullLogger<DbtMetadataIngestionService>.Instance,
                 auditLog: Substitute.For<IAuditLogRepository>(),
+                columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
                 goldenQueryRepository: withExtras ? GoldenQueryRepo : null,
                 auditWriter: withExtras ? AuditWriter : null,
                 classificationRepository: withExtras ? ClassificationRepo : null,

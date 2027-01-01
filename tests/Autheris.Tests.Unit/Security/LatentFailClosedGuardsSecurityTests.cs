@@ -39,6 +39,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 namespace Autheris.Tests.Unit.Security;
 
@@ -249,7 +250,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
             });
         }
 
-        var analysis = new QueryAnalysisService(metaRepo, consentRepo, new InMemoryAuditLogRepository());
+        var analysis = new QueryAnalysisService(metaRepo, consentRepo, AnalysisDecisions.Over(consentRepo), new InMemoryAuditLogRepository());
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, userSid.Value),

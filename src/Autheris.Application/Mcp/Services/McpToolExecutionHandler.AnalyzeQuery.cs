@@ -120,6 +120,7 @@ public sealed partial class McpToolExecutionHandler
                 rowsPerRequest = cost.RowsPerRequest,
                 requests = cost.Requests
             },
+            maskedColumns = verdict.MaskedColumns,
             indexHints = allowed && result.ValidationReport.IndexHints is { Count: > 0 } hints ? hints : null,
             diagnostics
         }, JsonOpts);

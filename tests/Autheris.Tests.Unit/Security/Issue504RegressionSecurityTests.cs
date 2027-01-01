@@ -609,6 +609,7 @@ public sealed class DbtSemanticManifestIngestionServiceTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: NullFake.Create<IAuditLogRepository>(),
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             auditWriter: NullFake.Create<IAuditWriter>(),
             ownershipRepo: ownershipRepo);
 

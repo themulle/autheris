@@ -74,7 +74,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
-        return new QueryAnalysisService(metadataRepo, consentRepo);
+        return new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
     }
 
     private static readonly QueryAnalysisItem[] Queries = [QueryAnalysisItem.FromSql("SELECT id FROM sales.public.orders", name: "q")];
@@ -124,7 +124,10 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
 
         var result = await CreateService().AnalyzeQueriesAsync(Queries, admin);
 
-        TreatedAsAdmin(result).ShouldBeTrue();
+        // The execution refuses an administrator without a grant, so the analysis asks for one; the columns are listed all the same.
+        result.AccessRequirements.MissingConsents.ShouldHaveSingleItem().RequestedLevel.ShouldBe("READ");
+        result.ValidationReport.OutputColumns.ShouldNotBeEmpty();
+        result.ValidationReport.OutputColumns.ShouldAllBe(c => c.EffectiveAccessLevel == ColumnAccessLevel.Deny);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.External;
@@ -27,8 +28,11 @@ FROM CATALOG_CHANGES";
 VALUES (@seq, @objectId, @kind, @changedAt)";
 
     private const string UpdateObjectVersionSql = @"UPDATE CATALOG_OBJECT_VERSIONS
-SET content_hash = @contentHash, seq = @seq, removed = @removed
-WHERE object_id = @objectId";
+SET object_id = @objectId, content_hash = @contentHash, seq = @seq, removed = @removed
+WHERE object_id = @storedId";
+
+    private const string DeleteObjectVersionSql = @"DELETE FROM CATALOG_OBJECT_VERSIONS
+WHERE object_id = @storedId";
 
     private const string InsertObjectVersionSql = @"INSERT INTO CATALOG_OBJECT_VERSIONS (object_id, content_hash, seq, removed)
 VALUES (@objectId, @contentHash, @seq, @removed)";
@@ -48,20 +52,36 @@ ORDER BY seq ASC";
         CancellationToken ct = default)
     {
         await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateGovernanceCommand(null, SelectObjectVersionsSql);
+        return (await ReadVersionsAsync(conn, null, ct).ConfigureAwait(false)).ToDictionary(
+            static kv => kv.Key,
+            static kv => kv.Value[0] with { HasDuplicates = kv.Value.Count > 1 },
+            StringComparer.OrdinalIgnoreCase);
+    }
 
-        var rows = new Dictionary<string, CatalogObjectVersionRow>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// The stored rows per object id without regard to case, the highest sequence first. PostgreSQL (and a case-sensitive SQL Server
+    /// collation) can hold several rows for one object whose name was stored in different spellings.
+    /// </summary>
+    private static async Task<Dictionary<string, List<CatalogObjectVersionRow>>> ReadVersionsAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(tx, SelectObjectVersionsSql);
+        var rows = new List<CatalogObjectVersionRow>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            var objectId = reader.GetString(0);
-            var contentHash = reader.GetString(1).Trim();
-            var seq = Convert.ToInt64(reader.GetValue(2), CultureInfo.InvariantCulture);
-            var removed = Convert.ToBoolean(reader.GetValue(3), CultureInfo.InvariantCulture);
-            rows[objectId] = new CatalogObjectVersionRow(objectId, contentHash, seq, removed);
+            rows.Add(new CatalogObjectVersionRow(
+                reader.GetString(0),
+                reader.GetString(1).Trim(),
+                Convert.ToInt64(reader.GetValue(2), CultureInfo.InvariantCulture),
+                Convert.ToBoolean(reader.GetValue(3), CultureInfo.InvariantCulture)));
         }
 
-        return rows;
+        return rows
+            .GroupBy(static r => r.ObjectId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                static g => g.Key,
+                static g => g.OrderByDescending(static r => r.Seq).ThenBy(static r => r.ObjectId, StringComparer.Ordinal).ToList(),
+                StringComparer.OrdinalIgnoreCase);
     }
 
     public async Task<long> ApplyVersionChangesAsync(
@@ -70,11 +90,6 @@ ORDER BY seq ASC";
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(upserts);
-
-        if (upserts.Count == 0)
-        {
-            return 0;
-        }
 
         await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -91,39 +106,46 @@ ORDER BY seq ASC";
                 currentSeq = Convert.ToInt64(raw ?? 0L, CultureInfo.InvariantCulture);
             }
 
+            // Read again under the lock: another replica may have recorded the same sweep in the meantime.
+            var versions = await ReadVersionsAsync(conn, tx, ct).ConfigureAwait(false);
+            foreach (var duplicate in versions.Values.Where(static v => v.Count > 1))
+            {
+                foreach (var row in duplicate.Skip(1))
+                {
+                    await using var delete = conn.CreateGovernanceCommand(tx, DeleteObjectVersionSql);
+                    delete.AddBound("@storedId", row.ObjectId);
+                    await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+
+                duplicate.RemoveRange(1, duplicate.Count - 1);
+            }
+
             foreach (var item in upserts)
             {
-                currentSeq++;
-                var kind = item.Removed ? "REMOVED" : "UPSERT";
+                var stored = versions.TryGetValue(item.ObjectId, out var current) ? current[0] : null;
+                if (stored is not null && stored.Removed == item.Removed && string.Equals(stored.ContentHash, item.ContentHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
+                currentSeq++;
                 await using (var insChange = conn.CreateGovernanceCommand(tx, InsertChangeSql))
                 {
                     insChange.AddBound("@seq", currentSeq, DbType.Int64);
                     insChange.AddBound("@objectId", item.ObjectId);
-                    insChange.AddBound("@kind", kind);
+                    insChange.AddBound("@kind", item.Removed ? "REMOVED" : "UPSERT");
                     insChange.AddBound("@changedAt", changedAt, DbType.DateTimeOffset);
                     await insChange.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 
-                int updated;
-                await using (var updVer = conn.CreateGovernanceCommand(tx, UpdateObjectVersionSql))
+                // The update runs for an unknown id as well: a collation can treat two ids as equal that differ in more than case.
+                var next = new CatalogObjectVersionRow(item.ObjectId, item.ContentHash, currentSeq, item.Removed);
+                if (await WriteVersionAsync(conn, tx, UpdateObjectVersionSql, next, stored?.ObjectId ?? item.ObjectId, ct).ConfigureAwait(false) == 0)
                 {
-                    updVer.AddBound("@contentHash", item.ContentHash);
-                    updVer.AddBound("@seq", currentSeq, DbType.Int64);
-                    updVer.AddBound("@removed", item.Removed, DbType.Boolean);
-                    updVer.AddBound("@objectId", item.ObjectId);
-                    updated = await updVer.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    await WriteVersionAsync(conn, tx, InsertObjectVersionSql, next, storedId: null, ct).ConfigureAwait(false);
                 }
 
-                if (updated == 0)
-                {
-                    await using var insVer = conn.CreateGovernanceCommand(tx, InsertObjectVersionSql);
-                    insVer.AddBound("@objectId", item.ObjectId);
-                    insVer.AddBound("@contentHash", item.ContentHash);
-                    insVer.AddBound("@seq", currentSeq, DbType.Int64);
-                    insVer.AddBound("@removed", item.Removed, DbType.Boolean);
-                    await insVer.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
+                versions[item.ObjectId] = [next];
             }
 
             await _session.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -134,6 +156,22 @@ ORDER BY seq ASC";
             await _session.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static async Task<int> WriteVersionAsync(
+        DbConnection conn, DbTransaction tx, string sql, CatalogObjectVersionRow row, string? storedId, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateGovernanceCommand(tx, sql);
+        cmd.AddBound("@objectId", row.ObjectId);
+        cmd.AddBound("@contentHash", row.ContentHash);
+        cmd.AddBound("@seq", row.Seq, DbType.Int64);
+        cmd.AddBound("@removed", row.Removed, DbType.Boolean);
+        if (storedId is not null)
+        {
+            cmd.AddBound("@storedId", storedId);
+        }
+
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(

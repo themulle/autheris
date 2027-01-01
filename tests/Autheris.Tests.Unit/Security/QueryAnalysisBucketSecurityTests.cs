@@ -22,6 +22,7 @@ using NSubstitute;
 using Shouldly;
 using StackExchange.Redis;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 [Trait("Category", "Security")]
 public sealed class QueryAnalysisBucketSecurityTests
@@ -119,6 +120,7 @@ public sealed class QueryAnalysisBucketSecurityTests
         var analysisService = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             auditRepo,
             gatewayOptions: Options.Create(new GatewayOptions()),
             clientTierResolver: tierResolver,

@@ -45,6 +45,7 @@ public sealed class DbtSyncDisplayNameAndOrphanTests
             null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             new InMemoryAuditWriter());
         return (service, repo);
     }

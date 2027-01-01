@@ -62,6 +62,7 @@ public sealed class DbtSyntheticSamplesProvenanceTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: new RecordingAuditRepo(),
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             auditWriter: auditWriter,
             notificationDispatcher: notifications);
 

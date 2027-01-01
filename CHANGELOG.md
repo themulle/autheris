@@ -33,6 +33,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
   deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
 - Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
+- The first dbt sync after the upgrade adds the columns that the manifest declares and that existing tables did not have yet, and opens a
+  connection to their sources for it, also in a dry run (#2082). They are masked until somebody decides about them, and a table with such a column
+  is refused by Envoy `ext_authz`, which cannot mask, until all its new columns are decided. `SELECT *`, exports and the GraphQL
+  schema get the new columns. Run the sync with `?dryRun=true` first and check `addedColumns`, or with `?addColumns=false` to add none. In a
+  rolling upgrade, run the sync only after every replica runs this version: an older one treats the mask as an ordinary one. Before a rollback to
+  3.5.0, decide about all new columns: that version shows a column that is still undecided to everybody with an unmask grant on the table.
 - Semantic models that an import hides (no `product_owner`, `visibility: hidden`, an unresolved base table) disappear from the catalog of users with
   the next import. An import that finds the reason gone shows the model again.
 
@@ -47,6 +53,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `GET /api/v1/admin/authz/migration-report?section=class-reads` lists per table and container who reads by the class and what a grant to the
   employee groups would not cover, for administrators and security auditors. The answer says since when counts exist and what is not counted
   ([runbook 4.ak9](docs/operations-runbook.md#4ak9-reads-that-only-the-protection-class-allows)).
+- The dbt sync adds columns that the manifest declares for an existing table, when the source has them (#2082). The result lists them in
+  `addedColumns` and all others, with a reason, in `skippedColumns`, also in a dry run. An added column is masked in the same write until a
+  governance import or a steward decides about it, whatever grants exist on the table. Tables of delegated sources get no columns, and
+  `?addColumns=false` turns it off. A table that Autheris has granted in Unity Catalog gets only columns that the manifest or the governance file
+  declares protected, which withdraws the grants. The governance import lists the columns whose mask it removed in `releasedColumns`
+  ([dbt integration](docs/extensions/dbt-integration-guide.md#new-columns-of-existing-tables)).
+- The dbt governance import says in `unknownColumns` why it does not find a protected column: `COLUMN_AWAITS_SYNC`, `COLUMN_UNKNOWN`,
+  `COLUMN_UNVERIFIED`, `COLUMN_NOT_SYNCED` or `COLUMN_REGISTERED`. Its dry run accepts a column that the next sync adds (#2082).
 
 ### Changed
 - A request whose row policy cannot be evaluated without the database of the source is refused with 403 instead of returning nothing (#2066): a
@@ -63,6 +77,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When memory for finished statement results is needed, results that nobody fetches any longer are released before those of a large account that is in use.
 - `autheris_usage_allow_without_grant_total` no longer counts reads of tables that the protection class allows (a procedure without a grant still
   counts), and `GET /api/v1/usage/grants/invalid` no longer contains them.
+- Query analysis of a GraphQL query, a table set or a procedure for an administrator or an approver without read access to a table asks for the
+  missing grant (`READ`) instead of answering `ALLOWED` (#2080). The columns are still checked by name and listed with the level `DENY`.
 
 ### Fixed
 - Conditional requests whose `If-Match` or `If-None-Match` value holds bytes above ASCII are answered by the endpoint instead of an empty 400 (#2083).
@@ -94,6 +110,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The log names the tables of a statement that failed with `SQL_TYPE_MISMATCH`, and the start warns about two more settings without effect
   (`PreAuthIpRateLimit:QueueLimit`, `Webhooks:Subscriptions:*:PropagateTraceContext`).
 - The runbook query for row filters that do not fit their column finds column types in capital letters on SQL Server with a case-sensitive collation.
+- Query analysis, the SQL dry run (`"dryRun": true`) and MCP `analyze_query` report the access level that the execution applies (#2080). Unmask
+  grants, pattern grants, owner grants, protection classes and access profiles count, also with `targetScope`, so a statement that returns clear
+  values gets `ALLOWED`. So does a statement that returns masked columns; the dry run and `analyze_query` name them in `maskedColumns`.
+  In the full analysis `isFullyAuthorized` can therefore be true while `maskedColumnExceptions` has entries; those have `isRequired: false`.
+- The external catalog change feed keeps one version per table regardless of the case of its name (#2081). A table whose stored name changed only
+  in case no longer gets a change entry every minute, and rows that exist twice are merged at the next sweep without an entry in the feed.
 
 ## [3.5.0] - 2026-12-26
 

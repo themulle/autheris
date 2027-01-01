@@ -317,6 +317,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
             null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: new InMemoryAuditLogRepository(),
+            columnProbe: FakeSourceColumnProbe.Unavailable,
             auditWriter: auditWriter,
             ownershipRepo: ownershipRepo);
 

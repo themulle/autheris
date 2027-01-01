@@ -153,6 +153,7 @@ public sealed class QueryAnalysisTargetScopeTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             new InMemoryAuditLogRepository(),
             gatewayOptions: opts,
             costAnalysisEngine: engine,

@@ -352,6 +352,7 @@ public sealed class DiscoveryArtifactServingTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: new NoopAuditLogRepository(),
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             auditWriter: audit,
             discoveryOptions: Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { MaxSampleRows = 2 } }));
 

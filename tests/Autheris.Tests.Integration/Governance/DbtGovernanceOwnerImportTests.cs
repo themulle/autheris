@@ -56,7 +56,7 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
         new(
             Substitute.For<IDbtProposalRepository>(), _repo, Substitute.For<ILineageGraphStore>(), null, Options.Create(new GatewayOptions()), null, null, null, null, null, null,
             NullLogger<DbtMetadataIngestionService>.Instance,
-            audit ?? _repo);
+            audit ?? _repo, Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable);
 
     private static string Payload(TableIdentifier t, string ownersJson, string extra = "") =>
         $$$"""{"classifications":[{"database":"{{{t.Domain}}}","schema":"{{{t.Schema}}}","table":"{{{t.TableName}}}"{{{extra}}}{{{(ownersJson.Length == 0 ? "" : "," + ownersJson)}}}}]}""";

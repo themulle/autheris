@@ -624,6 +624,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
             testTargetMap: null,
             logger,
             new NullAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: withGovernanceRepository ? domainRepo : null,

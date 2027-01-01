@@ -23,6 +23,7 @@ public static class DataApiServiceExtensions
         services.AddGatewayAnalyticsServices();
         services.AddScoped<IGovernedDataQueryService, GovernedDataQueryService>();
         services.TryAddSingleton<Autheris.Application.DataSources.Relations.ICrossSourceRowReader, Autheris.Application.DataSources.Relations.GovernedCrossSourceRowReader>();
+        services.TryAddSingleton<Autheris.Application.DataSources.ISourceColumnProbe, Autheris.Application.DataSources.SourceColumnProbe>();
         services.TryAddScoped<Autheris.Application.DataSources.Relations.ICrossSourceRelationResolver, Autheris.Application.DataSources.Relations.CrossSourceRelationResolver>();
         services.TryAddSingleton<Autheris.Application.DataSources.Changes.IChangeVersionProvider, Autheris.Application.DataSources.Changes.NoChangeLogVersionProvider>();
         // The key every other cursor is derived from, so a token of one replica is valid on all of them and after a restart.

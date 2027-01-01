@@ -224,7 +224,7 @@ public sealed partial class TableAccessPolicy
     internal IContainerOwnership? OwnershipRepository => _ownershipRepository;
 
     private async Task<TableAccessDecision> DecideCoreAsyncInternal(TableAccessQuery query, CancellationToken ct) =>
-        AttachTypedMasks(ColumnTypedRowPolicies.Apply((await DecideCoreAsync(query, ct).ConfigureAwait(false)).WithSettledColumns(query.Metadata), query.Metadata), query);
+        AttachTypedMasks(ColumnTypedRowPolicies.Apply(UndecidedColumnRule.Mask((await DecideCoreAsync(query, ct).ConfigureAwait(false)).WithSettledColumns(query.Metadata), query.ColumnPolicy ?? EffectiveColumnPolicy.Of(query.Metadata)), query.Metadata), query);
 
     /// <summary>
     /// The typed masks come from the final column levels, with the catalog rules of the same
@@ -565,7 +565,7 @@ public sealed partial class TableAccessPolicy
     /// The one place that narrows the column levels of a decision after the grants were resolved: <paramref name="denied"/> become Deny and
     /// <paramref name="restrictedToMask"/> lose their Clear, in <see cref="TableAccessDecision.ColumnAccess"/> and every per-cell signature.
     /// </summary>
-    private static TableAccessDecision NarrowColumns(
+    internal static TableAccessDecision NarrowColumns(
         TableAccessDecision decision,
         IReadOnlySet<string>? restrictedToMask,
         IReadOnlySet<string>? denied = null)
