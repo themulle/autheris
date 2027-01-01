@@ -12,6 +12,9 @@ public sealed class SourceColumnProbeRun
     /// <summary>Statements of one import over all sources.</summary>
     public const int MaxStatements = 2_000;
 
+    /// <summary>Statements for one table, so columns that its source never knows do not use up those of the other tables.</summary>
+    public const int MaxStatementsPerTable = 200;
+
     /// <summary>After this many tables in a row without an answer in time, the source is not asked again.</summary>
     public const int MaxTimeoutsInARow = 3;
 

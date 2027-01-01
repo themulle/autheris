@@ -83,7 +83,13 @@ A column that the manifest declares and an existing catalog table does not have 
 
 **What the first sync with new columns changes.** `SELECT *`, exports, data products over `SELECT *` and the GraphQL schema get the added columns, masked. A channel that hands out a whole table unprocessed cannot mask, so Envoy `ext_authz` refuses a table with an undecided column until every new column is decided; the sync cannot see which tables are read that way. Lakehouse tables served as files are not affected: they get no columns (`DATA_SOURCE_NOT_SQL`). Use `?dryRun=true` to see the columns first. With `?addColumns=false` the sync adds none, asks no source and reports every missing column with the reason `NOT_REQUESTED`; everything else of the manifest is applied as usual. The flag accepts exactly one `true` or `false` (default `true`); any other value is `400 INVALID_QUERY`.
 
-**Tables that get no column.** Where a mask would only take the table away from its readers, the sync leaves the table as it is and reports the column: in a source with `EnforcementMode` `Delegated`, which protects its tables itself, and for a table that Autheris has granted in Unity Catalog, because that grant shows the whole physical table with or without a catalog entry for the column. To register the column of a granted table all the same, revoke the provisioned grants and sync again, or upload the definition of the table with the column.
+**Tables of delegated sources.** In a source with `EnforcementMode` `Delegated`, which protects its tables itself, the gateway cannot mask. The sync adds no column there and reports it. If a source is switched to `Delegated` while a column of it is undecided, its table is refused until the column is decided.
+
+**Tables that Autheris has granted in Unity Catalog.** Such a grant shows the whole physical table, also a column the catalog does not know, and any mask withdraws it. So it depends on what is declared for the new column:
+
+- The manifest declares it protected: `meta.sensitivity` or a protection class from `CONFIDENTIAL`, a classification other than `PUBLIC`, or a tag that stands for one of these or for a mask (`email`, `ssn`, `pseudonym`). The sync adds the column masked, and the grants of Autheris on the table are withdrawn, as for a protected column the catalog already knows. A warning names the table.
+- Only the governance file declares it protected (a `masking_rule` or a `sensitivity` from `CONFIDENTIAL`): the governance import registers the column itself, in the same write as the protection, when the source has it. Its type is the `data_type` of the entry, or `string`. The grants are withdrawn.
+- Nobody declares a protection: the column is reported and not added, and the grants stay. To have it added all the same, declare a protection, revoke the grants, or upload the definition of the table with the column.
 
 **The source decides whether the column exists.** Before it adds a column, the sync (dry run included) selects it from the table with a condition that is always false, so the source checks the name and reads no row. This opens a connection to the source and can start a stopped warehouse. The added columns are listed in `addedColumns` (`table`, `column`, `dataType`) with `addedColumnsCount` and `addedColumnsTruncated`, all others in `skippedColumns` (`table`, `column`, `reason`) with `skippedColumnsCount` and `skippedColumnsTruncated` (at most 500 items each). A skipped column does not fail the sync. The next sync asks again, because the source may have the column by then.
 
@@ -92,10 +98,10 @@ A column that the manifest declares and an existing catalog table does not have 
 | `COLUMN_NOT_IN_SOURCE` | The source has no such column in this spelling, for example because of a typing error, or because the release of the source is not deployed yet. |
 | `SOURCE_UNAVAILABLE` | The source could not be reached. It is not asked again in the same sync. |
 | `SOURCE_TIMEOUT` | The source did not answer in time (`CommandTimeoutSeconds`) for this table. Other tables are still asked; after three in a row the source counts as unavailable for the rest of the sync. |
-| `QUESTION_LIMIT` | The sync has sent 2000 statements to its sources. Columns that the source did not know cost the most. |
+| `QUESTION_LIMIT` | The sync has sent 200 statements for this table or 2000 in all. Columns that the source does not know cost the most; remove them from the manifest. |
 | `NOT_REQUESTED` | The sync ran with `addColumns=false`. |
 | `DELEGATED_SOURCE` | The source protects the table itself. |
-| `UNITY_CATALOG_GRANT` | Autheris has granted the table in Unity Catalog. |
+| `UNITY_CATALOG_GRANT` | Autheris has granted the table in Unity Catalog and the manifest declares no protection for the column. |
 | `SOURCE_REFUSED` | The source refused the question (no such table, no permission on the table or on this column, a measure of a metric view), or the column has the name of its table, which some sources read as the whole row. |
 | `DATA_SOURCE_NOT_SQL` | The table is not read through a SQL connection. |
 | `INVALID_IDENTIFIER`, `INVALID_DATA_TYPE` | The name is not a plain SQL identifier of at most 128 characters, or the data type is longer than 256 characters. |
@@ -122,8 +128,10 @@ After the decision the usual rules apply: unmask grants and released columns cou
 | :--- | :--- | :--- | :--- |
 | `COLUMN_AWAITS_SYNC` | The source has the column. The next manifest sync that declares it adds it. | accepted, with a warning; the rest of the entry is checked as if the column existed | refused |
 | `COLUMN_UNKNOWN` | Neither the catalog nor the source has it. | refused | refused |
-| `COLUMN_UNVERIFIED` | The source could not be asked. | refused | refused |
-| `COLUMN_NOT_SYNCED` | The sync adds no columns to this table (see "Tables that get no column"). | refused | refused |
+| `COLUMN_UNVERIFIED` | The source gave no answer; the message says why: not reachable, too slow, no permission, or the limit of statements. | refused | refused |
+| `COLUMN_REGISTERED` | The table is granted in Unity Catalog and the source has the column. The import registers it with its protection. | accepted, with a warning | accepted, with a warning |
+| `COLUMN_NOT_SYNCED` | The table belongs to a delegated source. | refused | refused |
+| `COLUMN_NOT_SYNCED` | The table is granted in Unity Catalog and the entry declares no protection (`"none"`, `false` or a low `sensitivity`). | ignored, with a warning | ignored, with a warning |
 
 So a pipeline needs no special case: change the source, run both dry runs, then the sync, then the governance import. The dry run of the governance import does not know the manifest. If the manifest does not declare the column, the dry run accepts it and the import refuses it; compare `unknownColumns` with `addedColumns` of the dry run of the sync to see that earlier.
 

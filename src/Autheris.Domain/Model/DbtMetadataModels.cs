@@ -314,8 +314,14 @@ public static class DbtUnknownColumnCodes
     /// <summary>The catalog does not have the column and the source could not be asked.</summary>
     public const string Unverified = "COLUMN_UNVERIFIED";
 
-    /// <summary>The catalog does not have the column, and the manifest sync adds no columns to this table.</summary>
+    /// <summary>
+    /// The catalog does not have the column and gets none: the source protects the table itself (refused), or Autheris has granted the table in
+    /// Unity Catalog and the entry declares no protection (ignored).
+    /// </summary>
     public const string NotSynced = "COLUMN_NOT_SYNCED";
+
+    /// <summary>The import registered the column together with its declared protection, because a Unity Catalog grant of Autheris shows it (in dry run: would register).</summary>
+    public const string Registered = "COLUMN_REGISTERED";
 }
 
 /// <summary>Catalog entry whose recorded <c>dbt_unique_id</c> was rebound to a renamed dbt model or source (in dry run: would be rebound).</summary>
@@ -373,7 +379,7 @@ public static class DbtSyncSkipReasons
     /// <summary>Column: the source protects the table itself, so the gateway could not mask the column.</summary>
     public const string DelegatedSource = "DELEGATED_SOURCE";
 
-    /// <summary>Column: Autheris granted the table in Unity Catalog, and a masked column would withdraw the grant.</summary>
+    /// <summary>Column: Autheris granted the table in Unity Catalog, and the manifest declares no protection for the column that would end the grant.</summary>
     public const string UnityCatalogGrant = "UNITY_CATALOG_GRANT";
 }
 

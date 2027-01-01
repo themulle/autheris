@@ -13,10 +13,15 @@ public sealed class FakeSourceColumnProbe(SourceColumnProbeStatus status, params
 
     public List<IReadOnlyCollection<string>> Questions { get; } = [];
 
-    public Task<SourceColumnProbeResult> ProbeAsync(TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, CancellationToken ct = default)
+    public Task<SourceColumnProbeResult> ProbeAsync(TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, bool evenIfGranted = false, CancellationToken ct = default)
     {
         Questions.Add(columns);
+        if (status == SourceColumnProbeStatus.GrantedInUnityCatalog && !evenIfGranted)
+        {
+            return Task.FromResult(SourceColumnProbeResult.None(status));
+        }
+
         return Task.FromResult(new SourceColumnProbeResult(
-            status, columns.Where(c => known.Contains(c, StringComparer.Ordinal)).ToHashSet(StringComparer.OrdinalIgnoreCase)));
+            evenIfGranted ? SourceColumnProbeStatus.Answered : status, columns.Where(c => known.Contains(c, StringComparer.Ordinal)).ToHashSet(StringComparer.OrdinalIgnoreCase)));
     }
 }

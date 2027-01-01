@@ -130,6 +130,7 @@ public sealed class SourceColumnProbeTests
         var run = new SourceColumnProbeRun();
 
         (await probe.ProbeAsync(table, ["note"], run)).Status.ShouldBe(expected);
+        (await probe.ProbeAsync(table, ["note"], run, evenIfGranted: true)).Known.ShouldBe(["note"]);
 
         // Another table of the same source is asked as always.
         var other = table with { Identifier = new TableIdentifier("sales", "dbo", "returns") };
@@ -171,18 +172,22 @@ public sealed class SourceColumnProbeTests
     }
 
     [Fact]
-    public async Task Statements_of_a_run_are_limited_over_all_tables()
+    public async Task Statements_are_limited_per_table_and_over_all_tables()
     {
         var source = new Source("id", "fine");
         var run = new SourceColumnProbeRun();
-        var unknown = Enumerable.Range(0, 900).Select(i => $"c{i}").ToList();
+        List<string> columns = ["fine", .. Enumerable.Range(0, 900).Select(i => $"c{i}")];
 
-        (await Probe(source).ProbeAsync(Table(), ["fine", .. unknown], run)).Status.ShouldBe(SourceColumnProbeStatus.Answered);
-        var second = await Probe(source).ProbeAsync(Table(), ["fine", .. unknown], run);
+        for (var table = 1; table * SourceColumnProbeRun.MaxStatementsPerTable <= SourceColumnProbeRun.MaxStatements; table++)
+        {
+            var answer = await Probe(source).ProbeAsync(Table(), columns, run);
+            (answer.Status, source.Statements).ShouldBe((SourceColumnProbeStatus.LimitReached, table * SourceColumnProbeRun.MaxStatementsPerTable));
+            answer.Known.ShouldBe(["fine"]);
+        }
 
-        second.Status.ShouldBe(SourceColumnProbeStatus.LimitReached);
-        second.Known.ShouldBe(["fine"]);
+        (await Probe(source).ProbeAsync(Table(), ["fine"], run)).Status.ShouldBe(SourceColumnProbeStatus.LimitReached);
         source.Statements.ShouldBe(SourceColumnProbeRun.MaxStatements);
+        (await Probe(source).ProbeAsync(Table(), ["fine"], new())).Known.ShouldBe(["fine"]);
     }
 
     [Fact]

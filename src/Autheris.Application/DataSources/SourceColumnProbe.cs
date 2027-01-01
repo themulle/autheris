@@ -22,10 +22,11 @@ public interface ISourceColumnProbe
 {
     /// <summary>
     /// The names of <paramref name="columns"/> the source can read from the table, in the spelling a governed read uses. A source that does not
-    /// answer never fails the import: the result says so. <paramref name="run"/> is one per import.
+    /// answer never fails the import: the result says so. <paramref name="run"/> is one per import. A table that Autheris has granted in Unity
+    /// Catalog is asked only with <paramref name="evenIfGranted"/>, for columns whose protection is to end that grant.
     /// </summary>
     Task<SourceColumnProbeResult> ProbeAsync(
-        TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, CancellationToken ct = default);
+        TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, bool evenIfGranted = false, CancellationToken ct = default);
 }
 
 public enum SourceColumnProbeStatus
@@ -45,15 +46,15 @@ public enum SourceColumnProbeStatus
     /// <summary>No answer in time. Other tables of the source can still be asked.</summary>
     TimedOut,
 
-    /// <summary>The import has used up its statements (<see cref="SourceColumnProbeRun.MaxStatements"/>).</summary>
+    /// <summary>The table or the import has used up its statements (<see cref="SourceColumnProbeRun"/>).</summary>
     LimitReached,
 
     /// <summary>The source protects its tables itself and the gateway masks nothing there, so a masked column would close the table.</summary>
     Delegated,
 
     /// <summary>
-    /// Autheris has granted the table in Unity Catalog. The grant shows the whole physical table, so the mask of a new column would protect
-    /// nothing there; it would only withdraw the grant.
+    /// Autheris has granted the table in Unity Catalog. The grant shows the whole physical table, and any mask withdraws it. That is right for
+    /// a column somebody protects, but not for one that nobody has said anything about.
     /// </summary>
     GrantedInUnityCatalog
 }
@@ -77,7 +78,7 @@ public sealed partial class SourceColumnProbe(
     private const int MaxColumnsPerStatement = 200;
 
     public async Task<SourceColumnProbeResult> ProbeAsync(
-        TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, CancellationToken ct = default)
+        TableMetadata table, IReadOnlyCollection<string> columns, SourceColumnProbeRun run, bool evenIfGranted = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(columns);
@@ -99,7 +100,7 @@ public sealed partial class SourceColumnProbe(
         }
 
         var (name, connection) = configured.FirstOrDefault(c => string.Equals(c.Key, table.Identifier.Domain, StringComparison.OrdinalIgnoreCase));
-        if (name is not null && await IsGrantedInUnityCatalogAsync(table, name, connection.Databricks, run, ct).ConfigureAwait(false))
+        if (!evenIfGranted && name is not null && await IsGrantedInUnityCatalogAsync(table, name, connection.Databricks, run, ct).ConfigureAwait(false))
         {
             return SourceColumnProbeResult.None(SourceColumnProbeStatus.GrantedInUnityCatalog);
         }
@@ -188,7 +189,7 @@ public sealed partial class SourceColumnProbe(
 
     private async Task<Answer> SelectAsync(Question question, IReadOnlyList<string> columns, CancellationToken ct)
     {
-        if (!question.Run.TryTakeStatement())
+        if (question.Statements++ >= SourceColumnProbeRun.MaxStatementsPerTable || !question.Run.TryTakeStatement())
         {
             return Answer.LimitReached;
         }
@@ -260,6 +261,8 @@ public sealed partial class SourceColumnProbe(
         public HashSet<string> Known { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public HashSet<string> Refused { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public int Statements { get; set; }
 
         /// <summary>Whether a statement over the key column was accepted.</summary>
         public bool IsReadable { get; set; }

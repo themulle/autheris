@@ -10,12 +10,16 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.DataSources;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Shouldly;
 using Xunit;
@@ -172,6 +176,24 @@ public sealed class DbtNewColumnsPostgreSqlTests : IAsyncLifetime
     }
 
     [RequiresContainerRuntimeFact]
+    public async Task Governance_import_registers_a_protected_column_of_a_table_granted_in_unity_catalog()
+    {
+        await ExecuteSourceAsync($"ALTER TABLE public.orders ADD COLUMN customer_note TEXT; UPDATE public.orders SET customer_note = '{Secret}'");
+        using var granted = CreateHost(b => b.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<ISourceColumnProbe>(
+            new FakeSourceColumnProbe(SourceColumnProbeStatus.GrantedInUnityCatalog, "customer_note")))));
+
+        (await SyncAsync(Manifest("id", "amount", "customer_note"), host: granted)).GetProperty("skippedColumns")[0].GetProperty("reason").GetString().ShouldBe("UNITY_CATALOG_GRANT");
+        var (status, body) = await GovernAsync(Governance("customer_note", """{ "sensitivity": "HIGH", "data_type": "text" }"""), host: granted);
+
+        status.ShouldBe(HttpStatusCode.OK, body.ToString());
+        body.GetProperty("unknownColumns")[0].GetProperty("code").GetString().ShouldBe("COLUMN_REGISTERED");
+        var table = await TableAsync();
+        table.Columns.Single(c => c.ColumnName == "customer_note").DataType.ShouldBe("text");
+        table.ColumnMaskingRules["customer_note"].AwaitingDecision.ShouldBeFalse();
+        table.ColumnClassifications.ShouldContainKey("customer_note");
+    }
+
+    [RequiresContainerRuntimeFact]
     public async Task Source_that_cannot_be_reached_adds_nothing_and_says_so()
     {
         using var unreachable = CreateHost(b => b.UseSetting(
@@ -233,9 +255,9 @@ public sealed class DbtNewColumnsPostgreSqlTests : IAsyncLifetime
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private async Task<(HttpStatusCode Status, JsonElement Body)> GovernAsync(string payload, bool dryRun = false)
+    private async Task<(HttpStatusCode Status, JsonElement Body)> GovernAsync(string payload, bool dryRun = false, WebApplicationFactory<Program>? host = null)
     {
-        var response = await Admin().PostAsync($"/api/v1/integrations/dbt/governance{(dryRun ? "?dryRun=true" : string.Empty)}", new StringContent(payload, Encoding.UTF8, "application/json"));
+        var response = await Admin(host).PostAsync($"/api/v1/integrations/dbt/governance{(dryRun ? "?dryRun=true" : string.Empty)}", new StringContent(payload, Encoding.UTF8, "application/json"));
         return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
     }
 

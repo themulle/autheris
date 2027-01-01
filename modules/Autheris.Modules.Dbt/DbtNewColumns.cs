@@ -12,23 +12,26 @@ using Autheris.Domain.Model;
 /// <summary>
 /// The columns of one sync run that the manifest declares and an existing catalog table does not have. A column is added when its source
 /// knows it, always together with the mask of an undecided column (<see cref="MaskingRule.ForUndecidedColumn"/>) in the same catalog write;
-/// every other one is reported with a fixed reason. With <paramref name="add"/> false none is added and no source is asked.
+/// every other one is reported with a fixed reason. A table that Autheris has granted in Unity Catalog takes only columns that the manifest
+/// declares protected, which ends the grant (<see cref="DbtColumnAnswers"/>). With <paramref name="add"/> false none is added and no source is asked.
 /// </summary>
 internal sealed class DbtNewColumns(ISourceColumnProbe probe, bool add = true)
 {
     private const int MaxReported = 500;
     private const int MaxAddedPerRun = 10_000;
-    private const int MaxDataTypeLength = 256;
+    internal const int MaxDataTypeLength = 256;
 
     private readonly SourceColumnProbeRun _run = new();
     private readonly List<DbtSyncAddedColumn> _added = [];
     private readonly List<DbtSyncSkippedColumn> _skipped = [];
     private int _addedTotal;
+    private readonly List<string> _endedGrants = [];
     private int _skippedTotal;
+    private int _skippedByGrant;
 
     /// <summary><paramref name="table"/> with the new columns of <paramref name="model"/>; the same instance when there are none.</summary>
     public async Task<TableMetadata> AddAsync(
-        TableMetadata table, DbtModelDefinition model, IReadOnlyDictionary<string, MetricViewColumnRole?> roles, CancellationToken ct)
+        TableMetadata table, DbtModelDefinition model, IReadOnlyDictionary<string, MetricViewColumnRole?> roles, IReadOnlySet<string> activeCodes, CancellationToken ct)
     {
         var missing = Missing(table, model.Columns.Values.Select(static c => c.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var declared = model.Columns.Values.Where(c => missing.Remove(c.Name)).ToList();
@@ -61,12 +64,15 @@ internal sealed class DbtNewColumns(ISourceColumnProbe probe, bool add = true)
             return table;
         }
 
-        var answer = await probe.ProbeAsync(table, candidates.ConvertAll(static c => c.Name), _run, ct).ConfigureAwait(false);
+        var isProtected = candidates.ToDictionary(static c => c.Name, c => DbtCatalogPrivacyMeta.DeclaresProtection(c, activeCodes), StringComparer.OrdinalIgnoreCase);
+        var answers = await DbtColumnAnswers.AskAsync(probe, table, isProtected.Keys, c => isProtected[c], _run, ct).ConfigureAwait(false);
         var columns = new List<TableColumn>();
         foreach (var column in candidates)
         {
+            var answer = answers.For(column.Name);
             if (!answer.Known.Contains(column.Name))
             {
+                _skippedByGrant += answer.Status == SourceColumnProbeStatus.GrantedInUnityCatalog ? 1 : 0;
                 Skip(table, column.Name, answer.Refused.Contains(column.Name) ? DbtSyncSkipReasons.SourceRefused : answer.Status switch
                 {
                     SourceColumnProbeStatus.Answered => DbtSyncSkipReasons.ColumnNotInSource,
@@ -91,6 +97,11 @@ internal sealed class DbtNewColumns(ISourceColumnProbe probe, bool add = true)
             }
         }
 
+        if (answers.IsGranted && columns.Count > 0)
+        {
+            _endedGrants.Add(DbtIdentifierSanitizer.ForLog(table.Identifier.ToString()));
+        }
+
         return With(table, columns);
     }
 
@@ -103,10 +114,27 @@ internal sealed class DbtNewColumns(ISourceColumnProbe probe, bool add = true)
         SkippedColumnsCount = _skippedTotal,
         SkippedColumns = _skipped,
         SkippedColumnsTruncated = _skippedTotal > _skipped.Count,
-        Warnings = _skippedTotal == 0
-            ? result.Warnings
-            : [.. result.Warnings, $"{_skippedTotal} column(s) of the manifest are not in the catalog and were not added; see skippedColumns."]
+        Warnings = [.. result.Warnings, .. Notes()]
     };
+
+    private IEnumerable<string> Notes()
+    {
+        foreach (var table in _endedGrants)
+        {
+            yield return $"Table '{table}': new columns with a declared protection were added; the Unity Catalog grants of Autheris on the table are withdrawn.";
+        }
+
+        if (_skippedTotal > 0)
+        {
+            yield return $"{_skippedTotal} column(s) of the manifest are not in the catalog and were not added; see skippedColumns.";
+        }
+
+        if (_skippedByGrant > 0)
+        {
+            yield return $"{_skippedByGrant} of them belong to tables that Autheris has granted in Unity Catalog, which shows them to everybody with the grant. " +
+                "To have such a column added, declare its protection in the manifest or in the governance file (this withdraws the grants of the table), or revoke the grants.";
+        }
+    }
 
     /// <summary>The names the table has no column for, compared without regard to case, each once.</summary>
     internal static List<string> Missing(TableMetadata table, IEnumerable<string> names)

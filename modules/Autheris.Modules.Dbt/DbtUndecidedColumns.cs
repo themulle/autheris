@@ -41,7 +41,7 @@ internal sealed class DbtUndecidedColumns(TableMetadata table)
         {
             rules[column.ColumnName] = rule with { AwaitingDecision = false };
         }
-        else if (IsReleased(payload) ||
+        else if (DeclaresNoRule(payload) ||
                  (payload.TryGetProperty("sensitivity", out var declared) && declared.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(declared.GetString())))
         {
             rules.Remove(column.ColumnName);
@@ -49,7 +49,8 @@ internal sealed class DbtUndecidedColumns(TableMetadata table)
         }
     }
 
-    private static bool IsReleased(JsonElement payload) =>
+    /// <summary>An explicit "no rule": <c>"none"</c> or <c>false</c>.</summary>
+    internal static bool DeclaresNoRule(JsonElement payload) =>
         payload.TryGetProperty("masking_rule", out var rule) &&
         (rule.ValueKind == JsonValueKind.False ||
          (rule.ValueKind == JsonValueKind.String && string.Equals(rule.GetString()?.Trim(), "none", StringComparison.OrdinalIgnoreCase)));

@@ -55,12 +55,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([runbook 4.ak9](docs/operations-runbook.md#4ak9-reads-that-only-the-protection-class-allows)).
 - The dbt sync adds columns that the manifest declares for an existing table, when the source has them (#2082). The result lists them in
   `addedColumns` and all others, with a reason, in `skippedColumns`, also in a dry run. An added column is masked in the same write until a
-  governance import or a steward decides about it, whatever grants exist on the table. Tables of delegated sources and tables that Autheris has
-  granted in Unity Catalog get no columns, and `?addColumns=false` turns it off. The governance import lists the columns whose mask it removed in
-  `releasedColumns`
+  governance import or a steward decides about it, whatever grants exist on the table. Tables of delegated sources get no columns, and
+  `?addColumns=false` turns it off. A table that Autheris has granted in Unity Catalog gets only columns that the manifest or the governance file
+  declares protected, which withdraws the grants. The governance import lists the columns whose mask it removed in `releasedColumns`
   ([dbt integration](docs/extensions/dbt-integration-guide.md#new-columns-of-existing-tables)).
 - The dbt governance import says in `unknownColumns` why it does not find a protected column: `COLUMN_AWAITS_SYNC`, `COLUMN_UNKNOWN`,
-  `COLUMN_UNVERIFIED` or `COLUMN_NOT_SYNCED`. Its dry run accepts a column that the next sync adds (#2082).
+  `COLUMN_UNVERIFIED`, `COLUMN_NOT_SYNCED` or `COLUMN_REGISTERED`. Its dry run accepts a column that the next sync adds (#2082).
 
 ### Changed
 - A request whose row policy cannot be evaluated without the database of the source is refused with 403 instead of returning nothing (#2066): a
@@ -113,6 +113,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Query analysis, the SQL dry run (`"dryRun": true`) and MCP `analyze_query` report the access level that the execution applies (#2080). Unmask
   grants, pattern grants, owner grants, protection classes and access profiles count, also with `targetScope`, so a statement that returns clear
   values gets `ALLOWED`. So does a statement that returns masked columns; the dry run and `analyze_query` name them in `maskedColumns`.
+  In the full analysis `isFullyAuthorized` can therefore be true while `maskedColumnExceptions` has entries; those have `isRequired: false`.
 - The external catalog change feed keeps one version per table regardless of the case of its name (#2081). A table whose stored name changed only
   in case no longer gets a change entry every minute, and rows that exist twice are merged at the next sweep without an entry in the feed.
 

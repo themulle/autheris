@@ -244,7 +244,7 @@ public sealed class DbtSyncNewColumnsTests
     [InlineData(SourceColumnProbeStatus.Answered, "other", DbtUnknownColumnCodes.Unknown, false)]
     [InlineData(SourceColumnProbeStatus.Unavailable, "customer_note_", DbtUnknownColumnCodes.Unverified, false)]
     [InlineData(SourceColumnProbeStatus.Delegated, "", DbtUnknownColumnCodes.NotSynced, false)]
-    [InlineData(SourceColumnProbeStatus.GrantedInUnityCatalog, "", DbtUnknownColumnCodes.NotSynced, false)]
+    [InlineData(SourceColumnProbeStatus.GrantedInUnityCatalog, "", DbtUnknownColumnCodes.Unknown, false)]
     public async Task Governance_dry_run_tells_a_column_of_the_next_sync_from_an_unknown_one(SourceColumnProbeStatus status, string known, string code, bool passes)
     {
         var env = new Env(new FakeSourceColumnProbe(status, known));
@@ -261,6 +261,112 @@ public sealed class DbtSyncNewColumnsTests
         applied.UnknownColumns.ShouldHaveSingleItem().Code.ShouldBe(code);
         env.Tables.UpsertCalls.ShouldBe(0);
     }
+
+    [Theory]
+    [InlineData("""{ "sensitivity": "CONFIDENTIAL" }""", true)]
+    [InlineData("""{ "classification": "SECRET" }""", true)]
+    [InlineData("""{ "pii": true }""", true)]
+    [InlineData("""{ "sensitivity": "INTERNAL", "classification": "PUBLIC" }""", false)]
+    [InlineData("{}", false)]
+    public async Task Granted_table_takes_only_a_new_column_that_the_manifest_protects(string meta, bool added)
+    {
+        var env = new Env(Granted("customer_note"));
+
+        var result = await env.SyncAsync(meta, ("customer_note", "text"));
+
+        result.AddedColumnsCount.ShouldBe(added ? 1 : 0);
+        env.Table.ColumnMaskingRules.ContainsKey("customer_note").ShouldBe(added);
+        if (added)
+        {
+            env.Rule("customer_note").AwaitingDecision.ShouldBeTrue();
+            result.Warnings.ShouldContain(w => w.Contains("sales.dbo.orders", StringComparison.Ordinal) && w.Contains("withdrawn", StringComparison.Ordinal));
+        }
+        else
+        {
+            result.SkippedColumns.ShouldHaveSingleItem().Reason.ShouldBe(DbtSyncSkipReasons.UnityCatalogGrant);
+            result.Warnings.ShouldContain(w => w.Contains("declare its protection", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task Protected_column_of_a_granted_table_does_not_bring_the_others_along()
+    {
+        var env = new Env(Granted("a", "b_email"));
+
+        var result = await env.SyncAsync(false, null, Caller, ("a", "text"), ("b_email", "text"));
+        result.AddedColumnsCount.ShouldBe(0, "a name declares nothing");
+
+        env.Tags = """["email"]""";
+        (await env.SyncAsync(("b_email", "text"))).AddedColumns.ShouldHaveSingleItem().Column.ShouldBe("b_email");
+        env.Tags = "[]";
+        (await env.SyncAsync(("a", "text"), ("b_email", "text"))).SkippedColumns.ShouldHaveSingleItem().Column.ShouldBe("a");
+    }
+
+    [Theory]
+    [InlineData("""{ "masking_rule": "MASK_EMAIL", "data_type": "varchar(50)" }""", "MASK_EMAIL", "varchar(50)")]
+    [InlineData("""{ "sensitivity": "HIGH" }""", "REDACT", "string")]
+    public async Task Governance_import_registers_a_protected_column_of_a_granted_table_in_one_write(string declaration, string rule, string type)
+    {
+        var env = new Env(Granted("customer_note"));
+
+        var dryRun = await env.GovernAsync(declaration, dryRun: true);
+        dryRun.Success.ShouldBeTrue(dryRun.ErrorMessage);
+        env.Tables.UpsertCalls.ShouldBe(0);
+
+        var result = await env.GovernAsync(declaration);
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+        result.UnknownColumns.ShouldBe([new DbtUnknownColumn("sales.dbo.orders", "customer_note", DbtUnknownColumnCodes.Registered)]);
+        result.UnknownColumns.ShouldBe(dryRun.UnknownColumns);
+        result.ReleasedColumns.ShouldBeEmpty();
+        var write = env.Tables.UpsertedTables.ShouldHaveSingleItem();
+        write.Columns.Single(c => c.ColumnName == "customer_note").DataType.ShouldBe(type);
+        (write.ColumnMaskingRules["customer_note"].RuleType, write.ColumnMaskingRules["customer_note"].AwaitingDecision).ShouldBe((rule, false));
+    }
+
+    [Theory]
+    [InlineData("""{ "masking_rule": "none" }""")]
+    [InlineData("""{ "masking_rule": false, "sensitivity": "INTERNAL" }""")]
+    public async Task Governance_import_ignores_an_unprotected_column_of_a_granted_table(string declaration)
+    {
+        var env = new Env(Granted("customer_note"));
+
+        var result = await env.GovernAsync(declaration);
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+        result.UnknownColumns.ShouldHaveSingleItem().Code.ShouldBe(DbtUnknownColumnCodes.NotSynced);
+        result.Warnings.ShouldContain(w => w.Contains("Unity Catalog", StringComparison.Ordinal));
+        env.Table.Columns.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("0")]
+    [InlineData("""["HASH"]""")]
+    public async Task Masking_rule_of_another_type_is_refused_like_an_unknown_name(string rule)
+    {
+        var env = new Env(FakeSourceColumnProbe.Knowing("customer_note"));
+        await env.SyncAsync(("customer_note", "text"));
+
+        await Should.ThrowAsync<ArgumentException>(() => env.GovernAsync("{ \"masking_rule\": " + rule + ", \"sensitivity\": \"INTERNAL\" }"));
+
+        env.Rule("customer_note").AwaitingDecision.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(SourceColumnProbeStatus.LimitReached, "questions")]
+    [InlineData(SourceColumnProbeStatus.Refused, "permission")]
+    [InlineData(SourceColumnProbeStatus.TimedOut, "in time")]
+    [InlineData(SourceColumnProbeStatus.Unavailable, "reached")]
+    public async Task Governance_import_says_why_the_source_gave_no_answer(SourceColumnProbeStatus status, string reason)
+    {
+        var result = await new Env(new FakeSourceColumnProbe(status)).GovernAsync("""{ "masking_rule": "REDACT" }""");
+
+        result.UnknownColumns.ShouldHaveSingleItem().Code.ShouldBe(DbtUnknownColumnCodes.Unverified);
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain(reason);
+    }
+
+    private static FakeSourceColumnProbe Granted(params string[] known) => new(SourceColumnProbeStatus.GrantedInUnityCatalog, known);
 
     [Fact]
     public async Task Governance_dry_run_checks_the_declared_rule_of_a_column_of_the_next_sync()
@@ -280,6 +386,9 @@ public sealed class DbtSyncNewColumnsTests
 
         /// <summary>The constraints and the meta of the table as a model; without it the manifest declares the table as a source.</summary>
         public (string Constraints, string Meta)? ModelKeys { get; set; }
+
+        /// <summary>The tags of every column in the manifest.</summary>
+        public string Tags { get; set; } = "[]";
 
         public MaskingRule Rule(string column) => Table.ColumnMaskingRules[column];
 
@@ -322,7 +431,7 @@ public sealed class DbtSyncNewColumnsTests
         public async Task<DbtSyncResult> SyncAsync(bool dryRun, string? meta, DbtGovernanceImportCaller caller, params (string Name, string Type)[] columns)
         {
             var declared = string.Join(",", columns.Select(c =>
-                $"{JsonSerializer.Serialize(c.Name)}: {{ \"name\": {JsonSerializer.Serialize(c.Name)}, \"data_type\": {JsonSerializer.Serialize(c.Type)}, \"meta\": {meta ?? "{}"} }}"));
+                $"{JsonSerializer.Serialize(c.Name)}: {{ \"name\": {JsonSerializer.Serialize(c.Name)}, \"data_type\": {JsonSerializer.Serialize(c.Type)}, \"tags\": {Tags}, \"meta\": {meta ?? "{}"} }}"));
             var manifest = "{ \"metadata\": { \"dbt_version\": \"1.8.0\" }, \"nodes\": {}, \"sources\": { \"source.shop.raw.orders\": { \"name\": \"orders\", \"identifier\": \"orders\", "
                 + "\"source_name\": \"raw\", \"database\": \"sales\", \"schema\": \"dbo\", \"resource_type\": \"source\", \"meta\": {}, \"columns\": {" + declared + "} } } }";
             if (ModelKeys is var (constraints, tableMeta))

@@ -788,7 +788,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         Table = updatedTableObj,
                         Columns = updatedColumns
                     };
-                    updatedMetadata = await newColumns.AddAsync(updatedMetadata, model, resolvedRoles, ct).ConfigureAwait(false);
+                    updatedMetadata = await newColumns.AddAsync(updatedMetadata, model, resolvedRoles, activeCodes, ct).ConfigureAwait(false);
 
                     // Intended: the manifest is the source of truth for keys. primary_key / unique constraints, unique tests and meta.indexes replace the stored definition,
                     // and a model that declares no valid key clears it (reported as a warning). Conditional or non-blocking key tests are skipped with a reason.
@@ -1578,6 +1578,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                                 }
 
                                 ApplyMaskingRule(updatedMaskingRules, tableId, col.ColumnName, newRule);
+                            }
+                            else
+                            {
+                                throw new ArgumentException($"Unknown masking rule of type '{mrProp.ValueKind}' on column '{col.ColumnName}'.");
                             }
                         }
                         else if (effectiveReplace)
