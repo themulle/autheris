@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
@@ -396,9 +397,9 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             // CR-10 (D-12): a declarative HTTP table cannot evaluate the row filter nor attest a pushdown. When the filter carries
             // a Virtual Filter predicate this channel (OData, REST, GraphQL) does not federate, so it is denied here, before
             // the upstream is called, not after unauthorized rows were fetched into gateway memory.
-            if (metadata.DataSourceType == DataSourceType.HttpDeclarative && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+            if (metadata.DataSourceType == DataSourceType.HttpDeclarative)
             {
-                EnsureInMemoryFilterIsEnforceable(decision);
+                EffectiveTablePolicy.Of(decision, metadata).EnsureRowsCanBeFiltered();
             }
 
             rawRows = await executor.ExecuteAsync(execContext, ct);
@@ -448,7 +449,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         if (countTotal)
         {
             // The count is only exact when the row filter ran in the same statement (not applied afterwards in memory).
-            bool rowFilterInSql = rlsPushdownAlreadyOccurred || string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql);
+            bool rowFilterInSql = rlsPushdownAlreadyOccurred || !decision.HasRowFilter;
             if (rowFilterInSql && pageItems.TryGetValue(TableQueryItems.TotalCount, out var countObj) && countObj is long count)
             {
                 totalCount = count;
@@ -652,31 +653,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache? _memoryCache;
     private readonly TypedPolicySources? _typedPolicies;
 
-    /// <summary>
-    /// Virtual filters: an in-memory row filter cannot evaluate their subqueries (it would return nothing and look like
-    /// "no data"). Sources that filter in memory refuse the request instead (403 with reason).
-    /// </summary>
-    /// <summary>
-    /// Virtual filters: an in-memory row filter cannot evaluate their subqueries (it would return nothing and look like
-    /// "no data"). Sources that filter in memory refuse the request instead (403 with reason).
-    /// </summary>
-    public static void EnsureInMemoryFilterIsEnforceable(TableAccessDecision decision) =>
-        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(decision);
-
-    public static List<IReadOnlyDictionary<string, object?>> FilterRows(
-        List<IReadOnlyDictionary<string, object?>> rows,
-        string rowFilterSql,
-        TableMetadata metadata,
-        IReadOnlyDictionary<string, object?>? parameters = null) =>
-        InMemoryRowFilterEvaluator.FilterRows(rows, rowFilterSql, metadata, parameters);
-
-    /// <summary>filters by the decision's typed row policy (text only for a decision without one).</summary>
-    public static List<IReadOnlyDictionary<string, object?>> FilterRows(
-        List<IReadOnlyDictionary<string, object?>> rows,
-        TableAccessDecision decision,
-        TableMetadata metadata) =>
-        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rows, decision, metadata);
-
     public async Task<TableAccessDecision> CheckTableAccessAsync(
         ClaimsPrincipal? principal,
         TableIdentifier table,
@@ -793,7 +769,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
 
         await _transportGate.EnsureCatalogSourceAsync(
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table), ct).ConfigureAwait(false);
-        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(decision);
+        EffectiveTablePolicy.Of(decision, table).EnsureRowsCanBeFiltered();
 
         var executor = _dataSourceExecutors?.FirstOrDefault(e => e.SupportedType == table.DataSourceType)
             ?? throw new GatewayNotImplementedException($"No executor is registered for DataSourceType '{table.DataSourceType}'.");

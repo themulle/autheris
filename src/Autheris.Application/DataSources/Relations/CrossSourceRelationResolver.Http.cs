@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Services;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
@@ -31,7 +32,8 @@ public sealed partial class CrossSourceRelationResolver
         var executionService = _executionService
             ?? throw new GatewayNotImplementedException($"No execution service is configured for '{childMetadata.Identifier}'.");
 
-        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(childDecision);
+        var childPolicy = EffectiveTablePolicy.Of(childDecision, childMetadata);
+        childPolicy.EnsureRowsCanBeFiltered();
 
         var groupedByTargetKey = new Dictionary<CompositeKey, List<IReadOnlyDictionary<string, object?>>>();
         int batchesExecuted = 0;
@@ -129,13 +131,8 @@ public sealed partial class CrossSourceRelationResolver
                 rawRows = collected.Where(r => r is not null).SelectMany(r => r!).ToList();
             }
 
-            foreach (var rawRow in rawRows)
+            foreach (var rawRow in childPolicy.FilterRows([.. rawRows]))
             {
-                if (!PassesTargetGovernance(rawRow, childMetadata, childDecision))
-                {
-                    continue;
-                }
-
                 if (!TryExtractKey(rawRow, relation.JoinKeysChild, out var targetKey))
                 {
                     continue;

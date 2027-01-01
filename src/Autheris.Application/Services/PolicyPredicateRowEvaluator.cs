@@ -32,14 +32,30 @@ internal static class PolicyPredicateRowEvaluator
 
     /// <summary>
     /// The in-memory backend of the predicate IR (the SQL backend is <c>PolicyPredicateRenderer</c>). Returns
-    /// <see cref="RowPredicateOutcome.Unsupported"/> (and no rows) when the predicate contains a node or a value comparison this backend
-    /// does not implement; the caller must then deny every row. A row that lacks a column the predicate reads is dropped individually.
+    /// <see cref="RowPredicateOutcome.Unsupported"/> (and no rows) when the predicate contains a node this backend does not implement or compares a
+    /// column with a constant of another type; no row is looked at then. A row that lacks a column the predicate reads, or holds a value there that
+    /// cannot be compared, is dropped individually.
     /// </summary>
     public static RowPredicateOutcome TryFilter(
         List<IReadOnlyDictionary<string, object?>> rows,
         PolicyPredicate predicate,
         TableMetadata metadata,
-        out List<IReadOnlyDictionary<string, object?>> kept)
+        out List<IReadOnlyDictionary<string, object?>> kept) => TryFilter(rows, predicate, metadata, out kept, []);
+
+    /// <param name="rows">The rows as the source returned them.</param>
+    /// <param name="predicate">The row policy.</param>
+    /// <param name="metadata">The catalog entry.</param>
+    /// <param name="kept">The rows for which the predicate is TRUE.</param>
+    /// <param name="undecided">
+    /// Counts, per column, the rows left out because a value of the row does not fit the column and so cannot be compared. For an unsupported
+    /// predicate it names the column whose comparison does not fit, when there is one.
+    /// </param>
+    public static RowPredicateOutcome TryFilter(
+        List<IReadOnlyDictionary<string, object?>> rows,
+        PolicyPredicate predicate,
+        TableMetadata metadata,
+        out List<IReadOnlyDictionary<string, object?>> kept,
+        Dictionary<string, int> undecided)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(predicate);
@@ -55,14 +71,19 @@ internal static class PolicyPredicateRowEvaluator
             Validate(context.Predicate.Expression, context);
             foreach (var row in rows)
             {
-                if (Passes(row, context))
+                if (Passes(row, context, undecided))
                 {
                     kept.Add(row);
                 }
             }
         }
-        catch (UnsupportedPredicateException)
+        catch (UnsupportedPredicateException ex)
         {
+            if (ex.Column is { } column)
+            {
+                undecided[column] = 0;
+            }
+
             kept = [];
             return RowPredicateOutcome.Unsupported;
         }
@@ -84,7 +105,7 @@ internal static class PolicyPredicateRowEvaluator
         try
         {
             Validate(context.Predicate.Expression, context);
-            return Passes(row, context);
+            return Passes(row, context, []);
         }
         catch (UnsupportedPredicateException)
         {
@@ -118,9 +139,10 @@ internal static class PolicyPredicateRowEvaluator
         return columns;
     }
 
-    private static bool Passes(IReadOnlyDictionary<string, object?> row, Context context)
+    private static bool Passes(IReadOnlyDictionary<string, object?> row, Context context, Dictionary<string, int> undecided)
     {
         context.Row = row;
+        context.LastColumn = null;
         try
         {
             return Evaluate(context.Predicate.Expression, context) is true;
@@ -128,12 +150,23 @@ internal static class PolicyPredicateRowEvaluator
         catch (MissingColumnException)
         {
             // Fail closed for this row: the predicate cannot be evaluated, so the row must not count as NULL.
-            return false;
         }
+        catch (UnsupportedPredicateException)
+        {
+            // The predicate was checked before the first row, so this is about a value of the row: a text in a number column, NaN, a number beyond decimal.
+        }
+
+        if (context.LastColumn is { } column)
+        {
+            undecided[column] = undecided.GetValueOrDefault(column) + 1;
+        }
+
+        return false;
     }
 
-    private sealed class UnsupportedPredicateException : Exception
+    private sealed class UnsupportedPredicateException(string? column = null) : Exception
     {
+        public string? Column { get; } = column;
     }
 
     private sealed class MissingColumnException : Exception
@@ -149,6 +182,9 @@ internal static class PolicyPredicateRowEvaluator
         public Dictionary<string, TableColumn> Columns { get; } = columns;
 
         public IReadOnlyDictionary<string, object?> Row { get; set; } = new Dictionary<string, object?>();
+
+        /// <summary>The column read last in the current row: the one to name when its value cannot be compared.</summary>
+        public string? LastColumn { get; set; }
 
         public Dictionary<(string Pattern, char? Escape, bool Wildcards), Regex> Patterns { get; } = [];
 
@@ -182,6 +218,11 @@ internal static class PolicyPredicateRowEvaluator
             case BinaryExpression binary when IsSupported(binary.Operator):
                 Validate(binary.Left, context);
                 Validate(binary.Right, context);
+                if (binary.Operator is not (BinaryOperator.And or BinaryOperator.Or))
+                {
+                    EnsureComparable(binary.Left, binary.Right, context);
+                }
+
                 break;
             case UnaryExpression unary when unary.Operator != UnaryOperator.Negate:
                 Validate(unary.Operand, context);
@@ -189,6 +230,7 @@ internal static class PolicyPredicateRowEvaluator
             case LikeExpression like:
                 Validate(like.Operand, context);
                 Validate(like.Pattern, context);
+                EnsureComparable(like.Operand, like.Pattern, context);
                 if (like.Escape is not null)
                 {
                     if (like.Escape is not LiteralExpression { Value: string { Length: 1 } })
@@ -203,6 +245,7 @@ internal static class PolicyPredicateRowEvaluator
                 foreach (var item in list.Items)
                 {
                     Validate(item, context);
+                    EnsureComparable(list.Operand, item, context);
                 }
 
                 break;
@@ -210,15 +253,41 @@ internal static class PolicyPredicateRowEvaluator
                 Validate(between.Operand, context);
                 Validate(between.Lower, context);
                 Validate(between.Upper, context);
+                EnsureComparable(between.Operand, between.Lower, context);
+                EnsureComparable(between.Operand, between.Upper, context);
                 break;
             case IsDistinctFromExpression distinct:
                 Validate(distinct.Left, context);
                 Validate(distinct.Right, context);
+                EnsureComparable(distinct.Left, distinct.Right, context);
                 break;
             default:
                 throw new UnsupportedPredicateException();
         }
     }
+
+    /// <summary>A comparison that no value of the column can satisfy or fail is a mistake of the policy, not of a row.</summary>
+    private static void EnsureComparable(Expression left, Expression right, Context context)
+    {
+        if (KindOf(left, context) is { } one && KindOf(right, context) is { } other && one != other)
+        {
+            throw new UnsupportedPredicateException((left as ColumnReference ?? right as ColumnReference)?.Name.SimpleName);
+        }
+    }
+
+    /// <summary>What a column or a constant holds; null when it is not known before a row is read (another expression, NULL, a type without a rule).</summary>
+    private static Type? KindOf(Expression expression, Context context) => expression switch
+    {
+        ParenthesizedExpression paren => KindOf(paren.Expression, context),
+        ColumnReference column => PolicyValueTypes.RowValueKind(context.Columns[column.Name.SimpleName].DataType),
+        LiteralExpression or PolicyParameterExpression => Normalize(Evaluate(expression, context)) switch
+        {
+            null => null,
+            var value when IsNumber(value) => typeof(decimal),
+            var value => value.GetType()
+        },
+        _ => null
+    };
 
     private static bool IsSupported(BinaryOperator op) =>
         op is BinaryOperator.And or BinaryOperator.Or or BinaryOperator.Equal or BinaryOperator.NotEqual
@@ -279,7 +348,14 @@ internal static class PolicyPredicateRowEvaluator
             throw new UnsupportedPredicateException();
         }
 
-        if (!context.Row.TryGetValue(catalogColumn.ColumnName, out var value) || !PolicyValueTypes.TryReadRowValue(value, catalogColumn.DataType, context.Dialect, out value))
+        context.LastColumn = null;
+        if (!context.Row.TryGetValue(catalogColumn.ColumnName, out var value))
+        {
+            throw new MissingColumnException();
+        }
+
+        context.LastColumn = catalogColumn.ColumnName;
+        if (!PolicyValueTypes.TryReadRowValue(value, catalogColumn.DataType, context.Dialect, out value))
         {
             throw new MissingColumnException();
         }

@@ -9,6 +9,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.DataSources.Services;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Application.Services;
 using Autheris.Application.Streaming.Services;
@@ -212,15 +213,6 @@ public sealed partial class CrossSourceRelationResolver
             dialect: childMetadata.Dialect));
     }
 
-    private static bool PassesTargetGovernance(
-        IReadOnlyDictionary<string, object?> row,
-        TableMetadata childMetadata,
-        TableAccessDecision childDecision)
-    {
-        // 129 (A-8): typed policy first (bound caller attributes), text only for a decision without one.
-        return Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.RowPassesDecision(row, childDecision, childMetadata);
-    }
-
     private static string? UserSidOf(ClaimsPrincipal user) => user.GetUserSid()?.Value;
 
     /// <summary>
@@ -231,12 +223,12 @@ public sealed partial class CrossSourceRelationResolver
         IReadOnlyList<string> columnsToProject,
         IReadOnlyList<string> joinKeysChild,
         TableMetadata childMetadata,
-        TableAccessDecision childDecision)
+        EffectiveTablePolicy childPolicy)
     {
         var columns = new List<string>(columnsToProject);
         columns.AddRange(joinKeysChild);
 
-        if (childDecision.RowPolicy is PolicyPredicateRowPolicy typed)
+        if (childPolicy.RowPolicy is { } typed)
         {
             foreach (var referenced in typed.Predicate.ReferencedColumns)
             {
@@ -246,7 +238,7 @@ public sealed partial class CrossSourceRelationResolver
                 }
             }
         }
-        else if (childDecision.RowPolicy is not null || !string.IsNullOrWhiteSpace(childDecision.CombinedRowFilterSql))
+        else if (childPolicy.RestrictsRows)
         {
             columns.AddRange(childMetadata.Columns.Select(c => c.ColumnName));
         }
