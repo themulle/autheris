@@ -3,12 +3,14 @@ namespace Autheris.Application.Policy.Enforcement;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Application.Observability.Telemetry;
 using Autheris.Application.Policy.RowScopes;
 using Autheris.Application.Services;
 using Autheris.Application.Sql.Policy;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Microsoft.Extensions.Logging;
 using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 
@@ -19,7 +21,8 @@ using TrinoSqlEngine.Governance;
 /// <para>
 /// Rows are filtered here only when the whole row policy can be evaluated on a row. <see cref="EnsureRowsCanBeFiltered"/> refuses the request
 /// before the source is read, and a typed policy that cannot be evaluated never gives an empty result: that could not be told from "no data". A
-/// filter that exists as text only cannot be checked before; rows it cannot decide are left out.
+/// row with a value the policy cannot compare is left out and reported (<see cref="ReportUndecidedRows"/>). A filter that exists as text only cannot be
+/// checked before; rows it cannot decide are left out.
 /// </para>
 /// </summary>
 public sealed class EffectiveTablePolicy
@@ -27,6 +30,7 @@ public sealed class EffectiveTablePolicy
     private readonly TableAccessDecision _decision;
     private readonly TableMetadata? _metadata;
     private readonly Lazy<bool> _rowsCanBeFiltered;
+    private readonly Dictionary<string, int> _undecided = new(StringComparer.OrdinalIgnoreCase);
 
     private EffectiveTablePolicy(TableAccessDecision decision, TableMetadata? metadata)
     {
@@ -98,6 +102,13 @@ public sealed class EffectiveTablePolicy
     /// <summary>The rows the caller may see. Throws like <see cref="EnsureRowsCanBeFiltered"/>.</summary>
     public List<IReadOnlyDictionary<string, object?>> FilterRows(List<IReadOnlyDictionary<string, object?>> rows)
     {
+        var kept = KeepVisible(rows);
+        ReportUndecidedRows();
+        return kept;
+    }
+
+    private List<IReadOnlyDictionary<string, object?>> KeepVisible(List<IReadOnlyDictionary<string, object?>> rows)
+    {
         ArgumentNullException.ThrowIfNull(rows);
         if (!_decision.HasRowFilter)
         {
@@ -110,12 +121,27 @@ public sealed class EffectiveTablePolicy
             return InMemoryRowFilterEvaluator.FilterRows(rows, _decision.CombinedRowFilterSql!, _metadata!, _decision.RowFilterParameters);
         }
 
-        // A value of a row can show only now that the policy has no equal outside of the database.
-        return PolicyPredicateRowEvaluator.TryFilter(rows, policy.Predicate, _metadata!, out var kept) == RowPredicateOutcome.Enforceable ? kept : throw Refusal();
+        return PolicyPredicateRowEvaluator.TryFilter(rows, policy.Predicate, _metadata!, out var kept, _undecided) == RowPredicateOutcome.Enforceable ? kept : throw Refusal();
     }
 
-    /// <summary><see cref="FilterRows"/> for one row.</summary>
-    public bool Admits(IReadOnlyDictionary<string, object?> row) => FilterRows([row]).Count == 1;
+    /// <summary>
+    /// Logs, once for all rows judged since the last call, how many were left out because a value does not fit its column.
+    /// </summary>
+    public void ReportUndecidedRows() => ReportUndecidedRows(DataSourceLoggers.Get(_metadata?.Table.SourceName));
+
+    internal void ReportUndecidedRows(ILogger logger)
+    {
+        if (_undecided.Count > 0)
+        {
+            logger.LogWarning(
+                "Rows of {Table} were left out because the row policy cannot compare a value that does not fit its column: {Columns}.",
+                _decision.Table, string.Join(", ", _undecided.Select(static c => $"{c.Key} ({c.Value} rows)")));
+            _undecided.Clear();
+        }
+    }
+
+    /// <summary><see cref="FilterRows"/> for one row of a read; the read ends with <see cref="ReportUndecidedRows"/>.</summary>
+    public bool Admits(IReadOnlyDictionary<string, object?> row) => KeepVisible([row]).Count == 1;
 
     /// <summary>The scopes per cell that cover a row, by position; null when the decision has none. Empty: no grant covers the row.</summary>
     internal IReadOnlyList<int>? ScopesOf(IReadOnlyDictionary<string, object?> row)
@@ -138,7 +164,19 @@ public sealed class EffectiveTablePolicy
             return false;
         }
 
-        return RowPolicy is not { } policy || PolicyPredicateRowEvaluator.TryFilter([], policy.Predicate, _metadata, out _) == RowPredicateOutcome.Enforceable;
+        var misfit = new Dictionary<string, int>();
+        if (RowPolicy is not { } policy || PolicyPredicateRowEvaluator.TryFilter([], policy.Predicate, _metadata, out _, misfit) == RowPredicateOutcome.Enforceable)
+        {
+            return true;
+        }
+
+        if (misfit.Count > 0)
+        {
+            DataSourceLoggers.Get(_metadata.Table.SourceName).LogWarning(
+                "The row policy of {Table} compares column {Column} with a value of another type; reads without a database are refused.", _decision.Table, misfit.Keys.First());
+        }
+
+        return false;
     }
 
     private IEnumerable<PolicyPredicate> Predicates()

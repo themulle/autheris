@@ -206,7 +206,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         }
 
         var rowScopes = policy.ScopesOf(rawPayload);
-        if (!Admits(policy, rawPayload) || rowScopes is { Count: 0 })
+        if (!policy.Admits(rawPayload) || rowScopes is { Count: 0 })
         {
             _logger.LogDebug("Streaming event '{EventId}' filtered out by the row policy for subscriber '{UserSid}'", cdcEvent.EventId, userSid.Value);
             return StreamSecurityDecision.Denied("Filtered by row-level security");
@@ -248,19 +248,6 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         // Webhooks are delivered outside of a request, so an event is counted without a channel.
         _usage.RecordClassReads(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None, metadata.Identifier, decision.Grants);
         return StreamSecurityDecision.Allowed(maskedResult);
-    }
-
-    /// <summary>An event with a value the policy cannot compare is left out alone; the subscription goes on with the next one.</summary>
-    private static bool Admits(EffectiveTablePolicy policy, IReadOnlyDictionary<string, object?> payload)
-    {
-        try
-        {
-            return policy.Admits(payload);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayForbiddenException)
-        {
-            return false;
-        }
     }
 
     private bool IsTokenExpired(ClaimsPrincipal subscriber)

@@ -271,6 +271,8 @@ public static class GovernedConnectorReader
 
             yield return projected;
         }
+
+        effectivePolicy.ReportUndecidedRows();
     }
 
     /// <summary>

@@ -131,13 +131,8 @@ public sealed partial class CrossSourceRelationResolver
                 rawRows = collected.Where(r => r is not null).SelectMany(r => r!).ToList();
             }
 
-            foreach (var rawRow in rawRows)
+            foreach (var rawRow in childPolicy.FilterRows([.. rawRows]))
             {
-                if (!childPolicy.Admits(rawRow))
-                {
-                    continue;
-                }
-
                 if (!TryExtractKey(rawRow, relation.JoinKeysChild, out var targetKey))
                 {
                     continue;

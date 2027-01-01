@@ -216,13 +216,8 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
                     UserSidOf(request.User)) { RowPolicy = childPolicy.RowPolicy },
                 ct).ConfigureAwait(false);
 
-            foreach (var rawRow in rawRows)
+            foreach (var rawRow in childPolicy.FilterRows([.. rawRows]))
             {
-                if (!childPolicy.Admits(rawRow))
-                {
-                    continue;
-                }
-
                 if (!TryExtractKey(rawRow, relation.JoinKeysChild, out var targetKey))
                 {
                     continue;

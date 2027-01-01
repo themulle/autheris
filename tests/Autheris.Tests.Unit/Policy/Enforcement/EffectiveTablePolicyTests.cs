@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autheris.Application.Policy;
 using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy.RowScopes;
@@ -108,16 +109,46 @@ public sealed class EffectiveTablePolicyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void A_row_value_the_policy_cannot_compare_refuses_the_rows_instead_of_dropping_all_of_them()
+    public void A_row_value_that_does_not_fit_its_column_leaves_the_row_out_and_no_other()
     {
-        var table = Orders with { Columns = [new TableColumn { ColumnName = "amount", DataType = "double precision" }] };
+        var table = Orders with
+        {
+            Columns = [new TableColumn { ColumnName = "region", DataType = "varchar" }, new TableColumn { ColumnName = "amount", DataType = "numeric" }]
+        };
+        var eu = Region("EU");
         var atLeastOne = PolicyPredicate.Create(
             new BinaryExpression(new ColumnReference(new SqlQualifiedName("amount")), BinaryOperator.GreaterThanOrEqual, new LiteralExpression(1L, LiteralType.Integer)), new Dictionary<string, PolicyValue>());
-        var policy = EffectiveTablePolicy.Of(Allowed().WithAdditionalRowPolicy(PolicyOf(atLeastOne)), table);
-        static IReadOnlyDictionary<string, object?> Amount(double value) => new Dictionary<string, object?> { ["amount"] = value };
+        var policy = EffectiveTablePolicy.Of(Allowed().WithAdditionalRowPolicy(PolicyOf(eu.And(atLeastOne))), table);
+        static IReadOnlyDictionary<string, object?> Amount(object? value, string region = "EU") => new Dictionary<string, object?> { ["region"] = region, ["amount"] = value };
+        List<IReadOnlyDictionary<string, object?>> rows = [Amount(2), Amount("n/a"), Amount(""), Amount(double.NaN), Amount(0), Amount(null), Amount("n/a", "US"), Amount(3m)];
 
-        policy.FilterRows([Amount(0.5), Amount(2)]).Count.ShouldBe(1);
-        Should.Throw<GatewayForbiddenException>(() => policy.FilterRows([Amount(2), Amount(double.NaN)]));
+        policy.FilterRows(rows).Select(r => r["amount"]).ShouldBe([2, 3m]);
+
+        rows.Count(policy.Admits).ShouldBe(2);
+        var log = new Autheris.Tests.Common.CapturingLogger();
+        policy.ReportUndecidedRows(log);
+        policy.ReportUndecidedRows(log); // one warning per read
+        var warning = log.Messages.ShouldHaveSingleItem();
+        warning.ShouldContain("orders");
+        warning.ShouldContain("amount (4 rows)");
+        warning.ShouldNotContain("n/a");
+    }
+
+    [Theory]
+    [InlineData("numeric", "x", true)]
+    [InlineData("uuid", 5L, true)]
+    [InlineData("date", 5L, true)]
+    [InlineData("numeric", 5L, false)]
+    [InlineData("varchar", 5L, false)] // a source can return numbers for a column that is declared as text: the rows decide
+    [Trait("Category", "Security")]
+    public void A_policy_that_no_value_of_its_column_can_answer_is_refused_before_the_read(string columnType, object literal, bool refused)
+    {
+        var table = Orders with { Columns = [new TableColumn { ColumnName = "amount", DataType = columnType }] };
+        var comparison = PolicyPredicate.Create(
+            new BinaryExpression(new ColumnReference(new SqlQualifiedName("amount")), BinaryOperator.Equal, new LiteralExpression(literal, literal is string ? LiteralType.String : LiteralType.Integer)),
+            new Dictionary<string, PolicyValue>());
+
+        EffectiveTablePolicy.Of(Allowed().WithAdditionalRowPolicy(PolicyOf(comparison)), table).RowsCanBeFiltered.ShouldBe(!refused);
     }
 
     [Fact]

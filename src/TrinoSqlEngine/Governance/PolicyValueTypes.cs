@@ -129,6 +129,18 @@ public static class PolicyValueTypes
         }
     }
 
+    /// <summary>
+    /// The .NET type every usable row value of the column is compared as (<see cref="decimal"/> for a number); null where a source can return values of
+    /// more than one: a boolean as a number, and anything in a text column, which is also how columns without a known type are declared.
+    /// </summary>
+    internal static Type? RowValueKind(string? columnType) => CatalogValueNormalizer.KindOf(columnType) switch
+    {
+        CatalogValueNormalizer.Kind.Integer or CatalogValueNormalizer.Kind.Decimal or CatalogValueNormalizer.Kind.Float => typeof(decimal),
+        CatalogValueNormalizer.Kind.Uuid => typeof(Guid),
+        CatalogValueNormalizer.Kind.Date or CatalogValueNormalizer.Kind.DateTime => typeof(DateTime),
+        _ => null
+    };
+
     private static object Temporal(object value) =>
         value is string text && DateTime.TryParseExact(text, ShortFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : value;
 
