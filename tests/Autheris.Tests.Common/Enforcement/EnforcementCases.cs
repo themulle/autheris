@@ -62,6 +62,7 @@ public static class EnforcementCases
         new("released-mail", FactPolicy.Of(Everything.With(CellLevel.Clear, "mail")), new(["id", "mail"])),
         // requests
         new("page", FactPolicy.Of(Scoped(Where("cat", Op.In, "a", "b", "c"))), new(["id", "cat"], OrderBy: "id", Limit: 5, Offset: 10)),
+        new("page-scope-not-equal-spelling", FactPolicy.Of(Scoped(Where("region", Op.Ne, "EU"))), new(["id", "region"], OrderBy: "id", Limit: 5, Offset: 5)),
         new("page-descending", FactPolicy.Of(Everything), new(["id", "iban"], OrderBy: "id", Descending: true, Limit: 4)),
         new("page-without-order", FactPolicy.Of(Everything), new(["id", "cat"], Limit: 5, Offset: 10)),
         new("page-first", FactPolicy.Of(Everything), new(Limit: 5, OrderBy: "id")),

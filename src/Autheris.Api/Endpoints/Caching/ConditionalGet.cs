@@ -3,6 +3,7 @@ namespace Autheris.Api.Endpoints.Caching;
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
@@ -18,6 +19,15 @@ internal static class ConditionalGet
     internal const int MaxIfNoneMatchCandidates = 32;
     private const int TagBytes = 16;
     private const string VaryValue = "Authorization, Cookie, Accept";
+
+    /// <summary>
+    /// The encoding Kestrel reads a request header with; null is its default (UTF-8). An entity tag may hold any byte from 0x80 (RFC 9110,
+    /// obs-text). Read as UTF-8 such a tag ends the request with an empty 400 before the pipeline; read as Latin-1 it is a tag that does not match.
+    /// </summary>
+    internal static Encoding? RequestHeaderEncoding(string headerName) =>
+        HeaderNames.IfNoneMatch.Equals(headerName, StringComparison.OrdinalIgnoreCase) || HeaderNames.IfMatch.Equals(headerName, StringComparison.OrdinalIgnoreCase)
+            ? Encoding.Latin1
+            : null;
 
     /// <summary>Answers 200 with the body and a weak ETag, or 304 without a body when If-None-Match matches.</summary>
     public static IResult Respond(HttpContext context, byte[] body, string contentType)

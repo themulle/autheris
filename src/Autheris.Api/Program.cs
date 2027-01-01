@@ -46,6 +46,7 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(2);
     options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
     options.AllowSynchronousIO = false;
+    options.RequestHeaderEncodingSelector = Autheris.Api.Endpoints.Caching.ConditionalGet.RequestHeaderEncoding;
 });
 
 // 1. OpenTelemetry Logging Setup
