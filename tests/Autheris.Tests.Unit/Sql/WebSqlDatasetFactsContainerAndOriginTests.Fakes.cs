@@ -49,8 +49,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         GranteeType = GranteeType.User,
         GranteeSid = CallerSid,
         ValidFrom = FixedNow.AddDays(-1),
-        // Several services of these tests read the system clock, so the grant has no end.
-        ValidTo = new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero),
+        ValidTo = FixedNow.AddDays(30),
         ColumnRules = clearColumns.Select(c => new ConsentColumnRule { ColumnName = c, AccessLevel = ColumnAccessLevel.Clear }).ToList(),
         RowFilters = [.. rowFilters]
     };

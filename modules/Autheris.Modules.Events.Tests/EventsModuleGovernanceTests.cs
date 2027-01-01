@@ -41,6 +41,7 @@ public sealed class EventsModuleGovernanceTests
 
     private static IStreamRlsPolicyEnforcer RealEnforcer(bool withConsent)
     {
+        var time = new FakeTimeProvider(Now);
         var metadataRepo = Substitute.For<ITableMetadataRepository>();
         metadataRepo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Task.FromResult<TableMetadata?>(new TableMetadata
         {
@@ -56,7 +57,7 @@ public sealed class EventsModuleGovernanceTests
                 new Consent
                 {
                     TableIdentifier = Orders, Effect = ConsentEffect.Allow, GranteeType = GranteeType.User,
-                    GranteeSid = new Sid("S-1-5-21-CREATOR"),                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30),
+                    GranteeSid = new Sid("S-1-5-21-CREATOR"),                     ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30),
                     ColumnRules =
                     [
                         new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
@@ -73,7 +74,7 @@ public sealed class EventsModuleGovernanceTests
         var epoch = new Autheris.Infrastructure.Cache.EpochValidationService();
         var cache = new Autheris.Infrastructure.Cache.ConsentCacheService(
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
-            epoch, new Autheris.Infrastructure.Messaging.InProcessChannelEventBus());
+            epoch, new Autheris.Infrastructure.Messaging.InProcessChannelEventBus(), timeProvider: time);
         var masking = new Autheris.Application.Services.ColumnMaskingProvider(Options.Create(new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "Test-Vault-Key" }
@@ -81,13 +82,13 @@ public sealed class EventsModuleGovernanceTests
         var gate = Substitute.For<Autheris.Application.DataSources.IDataSourceTransportGate>();
         return new StreamRlsPolicyEnforcer(
             new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
-                Options.Create(new GatewayOptions()), new Autheris.Application.Services.ConsentResolutionService(), consentRepo, cache),
+                Options.Create(new GatewayOptions()), new Autheris.Application.Services.ConsentResolutionService(timeProvider: time), consentRepo, cache, timeProvider: time),
             metadataRepo,
             masking,
             NullLogger<StreamRlsPolicyEnforcer>.Instance,
             Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance,
             Options.Create(new GatewayOptions()),
-            TimeProvider.System,
+            time,
             gate,
             new Autheris.Application.Usage.UsageAggregator());
     }
