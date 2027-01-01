@@ -1,5 +1,6 @@
 namespace Autheris.Tests.Unit.Api;
 
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -156,5 +157,18 @@ public sealed class ConditionalGetTests
         status.ShouldBe(200);
         text.ShouldBe("{\"a\":1}");
         ctx.Response.Headers.ETag.ToString().ShouldStartWith("W/\"");
+    }
+
+    [Fact]
+    public void Program_reads_entity_tags_with_this_encoding()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Autheris.sln")))
+        {
+            root = root.Parent;
+        }
+
+        File.ReadAllText(Path.Combine(root.ShouldNotBeNull().FullName, "src", "Autheris.Api", "Program.cs"))
+            .ShouldContain("options.RequestHeaderEncodingSelector = Autheris.Api.Endpoints.Caching.ConditionalGet.RequestHeaderEncoding;");
     }
 }

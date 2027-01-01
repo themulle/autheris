@@ -147,7 +147,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         // 4. The decision point: one Streaming read decision per event and table. Its caches are keyed by subject context and policy epoch and
         // never outlive a grant. The subscription holds one principal for its whole life: a copy per event keeps values that the decision
         // memorizes per request (caller attributes) from living as long as the subscription.
-        var subject = SecurityPrincipalContext.FromPrincipal(new ClaimsPrincipal(subscriber.Identities), clientIp: ResolveClientIp(subscriber));
+        var subject = SecurityPrincipalContext.FromPrincipal(new ClaimsPrincipal(subscriber.Identities), clientIp: ResolveClientIp(subscriber), timeProvider: _time);
         if (subject.GroupsExpireAt is { } groupsExpireAt && groupsExpireAt <= _time.GetUtcNow())
         {
             _logger.LogDebug("Streaming event '{EventId}' dropped: subscriber group resolution expired", cdcEvent.EventId);
