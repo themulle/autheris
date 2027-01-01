@@ -327,16 +327,66 @@ public sealed class DbtSyncNewColumnsTests
     [Theory]
     [InlineData("""{ "masking_rule": "none" }""")]
     [InlineData("""{ "masking_rule": false, "sensitivity": "INTERNAL" }""")]
+    [InlineData("""{ "masking_rule": "false", "sensitivity": "INTERNAL" }""")]
+    [InlineData("""{ "masking_rule": "null" }""")]
+    [InlineData("""{ "sensitivity": "NORMAL" }""")]
     public async Task Governance_import_ignores_an_unprotected_column_of_a_granted_table(string declaration)
     {
+        // On every table: the same file must not be refused once a grant has ended.
+        foreach (var status in new[] { SourceColumnProbeStatus.GrantedInUnityCatalog, SourceColumnProbeStatus.Answered, SourceColumnProbeStatus.Delegated, SourceColumnProbeStatus.Unavailable })
+        {
+            var env = new Env(new FakeSourceColumnProbe(status, "customer_note"));
+
+            var result = await env.GovernAsync(declaration);
+
+            result.Success.ShouldBeTrue(result.ErrorMessage);
+            result.UnknownColumns.ShouldBeEmpty();
+            result.Warnings.ShouldContain(w => w.Contains("customer_note", StringComparison.Ordinal) && w.Contains("ignored", StringComparison.Ordinal));
+            env.Table.Columns.Count.ShouldBe(2);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, "numeric(10,2)", "numeric(10,2)")]
+    [InlineData("text", "numeric(10,2)", "text")]
+    [InlineData(null, null, "string")]
+    public async Task Sync_corrects_the_type_of_a_column_that_was_registered_without_one(string? registered, string? manifest, string expected)
+    {
         var env = new Env(Granted("customer_note"));
+        var type = registered is null ? string.Empty : $", \"data_type\": \"{registered}\"";
+        var result = await env.GovernAsync("{ \"masking_rule\": \"REDACT\"" + type + " }");
+        result.Warnings.Any(w => w.Contains("type 'string'", StringComparison.Ordinal)).ShouldBe(registered is null);
 
-        var result = await env.GovernAsync(declaration);
+        // A sync that names no type, in between, loses nothing.
+        (await env.SyncAsync(("customer_note", string.Empty))).RemovedColumnMetaKeys.ShouldBeEmpty();
+        env.Table.GetColumn("customer_note")!.DataType.ShouldBe(registered ?? "string");
 
-        result.Success.ShouldBeTrue(result.ErrorMessage);
-        result.UnknownColumns.ShouldHaveSingleItem().Code.ShouldBe(DbtUnknownColumnCodes.NotSynced);
-        result.Warnings.ShouldContain(w => w.Contains("Unity Catalog", StringComparison.Ordinal));
-        env.Table.Columns.Count.ShouldBe(2);
+        await env.SyncAsync(("customer_note", manifest ?? string.Empty), ("amount", "text"));
+
+        env.Table.GetColumn("customer_note")!.DataType.ShouldBe(expected);
+        env.Table.GetColumn("amount")!.DataType.ShouldBe("integer", "the sync leaves every other stored type alone");
+        env.Rule("customer_note").RuleType.ShouldBe("REDACT");
+
+        // Corrected once, it is a stored type like every other.
+        await env.SyncAsync(("customer_note", "date"));
+        env.Table.GetColumn("customer_note")!.DataType.ShouldBe(registered is null && manifest is null ? "date" : expected);
+    }
+
+    [Theory]
+    [InlineData("orders", "ORDERS")]
+    [InlineData("orders", "orders")]
+    public async Task Governance_file_that_names_a_table_twice_is_refused(string first, string second)
+    {
+        var env = new Env(FakeSourceColumnProbe.Knowing());
+        static string Entry(string table, string column) =>
+            "{ \"database\": \"sales\", \"schema\": \"dbo\", \"table\": \"" + table + "\", \"columns\": { \"" + column + "\": { \"masking_rule\": \"REDACT\" } } }";
+
+        var result = await env.GovernFileAsync("{ \"classifications\": [ " + Entry(first, "id") + ", " + Entry(second, "amount") + " ] }");
+
+        result.Success.ShouldBeFalse();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("'sales.dbo.orders' is named more than once");
+        env.Table.ColumnMaskingRules.ShouldBeEmpty();
+        env.Tables.UpsertCalls.ShouldBe(0);
     }
 
     [Theory]
@@ -446,7 +496,11 @@ public sealed class DbtSyncNewColumnsTests
 
         public async Task<DbtGovernanceSyncResult> GovernAsync(string column, bool dryRun = false, bool replace = false)
         {
-            var payload = "{ \"classifications\": [ { \"database\": \"sales\", \"schema\": \"dbo\", \"table\": \"orders\", \"columns\": { \"customer_note\": " + column + " } } ] }";
+            return await GovernFileAsync("{ \"classifications\": [ { \"database\": \"sales\", \"schema\": \"dbo\", \"table\": \"orders\", \"columns\": { \"customer_note\": " + column + " } } ] }", dryRun, replace);
+        }
+
+        public async Task<DbtGovernanceSyncResult> GovernFileAsync(string payload, bool dryRun = false, bool replace = false)
+        {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(payload));
             return await _service.IngestGovernanceStreamAsync(stream, Caller, dryRun, replace);
         }

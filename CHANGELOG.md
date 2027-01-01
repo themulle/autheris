@@ -114,6 +114,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   grants, pattern grants, owner grants, protection classes and access profiles count, also with `targetScope`, so a statement that returns clear
   values gets `ALLOWED`. So does a statement that returns masked columns; the dry run and `analyze_query` name them in `maskedColumns`.
   In the full analysis `isFullyAuthorized` can therefore be true while `maskedColumnExceptions` has entries; those have `isRequired: false`.
+- The dbt governance import refuses a file that names a table twice; before, only the last entry was applied. An entry without a declared
+  protection for a column the catalog does not have is ignored with a warning instead of refusing the file (#2082).
 - The external catalog change feed keeps one version per table regardless of the case of its name (#2081). A table whose stored name changed only
   in case no longer gets a change entry every minute, and rows that exist twice are merged at the next sweep without an entry in the feed.
 

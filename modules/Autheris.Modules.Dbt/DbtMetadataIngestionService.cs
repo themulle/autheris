@@ -742,10 +742,11 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     {
                         removedColMeta.Clear();
                         var matchingCol = model.Columns.TryGetValue(c.ColumnName, out var dCol) ? dCol : null;
+                        var knownType = DbtDefaultColumnType.Replacement(c, matchingCol);
                         var colMeta = DbtManifestRatchet.MergeColumnMeta(
                             existingMeta.Identifier,
                             c.ColumnName,
-                            c.Meta,
+                            DbtDefaultColumnType.MetaOf(c, knownType),
                             matchingCol?.Meta,
                             suppressedRelaxations,
                             _logger,
@@ -779,7 +780,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             colMeta,
                             nextRole,
                             nextHidden,
-                            DbtCatalogTitles.SyncColumnDisplayName(c, matchingCol, forceDisplayName)));
+                            DbtCatalogTitles.SyncColumnDisplayName(c, matchingCol, forceDisplayName), knownType));
                     }
 
                     // A copy of a loaded table keeps every persisted governance field (classifications, mask overrides, keys, ...).
@@ -1364,6 +1365,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         tableId = existingMeta.Identifier;
                     }
                 }
+                if (existingMeta is not null && columnReport.IsRepeated(existingMeta.Identifier, rejections)) continue;
                 if (existingMeta == null)
                 {
                     // R-51: Distinguish routine / procedure from missing catalog tables
@@ -1643,8 +1645,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 VirtualFiltersCount: 0,
                 AccessProfilesCount: 0,
                 Warnings: warnings,
-                ErrorMessage: $"Governance import rejected: {rejections.Count} change(s) would remove or weaken masking rules " +
-                              $"or lower a sensitivity. Nothing was applied; relaxations require the dbt proposal workflow. {summary}",
+                ErrorMessage: $"Governance import rejected: {rejections.Count} problem(s). Nothing was applied; a change that removes or weakens " +
+                              $"a masking rule or lowers a sensitivity requires the dbt proposal workflow. {summary}",
                 RemovedMaskingRulesCount: removedMaskingRulesCount,
                 RelaxedMaskingRulesCount: relaxedMaskingRulesCount), refused: true);
         }
@@ -1770,14 +1772,15 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         IReadOnlyDictionary<string, string> meta,
         MetricViewColumnRole? role,
         bool discoveryHidden,
-        string? displayName) =>
+        string? displayName,
+        string? dataType = null) =>
         new()
         {
             Id = source.Id,
             TableId = source.TableId,
             ColumnName = source.ColumnName,
             DisplayName = displayName,
-            DataType = source.DataType,
+            DataType = dataType ?? source.DataType,
             Collation = source.Collation,
             LengthSemantics = source.LengthSemantics,
             WriteProtected = source.WriteProtected,
