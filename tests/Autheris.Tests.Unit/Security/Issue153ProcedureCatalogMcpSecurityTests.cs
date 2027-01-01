@@ -151,7 +151,7 @@ public sealed class Issue153ProcedureCatalogMcpSecurityTests
             visibilityService: visibilityService,
             procedureCatalog: new ProcedureCatalog(
                 procRegistry ?? new InMemoryProcedureRegistry(),
-                procService ?? new StubProcedureExecutionService()));
+                procService ?? new StubProcedureExecutionService()), decisionPoint: Autheris.Tests.Unit.TestSupport.AnalysisDecisions.Over(consentRepo ?? new InMemoryConsentRepository()));
 
     private static McpToolExecutionHandler CreateHandler(
         IProcedureRegistry procRegistry,

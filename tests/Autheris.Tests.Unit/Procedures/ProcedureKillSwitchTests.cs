@@ -125,7 +125,7 @@ public sealed class ProcedureKillSwitchTests
         var consents = Autheris.Tests.Unit.Catalog.Wp0.Consents();
         var user = Autheris.Tests.Unit.Catalog.Wp0.User("S-1");
         var mcp = new McpDatasetCatalog(tables, consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(),
-            Substitute.For<Autheris.Application.Common.Interfaces.IAuditLogRepository>(), options: Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));
+            Substitute.For<Autheris.Application.Common.Interfaces.IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), options: Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));
         var rest = new Autheris.Application.Catalog.Services.CatalogDiscoveryService(tables, AuditWriterTestServices.Over(Substitute.For<Autheris.Application.Common.Interfaces.IAuditLogRepository>()),
             Microsoft.Extensions.Options.Options.Create(new GatewayOptions()), null);
 

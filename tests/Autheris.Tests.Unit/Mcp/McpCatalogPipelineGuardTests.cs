@@ -37,7 +37,7 @@ public sealed class McpCatalogPipelineGuardTests
         var visibility = CatalogVisibilityTestFactory.Create(
             tables, consents, gateway, engineOutput: (_, _, _) => Task.FromResult<IReadOnlyList<TableMetadata>>(engineOutput));
         return new McpDatasetCatalog(
-            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(gateway), visibilityService: visibility);
     }
 

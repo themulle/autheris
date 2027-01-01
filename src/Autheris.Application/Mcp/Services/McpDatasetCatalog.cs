@@ -45,6 +45,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     private readonly IContainerOwnership? dataOwnershipRepository;
     private readonly IConsentApprovalRepository? approvalRepository;
     private readonly IAuditLogRepository? auditLogRepository;
+    private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint? _decisionPoint;
     private readonly Autheris.Application.Governance.Interfaces.ISchemaSunsettingService? sunsettingService;
     private readonly Autheris.Domain.Interfaces.IConsentResolutionService consentResolution;
     private readonly ILogger<McpDatasetCatalog>? logger;
@@ -69,6 +70,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         IConsentRepository consentRepository,
         IGatewayExecutionService gatewayExecutionService,
         IAuditLogRepository auditLogRepository,
+        Autheris.Application.Policy.Pdp.IAccessDecisionPoint decisionPoint,
         IGoldenQueryService? goldenQueryService = null,
         IOptions<GatewayOptions>? options = null,
         IGraphQlCatalogMap? graphQlMap = null,
@@ -91,6 +93,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _gatewayExecutionService = gatewayExecutionService ?? throw new ArgumentNullException(nameof(gatewayExecutionService));
         this.auditLogRepository = auditLogRepository ?? throw new ArgumentNullException(nameof(auditLogRepository));
+        _decisionPoint = decisionPoint ?? throw new ArgumentNullException(nameof(decisionPoint));
         this.goldenQueryService = goldenQueryService;
         this.options = options;
         this.graphQlMap = graphQlMap;
@@ -368,6 +371,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         // Step 3: Deferred materialization ONLY for the paged slice (50 items max)
         var (activeConsents, pendingRequests, isAdmin) = callerConsents ?? await GetCallerConsentsAndRequestsAsync(principal, ct).ConfigureAwait(false);
         var pagedSummaries = new List<McpDatasetSummary>(pagedCandidates.Count);
+        var resultTables = await LoadProcedureResultTablesAsync(principal, pagedCandidates.Select(static c => c.Proc?.Definition), ct).ConfigureAwait(false);
 
         foreach (var c in pagedCandidates)
         {
@@ -398,15 +402,10 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
                 var def = proc.Definition;
                 int columnCount = 0;
                 string sensitivity = "CONFIDENTIAL";
-                if (def.ResultTableIdentifier is { } resId)
+                if (def.ResultTableIdentifier is { } resId && resultTables.TryGetValue(resId, out var result))
                 {
-                    var resMeta = await _metadataRepository.GetTableMetadataAsync(resId, ct).ConfigureAwait(false);
-                    if (resMeta != null)
-                    {
-                        sensitivity = ClassificationMetadata.IsTableSensitive(resMeta) ? "CONFIDENTIAL" : "INTERNAL";
-                        var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: true, bypass: options?.Value.IsMcpAuthBypassed == true);
-                        columnCount = resMeta.Columns.Count(col => levels.TryGetValue(col.ColumnName, out var lvl) && lvl != ColumnAccessLevel.Deny);
-                    }
+                    sensitivity = ClassificationMetadata.IsTableSensitive(result.Table) ? "CONFIDENTIAL" : "INTERNAL";
+                    columnCount = result.VisibleColumnCount;
                 }
 
                 pagedSummaries.Add(new McpDatasetSummary(
@@ -792,15 +791,14 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             ? "GRANTED"
             : CatalogVisibility.ComputeAccessStatus(resId.Value, activeConsents, pendingRequests, isAdmin);
 
-        var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase), bypass: options?.Value.IsMcpAuthBypassed == true);
-
-        var hiddenText = await ResolveFallbackHiddenColumnsAsync(resMeta, levels, activeConsents, principal, ct).ConfigureAwait(false);
+        var result = (await DecideProcedureResultTablesAsync(principal, [resMeta], ct).ConfigureAwait(false))[resMeta.Identifier];
+        var hiddenText = await ResolveFallbackHiddenColumnsAsync(resMeta, result.Levels, activeConsents, principal, ct).ConfigureAwait(false);
 
         // Project columns: Denied columns completely omitted; Masked -> "mask"; Clear -> "clear"
         var projectedColumns = new List<McpDatasetColumn>();
         foreach (var col in resMeta.Columns)
         {
-            var level = levels.TryGetValue(col.ColumnName, out var lvl) ? lvl : ColumnAccessLevel.Deny;
+            var level = result.LevelFor(def, col.ColumnName);
             if (level == ColumnAccessLevel.Deny)
             {
                 continue; // completely omitted!
@@ -1034,6 +1032,17 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     {
         return CatalogCallerColumnLevels.Resolve(consentResolution, principal, table, activeConsents, isAdmin, isGranted, bypass, logger);
     }
+
+    private async Task<IReadOnlyDictionary<TableIdentifier, McpProcedureResultTable>> LoadProcedureResultTablesAsync(ClaimsPrincipal principal, IEnumerable<ProcedureDefinition?> procedures, CancellationToken ct) =>
+        await DecideProcedureResultTablesAsync(principal, await McpProcedureResultTable.TablesAsync(_metadataRepository, procedures, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
+    private Task<IReadOnlyDictionary<TableIdentifier, McpProcedureResultTable>> DecideProcedureResultTablesAsync(ClaimsPrincipal principal, IReadOnlyList<TableMetadata> tables, CancellationToken ct) =>
+        McpProcedureResultTable.DecideAsync(tables, IsBypassed ? null : _decisionPoint, principal, async table =>
+        {
+            var (consents, requests, isAdmin) = await GetCallerConsentsAndRequestsAsync(principal, ct).ConfigureAwait(false);
+            var isGranted = !IsBypassed && string.Equals(CatalogVisibility.ComputeAccessStatus(table.Identifier, consents, requests, isAdmin), "GRANTED", StringComparison.OrdinalIgnoreCase);
+            return ResolveColumnLevels(principal, table, consents, isAdmin, isGranted, IsBypassed);
+        }, logger, ct);
 
     private Task<(IReadOnlyList<Consent> ActiveConsents, IReadOnlyList<ConsentRequest> PendingRequests, bool IsAdmin)> GetCallerConsentsAndRequestsAsync(ClaimsPrincipal principal, CancellationToken ct) =>
         ResolveCallerConsentsAsync(principal, options?.Value, _consentRepository, approvalRepository, logger, ct);

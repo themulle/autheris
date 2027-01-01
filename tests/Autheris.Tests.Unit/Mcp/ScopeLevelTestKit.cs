@@ -162,7 +162,7 @@ internal static class ScopeLevelTestKit
             options: Options.Create(effectiveOptions),
             consentResolution: resolver,
             logger: logger,
-            visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tableRepo, consentRepo, effectiveOptions));
+            visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tableRepo, consentRepo, effectiveOptions), decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
     }
 
     public static IConsentResolutionService ResolverReturning(Func<TableAccessDecision?> decision)

@@ -429,7 +429,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
             tables,
             consents,
             new NoopExecutionService(),
-            new InMemoryAuditLogRepository(),
+            new InMemoryAuditLogRepository(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: gatewayOptions,
             discoveryService: discovery);
 

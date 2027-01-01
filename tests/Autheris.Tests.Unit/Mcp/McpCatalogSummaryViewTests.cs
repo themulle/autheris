@@ -52,7 +52,7 @@ public sealed class McpCatalogSummaryViewTests
         var tableRepo = Wp0.Tables(tables.ToArray());
         var consentRepo = Wp0.Consents(consents);
         return new McpDatasetCatalog(
-            tableRepo, consentRepo, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            tableRepo, consentRepo, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(options), graphQlMap: graphQl, dataOwnershipRepository: owners,
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tableRepo, consentRepo, options));
     }

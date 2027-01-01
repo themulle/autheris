@@ -44,7 +44,7 @@ public sealed class CatalogChannelMigrationTests
     {
         var service = serviceOverride ?? CatalogVisibilityTestFactory.Create(tables, consents, options);
         var mcp = new McpDatasetCatalog(
-            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(options), graphQlMap: graphQl, visibilityService: service);
         var rest = new CatalogDiscoveryService(
             tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(options), service);
@@ -159,7 +159,7 @@ public sealed class CatalogChannelMigrationTests
         var tables = Wp0.Tables(Ok);
         var consents = ConsentsFor("S-USER", Ok);
         var mcp = new McpDatasetCatalog(
-            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), options: Options.Create(Opts()));
+            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), options: Options.Create(Opts()));
         var rest = new CatalogDiscoveryService(tables, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()), Options.Create(Opts()));
         var user = Wp0.User("S-USER");
 
@@ -176,7 +176,7 @@ public sealed class CatalogChannelMigrationTests
         var spy = Substitute.For<ICatalogVisibilityService>();
         var options = new GatewayOptions { Insecure = new InsecureGettingStartedOptions { danger_bypass_mcp_auth = true } };
         var mcp = new McpDatasetCatalog(
-            Wp0.Tables(Ok, unmarked), Wp0.Consents(), Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            Wp0.Tables(Ok, unmarked), Wp0.Consents(), Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(options), visibilityService: spy);
         var anonymous = new ClaimsPrincipal(new ClaimsIdentity());
 

@@ -45,7 +45,7 @@ public sealed class McpDatasetDisplayNameTests
         var tables = Wp0.Tables(rows);
         var consents = Wp0.Consents(rows.Take(consented).Select(r => Wp0.Allow(r.Identifier, "S-USER")).ToArray());
         return new McpDatasetCatalog(
-            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+            tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(options), logger: logger,
             visibilityService: CatalogVisibilityTestFactory.Create(tables, consents, options, visLogger));
     }

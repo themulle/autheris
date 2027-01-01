@@ -226,7 +226,7 @@ public sealed class Issue158ExplainAccessMatchingTests
     }
 
     private static McpDatasetCatalog CatalogOver(EffectiveAccessExplanationService service, ITableMetadataRepository tables, IConsentRepository consents) =>
-        new(tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
+        new(tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: Options.Create(new Autheris.Domain.Options.GatewayOptions()), explanationService: service);
 
     [Fact]

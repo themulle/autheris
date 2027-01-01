@@ -154,7 +154,7 @@ public sealed class McpCatalogSampleMaskingTests
             tables,
             consents,
             exec,
-            new NoopAuditRepo(),
+            new NoopAuditRepo(), Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(),
             options: gatewayOptions,
             visibilityService: new CatalogVisibilityAdapter(discoveryService),
             transportGate: AllowAllTransportGate.Instance,
