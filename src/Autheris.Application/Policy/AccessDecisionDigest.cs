@@ -29,10 +29,12 @@ internal static class AccessDecisionDigest
 {
     private const int SaltBytes = 16;
 
-    public static string Create(TableAccessDecision decision) => Compute(decision, RandomNumberGenerator.GetBytes(SaltBytes));
+    /// <param name="decision">The decision.</param>
+    /// <param name="context">Further facts the result depends on (the column levels, where the caller does not compare them itself).</param>
+    public static string Create(TableAccessDecision decision, string? context = null) => Compute(decision, RandomNumberGenerator.GetBytes(SaltBytes), context);
 
     /// <summary>True when the digest was created from a decision that gives the same rows and cell values. A missing or malformed digest never matches.</summary>
-    public static bool Matches(string? digest, TableAccessDecision decision)
+    public static bool Matches(string? digest, TableAccessDecision decision, string? context = null)
     {
         const int separator = SaltBytes * 2;
         if (digest is null || digest.IndexOf(':', StringComparison.Ordinal) != separator)
@@ -50,10 +52,10 @@ internal static class AccessDecisionDigest
             return false;
         }
 
-        return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(digest), Encoding.ASCII.GetBytes(Compute(decision, salt)));
+        return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(digest), Encoding.ASCII.GetBytes(Compute(decision, salt, context)));
     }
 
-    private static string Compute(TableAccessDecision decision, byte[] salt)
+    private static string Compute(TableAccessDecision decision, byte[] salt, string? context)
     {
         ArgumentNullException.ThrowIfNull(decision);
         using var buffer = new MemoryStream();
@@ -68,6 +70,11 @@ internal static class AccessDecisionDigest
             if (decision.ProductBinding is { } product)
             {
                 writer.Write(product);
+            }
+
+            if (context is not null)
+            {
+                writer.Write(context);
             }
         }
 

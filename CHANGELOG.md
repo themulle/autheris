@@ -33,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
   deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
 - Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
+- Change events that were queued for a webhook before the upgrade carry no note of the policy they were made under. The first attempt after the upgrade
+  applies the current decision to their stored values; an event whose current row rule reads a masked column is dropped with `access_revoked`.
 - Semantic models that an import hides (no `product_owner`, `visibility: hidden`, an unresolved base table) disappear from the catalog of users with
   the next import. An import that finds the reason gone shows the model again.
 
@@ -65,6 +67,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   counts), and `GET /api/v1/usage/grants/invalid` no longer contains them.
 
 ### Fixed
+- Change events in the webhook queue are checked with the current decision before every attempt, also before a retry. An event whose subscriber lost
+  access is not sent and becomes a dead letter with the error code `access_revoked`; a narrower mask or a hidden column applies to the stored
+  values. A check that cannot be answered now (`access_undecided`) is repeated within the normal number of attempts.
 - Semantic models that an import keeps hidden are stored as hidden. Before, users with a grant or with visibility of the container saw them (#2066).
   The import and the dataset setting hide a model independently: an import never shows a model that an administrator hid.
 - A grant with a scope per cell whose key source table is inactive is refused like a grant with one scope.

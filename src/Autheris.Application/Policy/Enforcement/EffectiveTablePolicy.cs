@@ -117,6 +117,11 @@ public sealed class EffectiveTablePolicy
     /// <summary><see cref="FilterRows"/> for one row.</summary>
     public bool Admits(IReadOnlyDictionary<string, object?> row) => FilterRows([row]).Count == 1;
 
+    /// <summary>True when no row rule reads one of <paramref name="columns"/>, whose stored values are not the ones of the source.</summary>
+    internal bool CanDecideRowsWithout(IReadOnlyCollection<string> columns) =>
+        columns.Count == 0 || (!RestrictsRows && Cells is null)
+        || (RestrictsRows == (RowPolicy is not null) && !Predicates().SelectMany(static p => p.ReferencedColumns).Any(c => columns.Contains(c, StringComparer.OrdinalIgnoreCase)));
+
     /// <summary>The scopes per cell that cover a row, by position; null when the decision has none. Empty: no grant covers the row.</summary>
     internal IReadOnlyList<int>? ScopesOf(IReadOnlyDictionary<string, object?> row)
     {

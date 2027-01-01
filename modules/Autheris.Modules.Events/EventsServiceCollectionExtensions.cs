@@ -34,6 +34,7 @@ public static class EventsServiceCollectionExtensions
         services.AddSingleton(new CdcWebhooksFeatureFlag(cdcWebhooksEnabled));
 
         // Configured event webhooks (Gateway:Webhooks stays a host section): the bridge and the dispatcher idle while it is disabled.
+        services.AddSingleton<QueuedCdcEventAuthorizer>();
         services.AddSingleton<WebhookSubscriptionResolver>();
         services.AddHostedService<WebhookDeliveryHostedService>();
         services.AddSingleton<IWebhookDispatcherService, WebhookDispatcherService>();

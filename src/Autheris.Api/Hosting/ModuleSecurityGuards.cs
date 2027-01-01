@@ -63,6 +63,7 @@ internal static class ModuleSecurityGuards
         typeof(Autheris.Modules.Abstractions.IModuleRequestContext),
         // Decision-bearing and secret-bearing ports of the change-stream substrate and the webhook outbox: registered by the host only.
         typeof(Autheris.Application.Streaming.Interfaces.IStreamRlsPolicyEnforcer),
+        typeof(Autheris.Application.Streaming.Interfaces.IQueuedEventPolicyEnforcer),
         typeof(Autheris.Application.Streaming.Interfaces.ICdcStreamCrypto),
         typeof(Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore),
         typeof(Autheris.Application.Streaming.Interfaces.ICdcStreamStore),

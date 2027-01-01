@@ -90,7 +90,7 @@ public sealed class StreamDecisionSourceTests
         await _consents.CreateConsentAsync(filtered);
 
         var pdp = StreamRlsPolicyEnforcerTestFactory.DecisionPoint(
-            _consents, new ConsentResolutionService(), _cache,
+            consents ?? _consents, new ConsentResolutionService(), cache ?? _cache,
             authorizationHooks: Autheris.Tests.Unit.Security.NullFake.Create<IAuthPluginHost>((m, _) => m.Name switch
             {
                 "get_HasAuthorizationHooks" => true,
@@ -121,7 +121,60 @@ public sealed class StreamDecisionSourceTests
         refused.IsNotEnforceable.ShouldBeTrue();
     }
 
-    private AccessDecisionPoint Pdp()
+    [Theory]
+    [InlineData("same", true, "EU", "7")]
+    [InlineData("revoked", false, null, null)]
+    [InlineData("other rows", false, null, null)]
+    [InlineData("same rows, written differently", true, "EU", "7")]
+    [InlineData("column masked", true, "EU", "***")]
+    [InlineData("column hidden", true, "EU", null)]
+    [InlineData("rows by a column that is stored masked", false, null, null)]
+    public async Task A_queued_event_is_judged_by_the_policy_of_now(string change, bool delivered, string? region, string? client)
+    {
+        static ConsentRowFilter Filter(string column, string op, string json) => new() { ColumnName = column, Operator = op, ValueType = "string", ValueJson = json };
+        static ConsentColumnRule Rule(string column, ColumnAccessLevel level) => new() { ColumnName = column, AccessLevel = level, Origin = ColumnRuleOrigin.Stated };
+        var maskedFirst = change.StartsWith("rows by", StringComparison.Ordinal);
+        var first = Grant(scope: null);
+        first.RowFilters = [Filter("region", "EQ", "\"EU\"")];
+        first.ColumnRules = maskedFirst ? [Rule("client_id", ColumnAccessLevel.Mask)] : [];
+        await _consents.CreateConsentAsync(first);
+        var queued = await Enforcer(Pdp()).EvaluateAndMaskAsync(Event("EU"), Principal());
+        queued.PolicyStamp.ShouldNotBeNull();
+
+        var consentsNow = new FakeConsentRepository();
+        var second = Grant(scope: null);
+        second.RowFilters = change switch
+        {
+            "other rows" => [Filter("region", "EQ", "\"US\"")],
+            "same rows, written differently" => [Filter("region", "IN", "[\"EU\"]")],
+            "rows by a column that is stored masked" => [Filter("client_id", "NE", "\"7\"")],
+            _ => [Filter("region", "EQ", "\"EU\"")]
+        };
+        second.ColumnRules = change switch
+        {
+            "column masked" => [Rule("client_id", ColumnAccessLevel.Mask)],
+            "column hidden" => [Rule("client_id", ColumnAccessLevel.Deny)],
+            _ => []
+        };
+        if (change != "revoked")
+        {
+            await consentsNow.CreateConsentAsync(change == "same" ? first : second);
+        }
+
+        var policy = await Enforcer(Pdp(consentsNow, new InMemoryConsentCacheService())).ResolveAsync(Orders, [.. queued.MaskedPayload!.Keys], Principal());
+        var judged = policy.Judge(queued.PolicyStamp, queued.MaskedPayload!);
+
+        judged.IsAllowed.ShouldBe(delivered);
+        judged.IsUnavailable.ShouldBeFalse();
+        ReferenceEquals(judged.MaskedPayload, queued.MaskedPayload).ShouldBe(change == "same", "an unchanged policy keeps the stored body");
+        if (delivered)
+        {
+            judged.MaskedPayload!["region"].ShouldBe(region);
+            judged.MaskedPayload.GetValueOrDefault("client_id").ShouldBe(client);
+        }
+    }
+
+    private AccessDecisionPoint Pdp(FakeConsentRepository? consents = null, InMemoryConsentCacheService? cache = null)
     {
         var policy = new VirtualFilter
         {

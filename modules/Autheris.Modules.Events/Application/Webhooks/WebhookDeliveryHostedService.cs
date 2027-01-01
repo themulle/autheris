@@ -207,7 +207,14 @@ public sealed class WebhookDeliveryHostedService : BackgroundService
             return;
         }
 
-        var result = await _client.DeliverAsync(message, target, ct).ConfigureAwait(false);
+        var verdict = await _resolver.AuthorizeAsync(message, ct).ConfigureAwait(false);
+        if (verdict.ErrorCode is { } refused)
+        {
+            await RefuseAsync(message, leaseOwner, refused, verdict.Temporary, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var result = await _client.DeliverAsync(message with { PayloadJson = verdict.PayloadJson }, target, ct).ConfigureAwait(false);
         var decision = result.Decision;
 
         switch (decision.Outcome)
@@ -248,6 +255,20 @@ public sealed class WebhookDeliveryHostedService : BackgroundService
                 await RecordFailureAsync(message, ct).ConfigureAwait(false);
                 return;
         }
+    }
+
+    /// <summary>The subscriber lost access: a dead letter with its audit entry. The question could not be answered: another attempt, within the budget.</summary>
+    private async Task RefuseAsync(WebhookOutboxMessage message, string leaseOwner, string errorCode, bool temporary, CancellationToken ct)
+    {
+        if (!temporary || message.Attempt >= message.MaxAttempts)
+        {
+            await DeadAsync(message, leaseOwner, message.LastStatusCode, errorCode, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        await _outbox.RescheduleAsync(message.Id, leaseOwner, now + _retryPolicy.ComputeDelay(message.Attempt, null), message.LastStatusCode, errorCode, now, ct).ConfigureAwait(false);
+        DeliveriesCounter.Add(1, new KeyValuePair<string, object?>("outcome", "retry"));
     }
 
     private async Task DeadAsync(WebhookOutboxMessage message, string leaseOwner, int? statusCode, string errorCode, CancellationToken ct)

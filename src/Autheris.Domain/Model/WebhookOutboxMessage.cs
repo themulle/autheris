@@ -62,6 +62,12 @@ public static class WebhookDeliveryErrorCodes
     public const string SubscriptionNotFound = "subscription_not_found";
     public const string SubscriptionInactive = "subscription_inactive";
     public const string PayloadTooLarge = "payload_too_large";
+
+    /// <summary>The subscriber may not read the queued event any more.</summary>
+    public const string AccessRevoked = "access_revoked";
+
+    /// <summary>The access of the subscriber could not be checked; the attempt is repeated.</summary>
+    public const string AccessUndecided = "access_undecided";
     public const string MaxAttemptsExceeded = "max_attempts_exceeded";
     public const string Unknown = "unknown";
 }

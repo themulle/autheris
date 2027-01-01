@@ -134,7 +134,9 @@ public static class GatewayExecutionServiceExtensions
         // Realtime Event Subscriptions & In-Stream RLS (P5)
         services.AddAutherisStreaming();
         services.AddSingleton<ICdcEventIngestionService, CdcEventIngestionService>();
-        services.AddScoped<IStreamRlsPolicyEnforcer, StreamRlsPolicyEnforcer>();
+        services.AddScoped<StreamRlsPolicyEnforcer>();
+        services.AddScoped<IStreamRlsPolicyEnforcer>(static sp => sp.GetRequiredService<StreamRlsPolicyEnforcer>());
+        services.AddScoped<IQueuedEventPolicyEnforcer>(static sp => sp.GetRequiredService<StreamRlsPolicyEnforcer>());
 
         // F-EVT-01: CloudEvents v1.0 outbound webhook subscriptions. The secret protector is a host service: it is always registered
         // and fails closed (WebhookSecretUnavailableException, never plaintext) when the key is not provisioned. The subscription
