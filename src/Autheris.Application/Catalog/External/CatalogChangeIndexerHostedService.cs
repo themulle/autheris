@@ -276,7 +276,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
             }
         }
 
-        if (upserts.Count == 0)
+        if (upserts.Count == 0 && !existingVersions.Values.Any(static v => v.HasDuplicates))
         {
             return 0;
         }

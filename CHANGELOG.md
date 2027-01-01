@@ -86,6 +86,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Query analysis, the SQL dry run (`"dryRun": true`) and MCP `analyze_query` report the access level that the execution applies (#2080). Unmask
   grants, pattern grants, owner grants, protection classes and access profiles count, also with `targetScope`, so a statement that returns clear
   values gets `ALLOWED`.
+- The external catalog change feed keeps one version per table regardless of the case of its name (#2081). A table whose stored name changed only
+  in case no longer gets a change entry every minute, and rows that exist twice are merged at the next sweep without an entry in the feed.
 
 ## [3.5.0] - 2026-12-26
 
