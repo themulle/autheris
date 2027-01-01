@@ -71,7 +71,6 @@ public sealed class RowPredicateDifferentialTests
         "function_lower",
         "arithmetic",
         "negate",
-        "string_vs_number",
     };
 
     /// <summary>
@@ -120,6 +119,18 @@ public sealed class RowPredicateDifferentialTests
         var withheld = CollationDependentRows.GetValueOrDefault(shape, []);
         withheld.ShouldBeSubsetOf(sqlIds, $"shape '{shape}': a pinned collation-dependent row is not returned by the SQL backend");
         Ids(kept).ShouldBe(sqlIds.Except(withheld), ignoreOrder: true, $"shape '{shape}': SQL and in-memory backends disagree");
+    }
+
+    /// <summary>A text column can carry numbers (it is also the default of a column without a type), so its rows decide: a text never equals a number.</summary>
+    [Fact]
+    public void A_number_against_a_text_column_keeps_no_row_with_a_text()
+    {
+        var predicate = PolicyPredicate.Create(
+            new BinaryExpression(new ColumnReference(new SqlQualifiedName("region")), BinaryOperator.Equal, new LiteralExpression(7L, LiteralType.Integer)),
+            new Dictionary<string, PolicyValue>());
+
+        PolicyPredicateRowEvaluator.TryFilter(Rows(), predicate, Metadata, out var kept).ShouldBe(RowPredicateOutcome.Enforceable);
+        kept.ShouldBeEmpty();
     }
 
     [Fact]
@@ -250,7 +261,6 @@ public sealed class RowPredicateDifferentialTests
             ["function_lower"] = _ => Admin("lower(region) = 'eu'"),
             ["arithmetic"] = n => E(Bin(Bin(C("amount"), BinaryOperator.Add, L(n, 1)), BinaryOperator.GreaterThan, L(n, 10))),
             ["negate"] = n => E(Bin(new UnaryExpression(UnaryOperator.Negate, C("amount")), BinaryOperator.GreaterThan, L(n, 0))),
-            ["string_vs_number"] = n => E(Bin(C("region"), BinaryOperator.Equal, L(n, 7))),
         };
     }
 
