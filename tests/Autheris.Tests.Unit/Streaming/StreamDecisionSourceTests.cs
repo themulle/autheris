@@ -90,7 +90,7 @@ public sealed class StreamDecisionSourceTests
         await _consents.CreateConsentAsync(filtered);
 
         var pdp = StreamRlsPolicyEnforcerTestFactory.DecisionPoint(
-            consents ?? _consents, new ConsentResolutionService(), cache ?? _cache,
+            _consents, new ConsentResolutionService(), _cache,
             authorizationHooks: Autheris.Tests.Unit.Security.NullFake.Create<IAuthPluginHost>((m, _) => m.Name switch
             {
                 "get_HasAuthorizationHooks" => true,
@@ -126,17 +126,18 @@ public sealed class StreamDecisionSourceTests
     [InlineData("revoked", false, null, null)]
     [InlineData("other rows", false, null, null)]
     [InlineData("same rows, written differently", true, "EU", "7")]
-    [InlineData("column masked", true, "EU", "***")]
+    [InlineData("column masked", true, "EU", null)]
     [InlineData("column hidden", true, "EU", null)]
     [InlineData("rows by a column that is stored masked", false, null, null)]
     public async Task A_queued_event_is_judged_by_the_policy_of_now(string change, bool delivered, string? region, string? client)
     {
         static ConsentRowFilter Filter(string column, string op, string json) => new() { ColumnName = column, Operator = op, ValueType = "string", ValueJson = json };
-        static ConsentColumnRule Rule(string column, ColumnAccessLevel level) => new() { ColumnName = column, AccessLevel = level, Origin = ColumnRuleOrigin.Stated };
+        static ConsentColumnRule[] Rules(ColumnAccessLevel client) => [.. new[] { ("id", ColumnAccessLevel.Clear), ("region", ColumnAccessLevel.Clear), ("client_id", client) }
+            .Select(static r => new ConsentColumnRule { ColumnName = r.Item1, AccessLevel = r.Item2, Origin = ColumnRuleOrigin.Stated })];
         var maskedFirst = change.StartsWith("rows by", StringComparison.Ordinal);
         var first = Grant(scope: null);
         first.RowFilters = [Filter("region", "EQ", "\"EU\"")];
-        first.ColumnRules = maskedFirst ? [Rule("client_id", ColumnAccessLevel.Mask)] : [];
+        first.ColumnRules = maskedFirst ? Rules(ColumnAccessLevel.Mask) : [];
         await _consents.CreateConsentAsync(first);
         var queued = await Enforcer(Pdp()).EvaluateAndMaskAsync(Event("EU"), Principal());
         queued.PolicyStamp.ShouldNotBeNull();
@@ -152,8 +153,8 @@ public sealed class StreamDecisionSourceTests
         };
         second.ColumnRules = change switch
         {
-            "column masked" => [Rule("client_id", ColumnAccessLevel.Mask)],
-            "column hidden" => [Rule("client_id", ColumnAccessLevel.Deny)],
+            "column masked" => Rules(ColumnAccessLevel.Mask),
+            "column hidden" => Rules(ColumnAccessLevel.Deny),
             _ => []
         };
         if (change != "revoked")
@@ -171,6 +172,7 @@ public sealed class StreamDecisionSourceTests
         {
             judged.MaskedPayload!["region"].ShouldBe(region);
             judged.MaskedPayload.GetValueOrDefault("client_id").ShouldBe(client);
+            judged.MaskedPayload.ContainsKey("client_id").ShouldBe(change != "column hidden");
         }
     }
 
@@ -191,7 +193,7 @@ public sealed class StreamDecisionSourceTests
             }
         };
         return StreamRlsPolicyEnforcerTestFactory.DecisionPoint(
-            _consents, new ConsentResolutionService(), _cache,
+            consents ?? _consents, new ConsentResolutionService(), cache ?? _cache,
             rowScopes: new RowScopeCompiler(
                 new FixedSnapshot(new VirtualFilterSnapshot(1, [policy], [])), new StructuredFilterSqlBuilder(), rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer())));
     }

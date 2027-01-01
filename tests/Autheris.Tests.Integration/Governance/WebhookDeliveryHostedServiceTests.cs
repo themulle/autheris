@@ -257,14 +257,14 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
         var (req, body) = _handler.Calls.Single();
         req.Headers.GetValues("X-Api-Key").Single().ShouldBe("k");
         WebhookSignature.TryVerify("ce-secret", req.Headers.GetValues("X-Autheris-Timestamp").Single(), body, req.Headers.GetValues("X-Autheris-Signature-256").Single(), _clock.GetUtcNow()).ShouldBeTrue();
-        System.Text.Encoding.UTF8.GetString(body).ShouldBe("""{"id":"e1","data":{"id":1,"iban":"DE00"}}""", "the stamp of the queue is not sent");
+        body.ShouldBe("""{"id":"e1","data":{"id":1,"iban":"DE00"}}""", "the stamp of the queue is not sent");
         (await DeadLettersAsync()).ShouldBeEmpty();
     }
 
     private WebhookOutboxMessage ChangeEvent(string id) => Msg(id, "ce-1", source: WebhookSubscriptionSource.CloudEvent) with
     {
         EventSource = "/autheris/cdc/sales/public/orders",
-        PayloadJson = $$"""{"autherispolicy":"c3RhbXA=","id":"{{id}}","data":{"id":1,"iban":"DE00"}}"""
+        PayloadJson = $$$"""{"autherispolicy":"c3RhbXA=","id":"{{{id}}}","data":{"id":1,"iban":"DE00"}}"""
     };
 
     /// <summary>The decision of now counts for the first attempt and for every retry; one decision serves all queued events of a subscription and table.</summary>
@@ -288,7 +288,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
         _clock.Advance(TimeSpan.FromMinutes(1));
         await _service.RunOnceAsync("w1", CancellationToken.None);
         _policy.Decisions.ShouldBe(2);
-        System.Text.Encoding.UTF8.GetString(_handler.Calls[^1].Body).ShouldContain("""{"id":1,"iban":"***"}""");
+        _handler.Calls[^1].Body.ShouldContain("""{"id":1,"iban":"***"}""");
 
         // An answer that is not available now costs an attempt and sends nothing.
         _policy.Judge = _ => StreamSecurityDecision.Unavailable("later");
