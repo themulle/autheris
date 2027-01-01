@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.DataSources.Relations;
+using Autheris.Application.Policy.Enforcement;
 using Autheris.Application.Policy;
 using Autheris.Application.Security;
 using Autheris.Application.Services;
@@ -133,11 +134,16 @@ public sealed partial class GovernedChangeDetectionService
         return payload;
     }
 
+    /// <summary>The changes are compared with the rows of the caller here, not in the database: a policy that needs the database is refused.</summary>
+    private static EffectiveTablePolicy RowPolicyOf(TableAccessDecision decision, TableMetadata metadata)
+    {
+        var policy = EffectiveTablePolicy.Of(decision, metadata);
+        policy.EnsureRowsCanBeFiltered();
+        return policy;
+    }
+
     /// <summary>VF-11: a table is scoped when rows differ per caller: any row-level filter (row policy or virtual filter).</summary>
-    private static bool IsScopedTable(TableMetadata metadata, TableAccessDecision decision) =>
-        !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
-        !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) ||
-        decision.RowPolicy != null;
+    private static bool IsScopedTable(TableAccessDecision decision) => decision.HasRowFilter;
 
     /// <summary>
     /// VF-11: <c>knownKeys</c> only narrow the removed list (when sent, a removal is reported only for a listed key); they never authorize. A scoped
@@ -156,14 +162,14 @@ public sealed partial class GovernedChangeDetectionService
             return false;
         }
 
-        if (IsScopedTable(metadata, decision))
+        if (IsScopedTable(decision))
         {
-            return preImage != null && PassesCallerGovernance(preImage, metadata, decision);
+            return preImage != null && EffectiveTablePolicy.Of(decision, metadata).Admits(preImage);
         }
 
         return metadata.DeletedKeyPolicy == DeletedKeyPolicy.AllDeletedKeys
                || knownKeySet.Contains(pk)
-               || (preImage != null && PassesCallerGovernance(preImage, metadata, decision));
+               || (preImage != null && EffectiveTablePolicy.Of(decision, metadata).Admits(preImage));
     }
 
     /// <summary>
@@ -318,15 +324,6 @@ public sealed partial class GovernedChangeDetectionService
         }
 
         return set;
-    }
-
-    private static bool PassesCallerGovernance(
-        IReadOnlyDictionary<string, object?> row,
-        TableMetadata metadata,
-        TableAccessDecision decision)
-    {
-        // 129 (A-8): typed policy first (bound caller attributes), text only for a decision without one.
-        return InMemoryRowFilterEvaluator.RowPassesDecision(row, decision, metadata);
     }
 
     private static IReadOnlyList<string> ResolveProjectedColumns(

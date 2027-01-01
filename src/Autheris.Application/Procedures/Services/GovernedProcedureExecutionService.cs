@@ -762,7 +762,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         var decision = await _accessDecisionPoint!.DecideAsync(req, ct).ConfigureAwait(false);
 
         // The placeholder is never visible, whatever the decision point answered.
-        if (placeholder || !decision.IsAllowed || (!allowRowFilter && !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)))
+        if (placeholder || !decision.IsAllowed || (!allowRowFilter && decision.HasRowFilter))
         {
             return null;
         }
@@ -849,7 +849,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         return !IsProduct(definition) &&
                definition.ResultTable != null &&
                decisions.TryGetValue(definition.ResultTable, out resultDecision) &&
-               !string.IsNullOrWhiteSpace(resultDecision.Decision.CombinedRowFilterSql);
+               resultDecision.Decision.HasRowFilter;
     }
 
     /// <summary>

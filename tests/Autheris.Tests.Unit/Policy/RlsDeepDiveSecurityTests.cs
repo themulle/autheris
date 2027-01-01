@@ -112,7 +112,7 @@ public sealed class RlsDeepDiveSecurityTests
         // When evaluating in-memory filter: NOT ([email] = 'john.doe@x.de')
         var filterSql = "NOT ([email] = 'john.doe@x.de')";
 
-        var filtered = GatewayExecutionService.FilterRows(rows, filterSql, metadata);
+        var filtered = InMemoryRowFilterEvaluator.FilterRows(rows, filterSql, metadata);
 
         // 'john.doe@x.de' should be excluded, 'other.user@x.de' should remain
         filtered.Count.ShouldBe(1);
@@ -142,7 +142,7 @@ public sealed class RlsDeepDiveSecurityTests
         // Filter references 'region' which does not exist in metadata or row
         var filterSql = "[region] = 'EU'";
 
-        var filtered = GatewayExecutionService.FilterRows(rows, filterSql, metadata);
+        var filtered = InMemoryRowFilterEvaluator.FilterRows(rows, filterSql, metadata);
 
         // Fail-closed -> 0 rows returned
         filtered.Count.ShouldBe(0);

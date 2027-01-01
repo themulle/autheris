@@ -155,10 +155,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                 subject, metadata, AccessTransport.Federation, columns: null, ct).ConfigureAwait(false);
 
             // A row-level restriction cannot be enforced on rows a subgraph returned: the table is not readable through federation.
-            if (!decision.IsAllowed ||
-                decision.HasRowFilter ||
-                decision.MandatoryRowPolicy is not null ||
-                !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql))
+            if (!decision.IsAllowed || decision.HasRowFilter)
             {
                 return TypeAccess.Denied;
             }

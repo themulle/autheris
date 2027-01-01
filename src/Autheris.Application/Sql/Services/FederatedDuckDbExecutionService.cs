@@ -302,11 +302,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     }
 
     private static void ReportPolicySnapshots(IReadOnlyList<ResolvedSourceTable> tables, IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions) =>
-        TablePolicySnapshots.Report(
+        StoredResultGate.Report(
             () => tables
                 .Where(resolved => decisions.ContainsKey(CrossSourcePlanner.DecisionKey(resolved)))
                 .DistinctBy(resolved => resolved.Metadata.Identifier)
-                .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => TablePolicySnapshots.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
+                .ToDictionary(resolved => resolved.Metadata.Identifier, resolved => StoredResultGate.Capture(resolved.Metadata, decisions[CrossSourcePlanner.DecisionKey(resolved)])),
             tables.Select(resolved => resolved.Metadata.Identifier));
 
     private async Task<(OlapQueryResult Result, CrossSourcePlan Plan, bool Truncated)> ExecuteFederatedInternalAsync(

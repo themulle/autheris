@@ -179,12 +179,12 @@ public sealed class SeparateRowPolicyMergeTests
         var before = await Pdp([Grant(Orders, scope: Scope("client_scope", "EU"))], []).DecideAsync(Request(Table(Orders)));
         before.RowPolicy.ShouldNotBeNull();
         var after = before.WithAdditionalRowFilter("region = 'NORTH'");
-        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), before);
+        var snapshot = Autheris.Application.Sql.Services.StoredResultGate.Capture(Table(Orders), before);
 
-        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, before, Table(Orders)).ShouldBeTrue();
-        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, after, Table(Orders)).ShouldBeFalse();
-        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(
-            Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), after), before, Table(Orders)).ShouldBeFalse();
+        Autheris.Application.Sql.Services.StoredResultGate.IsCompatible(snapshot, before, Table(Orders)).ShouldBeTrue();
+        Autheris.Application.Sql.Services.StoredResultGate.IsCompatible(snapshot, after, Table(Orders)).ShouldBeFalse();
+        Autheris.Application.Sql.Services.StoredResultGate.IsCompatible(
+            Autheris.Application.Sql.Services.StoredResultGate.Capture(Table(Orders), after), before, Table(Orders)).ShouldBeFalse();
     }
 
     [Fact]
@@ -300,9 +300,9 @@ public sealed class SeparateRowPolicyMergeTests
         var before = await Decide("none");
         var after = await Decide(change);
         before.PerCellColumns.ShouldNotBeNull();
-        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), before);
+        var snapshot = Autheris.Application.Sql.Services.StoredResultGate.Capture(Table(Orders), before);
 
-        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, after, Table(Orders)).ShouldBe(compatible);
+        Autheris.Application.Sql.Services.StoredResultGate.IsCompatible(snapshot, after, Table(Orders)).ShouldBe(compatible);
         var stored = JsonSerializer.Serialize(snapshot);
         foreach (var value in new[] { "EU", "US", "ACME" })
         {
@@ -319,9 +319,9 @@ public sealed class SeparateRowPolicyMergeTests
         var before = await Pdp([Grant(Orders, scope: Scope("client_scope", "EU"))], []).DecideAsync(Request(Table(Orders)));
         var after = await Pdp([Grant(Orders, scope: Scope("client_scope", current))], []).DecideAsync(Request(Table(Orders)));
 
-        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), before);
+        var snapshot = Autheris.Application.Sql.Services.StoredResultGate.Capture(Table(Orders), before);
 
-        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, after, Table(Orders)).ShouldBe(compatible);
+        Autheris.Application.Sql.Services.StoredResultGate.IsCompatible(snapshot, after, Table(Orders)).ShouldBe(compatible);
     }
 
     [Theory]
@@ -338,9 +338,9 @@ public sealed class SeparateRowPolicyMergeTests
                 })
             };
 
-        var snapshot = Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(Table(Orders), Masked("***"));
+        var snapshot = Autheris.Application.Sql.Services.StoredResultGate.Capture(Table(Orders), Masked("***"));
 
-        Autheris.Application.Sql.Services.TablePolicySnapshots.IsCompatible(snapshot, Masked(current), Table(Orders)).ShouldBe(compatible);
+        Autheris.Application.Sql.Services.StoredResultGate.IsCompatible(snapshot, Masked(current), Table(Orders)).ShouldBe(compatible);
     }
 
     [Fact]

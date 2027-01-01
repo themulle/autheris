@@ -523,13 +523,13 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         IReadOnlyDictionary<string, TableMetadata> resolvedTables,
         IReadOnlyDictionary<string, TableAccessDecision> tableDecisions,
         HashSet<string> metricGranted) =>
-        Autheris.Application.Sql.Services.TablePolicySnapshots.ReportModels(() => models
+        Autheris.Application.Sql.Services.StoredResultGate.ReportModels(() => models
             .Select(model => new SemanticModelRead(
                 model.Name,
                 resolvedTables[model.Name].Identifier,
                 metrics,
                 inputMetrics,
-                Autheris.Application.Sql.Services.TablePolicySnapshots.Capture(resolvedTables[model.Name], tableDecisions[model.Name]),
+                Autheris.Application.Sql.Services.StoredResultGate.Capture(resolvedTables[model.Name], tableDecisions[model.Name]),
                 SemanticGroupSizeBasis.Of(resolvedTables[model.Name], metricGranted.Contains(model.Name))))
             .ToList());
 

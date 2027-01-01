@@ -30,9 +30,9 @@ internal static class RowFilterDisclosure
             return true;
         }
 
-        if (string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql))
+        if (!decision.HasMandatoryRowPolicy)
         {
-            return decision.RowPolicy is not null || !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql);
+            return decision.HasRowFilter;
         }
 
         // A Virtual Filter is composed into the combined filter: look only at what stood before and after it.

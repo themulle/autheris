@@ -130,6 +130,27 @@ public sealed class RowPolicyArchitectureTests
         violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
     }
 
+    /// <summary>
+    /// Rows are filtered without a database in one place: everything that holds rows and a decision asks <c>EffectiveTablePolicy</c>, which refuses what
+    /// cannot be evaluated. A second caller of the evaluators would decide that question on its own.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Security")]
+    public void The_row_evaluators_are_called_by_the_policy_model_only()
+    {
+        var callers = RepositoryScan.ProductionFiles
+            .Where(f => f.Text.Contains("PolicyPredicateRowEvaluator.", StringComparison.Ordinal) || f.Text.Contains("StreamingRowFilterAstEvaluator.", StringComparison.Ordinal))
+            .Select(f => f.RelativePath).Order(StringComparer.Ordinal);
+
+        callers.ShouldBe(
+        [
+            "src/Autheris.Application/Policy/Enforcement/EffectiveTablePolicy.cs",
+            "src/Autheris.Application/Policy/RowScopes/RowScopeCompiler.PerCellModels.cs",
+            "src/Autheris.Application/Services/InMemoryRowFilterEvaluator.cs",
+            "src/Autheris.Application/Services/PolicyPredicateRowEvaluator.cs"
+        ]);
+    }
+
     // ---- Unified DecisionRowFilter enforcement across consumers ----
 
     private static readonly string[] UnifiedRowFilterConsumerPaths =

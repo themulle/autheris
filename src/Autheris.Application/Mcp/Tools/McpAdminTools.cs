@@ -547,16 +547,25 @@ public static class McpAdminTools
 
         if (snapshot is not null)
         {
-            response["state"] = snapshot.State;
-            response["keys"] = DatasetSettingsView.Keys(snapshot.Keys);
-            response["requiredFilters"] = new
-            {
-                requiredFilterColumns = snapshot.RequiredFilters.Columns,
-                requiredFilterColumnGroups = snapshot.RequiredFilters.Groups
-            };
+            AddStructure(response, snapshot);
         }
 
         return new McpToolCallResult(true, JsonSerializer.Serialize(response, JsonOptions));
+    }
+
+    private static void AddStructure(Dictionary<string, object?> response, DatasetSettingsSnapshot snapshot)
+    {
+        response["state"] = snapshot.State;
+        response["keys"] = DatasetSettingsView.Keys(snapshot.Keys);
+        response["requiredFilters"] = new
+        {
+            requiredFilterColumns = snapshot.RequiredFilters.Columns,
+            requiredFilterColumnGroups = snapshot.RequiredFilters.Groups
+        };
+        if (Autheris.Application.Catalog.Services.CatalogImportHold.HoldsOrNull(snapshot.Target?.Table) is { } held)
+        {
+            response["hiddenByImport"] = held;
+        }
     }
 
     /// <summary>A precondition list that matches no entity tag (an entity tag is never empty).</summary>

@@ -8,54 +8,12 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Shared in-memory policy enforcement kernel for applying a <see cref="TableAccessDecision"/>
-/// to materialized rows: enforceability checks, typed/text row filtering, denied-column stripping,
-/// and column masking.
+/// Applies the column part of a <see cref="TableAccessDecision"/> to materialized rows: denied columns are left out, masked ones masked.
+/// The rows themselves are filtered by <see cref="EffectiveTablePolicy"/>.
 /// </summary>
 public static class InMemoryDecisionApplier
 {
     public static readonly MaskingRule DefaultRedactRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
-
-    /// <summary>
-    /// Ensures any row filter on <paramref name="decision"/> can be evaluated in memory without
-    /// silently dropping rows. Throws <see cref="Autheris.Domain.Exceptions.GatewayForbiddenException"/>
-    /// when evaluation is not enforceable.
-    /// </summary>
-    public static void EnsureEnforceable(TableAccessDecision decision)
-    {
-        ArgumentNullException.ThrowIfNull(decision);
-        InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(decision);
-    }
-
-    /// <summary>
-    /// Filters <paramref name="rows"/> using the decision's typed row policy (falling back to SQL text
-    /// only when no typed policy is attached).
-    /// </summary>
-    public static List<IReadOnlyDictionary<string, object?>> FilterRows(
-        List<IReadOnlyDictionary<string, object?>> rows,
-        TableAccessDecision decision,
-        TableMetadata metadata)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(decision);
-        ArgumentNullException.ThrowIfNull(metadata);
-        return InMemoryRowFilterEvaluator.FilterRows(rows, decision, metadata);
-    }
-
-    /// <summary>
-    /// Returns <see langword="true"/> when a single materialized <paramref name="row"/> satisfies the
-    /// decision's row policy.
-    /// </summary>
-    public static bool RowPassesDecision(
-        IReadOnlyDictionary<string, object?> row,
-        TableAccessDecision decision,
-        TableMetadata metadata)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        ArgumentNullException.ThrowIfNull(decision);
-        ArgumentNullException.ThrowIfNull(metadata);
-        return InMemoryRowFilterEvaluator.RowPassesDecision(row, decision, metadata);
-    }
 
     /// <summary>
     /// Applies column-level deny and masking rules from <paramref name="decision"/> to a single row.

@@ -138,7 +138,7 @@ public sealed class InMemoryDecisionApplierTests
             mandatoryRowPredicateSql: "EXISTS (SELECT 1 FROM entitlements e WHERE e.id = t.id)",
             appliedVirtualFilters: ["vf_tenant_entitlements"]);
 
-        Should.Throw<GatewayForbiddenException>(() => InMemoryDecisionApplier.EnsureEnforceable(decision));
+        Should.Throw<GatewayForbiddenException>(() => EffectiveTablePolicy.Of(decision, CreateMetadata()).EnsureRowsCanBeFiltered());
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class InMemoryDecisionApplierTests
             new Dictionary<string, object?> { ["id"] = 2, ["tenant_id"] = "t2", ["email"] = "b@t2.test", ["ssn"] = "222" }
         };
 
-        var filtered = InMemoryDecisionApplier.FilterRows(rows, decision, metadata);
+        var filtered = EffectiveTablePolicy.Of(decision, metadata).FilterRows(rows);
 
         filtered.Count.ShouldBe(1);
         filtered[0]["id"].ShouldBe(1);
