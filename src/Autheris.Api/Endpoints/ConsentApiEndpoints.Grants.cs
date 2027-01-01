@@ -72,7 +72,6 @@ public static partial class ConsentApiEndpoints
         IOptions<GovernanceOptions>? governanceOptions = null,
         [FromServices] IOptionsMonitor<GatewayOptions>? gatewayOptions = null,
         [FromServices] Autheris.Application.Governance.Provisioning.IUcProvisioningStore? provisioningStore = null,
-        [FromServices] TimeProvider? timeProvider = null,
         CancellationToken ct = default)
     {
         if (await EnforceRateLimitAsync(context, rateLimiter, governanceOptions, ConsentApiRateLimitBucket.Reads, ct).ConfigureAwait(false) is { } limited)
@@ -90,7 +89,7 @@ public static partial class ConsentApiEndpoints
 
         var provisioning = gatewayOptions is null
             ? new Dictionary<Guid, GrantProvisioningDto>()
-            : await ProvisioningEndpoints.LookupAsync([consent], gatewayOptions.CurrentValue, provisioningStore, Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices), (timeProvider ?? TimeProvider.System).GetUtcNow(), ct).ConfigureAwait(false);
+            : await ProvisioningEndpoints.LookupAsync([consent], gatewayOptions.CurrentValue, provisioningStore, Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(context.RequestServices), (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow(), ct).ConfigureAwait(false);
         return Results.Ok(ToGrantDto(consent) with { Provisioning = provisioning.GetValueOrDefault(consent.Id) });
     }
 

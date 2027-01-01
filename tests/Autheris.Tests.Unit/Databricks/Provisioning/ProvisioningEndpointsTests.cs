@@ -69,7 +69,7 @@ public sealed class ProvisioningEndpointsTests
             method.Name == nameof(IConsentRepository.GetConsentByIdAsync) ? Task.FromResult<Consent?>(grant) : NullFake.UseDefault);
 
         var (status, body) = await ExecuteAsync(await ConsentApiEndpoints.GetGrantByIdAsync(
-            grant.Id, Context("GovernanceAdmin"), consents, gatewayOptions: Monitor(), provisioningStore: _store, timeProvider: new FakeTimeProvider(Now.AddDays(daysLater))));
+            grant.Id, Context("GovernanceAdmin", new FakeTimeProvider(Now.AddDays(daysLater))), consents, gatewayOptions: Monitor(), provisioningStore: _store));
 
         status.ShouldBe(StatusCodes.Status200OK);
         body.ShouldContain($"\"state\":\"{expected}\"");
@@ -115,13 +115,13 @@ public sealed class ProvisioningEndpointsTests
 
     private static StaticOptionsMonitor<GatewayOptions> Monitor() => new(Options());
 
-    private static HttpContext Context(string role)
+    private static HttpContext Context(string role, TimeProvider? time = null)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, role)], "TestAuth"));
         var context = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+            RequestServices = new ServiceCollection().AddLogging().AddSingleton(time ?? TimeProvider.System).BuildServiceProvider(),
             User = principal,
             Response = { Body = new MemoryStream() }
         };
