@@ -109,7 +109,6 @@ public sealed partial class QueryAnalysisService
             {
                 var visibleCols = await ResolveVisibleColumnSetAsync(
                     catTable,
-                    effectivePrincipal,
                     effectiveSid,
                     isAdmin,
                     scopeContext,

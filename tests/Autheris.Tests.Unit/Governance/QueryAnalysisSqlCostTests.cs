@@ -104,6 +104,7 @@ public sealed class QueryAnalysisSqlCostTests
         return new QueryAnalysisService(
             repo,
             consents,
+            AnalysisDecisions.Over(consents),
             gatewayOptions: Options.Create(gateway),
             analysisOptions: analysisOptions,
             clientTierResolver: resolver,

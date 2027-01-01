@@ -7,7 +7,6 @@ Autheris.Application.Analytics.SemanticModelAccessDecider|consentRepository # qu
 Autheris.Application.Catalog.Discovery.DiscoveryArtifactService|decisionPoint # follow-up WP1b
 Autheris.Application.Catalog.Services.CatalogDiscoveryService|consentRepository # follow-up WP1b
 Autheris.Application.Catalog.Services.CatalogDiscoveryService|consentResolution # follow-up WP1b
-Autheris.Application.Governance.Analysis.QueryAnalysisService|consentResolution # query pipeline (#1859), follow-up WP1b
 Autheris.Application.Governance.Requests.PermissionRequestEngine|consentRepository # follow-up WP1b
 Autheris.Application.Governance.Requests.PermissionRequestEngine|eventOutbox # follow-up WP1b
 Autheris.Application.Governance.Requests.PermissionRequestEngine|workflowConfigRepository # follow-up WP1b

@@ -135,6 +135,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
         var service = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             analysisOptions: new QueryAnalysisOptions
             {
                 MaxAllowedCost = 500,
@@ -241,7 +242,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 }
             });
 
-        var service = new QueryAnalysisService(metadataRepo, consentRepo);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
         var caller = CreatePrincipal("analyst-1");
 
         var result = await service.AnalyzeQueriesAsync(
@@ -331,7 +332,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 }
             });
 
-        var service = new QueryAnalysisService(metadataRepo, consentRepo);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
         var caller = CreatePrincipal("dev-1");
 
         var result = await service.AnalyzeQueriesAsync(
@@ -484,7 +485,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 return Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>());
             });
 
-        var service = new QueryAnalysisService(metadataRepo, consentRepo);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
         var unprivilegedCaller = CreatePrincipal("regular-user");
         var targetUser = CreatePrincipal("other-user");
         var queries = new[] { QueryAnalysisItem.FromSql("SELECT id FROM sales.public.orders") };
@@ -547,7 +548,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
-        var service = new QueryAnalysisService(metadataRepo, consentRepo);
+        var service = new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo));
         var caller = CreatePrincipal("admin-1", "GovernanceAdmin");
 
         // 1. Omitted ReferencedTables -> auto-populated from SQL AST

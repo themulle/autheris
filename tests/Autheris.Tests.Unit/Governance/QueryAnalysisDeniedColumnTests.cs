@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary>
 /// Ensures denied columns on static query analysis are indistinguishable from nonexistent columns
@@ -150,6 +151,7 @@ public sealed class QueryAnalysisDeniedColumnTests
         return new QueryAnalysisService(
             new InMemoryTableMetadataRepository(tables),
             new InMemoryConsentRepository(consents),
+            AnalysisDecisions.Over(new InMemoryConsentRepository(consents)),
             new InMemoryAuditLogRepository(),
             dataOwnershipRepository: ownership);
     }

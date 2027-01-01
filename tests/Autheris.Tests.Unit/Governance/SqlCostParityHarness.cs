@@ -20,6 +20,7 @@ using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary>
 /// One <see cref="GatewayOptions"/> and one tier resolver shared by the real governed executor (cost admission through the real
@@ -92,6 +93,7 @@ internal sealed class SqlCostParityHarness
         Analysis = new QueryAnalysisService(
             tables,
             consentRepository,
+            AnalysisDecisions.Over(consentRepository),
             audit,
             gatewayOptions: options,
             compileCheck: new GovernedSqlCompileParityCheck(Governed),

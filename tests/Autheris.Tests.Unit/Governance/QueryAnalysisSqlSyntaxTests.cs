@@ -11,6 +11,7 @@ using Autheris.Tests.Common.Fakes;
 using Shouldly;
 using TrinoSqlEngine.Ast.Emit;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary>
 /// Syntax verdicts of SQL query analysis come from the parser: a statement is refused for what it says, never for the letters its text
@@ -35,7 +36,7 @@ public sealed class QueryAnalysisSqlSyntaxTests
                 new TableColumn { ColumnName = "note", DataType = "varchar" }
             ]
         };
-        return new QueryAnalysisService(new InMemoryTableMetadataRepository(table), new InMemoryConsentRepository());
+        return new QueryAnalysisService(new InMemoryTableMetadataRepository(table), new InMemoryConsentRepository(), AnalysisDecisions.Over(new InMemoryConsentRepository()));
     }
 
     private static readonly Func<QueryValidationDiagnostic, bool> IsSyntaxErrorFunc = d =>

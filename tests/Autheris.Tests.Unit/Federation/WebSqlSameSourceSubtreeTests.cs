@@ -274,6 +274,7 @@ public sealed class WebSqlSameSourceSubtreeTests
         var analysisService = new QueryAnalysisService(
             metadataRepo,
             consentRepo,
+            AnalysisDecisions.Over(consentRepo),
             analysisOptions: new QueryAnalysisOptions());
 
         var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-1"), new Claim("sid", "user-1")], "TestAuth"));

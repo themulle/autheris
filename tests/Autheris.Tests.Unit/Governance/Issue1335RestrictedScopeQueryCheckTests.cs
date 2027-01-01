@@ -192,6 +192,7 @@ public sealed class Issue1335RestrictedScopeQueryCheckTests
         var service = new QueryAnalysisService(
             tables,
             consentRepository,
+            AnalysisDecisions.Over(consentRepository, restrictedScopes: restrictedScopePolicy),
             audit,
             gatewayOptions: gatewayOptions,
             restrictedScopes: restrictedScopePolicy ?? RestrictedScopePolicy.Default,

@@ -450,7 +450,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
         gqRes.IsSuccess.ShouldBeTrue();
         gqRes.ContentJson.ShouldContain("gq-1");
 
-        var analysis = new QueryAnalysisService(repo, consents, NullAuditLogRepository.Instance);
+        var analysis = new QueryAnalysisService(repo, consents, AnalysisDecisions.Over(consents), NullAuditLogRepository.Instance);
         var analyzed = await analysis.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM alpha.dbo.orders")], UserWithSid(), ct: CancellationToken.None);
         analyzed.ShouldNotBeNull();
         analyzed.ValidationReport.OutputColumns.ShouldContain(c => c.Column == "id");

@@ -14,6 +14,7 @@ using Autheris.Domain.Model;
 using Autheris.Tests.Common.Fakes;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 [Trait("Category", "Security")]
 public sealed class Issue1436QueryAnalysisSecurityTests
@@ -46,7 +47,7 @@ public sealed class Issue1436QueryAnalysisSecurityTests
         var t1 = Table("sales", "dbo", "orders");
         var t2 = Table("finance", "dbo", "orders");
         var repo = new CountingTableMetadataRepository([t1, t2]);
-        var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository());
+        var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository(), AnalysisDecisions.Over(new InMemoryConsentRepository()));
 
         var ambiguous = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM orders", name: "q")], Caller());
         ambiguous.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
@@ -67,7 +68,7 @@ public sealed class Issue1436QueryAnalysisSecurityTests
         }
 
         var repo = new CountingTableMetadataRepository(catalog);
-        var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository());
+        var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository(), AnalysisDecisions.Over(new InMemoryConsentRepository()));
 
         var queries = new[]
         {

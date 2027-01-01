@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Http;
 using NSubstitute;
 using Shouldly;
 using Xunit;
+using Autheris.Tests.Unit.TestSupport;
 
 /// <summary>GOV-10 residuals: exact simulation-privilege matching and the simulated target.</summary>
 [Trait("Category", "Security")]
@@ -56,7 +57,7 @@ public sealed class QueryAnalysisSimulationTests
         consentRepo.GetAllActiveConsentsForSubjectsAsync(
                 Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
-        return (new QueryAnalysisService(metadataRepo, consentRepo), consentRepo);
+        return (new QueryAnalysisService(metadataRepo, consentRepo, AnalysisDecisions.Over(consentRepo)), consentRepo);
     }
 
     [Fact]

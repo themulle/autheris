@@ -37,6 +37,7 @@ public sealed class QueryAnalysisConfigurationCompositionTests
         services.AddAutherisCatalog();
         services.Replace(ServiceDescriptor.Scoped(_ => InertDependency.Of<ISqlCompileParityCheck>()));
         services.Replace(ServiceDescriptor.Scoped(_ => InertDependency.Of<IGraphQlCostAnalysisEngine>()));
+        services.AddSingleton(InertDependency.Of<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>());
         services.AddSingleton<ITableMetadataRepository>(new InMemoryTableMetadataRepository());
         services.AddSingleton<IConsentRepository>(new InMemoryConsentRepository());
         services.AddSingleton<IAuditLogRepository>(new InMemoryAuditLogRepository());

@@ -57,6 +57,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When memory for finished statement results is needed, results that nobody fetches any longer are released before those of a large account that is in use.
 - `autheris_usage_allow_without_grant_total` no longer counts reads of tables that the protection class allows (a procedure without a grant still
   counts), and `GET /api/v1/usage/grants/invalid` no longer contains them.
+- Query analysis of a GraphQL query, a table set or a procedure for an administrator or an approver without read access to a table asks for the
+  missing grant (`READ`) instead of answering `ALLOWED` (#2080). The columns are still checked by name and listed with the level `DENY`.
 
 ### Fixed
 - A finished Trino statement over a data product (`products.<schema>.<name>`) or the semantic layer (`semantic.<model>`, `semantic.metrics`) keeps its
@@ -81,6 +83,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The log names the tables of a statement that failed with `SQL_TYPE_MISMATCH`, and the start warns about two more settings without effect
   (`PreAuthIpRateLimit:QueueLimit`, `Webhooks:Subscriptions:*:PropagateTraceContext`).
 - The runbook query for row filters that do not fit their column finds column types in capital letters on SQL Server with a case-sensitive collation.
+- Query analysis, the SQL dry run (`"dryRun": true`) and MCP `analyze_query` report the access level that the execution applies (#2080). Unmask
+  grants, pattern grants, owner grants, protection classes and access profiles count, also with `targetScope`, so a statement that returns clear
+  values gets `ALLOWED`.
 
 ## [3.5.0] - 2026-12-26
 
