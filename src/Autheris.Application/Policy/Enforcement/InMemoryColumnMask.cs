@@ -93,6 +93,10 @@ public static class InMemoryColumnMask
         return scopeHmacKey ? GatewayExecutionService.WithEffectiveHmacKeyId(rule, defaultHmacKeyId) : rule;
     }
 
+    /// <summary>True when the mask of the column is made of its value (the last digits, the year, a rounded number): no constant can stand for it.</summary>
+    internal static bool ShowsPartOfTheValue(TableAccessDecision decision, string column) =>
+        TypedSpec(decision, column)?.Kind is MaskKind.PartialMask or MaskKind.GeoJitter or MaskKind.TruncateDate or MaskKind.BucketNumber or MaskKind.RoundNumber or MaskKind.EmailDomain;
+
     /// <summary>A catalog REDACT rule: its configured replacement text is what a redacting typed mask shows.</summary>
     private static bool IsRedactRule(MaskingRule? rule) =>
         rule is not null && string.Equals(rule.RuleType?.Trim(), "REDACT", StringComparison.OrdinalIgnoreCase);

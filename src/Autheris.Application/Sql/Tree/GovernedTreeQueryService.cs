@@ -82,7 +82,7 @@ public interface IGovernedTreeQueryService
 /// the same decision path as OData and the table root field; one audit entry per table and operation.</item>
 /// <item>All tables must live in one SQL data source whose provider matches the catalog dialect (D-1).</item>
 /// <item>The tree runs as ONE statement (<see cref="TreeSqlCompiler"/>); the database builds the JSON, the gateway reads
-/// one text value with a size limit, parses it once and only rewrites HMAC columns.</item>
+/// one text value with a size limit, parses it once and only rewrites the columns that are masked after reading.</item>
 /// </list>
 /// </summary>
 public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService, IDisposable
@@ -476,20 +476,16 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 
         var crossListExecs = new List<CrossSourceListExecution>();
 
-        // Fast path: no cross-source relations and no HMAC columns
+        // Fast path: no cross-source relations and no column that is masked after reading
         if (crossSourceRelations.Count == 0 && compiled.HmacColumns.Count == 0)
         {
             observer?.OnReport(new TreeExecutionReport(stmtSw.Elapsed, (int)Math.Min(measuredRows, int.MaxValue), compiled.Lists, crossListExecs));
             return JsonDocument.Parse(json);
         }
 
-        // Parse JSON for HMAC pseudonymization or cross-source merging
+        // Parse JSON for masks after reading or cross-source merging
         var node = JsonNode.Parse(json) ?? new JsonArray();
-        foreach (var hmac in compiled.HmacColumns)
-        {
-            var rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(hmac.Rule, _options.DataMasking?.HmacKeyId);
-            Pseudonymize(node, hmac.Path, 0, hmac.Column, rule);
-        }
+        MaskAfterReading(node, compiled.HmacColumns, treeAccess);
 
         if (crossSourceRelations.Count > 0 && node is JsonArray rootArray)
         {
@@ -685,26 +681,45 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private long MaxResponseBytes() =>
         _options.GraphQL?.MaxResponseBytes > 0 ? _options.GraphQL.MaxResponseBytes : 10 * 1024 * 1024;
 
-    private void Pseudonymize(JsonNode? node, IReadOnlyList<string> path, int index, string column, MaskingRule rule)
+    private void MaskAfterReading(JsonNode rows, IReadOnlyList<TreeHmacColumn> columns, IReadOnlyDictionary<TableIdentifier, TreeTableAccess> treeAccess)
+    {
+        var defaultKeyId = _options.DataMasking?.HmacKeyId;
+        foreach (var (path, column, maskRule, maskOf) in columns)
+        {
+            if (maskOf is { } table)
+            {
+                var (metadata, decision, _) = treeAccess[table];
+                MaskAfterReading(rows, path, 0, column, value => TreeJsonScalars.Map(value, clear =>
+                    Autheris.Application.Policy.Enforcement.InMemoryColumnMask.Apply(decision, metadata, column, clear, _maskingProvider, defaultKeyId)));
+                continue;
+            }
+
+            // SQL2-12: same canonical input as the REST paths, so a value gets the same pseudonym on every API.
+            var rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(maskRule, defaultKeyId);
+            MaskAfterReading(rows, path, 0, column, value =>
+                _maskingProvider.MaskValue(column, Autheris.Application.Services.MaskingInputCanonicalizer.FromJson(value), rule) is { } masked
+                    ? JsonValue.Create(Convert.ToString(masked, System.Globalization.CultureInfo.InvariantCulture))
+                    : null);
+        }
+    }
+
+    private static void MaskAfterReading(JsonNode? node, IReadOnlyList<string> path, int index, string column, Func<JsonNode, JsonNode?> mask)
     {
         switch (node)
         {
             case JsonArray array:
                 foreach (var item in array)
                 {
-                    Pseudonymize(item, path, index, column, rule);
+                    MaskAfterReading(item, path, index, column, mask);
                 }
                 break;
             case JsonObject obj when index < path.Count:
-                Pseudonymize(obj[path[index]], path, index + 1, column, rule);
+                MaskAfterReading(obj[path[index]], path, index + 1, column, mask);
                 break;
             case JsonObject obj:
                 if (obj.TryGetPropertyValue(column, out var value) && value != null)
                 {
-                    // SQL2-12: same canonical input as the REST paths, so a value gets the same pseudonym on every API.
-                    var raw = Autheris.Application.Services.MaskingInputCanonicalizer.FromJson(value);
-                    var masked = _maskingProvider.MaskValue(column, raw, rule);
-                    obj[column] = masked == null ? null : JsonValue.Create(Convert.ToString(masked, System.Globalization.CultureInfo.InvariantCulture));
+                    obj[column] = mask(value);
                 }
                 break;
         }

@@ -89,8 +89,15 @@ public sealed record TreeTableAccess(
     TableAccessDecision Decision,
     TreeSecuredSource? SecuredSource = null);
 
-/// <summary>An HMAC-masked column that the gateway pseudonymizes after reading (SEC H-13: no key in SQL).</summary>
-public sealed record TreeHmacColumn(IReadOnlyList<string> Path, string Column, MaskingRule Rule);
+/// <summary>
+/// A masked column whose mask is made of its value: the gateway masks it after reading, a pseudonym because its key never enters SQL (SEC H-13), any
+/// other one with the same function as the other channels.
+/// </summary>
+/// <param name="Path">The response keys from the root to the object that has the column.</param>
+/// <param name="Column">The column.</param>
+/// <param name="Rule">The mask.</param>
+/// <param name="MaskOf">The table whose decision holds the mask; null for a pseudonym.</param>
+public sealed record TreeHmacColumn(IReadOnlyList<string> Path, string Column, MaskingRule Rule, TableIdentifier? MaskOf = null);
 
 /// <summary>Compilation strategy chosen for a nested list relation in a tree query.</summary>
 public enum TreeListStrategy
