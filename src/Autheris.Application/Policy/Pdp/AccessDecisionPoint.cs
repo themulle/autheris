@@ -227,7 +227,9 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         if (request.Operation is AccessOperation.Insert or AccessOperation.Update or AccessOperation.Delete)
         {
-            return ColumnTypedRowPolicies.Apply((await RowPolicyConflict.DenyAsync(table, DecideWriteAsync(request, ct)).ConfigureAwait(false)).WithSettledColumns(metadata), metadata).LoggedMisfit(_logger) with { ColumnPolicy = columnPolicy };
+            var write = (await RowPolicyConflict.DenyAsync(table, DecideWriteAsync(request, ct)).ConfigureAwait(false)).WithSettledColumns(metadata);
+            write = columnPolicy is null ? write : UndecidedColumnRule.Mask(write, columnPolicy);
+            return ColumnTypedRowPolicies.Apply(write, metadata).LoggedMisfit(_logger) with { ColumnPolicy = columnPolicy };
         }
 
         var roles = subject.Roles;

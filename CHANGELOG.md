@@ -33,6 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   says. Both appear in the plan, and applying them needs its hash; a pipeline that applies its own plan should check the
   deactivations. The tables of a moved source start in the new domain without the grants of the former ones.
 - Results of asynchronous jobs over data products that were written before the upgrade cannot be downloaded any more; run the job again.
+- The first dbt sync after the upgrade adds the columns that the manifest declares and that existing tables did not have yet, and opens a
+  connection to their sources for it, also in a dry run (#2082). They are masked until somebody decides about them, and a table with such a column
+  is no longer handed out unprocessed (for example as raw files). Run the sync with `?dryRun=true` first and check `addedColumns`. In a rolling
+  upgrade, run the sync only after every replica runs this version: an older one treats the mask as an ordinary one.
 
 ### Added
 - Reads that only the protection class of a table allows are named and counted (#2064). The audit entry lists a reference such as
@@ -45,6 +49,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `GET /api/v1/admin/authz/migration-report?section=class-reads` lists per table and container who reads by the class and what a grant to the
   employee groups would not cover, for administrators and security auditors. The answer says since when counts exist and what is not counted
   ([runbook 4.ak9](docs/operations-runbook.md#4ak9-reads-that-only-the-protection-class-allows)).
+- The dbt sync adds columns that the manifest declares for an existing table, when the source has them (#2082). The result lists them in
+  `addedColumns` and all others, with a reason, in `skippedColumns`, also in a dry run. An added column is masked in the same write until a
+  governance import or a steward decides about it, whatever grants exist on the table
+  ([dbt integration](docs/extensions/dbt-integration-guide.md#new-columns-of-existing-tables)).
+- The dbt governance import says in `unknownColumns` why it does not find a protected column: `COLUMN_AWAITS_SYNC`, `COLUMN_UNKNOWN` or
+  `COLUMN_UNVERIFIED`. Its dry run accepts a column that the next sync adds (#2082).
 
 ### Changed
 - `requireResolvableApprover` of a workflow route is gone from the answers of the admin API. It had no effect, because Data Governance can decide

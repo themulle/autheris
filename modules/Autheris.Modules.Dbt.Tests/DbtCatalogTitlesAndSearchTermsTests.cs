@@ -48,6 +48,7 @@ public sealed class DbtCatalogTitlesAndSearchTermsTests
             null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             new InMemoryAuditWriter());
         return (service, repo);
     }

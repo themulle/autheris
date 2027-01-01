@@ -113,18 +113,7 @@ internal static class DbtCatalogTableFactory
                 return false;
             }
 
-            columns.Add(new TableColumn
-            {
-                Id = Guid.NewGuid(),
-                TableId = table.Id,
-                ColumnName = column.Name,
-                DisplayName = DbtCatalogTitles.ReadDisplayName(column.Meta),
-                DataType = string.IsNullOrWhiteSpace(column.DataType) ? "string" : column.DataType.Trim(),
-                Description = column.Description,
-                DiscoveryHidden = objectKind == DiscoveryObjectKind.MetricView && role is null,
-                Role = role,
-                Meta = column.Meta.Count > 0 ? new Dictionary<string, string>(column.Meta, StringComparer.OrdinalIgnoreCase) : new Dictionary<string, string>()
-            });
+            columns.Add(BuildColumn(table, column, role));
         }
 
         metadata = new TableMetadata
@@ -135,6 +124,20 @@ internal static class DbtCatalogTableFactory
         };
         return true;
     }
+
+    /// <summary>The catalog column for a manifest column of <paramref name="table"/>; the caller has checked the name.</summary>
+    internal static TableColumn BuildColumn(Table table, DbtColumnDefinition column, MetricViewColumnRole? role) => new()
+    {
+        Id = Guid.NewGuid(),
+        TableId = table.Id,
+        ColumnName = column.Name,
+        DisplayName = DbtCatalogTitles.ReadDisplayName(column.Meta),
+        DataType = string.IsNullOrWhiteSpace(column.DataType) ? "string" : column.DataType.Trim(),
+        Description = column.Description,
+        DiscoveryHidden = table.ObjectKind == DiscoveryObjectKind.MetricView && role is null,
+        Role = role,
+        Meta = column.Meta.Count > 0 ? new Dictionary<string, string>(column.Meta, StringComparer.OrdinalIgnoreCase) : new Dictionary<string, string>()
+    };
 
     /// <summary>mapping entry or the database name itself, looked up in the configured connections; never a fallback.</summary>
     internal static bool TryResolveConnection(string database, GatewayOptions options, out string connectionName, out string provider)

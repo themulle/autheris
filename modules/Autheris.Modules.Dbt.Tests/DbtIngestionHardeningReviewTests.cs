@@ -75,6 +75,7 @@ public sealed class DbtIngestionHardeningReviewTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: NullAuditLogRepository.Instance,
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             auditWriter: auditWriter,
             classificationRepository: failingClassRepo);
 
@@ -322,6 +323,7 @@ public sealed class DbtIngestionHardeningReviewTests
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: NullAuditLogRepository.Instance,
+            columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
             semanticCatalog: spyCatalog);
 
         using var stream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new

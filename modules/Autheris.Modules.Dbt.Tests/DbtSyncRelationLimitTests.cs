@@ -408,6 +408,7 @@ public sealed class DbtSyncRelationLimitTests
             testTargetMap: provider.GetRequiredService<IDbtTestTargetMap>(),
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
             auditLog: auditLog,
+            columnProbe: FakeSourceColumnProbe.Unavailable,
             dbtOptions: options);
         return new DiHarness(service, relations, options);
     }

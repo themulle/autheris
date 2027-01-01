@@ -475,7 +475,7 @@ public abstract partial class MetadataProposalStoreContract
         var service = new Autheris.Modules.Dbt.DbtMetadataIngestionService(
             new Autheris.Tests.Common.Fakes.InMemoryDbtProposalRepository(), Store.TableMetadata, new Autheris.Tests.Common.Fakes.InMemoryLineageGraphStore(), null,
             Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions()), null, null, null, null, null, null,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Modules.Dbt.DbtMetadataIngestionService>.Instance, Store.AuditLogs, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Modules.Dbt.DbtMetadataIngestionService>.Instance, Store.AuditLogs, Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
         object Column(string name, string? text, object meta) => new { name, data_type = "int", description = text, tags = Array.Empty<string>(), meta };
         using var manifest = new System.IO.MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {

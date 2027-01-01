@@ -42,7 +42,8 @@ public sealed class DbtPerKeyValidationAndWarningsTests
             artifactStore: null,
             testTargetMap: null,
             logger: NullLogger<DbtMetadataIngestionService>.Instance,
-            auditLog: new InMemoryAuditLogRepository());
+            auditLog: new InMemoryAuditLogRepository(),
+            columnProbe: FakeSourceColumnProbe.Unavailable);
 
     private static TableMetadata SeedTable(TableIdentifier id, params string[] columns) => new()
     {

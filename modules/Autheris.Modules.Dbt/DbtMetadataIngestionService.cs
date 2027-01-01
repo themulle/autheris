@@ -45,6 +45,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
     private readonly IContainerOwnership? _ownershipRepo;
     private readonly ILogger<DbtMetadataIngestionService> _logger;
     private readonly Autheris.Application.Catalog.ICatalogWriteScopeFactory? _catalogWriteScopes;
+    private readonly Autheris.Application.DataSources.ISourceColumnProbe _columnProbe = NoSourceColumnProbe.Instance;
 
     public DbtMetadataIngestionService(
         IDbtProposalRepository proposalRepository,
@@ -240,6 +241,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var removedColumnMetaKeys = new List<DbtRemovedColumnMetaKey>();
         var removedColumnClassifications = new List<DbtRemovedColumnClassification>();
         var columnRun = new ColumnSyncRun();
+        var newColumns = new DbtNewColumns(_columnProbe);
         IReadOnlyList<DbtModelDefinition> allModels;
         IReadOnlyList<DbtRelationshipDefinition> relationships;
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels = ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
@@ -602,17 +604,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 {
                     if (!existingPending.Any(p => string.Equals(p.ColumnName, colName, StringComparison.OrdinalIgnoreCase) && p.SuggestedRuleType.StartsWith("RLS_FILTER:", StringComparison.Ordinal)))
                     {
-                        var proposal = new DbtMetadataProposal(
-                            Id: Guid.NewGuid(),
-                            Table: tableId,
-                            ColumnName: colName,
-                            SuggestedRuleType: $"RLS_FILTER:{colRls}",
-                            SuggestedSensitivity: "HIGH",
-                            SuggestedOwnerTeam: ownerTeam,
-                            SourceDbtTag: "meta.rls_filter",
-                            Status: DbtProposalStatus.PendingReview,
-                            CreatedAt: DateTimeOffset.UtcNow
-                        );
+                        var proposal = DbtRowFilterProposal.Create(tableId, colName, colRls, ownerTeam);
 
                         if (!dryRun)
                         {
@@ -629,17 +621,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             {
                 if (!existingPending.Any(p => string.Equals(p.ColumnName, "*", StringComparison.OrdinalIgnoreCase) && p.SuggestedRuleType.StartsWith("RLS_FILTER:", StringComparison.Ordinal)))
                 {
-                    var proposal = new DbtMetadataProposal(
-                        Id: Guid.NewGuid(),
-                        Table: tableId,
-                        ColumnName: "*",
-                        SuggestedRuleType: $"RLS_FILTER:{modelRls}",
-                        SuggestedSensitivity: "HIGH",
-                        SuggestedOwnerTeam: ownerTeam,
-                        SourceDbtTag: "meta.rls_filter",
-                        Status: DbtProposalStatus.PendingReview,
-                        CreatedAt: DateTimeOffset.UtcNow
-                    );
+                    var proposal = DbtRowFilterProposal.Create(tableId, "*", modelRls, ownerTeam);
 
                     if (!dryRun)
                     {
@@ -806,6 +788,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         Table = updatedTableObj,
                         Columns = updatedColumns
                     };
+                    updatedMetadata = await newColumns.AddAsync(updatedMetadata, model, resolvedRoles, ct).ConfigureAwait(false);
 
                     // Intended: the manifest is the source of truth for keys. primary_key / unique constraints, unique tests and meta.indexes replace the stored definition,
                     // and a model that declares no valid key clears it (reported as a warning). Conditional or non-blocking key tests are skipped with a reason.
@@ -993,7 +976,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         _logger.LogInformation("Completed dbt ingestion: {Models} models, {Proposals} proposals, {Lineage} lineage nodes, {Relations} relations, {RemovedRelations} removed relations, {Rejected} rejected.",
             models.Count, generatedProposals, lineageNodesToUpdate.Count, importedRelations, removedRelations, rejectedModels.Count);
 
-        return new DbtSyncResult(
+        return newColumns.Report(new DbtSyncResult(
             Success: true,
             ParsedModelsCount: models.Count,
             GeneratedProposalsCount: generatedProposals,
@@ -1033,7 +1016,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             DeprecationWarningsCount = deprecationCollector.TotalCount,
             DeprecationWarningsTruncated = deprecationCollector.IsTruncated,
             ContractValidation = contractValidation
-        };
+        });
     }
 
     /// <summary>bounds per run so that a hostile manifest cannot flood the governance database or the response.</summary>
@@ -1241,6 +1224,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         var warnings = new List<string>();
         var rejections = new List<string>();
         var pendingUpserts = new List<TableMetadata>();
+        var unknownColumns = new List<DbtUnknownColumn>();
         int updatedTables = 0;
         int updatedColumns = 0;
         int maskingRulesCount = 0;
@@ -1262,7 +1246,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         // Removing a stored masking rule is a relaxation: it is not applied but rejects the import.
         void RejectRuleRemoval(Dictionary<string, MaskingRule> rules, TableIdentifier table, string column)
         {
-            if (rules.TryGetValue(column, out var stored))
+            if (rules.TryGetValue(column, out var stored) && !stored.AwaitingDecision)
             {
                 removedMaskingRulesCount++;
                 rejections.Add($"Column '{table}.{column}': removing masking rule '{stored.RuleType}' requires the dbt proposal workflow.");
@@ -1422,6 +1406,10 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     rejections.Add($"Table '{tableId}': sensitivity '{incomingSensitivity}' would lower the baseline sensitivity 'NORMAL'; use the dbt proposal workflow.");
                 }
 
+                var payloadColumns = DbtGovernancePayloadColumns.Read(item, tableId, rejections);
+                existingMeta = await DbtGovernancePayloadColumns.ReconcileAsync(payloadColumns, existingMeta, _columnProbe, dryRun, rejections, warnings, unknownColumns, ct).ConfigureAwait(false);
+                var undecided = new DbtUndecidedColumns(existingMeta);
+
                 var updatedTable = existingMeta.Table with
                 {
                     Description = description,
@@ -1435,11 +1423,9 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 var flaggedColumns = new List<TableColumn>();
                 var updatedMaskingRules = new Dictionary<string, MaskingRule>(existingMeta.ColumnMaskingRules, StringComparer.OrdinalIgnoreCase);
 
-                var payloadColumns = DbtGovernancePayloadColumns.Read(item, existingMeta, tableId, rejections, warnings);
-
                 foreach (var col in existingMeta.Columns)
                 {
-                    var wasSensitive = ClassificationMetadata.IsColumnSensitive(existingMeta, col);
+                    var wasSensitive = undecided.WasSensitive(col);
                     var newlyFlagged = false;
                     var colDesc = col.Description;
                     var colMeta = new Dictionary<string, string>(col.Meta ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
@@ -1600,6 +1586,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             RejectRuleRemoval(updatedMaskingRules, tableId, col.ColumnName);
                         }
 
+                        undecided.Decide(col, colObj, newlyFlagged, updatedMaskingRules);
                         updatedColumns++;
                     }
                     else if (effectiveReplace)
@@ -1621,6 +1608,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                     Table = updatedTable,
                     Columns = updatedCols,
                     ColumnMaskingRules = updatedMaskingRules,
+                    WriteIntent = undecided.Intent(existingMeta.WriteIntent),
                     ColumnClassifications = ClassificationMetadata.Merge(existingMeta.ColumnClassifications, ClassificationMetadata.AssignPii(flaggedColumns, "DBT"))
                 };
 
@@ -1653,7 +1641,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 ErrorMessage: $"Governance import rejected: {rejections.Count} change(s) would remove or weaken masking rules " +
                               $"or lower a sensitivity. Nothing was applied; relaxations require the dbt proposal workflow. {summary}",
                 RemovedMaskingRulesCount: removedMaskingRulesCount,
-                RelaxedMaskingRulesCount: relaxedMaskingRulesCount);
+                RelaxedMaskingRulesCount: relaxedMaskingRulesCount) { UnknownColumns = unknownColumns };
         }
 
         if (!dryRun && pendingUpserts.Count > 0)
@@ -1682,7 +1670,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             Warnings: warnings,
             RemovedMaskingRulesCount: removedMaskingRulesCount,
             RelaxedMaskingRulesCount: relaxedMaskingRulesCount
-        );
+        ) { UnknownColumns = unknownColumns };
     }
 
     public async Task<DbtMetadataProposal> ApproveProposalAsync(Guid proposalId, string reviewedBy, CancellationToken ct = default)

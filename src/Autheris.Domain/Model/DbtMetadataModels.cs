@@ -173,6 +173,24 @@ public sealed record DbtSyncResult(
     /// <summary>Dry run only: contract-breaking changes of the enforced models against the active catalog; null on a live sync.</summary>
     public DbtContractValidationResult? ContractValidation { get; init; }
 
+    /// <summary>Total number of columns added to existing catalog tables (in dry run: would be added).</summary>
+    public int AddedColumnsCount { get; init; }
+
+    /// <summary>Columns added to existing catalog tables (in dry run: would be added), capped. Each is masked until somebody decides about it.</summary>
+    public IReadOnlyList<DbtSyncAddedColumn> AddedColumns { get; init; } = Array.Empty<DbtSyncAddedColumn>();
+
+    /// <summary>True when more columns were added than <see cref="AddedColumns"/> lists.</summary>
+    public bool AddedColumnsTruncated { get; init; }
+
+    /// <summary>Total number of manifest columns that existing catalog tables do not have and that were not added.</summary>
+    public int SkippedColumnsCount { get; init; }
+
+    /// <summary>Manifest columns that were not added to their existing catalog table, each with a fixed reason code, capped.</summary>
+    public IReadOnlyList<DbtSyncSkippedColumn> SkippedColumns { get; init; } = Array.Empty<DbtSyncSkippedColumn>();
+
+    /// <summary>True when more columns were not added than <see cref="SkippedColumns"/> lists.</summary>
+    public bool SkippedColumnsTruncated { get; init; }
+
     /// <summary>True when more items were skipped than <see cref="SkippedItems"/> lists.</summary>
     public bool SkippedItemsTruncated { get; init; }
 
@@ -272,6 +290,28 @@ public sealed record DbtSyncResult(
 /// <summary>Issue #282: a manifest item that was not registered; <paramref name="Reason"/> is one of <see cref="DbtSyncSkipReasons"/>.</summary>
 public sealed record DbtSyncSkippedItem(string Name, string Kind, string Reason);
 
+/// <summary>A column the sync added to an existing catalog table (in dry run: would add). It is masked until somebody decides about it.</summary>
+public sealed record DbtSyncAddedColumn(string Table, string Column, string DataType);
+
+/// <summary>A column of the manifest that an existing catalog table does not have and that was not added, with a fixed reason code.</summary>
+public sealed record DbtSyncSkippedColumn(string Table, string Column, string Reason);
+
+/// <summary>A column a governance import protects although the catalog table does not have it, with a code of <see cref="DbtUnknownColumnCodes"/>.</summary>
+public sealed record DbtUnknownColumn(string Table, string Column, string Code);
+
+/// <summary>Fixed codes for <see cref="DbtUnknownColumn.Code"/>.</summary>
+public static class DbtUnknownColumnCodes
+{
+    /// <summary>The source has the column: the next manifest sync that declares it adds it. A dry run accepts it, an import does not.</summary>
+    public const string AwaitsSync = "COLUMN_AWAITS_SYNC";
+
+    /// <summary>Neither the catalog nor the source has the column.</summary>
+    public const string Unknown = "COLUMN_UNKNOWN";
+
+    /// <summary>The catalog does not have the column and the source could not be asked.</summary>
+    public const string Unverified = "COLUMN_UNVERIFIED";
+}
+
 /// <summary>Catalog entry whose recorded <c>dbt_unique_id</c> was rebound to a renamed dbt model or source (in dry run: would be rebound).</summary>
 public sealed record DbtSyncReboundItem(string Table, string PreviousUniqueId, string NewUniqueId, string Mode);
 
@@ -299,6 +339,21 @@ public static class DbtSyncSkipReasons
     public const string Duplicate = "DUPLICATE";
     public const string CreateFailed = "CREATE_FAILED";
     public const string PhysicalNameCollision = "PHYSICAL_NAME_COLLISION";
+
+    /// <summary>Column: the source of the table answered that it has no such column.</summary>
+    public const string ColumnNotInSource = "COLUMN_NOT_IN_SOURCE";
+
+    /// <summary>Column: the source could not be reached, so nobody knows whether it has the column.</summary>
+    public const string SourceUnavailable = "SOURCE_UNAVAILABLE";
+
+    /// <summary>Column: the source refused the question (no such table, no permission).</summary>
+    public const string SourceRefused = "SOURCE_REFUSED";
+
+    /// <summary>Column: the declared data type is longer than the catalog stores.</summary>
+    public const string InvalidDataType = "INVALID_DATA_TYPE";
+
+    /// <summary>Column: the table or the run would exceed the number of columns.</summary>
+    public const string ColumnLimit = "COLUMN_LIMIT";
 }
 
 /// <summary>Fixed reason codes emitted when dbt tests, keys, or vanished relations are skipped or cleared (no manifest free text).</summary>
@@ -349,5 +404,9 @@ public sealed record DbtGovernanceSyncResult(
     int CreatedDataOwnersCount = 0,
     int AssignedTableOwnersCount = 0,
     int RemovedTableOwnersCount = 0
-);
+)
+{
+    /// <summary>Protected columns of the payload that the catalog table does not have, each with a fixed code (capped).</summary>
+    public IReadOnlyList<DbtUnknownColumn> UnknownColumns { get; init; } = Array.Empty<DbtUnknownColumn>();
+}
 

@@ -712,9 +712,16 @@ public sealed record TableAccessDecision(
             return ColumnAccessLevel.Mask;
         }
 
+        var readsAsOwner = access == ColumnAccessLevel.Clear && Grants.Any(static g => g.Source == GrantSourceKind.Owner);
+        if (!readsAsOwner
+            && (ColumnPolicy?.MaskingRules ?? metadata?.ColumnMaskingRules)?.TryGetValue(columnName, out var rule) == true
+            && rule.AwaitingDecision)
+        {
+            return ColumnAccessLevel.Mask;
+        }
+
         // a restricted-scope caller also needs the scope-specific clearance, not only the base Clear.
-        var explicitClear = HasExplicitClear(columnName)
-            || (access == ColumnAccessLevel.Clear && Grants.Any(static g => g.Source == GrantSourceKind.Owner));
+        var explicitClear = HasExplicitClear(columnName) || readsAsOwner;
         if (IsColumnSensitive(columnName, metadata)
             && (!explicitClear || (ScopeClearance is { } clearance && !clearance.Permits(columnName))))
         {

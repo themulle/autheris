@@ -52,6 +52,18 @@ public sealed record MaskingRule
     [JsonPropertyName("token_domain")]
     public string? TokenDomain { get; init; } // TOKENIZE: e.g. "customer_id", "iban"
 
+    /// <summary>
+    /// The mask of a column that a sync registered and nobody decided about yet. It behaves like the rule it is, and in addition no grant,
+    /// unmask grant or access profile lifts it (an owner grant reads as always). Any rule that a governance import or a steward sets
+    /// replaces it, also a weaker one; a sync neither replaces nor sets it on a column that is already stored.
+    /// </summary>
+    [JsonPropertyName("awaiting_decision")]
+    public bool AwaitingDecision { get; init; }
+
+    /// <summary>The mask a sync gives a column it adds to an existing table.</summary>
+    public static MaskingRule ForUndecidedColumn() =>
+        new() { RuleType = "REDACT", Replacement = MaskingRuleOverrideMapper.DefaultConstant, AwaitingDecision = true };
+
     /// <summary>R-POL-12: the one definition of a keyed pseudonymization rule (HMAC, HMAC_SHA256 and the HASH alias).</summary>
     [JsonIgnore]
     public bool IsHmac => (RuleType ?? string.Empty).Trim().ToUpperInvariant() is "HMAC" or "HMAC_SHA256" or "HASH";

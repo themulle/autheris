@@ -406,6 +406,7 @@ public sealed class DbtManifestRatchetMetaTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo,
             ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
                 classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
@@ -517,6 +518,7 @@ public sealed class DbtManifestRatchetMetaTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo,
             ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
                 classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));
@@ -621,6 +623,7 @@ public sealed class DbtManifestRatchetMetaTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             classificationRepository: classRepo,
             ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(new InMemoryColumnClassificationService(
                 classRepo.Rows, InMemoryColumnClassificationService.ResolverOf(() => metaRepo.GetAllTablesAsync().GetAwaiter().GetResult()))));

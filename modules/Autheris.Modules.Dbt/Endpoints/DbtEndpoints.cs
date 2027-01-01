@@ -354,6 +354,9 @@ internal static partial class DbtEndpoints
             : created.ToArray();
         auditContext.AdditionalDetails["created_tables_truncated"] = created.Count > MaxAuditedCreatedTables;
         auditContext.AdditionalDetails["skipped_items_count"] = result?.SkippedItems.Count ?? 0;
+        auditContext.AdditionalDetails["new_fields_count"] = result?.AddedColumnsCount ?? 0;
+        auditContext.AdditionalDetails["new_fields_tables"] = (result?.AddedColumns ?? []).Select(static c => c.Table).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxAuditedCreatedTables).ToArray();
+        auditContext.AdditionalDetails["skipped_fields_count"] = result?.SkippedColumnsCount ?? 0;
         auditContext.AdditionalDetails["skipped_relations_total"] = result?.SkippedRelationsTotal ?? 0;
         auditContext.AdditionalDetails["removed_relations_count"] = result?.RemovedRelationsCount ?? 0;
         auditContext.AdditionalDetails["rebind_orphaned"] = rebindOrphaned;

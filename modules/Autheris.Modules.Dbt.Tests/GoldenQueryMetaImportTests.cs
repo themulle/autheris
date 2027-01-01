@@ -348,6 +348,7 @@ public sealed class GoldenQueryMetaImportTests
                 epochRepository: null, gatewayOptions: null, sqlEndpointLoader: null, relationRepository: null, virtualFilterAdmin: null,
                 tagImport: null, artifactStore: null, testTargetMap: null, logger: Logger,
                 auditLog: Substitute.For<IAuditLogRepository>(),
+                columnProbe: Autheris.Tests.Common.Fakes.FakeSourceColumnProbe.Unavailable,
                 goldenQueryRepository: withStore ? Store : null);
         }
 

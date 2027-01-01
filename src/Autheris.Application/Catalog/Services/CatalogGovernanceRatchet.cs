@@ -124,23 +124,7 @@ public static class CatalogGovernanceRatchet
         var dropVanished = incoming.ReplaceColumns;
         var mergedColumns = MergeColumns(incoming, existing, tableId, dropVanished, intent.IncomingOwnsModelIdentity);
 
-        var mergedRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (colName, rule) in existing.ColumnMaskingRules)
-        {
-            if (!dropVanished || incoming.Columns.Any(c => string.Equals(c.ColumnName, colName, StringComparison.OrdinalIgnoreCase)))
-            {
-                mergedRules[colName] = rule;
-            }
-        }
-
-        foreach (var (colName, rule) in incoming.ColumnMaskingRules)
-        {
-            // a rule replaces the stored one unless it relaxes it; an identical or equally strict rule is a no-op replacement
-            if (!mergedRules.TryGetValue(colName, out var current) || !IsMaskingRelaxation(current, rule))
-            {
-                mergedRules[colName] = rule;
-            }
-        }
+        var mergedRules = MergeMaskingRules(incoming, existing, intent, dropVanished);
 
         // the incoming definition (and the replace intent) is carried only when it asks to replace; otherwise the stored
         // definition is kept and the result stays unflagged, so a round trip can never wipe it.
@@ -172,6 +156,41 @@ public static class CatalogGovernanceRatchet
             SmallGroupStrategy = existing.SmallGroupStrategy,
             DeletedKeyPolicy = existing.DeletedKeyPolicy
         };
+    }
+
+    /// <summary>The stored masking rules with the incoming ones that do not relax them, plus the decisions about undecided columns.</summary>
+    private static Dictionary<string, MaskingRule> MergeMaskingRules(TableMetadata incoming, TableMetadata existing, CatalogWriteIntent intent, bool dropVanished)
+    {
+        var mergedRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (colName, rule) in existing.ColumnMaskingRules)
+        {
+            if (rule.AwaitingDecision && intent.ReleasedColumns.Contains(colName, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!dropVanished || incoming.Columns.Any(c => string.Equals(c.ColumnName, colName, StringComparison.OrdinalIgnoreCase)))
+            {
+                mergedRules[colName] = rule;
+            }
+        }
+
+        var storedColumns = existing.Columns.Select(static c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (colName, rule) in incoming.ColumnMaskingRules)
+        {
+            if (rule.AwaitingDecision && storedColumns.Contains(colName))
+            {
+                continue; // the column is stored already: its own state counts, also one that was decided since the writer read it
+            }
+
+            // a rule replaces the stored one unless it relaxes it; an identical or equally strict rule is a no-op replacement
+            if (!mergedRules.TryGetValue(colName, out var current) || !IsMaskingRelaxation(current, rule))
+            {
+                mergedRules[colName] = rule;
+            }
+        }
+
+        return mergedRules;
     }
 
     public static ImmutableArray<string> UnionRequiredFilterColumns(ImmutableArray<string> stored, ImmutableArray<string> incoming)
@@ -385,6 +404,11 @@ public static class CatalogGovernanceRatchet
     {
         ArgumentNullException.ThrowIfNull(stored);
         ArgumentNullException.ThrowIfNull(incoming);
+
+        if (stored.AwaitingDecision != incoming.AwaitingDecision)
+        {
+            return incoming.AwaitingDecision; // every decision replaces the mask of an undecided column, never the other way round
+        }
 
         if (MaskingRuleOverrideMapper.PersistsToSameMask(stored, incoming) && !RevealsMoreOutsideOverride(stored, incoming))
         {

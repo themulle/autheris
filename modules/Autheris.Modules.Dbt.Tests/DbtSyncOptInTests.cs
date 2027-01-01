@@ -57,6 +57,7 @@ public sealed class DbtSyncOptInTests
             null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new InMemoryAuditLogRepository(),
+            FakeSourceColumnProbe.Unavailable,
             audit);
         return (service, repo, audit);
     }

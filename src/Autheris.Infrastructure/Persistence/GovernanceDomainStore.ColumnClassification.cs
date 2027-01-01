@@ -214,6 +214,11 @@ public sealed partial class GovernanceDomainStore : IColumnClassificationStore
             return new ColumnApply(result, false, null, null, null);
         }
 
+        if (v.Rank > ClassificationSource.IngestionRank)
+        {
+            await Catalog.UndecidedColumnMask.DecideAsync(conn, tx, w.TableColumnId, w.Actor, now, ct).ConfigureAwait(false);
+        }
+
         var epoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
         var bump = await catalogWriter.BumpInTxAsync(conn, tx, w.TableColumnId, ct).ConfigureAwait(false);
         return new ColumnApply(result, true, epoch, Guid.TryParse(tableIdText, out var tableGuid) ? tableGuid : null, bump);
