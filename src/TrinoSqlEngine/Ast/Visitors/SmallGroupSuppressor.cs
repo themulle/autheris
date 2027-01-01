@@ -126,6 +126,11 @@ internal static class SmallGroupSuppressor
 
     private sealed class AliasResolver(List<ColumnSelectItem> items) : SqlAstRewriter
     {
+        public AliasResolver()
+            : this([])
+        {
+        }
+
         public override SqlNode VisitColumnReference(ColumnReference node) =>
             node.Name.Parts is [var name] && AliasIndex(items, name.Value) is var index and >= 0 ? new ParenthesizedExpression(items[index].Expression) : node;
     }

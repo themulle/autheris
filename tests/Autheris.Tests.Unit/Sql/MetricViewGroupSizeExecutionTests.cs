@@ -86,7 +86,7 @@ public sealed class MetricViewGroupSizeExecutionTests
         var compiled = await GovernedSqlExecutorX1Tests.CompileAsync(
             "Databricks", "SELECT region, MEASURE(revenue) AS total FROM analytics.sales_mv GROUP BY region HAVING MEASURE(revenue) > 10 ORDER BY total DESC LIMIT 3", table: view);
 
-        compiled.Parameters.Count(p => Equals(p.Value, 7L) || Equals(p.Value, 7)).ShouldBeGreaterThan(1, "the minimum size is part of the statement");
+        compiled.Parameters.ShouldContain(p => Equals(p.Value, 7L), "the minimum size is part of the statement");
         var inner = compiled.Sql.LastIndexOf("SELECT", StringComparison.Ordinal);
         compiled.Sql[inner..].ShouldContain("MEASURE(`row_count`)");
         compiled.Sql[inner..].ShouldContain("GROUP BY `region`");

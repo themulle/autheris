@@ -48,7 +48,7 @@ public sealed class QueuedCdcEventAuthorizer(
     private readonly CdcCreatorIdentityResolver _creators = new(time, logger);
     private readonly ConcurrentDictionary<(string Subscription, TableIdentifier Table), Decision> _decisions = new();
 
-    private sealed record Decision(long MadeAt, QueuedEventPolicy? Policy, bool Temporary);
+    private sealed record Decision(DateTimeOffset MadeAt, QueuedEventPolicy? Policy, bool Temporary);
 
     public async ValueTask<QueuedEventVerdict> CheckAsync(WebhookOutboxMessage message, CancellationToken ct)
     {
@@ -96,12 +96,12 @@ public sealed class QueuedCdcEventAuthorizer(
 
     private async ValueTask<Decision> DecideAsync(string subscriptionId, TableIdentifier table, IReadOnlyCollection<string> columns, CancellationToken ct)
     {
-        if (_decisions.TryGetValue((subscriptionId, table), out var kept) && time.GetElapsedTime(kept.MadeAt) < DecisionLifetime)
+        var madeAt = time.GetUtcNow();
+        if (_decisions.TryGetValue((subscriptionId, table), out var kept) && madeAt - kept.MadeAt < DecisionLifetime && madeAt >= kept.MadeAt)
         {
             return kept;
         }
 
-        var madeAt = time.GetTimestamp();
         var (policy, temporary) = await AskAsync(subscriptionId, table, columns, ct).ConfigureAwait(false);
         if (_decisions.Count >= MaxKeptDecisions)
         {

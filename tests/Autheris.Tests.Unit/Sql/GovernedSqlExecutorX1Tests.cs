@@ -98,8 +98,7 @@ public sealed class GovernedSqlExecutorX1Tests
     /// </summary>
     private static GovernedSqlExecutionService BuildService(string sourceType, bool allowRecursive, bool withWritePermit, ISqlConnectionFactory? connectionFactory, TableMetadata? table = null)
     {
-        // A table of the caller is decided by a real grant that clears its columns.
-        var readGrant = table is not null;
+        var readGrant = table is not null;   // a table of the caller is decided by a real grant that clears its columns
         table ??= Orders(sourceType);
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
@@ -129,8 +128,7 @@ public sealed class GovernedSqlExecutorX1Tests
         {
             writeConsents.Add(new Consent
             {
-                TableIdentifier = table.Identifier, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-X1"), Effect = ConsentEffect.Allow,
-                ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
+                TableIdentifier = table.Identifier, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-X1"), Effect = ConsentEffect.Allow, ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
                 ColumnRules = [.. table.Columns.Select(static c => new ConsentColumnRule { ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear })]
             });
         }
